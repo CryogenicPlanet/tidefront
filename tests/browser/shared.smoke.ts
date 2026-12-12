@@ -12,7 +12,9 @@ export async function checkBoard(page: Page, opponent: string) {
   // A connected socket and a populated HUD alone did not catch the blank
   // multiplayer chart. Sample actual pixels from the solo WebGL board.
   await page.waitForFunction(() => {
-    const board = document.querySelector<HTMLCanvasElement>("body > canvas");
+    const board = document.querySelector<HTMLCanvasElement>(
+      "body > canvas[data-chart-room]",
+    );
     if (!board || !board.getContext("webgl2") || board.width < 400)
       return false;
     const sample = document.createElement("canvas");

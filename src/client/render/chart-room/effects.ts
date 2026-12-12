@@ -1,0 +1,620 @@
+import * as T from "three";
+import { seaNoise } from "./water";
+
+// One quad batch for all visible events. No timers or simulation RNG.
+type Kind =
+  | "water"
+  | "air"
+  | "land"
+  | "order"
+  | "spark"
+  | "deep"
+  | "overhead"
+  | "breakup";
+type Event = { x: number; z: number; age: number; kind: Kind; phase: number };
+const Glow = 0,
+  Mist = 1,
+  Streak = 2,
+  Surf = 3,
+  Order = 4,
+  Flame = 5,
+  Smoke = 6,
+  Glint = 7;
+export function effects(scene: T.Scene) {
+  const pending: Event[] = [];
+  const capacity = 4096;
+  const geo = new T.InstancedBufferGeometry();
+  const plane = new T.PlaneGeometry(1, 1);
+  geo.setIndex(plane.index);
+  geo.setAttribute("position", plane.attributes.position);
+  const attr = (size: number) =>
+    new T.InstancedBufferAttribute(
+      new Float32Array(capacity * size),
+      size,
+    ).setUsage(T.DynamicDrawUsage);
+  const origin = attr(3),
+    tint = attr(4),
+    params = attr(4);
+  geo.setAttribute("origin", origin);
+  geo.setAttribute("tint", tint);
+  geo.setAttribute("params", params);
+  const material = new T.ShaderMaterial({
+    uniforms: { uNoise: { value: seaNoise() } },
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    vertexShader: `
+     attribute vec3 origin;attribute vec4 tint,params;
+     varying vec2 uvp,seed; varying vec4 rgba; varying float mode;
+     void main(){
+       vec4 center=viewMatrix*vec4(origin,1.);
+       uvp=position.xy*2.;rgba=tint;mode=params.w;
+       seed=origin.xz*.074+params.z*.28;
+       vec2 r=vec2(cos(params.z),sin(params.z));
+       vec2 v=mat2(r.x,r.y,-r.y,r.x)*(position.xy*params.xy);
+       if((mode>2.5&&mode<4.5)||mode>6.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
+       else center.xy+=v;
+       gl_Position=projectionMatrix*center;
+     }`,
+    fragmentShader: `
+     varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise;
+     void main(){
+       vec2 v=uvp;
+       float r=length(v);
+       if(r>1.)discard;
+       float a=1.-smoothstep(.04,1.,r);
+       vec3 c=rgba.rgb;
+       if(mode<.5)a*=a;
+       else if(mode<1.5){
+         vec4 n=texture2D(uNoise,seed+uvp*.21);
+         a=(1.-smoothstep(.04,.93,r+.74*(n.b-.5)))*(.24+.83*n.a);
+       }else if(mode<2.5)a=1.-smoothstep(.42,1.,r);
+       else if(mode<3.5){
+         vec4 n=texture2D(uNoise,seed+uvp*.42);
+         float f=texture2D(uNoise,uvp*1.45).b;
+         float edge=abs(r+.107*(n.b-.5)-.84);
+         a=(1.-smoothstep(.007,.107,edge))*smoothstep(.19,.7,f*.52+n.b*.48);
+       }else if(mode<4.5){
+         float tick=cos(6.*atan(v.x,v.y));
+         a=(1.-smoothstep(.012,.059,abs(r-.91)))*smoothstep(-.42,.21,tick);
+         a+=.66*(1.-smoothstep(.0,.055,abs(r-.72)))*smoothstep(.75,.99,tick);
+       }else if(mode<6.5){
+         // A rolling, turbulent edge with a hot recessed core. The same
+         // density drives both opacity and the transition to cool ash.
+         vec2 p=uvp*.19+seed;
+         vec4 coarse=texture2D(uNoise,p);
+         vec4 fine=texture2D(uNoise,p*2.73+.089*coarse.rg);
+         float grit=texture2D(uNoise,p*6.4).b;
+         float f=.58*coarse.b+.26*fine.b+.16*grit;
+         float d=r+.96*(f-.5);
+         a=(1.-smoothstep(.45,.89,d))*(1.-smoothstep(.71,1.,r));
+         if(mode<5.5){
+           float heat=rgba.r+.22-.75*r+(f-.5)*1.85;
+           c=mix(vec3(.19,.084,.052),vec3(.96,.214,.026),smoothstep(-.10,.26,heat));
+           c=mix(c,vec3(1.,.74,.115),smoothstep(.24,.57,heat));
+           c=mix(c,vec3(1.,.986,.828),smoothstep(.5,.81,heat));
+         }else{
+           float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
+           c=mix(vec3(.07,.069,.081),vec3(.39,.405,.43),light);
+           c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
+         }
+       }else{
+         vec4 n=texture2D(uNoise,uvp*vec2(.42,.86)+seed);
+         a*=smoothstep(.35,.75,n.b*.59+n.g*.41);
+       }
+       gl_FragColor=vec4(c,clamp(rgba.a*a,0.,1.));
+     }`,
+  });
+  const batch = new T.Mesh(geo, material);
+  batch.frustumCulled = false;
+  batch.renderOrder = 5;
+  batch.visible = false;
+  scene.add(batch);
+  function emit(x: number, z: number, kind: Kind) {
+    if (pending.length >= 24) pending.shift();
+    pending.push({ x, z, age: 0, kind, phase: x * 0.514 + z * 0.317 });
+  }
+  let count = 0;
+  function stamp(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    rot: number,
+    mode: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+  ) {
+    if (count >= capacity || a <= 0) return;
+    origin.setXYZ(count, x, y, z);
+    params.setXYZW(count, w, h, rot, mode);
+    tint.setXYZW(count, r, g, b, a);
+    count++;
+  }
+  function draw(dt: number, paint: () => void) {
+    count = 0;
+    paint();
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const event = pending[i],
+        { x, z, kind, phase } = event;
+      const age = event.age;
+      event.age += dt;
+      if (age > (kind === "order" ? 0.79 : kind === "spark" ? 0.28 : 2.26)) {
+        pending.splice(i, 1);
+        continue;
+      }
+      if (kind === "order") {
+        const t = age / 0.79,
+          r = 0.68 + 1.59 * Math.sqrt(t);
+        stamp(x, 0.047, z, r, r, t * 0.32, Order, 0.58, 0.94, 1, 1 - t * t);
+        continue;
+      }
+      if (kind === "breakup") {
+        stamp(
+          x,
+          1.62,
+          z,
+          1.72,
+          1.72,
+          phase,
+          Glow,
+          1,
+          0.93,
+          0.64,
+          Math.exp(-age * 11),
+        );
+        for (let j = 0; j < 27; j++) {
+          const a = j * 2.399 + phase,
+            r = Math.sqrt(age) * (0.65 + 0.65 * Math.sin(a * 4) ** 2);
+          stamp(
+            x + Math.cos(a) * r,
+            1.62 + Math.sin(a) * r - age * age * 1.16,
+            z,
+            0.16,
+            0.025,
+            a,
+            Streak,
+            1,
+            0.69,
+            0.18,
+            1 - age * 1.96,
+          );
+          if (j % 3 === 0)
+            stamp(
+              x + Math.cos(a) * r * 0.4,
+              1.62 + Math.sin(a) * r * 0.4 + age * 0.43,
+              z,
+              0.31 + age * 0.57,
+              0.35 + age * 0.66,
+              a,
+              Smoke,
+              0.73 * Math.exp(-age * 7),
+              0,
+              0,
+              1 - age * 1.19,
+            );
+        }
+        continue;
+      }
+      if (kind === "spark") {
+        stamp(
+          x,
+          0.49,
+          z,
+          1.27,
+          1.27,
+          0,
+          Glow,
+          1,
+          0.68,
+          0.15,
+          Math.exp(-age * 19),
+        );
+        stamp(
+          x,
+          0.51,
+          z,
+          0.47,
+          0.47,
+          phase,
+          Flame,
+          1 - age * 6,
+          0,
+          0,
+          1 - age * 5,
+        );
+        continue;
+      }
+      const air = kind === "air",
+        deep = kind === "deep",
+        wet = kind === "water" || deep || kind === "overhead";
+      const y = air
+        ? 3.1
+        : deep
+          ? 0.035
+          : kind === "overhead"
+            ? 0.744
+            : wet
+              ? 0.29
+              : 0.55;
+      const flash = Math.exp(-age * 9);
+      if (wet) {
+        const size = 0.58 + Math.sqrt(age) * 2.72;
+        stamp(
+          x,
+          0.014,
+          z,
+          size,
+          size,
+          phase + 0.08 * age,
+          Surf,
+          0.74,
+          0.94,
+          1,
+          0.97 * Math.exp(-age * 1.19),
+        );
+        stamp(
+          x,
+          0.018,
+          z,
+          size * 0.78,
+          size * 0.78,
+          phase,
+          Surf,
+          0.66,
+          0.87,
+          0.94,
+          0.71 * Math.exp(-age * 1.9),
+        );
+        if (!deep)
+          stamp(
+            x,
+            0.02,
+            z + 0.47,
+            2.3,
+            3.2,
+            0,
+            Glint,
+            1,
+            0.58,
+            0.132,
+            1.42 * Math.exp(-age * 4.19),
+          );
+      }
+      if (deep) {
+        // A widening crown of cold spray punches up through the surface,
+        // then fragments and falls back. No orange fireball above the deck.
+        const front = 0.52 + Math.sqrt(age) * 3.36;
+        stamp(
+          x,
+          0.03,
+          z,
+          front,
+          front,
+          phase,
+          Surf,
+          0.9,
+          0.99,
+          1,
+          1.24 * Math.exp(-age * 1.5),
+        );
+        stamp(
+          x,
+          0.05,
+          z,
+          2.76,
+          2.76,
+          0,
+          Glow,
+          0.42,
+          0.96,
+          1,
+          1.43 * Math.exp(-age * 4),
+        );
+        for (let j = 0; j < 86; j++) {
+          const a = phase + j * 2.399,
+            f = Math.sin(j * 95.21) ** 2;
+          const t = age - 0.23 * f;
+          if (t < 0) continue;
+          const h = (3.69 + 2.62 * f) * t - 5.26 * t * t;
+          if (h < 0) continue;
+          const r = 0.18 + t * (0.43 + 1.11 * (1 - f)),
+            w = 0.18 + 0.31 * (1 - f) + t * 0.15;
+          const px = x + Math.sin(a) * r,
+            pz = z + Math.cos(a) * r;
+          stamp(
+            px,
+            h * 0.58,
+            pz,
+            w,
+            0.52 + h,
+            a * 0.022 - 0.19 * Math.sin(a),
+            Mist,
+            0.75,
+            0.91,
+            0.97,
+            1 - t * 0.83,
+          );
+          stamp(px, h, pz, 0.08, 0.19, a, Mist, 0.98, 1, 1, 1 - t * 0.87);
+        }
+        continue;
+      }
+      // Move the larger plume downwind, leave the source anchored.
+      for (let j = 0; j < 18; j++) {
+        const f = j / 18,
+          t = age - f * 0.34;
+        if (t < 0) continue;
+        const a = j * 2.399 + phase,
+          spread = (0.06 + 0.64 * Math.sqrt(t)) * (0.39 + 0.69 * f);
+        const r = (0.16 + 0.83 * Math.sqrt(t)) * (1.06 - 0.35 * f);
+        const fade = 1 - Math.max(0, t - 0.38) / (1.17 + 0.29 * f);
+        stamp(
+          x + Math.cos(a) * spread + t * t * 0.34,
+          y + 0.04 + t * (0.46 + 0.71 * f),
+          z + Math.sin(a) * spread,
+          r,
+          r * 1.21,
+          a + t * 0.18,
+          Smoke,
+          Math.exp(-age * 4.31),
+          0,
+          0,
+          fade * 0.94,
+        );
+      }
+      if (age < 0.87) {
+        stamp(x, y + 0.24, z, 3.21, 2.84, 0, Glow, 1, 0.45, 0.07, flash);
+        for (let j = 0; j < 14; j++) {
+          const a = j * 2.399 + phase,
+            f = j / 14,
+            t = age - 0.141 * f;
+          if (t < 0) continue;
+          const radius = (0.06 + 0.68 * Math.sqrt(t)) * (0.3 + f);
+          const size = (0.32 + 0.76 * Math.sqrt(t)) * (1.22 - 0.58 * f);
+          const heat = 1.17 - 1.91 * t - 0.37 * f;
+          stamp(
+            x + Math.cos(a) * radius + t * 0.16,
+            y + 0.17 + t * (0.62 + 1.35 * f),
+            z + Math.sin(a) * radius,
+            size,
+            size * 1.14,
+            a + 0.35 * t,
+            Flame,
+            heat,
+            0,
+            0,
+            Math.min(1, (0.63 - t) * 3.61),
+          );
+        }
+        stamp(x, y + 0.27, z, 1.26, 1.13, 0, Glow, 1, 0.99, 0.77, flash * 1.62);
+      }
+      if (age < 1.05) {
+        for (let j = 0; j < 73; j++) {
+          const a = j * 2.399 + phase,
+            f = (j * 0.714357) % 1,
+            t = age * (1 + 0.53 * f);
+          const spray = wet && j % 3 === 0;
+          const speed = (spray ? 0.54 : 0.79) + 1.83 * f;
+          const dx = Math.sin(a) * t * speed,
+            dz = Math.cos(a) * t * speed;
+          const rise = (spray ? 2.78 : 1.47) + 2.61 * Math.sin(j * 56.3) ** 2;
+          const py = y + rise * t - 5.74 * t * t;
+          if (py < 0.01) continue;
+          const width = spray ? 0.018 + 0.023 * f : 0.009 + 0.014 * f;
+          const angle = Math.atan2(dz * 0.8 - (rise - 11.48 * t) * 0.6 * t, dx);
+          stamp(
+            x + dx,
+            py,
+            z + dz,
+            width * (spray ? 6 : 7),
+            width,
+            -angle,
+            Streak,
+            1,
+            spray ? 0.97 : 0.73,
+            spray ? 1 : 0.28,
+            (1 - t) * 1.19,
+          );
+          if (spray)
+            stamp(
+              x + dx * 0.88,
+              py - 0.14,
+              z + dz * 0.88,
+              0.36,
+              0.58,
+              -angle + 1.57,
+              Mist,
+              0.84,
+              0.93,
+              0.98,
+              0.64 * (1 - t),
+            );
+        }
+      }
+    }
+    geo.instanceCount = count;
+    batch.visible = count > 0;
+    if (count)
+      for (const a of [origin, tint, params]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, a.itemSize * count);
+        a.needsUpdate = true;
+      }
+  }
+  type Spot = { x: number; y: number; z: number };
+  function line(
+    a: Spot,
+    b: Spot,
+    kind: "foam" | "vapor" | "gold",
+    strength: number,
+  ) {
+    const x = (a.x + b.x) / 2,
+      y = (a.y + b.y) / 2,
+      z = (a.z + b.z) / 2;
+    const dx = a.x - b.x,
+      dy = 0.6 * (a.y - b.y) - 0.8 * (a.z - b.z);
+    const length = Math.hypot(dx, dy);
+    if (length < 0.0001) return;
+    const rot = Math.atan2(dy, dx);
+    if (kind === "gold")
+      stamp(
+        x,
+        y,
+        z,
+        length * 1.46,
+        0.044,
+        rot,
+        Streak,
+        1,
+        0.77,
+        0.28,
+        strength,
+      );
+    else {
+      const foam = kind === "foam",
+        width = 0.057 + (1 - strength) * (foam ? 0.19 : 0.26);
+      stamp(
+        x,
+        y,
+        z,
+        length * 1.8 + width,
+        width,
+        rot,
+        Mist,
+        foam ? 0.62 : 0.93,
+        0.94,
+        0.99,
+        strength * 0.88,
+      );
+      stamp(
+        x,
+        y,
+        z,
+        length * 1.4,
+        0.037,
+        rot,
+        Streak,
+        0.91,
+        0.98,
+        1,
+        strength * 0.65,
+      );
+    }
+  }
+  function head(
+    p: Spot,
+    angle: number,
+    kind: "foam" | "vapor" | "gold" | "drop",
+  ) {
+    const { x, y, z } = p;
+    if (kind === "drop") {
+      stamp(x, y, z, 0.215, 0.096, angle, Streak, 0.07, 0.09, 0.12, 1);
+      stamp(x, y, z, 0.151, 0.044, angle, Streak, 0.84, 0.78, 0.63, 0.96);
+      stamp(x, 0.01, z, 0.23, 0.145, angle, Glow, 0, 0.03, 0.076, 0.73);
+      return;
+    }
+    const wet = kind === "foam";
+    stamp(
+      x,
+      y,
+      z,
+      0.52,
+      0.42,
+      angle,
+      Glow,
+      wet ? 0.26 : 1,
+      wet ? 0.98 : 0.55,
+      wet ? 1 : 0.1,
+      0.94,
+    );
+    stamp(x, y, z, 0.27, 0.064, angle, Streak, 1, 1, wet ? 1 : 0.83, 1);
+    if (kind === "foam" || kind === "vapor") {
+      const lead = wet ? 0.08 : 0.111;
+      const px = x + lead * Math.cos(angle),
+        py = y + lead * Math.sin(angle) * 0.6,
+        pz = z - lead * Math.sin(angle) * 0.8;
+      stamp(px, py, pz, 0.216, 0.067, angle, Streak, 0.05, 0.105, 0.164, 1);
+      stamp(
+        px,
+        py + 0.007,
+        pz,
+        0.199,
+        0.037,
+        angle,
+        Streak,
+        wet ? 0.48 : 0.96,
+        wet ? 0.86 : 0.94,
+        0.9,
+        1,
+      );
+    }
+  }
+  function plume(x: number, y: number, z: number, t: number) {
+    stamp(x, y, z, 0.86, 0.77, 0, Glow, 1, 0.58, 0.19, Math.exp(-t * 5));
+    for (let j = 0; j < 9; j++) {
+      const angle = j * 2.399;
+      const r = (0.1 + 0.31 * t) * (j / 9);
+      stamp(
+        x + r * Math.sin(angle),
+        y + 0.27 * t,
+        z + r * Math.cos(angle),
+        0.18 + t * 0.49,
+        0.22 + t * 0.53,
+        angle + t * 0.24,
+        Mist,
+        0.83,
+        0.84,
+        0.85,
+        1 - t,
+      );
+    }
+  }
+  function twinkle(p: Spot, t: number) {
+    stamp(p.x, p.y, p.z, 0.45, 0.45, 0, Glow, 1, 0.55, 0.12, 0.87);
+    stamp(p.x, p.y, p.z, 0.212, 0.106, t * 6.28, Streak, 1, 0.97, 0.68, 1);
+  }
+  function beacon(x: number, y: number, z: number, time: number) {
+    const phase = time * 1.68 + x * 0.57;
+    const k = Math.max(0, Math.cos(phase)) ** 24;
+    stamp(x, y, z, 0.39, 0.39, 0, Glow, 1, 0.72, 0.33, 0.13 + 0.59 * k);
+    stamp(
+      x,
+      y,
+      z,
+      0.107 + 0.29 * k,
+      0.043,
+      0,
+      Streak,
+      1,
+      0.96,
+      0.75,
+      0.12 + 0.87 * k,
+    );
+  }
+  function vapor(x: number, z: number, time: number) {
+    for (const side of [-1, 1])
+      for (let i = 0; i < 11; i++) {
+        const age = (i / 11 + time * 0.39 + 0.31 * side + Math.abs(x)) % 1;
+        const phase = side + time * 2.47 - age * 4.11;
+        const spread = 0.152 + age * 0.47;
+        stamp(
+          x + side * 0.185 + age * age * 0.72 + 0.041 * age * Math.sin(phase),
+          1.302 + age * 0.88,
+          z - 0.216 - 0.19 * age,
+          spread,
+          spread * 1.29,
+          phase * 0.19,
+          Mist,
+          0.832,
+          0.847,
+          0.855,
+          0.41 * (1 - age) ** 1.55,
+        );
+      }
+  }
+  return { emit, draw, line, head, plume, twinkle, beacon, vapor };
+}

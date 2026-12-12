@@ -117,6 +117,7 @@ export type Unit = {
 };
 export type State = {
   remote?: {
+    playbackTime?: number;
     planes?: import("../multiplayer/flight-replay").PlaneSample[];
     projectiles?: import("../multiplayer/projectile-replay").ProjectileSample[];
     detected: Set<number>;

@@ -81,6 +81,7 @@ function session(socket: WebSocket, first: Snapshot) {
         Object.assign(
           state.remote,
           playbackFrame(next.replay, previous, tick, show),
+          { playbackTime: snapshot.view.time + tick / 20 },
         );
       for (const loss of next.replay?.losses ?? [])
         if (previous < loss.at && loss.at <= tick)

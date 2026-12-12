@@ -1,270 +1,218 @@
-import * as THREE from "three";
-import type { IslandFootprint } from "./port";
+import * as T from "three";
 
-/**
- * Generates a 256x256 CPU-baked bathymetry & shoreline SDF texture from island footprints.
- * R channel = normalized signed distance from shoreline (0 = land, 0..1 = coast to deep sea)
- * Runs once per map in <2ms; enables organic turquoise shoals & animated surf rings in 1 draw call!
- */
-export function buildBathymetryTexture(
-  footprints: IslandFootprint[],
-  worldSize: number,
-  resolution = 256,
-): THREE.DataTexture {
-  const data = new Uint8Array(resolution * resolution * 4);
-  const half = worldSize * 0.5;
-  const maxDist = 4.2; // World units from shore to reach abyssal pelagic blue
-
-  for (let iy = 0; iy < resolution; iy++) {
-    const wz = ((iy + 0.5) / resolution) * worldSize - half;
-    for (let ix = 0; ix < resolution; ix++) {
-      const wx = ((ix + 0.5) / resolution) * worldSize - half;
-      let minDist = maxDist;
-
-      for (const fp of footprints) {
-        const dx = wx - fp.x;
-        const dz = wz - fp.z;
-        // Elliptical normalized distance approximation
-        const nx = dx / fp.rx;
-        const nz = dz / fp.rz;
-        const rNorm = Math.hypot(nx, nz);
-        const avgR = (fp.rx + fp.rz) * 0.5;
-        let d = (rNorm - 0.92) * avgR;
-
-        // Carve sheltered harbor basin slightly deeper so piers sit in emerald water
-        if (fp.basin) {
-          const bDist = Math.hypot(dx - fp.basin.dx, dz - fp.basin.dz);
-          if (bDist < fp.basin.r) {
-            const carve = (1 - bDist / fp.basin.r) * 0.75;
-            d = Math.max(d, carve);
-          }
-        }
-        if (d < minDist) minDist = d;
-      }
-
-      const norm = THREE.MathUtils.clamp(minDist / maxDist, 0, 1);
-      const byte = Math.round(norm * 255);
-      const idx = (iy * resolution + ix) * 4;
-      data[idx] = byte;
-      data[idx + 1] = byte;
-      data[idx + 2] = byte;
-      data[idx + 3] = 255;
-    }
+// A looping tile of wind-swept capillary waves. The red and green channels
+// store slopes, blue stores height and alpha stores low-frequency weather.
+export function seaNoise() {
+  const n = 256,
+    data = new Uint8Array(n * n * 4),
+    heights = new Float32Array(n * n);
+  let seed = 102;
+  const random = () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
+  const lattice = Float32Array.from({ length: n * n }, random);
+  const index = (x: number, y: number) => (x & 255) + (y & 255) * n;
+  const smooth = (x: number) => x * x * (3 - 2 * x);
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  function value(x: number, y: number, s: number) {
+    const u = Math.floor(x / s) * s,
+      v = Math.floor(y / s) * s,
+      a = smooth((x - u) / s),
+      b = smooth((y - v) / s);
+    return mix(
+      mix(lattice[index(u, v)], lattice[index(u + s, v)], a),
+      mix(lattice[index(u, v + s)], lattice[index(u + s, v + s)], a),
+      b,
+    );
   }
-
-  const tex = new THREE.DataTexture(
-    data,
-    resolution,
-    resolution,
-    THREE.RGBAFormat,
-  );
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = index(x, y);
+      const broad = value(x, y, 32),
+        mid = value(x, y, 16),
+        ripple = value(x, y, 8),
+        fine = value(x, y, 4);
+      heights[i] =
+        0.3 * mid + 0.39 * ripple + 0.21 * fine + 0.1 * value(x, y, 2);
+      data[i * 4 + 3] = 255 * (0.58 * broad + 0.28 * mid + 0.14 * ripple);
+    }
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const i = index(x, y);
+      data[i * 4] = T.MathUtils.clamp(
+        128 + 580 * (heights[index(x + 1, y)] - heights[index(x - 1, y)]),
+        0,
+        255,
+      );
+      data[i * 4 + 1] = T.MathUtils.clamp(
+        128 + 580 * (heights[index(x, y + 1)] - heights[index(x, y - 1)]),
+        0,
+        255,
+      );
+      data[i * 4 + 2] = 255 * heights[i];
+    }
+  const tex = new T.DataTexture(data, n, n);
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.magFilter = T.LinearFilter;
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.generateMipmaps = tex.needsUpdate = true;
   return tex;
 }
 
-/**
- * Stylized Pelagic Ocean Shader ("Brass & Swell"):
- * - Multi-band bathymetry (Prussian Sapphire abyss -> Mineral Jade shoals -> Sunlit Aqua reefs)
- * - Animated layered shoreline surf foam rings hugging organic coastlines
- * - Golden-hour raking sun specular glitter + Fresnel cerulean sky reflection
- * - Distance-attenuated tactical hex grid + selected-hex tactical highlight
- * - Integrated vision-map twilight shroud (no harsh SVG cutout!)
- */
 export function createPelagicOcean(opts: {
-  worldSize: number;
-  bathymetry: THREE.DataTexture;
-  visionTex: THREE.DataTexture;
-  sunDir: THREE.Vector3;
-  gridOffset?: number;
-  selectedHexCenter?: THREE.Vector2;
+  visionTex: T.DataTexture;
+  bathymetry: T.DataTexture;
+  gridOffset: number;
+  mirror: boolean;
 }) {
   const uniforms = {
-    uGridOffset: { value: opts.gridOffset ?? Math.sqrt(3) / 2 },
-    uTime: { value: 0 },
-    uWorldSize: { value: opts.worldSize },
+    ...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),
+    uNoise: { value: seaNoise() },
     uBathymetry: { value: opts.bathymetry },
+    uTime: { value: 0 },
     uVision: { value: opts.visionTex },
-    uSunDir: { value: opts.sunDir.clone().normalize() },
-    uGridOpacity: { value: 0.14 },
-    uFogEnabled: { value: 1.0 },
-    uShowRangeRing: { value: 1.0 },
-    uSelectedPos: {
-      value: opts.selectedHexCenter ?? new THREE.Vector2(9999, 9999),
+    uGridOffset: { value: opts.gridOffset },
+    uPulse: {
+      value: Array.from({ length: 4 }, () => new T.Vector3(0, 0, -100)),
     },
-    uHighlightRadius: { value: 3.4 },
+    uMirror: { value: null as T.Texture | null },
+    uScale: { value: 32 },
   };
-
-  const material = new THREE.ShaderMaterial({
+  const material = new T.ShaderMaterial({
     uniforms,
-    vertexShader: `
-      uniform float uTime;
-      varying vec3 vWorldPos;
-
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        // Subtle open-ocean swell displacement
-        float swell =
-          sin(wp.x * 0.42 + wp.z * 0.28 + uTime * 1.15) * 0.045 +
-          cos(wp.x * 0.25 - wp.z * 0.55 + uTime * 0.85) * 0.032;
-        wp.y += swell;
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
+    lights: true,
+    defines: opts.mirror ? { MIRROR: 1 } : {},
+    vertexShader:
+      "varying vec3 world; varying vec2 screen;\n" +
+      T.ShaderLib.shadow.vertexShader.replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nworld=(modelMatrix*vec4(position,1.)).xyz; screen=gl_Position.xy*.5+.5;",
+      ),
     fragmentShader: `
-      uniform float uTime;
-      uniform float uWorldSize, uGridOffset;
-      uniform sampler2D uBathymetry;
-      uniform sampler2D uVision;
-      uniform vec3 uSunDir;
-      uniform float uGridOpacity;
-      uniform float uFogEnabled;
-      uniform float uShowRangeRing;
-      uniform vec2 uSelectedPos;
-      uniform float uHighlightRadius;
+   #include <common>
+   #include <bsdfs>
+   #include <lights_pars_begin>
+   #include <shadowmap_pars_fragment>
+   #include <shadowmask_pars_fragment>
+   uniform float uTime,uScale,uGridOffset;
+   uniform vec3 uPulse[4];
+   uniform sampler2D uNoise,uBathymetry,uVision,uMirror;
+   varying vec3 world;
+   varying vec2 screen;
 
-      varying vec3 vWorldPos;
+   // Rounded mineral shelves below the surface. Shading and occlusion are
+   // evaluated on the seabed so the reef stays fixed under moving waves.
+   vec3 reefBed(vec2 p,vec3 base,float light){
+     p=mat2(.83,.56,-.56,.83)*p; p+=1.21*texture2D(uNoise,p*.013).rg; vec2 cell=floor(p),local=fract(p)-.5;
+     vec4 seed=texture2D(uNoise,(mod(cell,256.)+.5)/256.);
+     vec2 v=(local+(seed.rg-.5)*.55)*vec2(1.,1.18);
+     float r=.05+.39*seed.b;
+     float radius=length(v)/r;
+     float rim=1.-smoothstep(.73,1.13,radius);
+     vec3 mineral=mix(vec3(.101,.244,.263),vec3(.28,.419,.408),seed.a);
+     float diffuse=clamp(.42-dot(v,vec2(1.45,1.73)),.08,1.);
+     mineral*=.65+.7*diffuse+.3*light;
+     return mix(base*(.74+.26*smoothstep(.8,1.68,radius)),mineral,rim);
+   }
+   void main(){
+    vec2 p=world.xz;
+    vec2 s=vec2(1.7320508,3.);
+    vec2 a=mod(p-vec2(uGridOffset,0.)+.5*s,s)-.5*s;
+    vec2 b=mod(p-vec2(uGridOffset,0.),s)-.5*s;
+    vec2 delta=dot(a,a)<dot(b,b)?a:b;
+    vec2 q=abs(delta),center=p-delta;
+    float edge=max(q.x,dot(q,vec2(.5,.8660254)));
+    vec2 size=vec2(textureSize(uVision,0));
+    float row=round(center.y/1.5)+(size.y-1.)*.5;
+    float col=round(center.x/1.7320508-mod(row,2.)*.5)+(size.x-1.)*.5;
+    vec2 cell=vec2(col,row);
+    float localShelf=texture2D(uVision,(cell+.5)/size).g;
+    float shelf=0.,total=0.;
+    for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
+      vec2 at=cell+vec2(float(i),float(j));
+      vec2 v=vec2((at.x-(size.x-1.)*.5+.5*mod(at.y,2.))*1.7320508,(at.y-(size.y-1.)*.5)*1.5)-p;
+      float weight=max(0.,1.-dot(v,v)*.158);
+      shelf+=texture2D(uVision,(at+.5)/size).g*weight*weight;
+      total+=weight*weight;
+    }
+    shelf=mix(shelf/max(.01,total),localShelf,.20);
+    float t=uTime;
+    vec4 weather=texture2D(uNoise,p*.012+vec2(.0009*t,.001*t));
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-      float smoothSeaNoise(vec2 p) {
-        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        return noise(p) * 0.6 + noise(rot * p * 1.9 + vec2(13.4, 7.2)) * 0.4;
-      }
-
-      // Pointy-top hex distance matching Tidefront's grid.ts (dx = sqrt(3), dz = 1.5)
-      float hexEdgeDist(vec2 p, out vec2 center) {
-        vec2 s = vec2(1.7320508, 3.0);
-        vec2 a = mod(p - vec2(uGridOffset, 0.0) + 0.5 * s, s) - 0.5 * s;
-        vec2 b = mod(p - vec2(uGridOffset, 0.0), s) - 0.5 * s;
-        vec2 delta = dot(a,a)<dot(b,b)?a:b;
-        center=p-delta;
-        vec2 q = abs(delta);
-        return max(q.x, dot(q, vec2(0.5, 0.8660254)));
-      }
-
-      // Distance-attenuated wave normal so water shimmers up close and stays silky at strategic zoom
-      vec3 waveNormal(vec2 p, float t, float detailAtten) {
-        float w1 = cos(p.x * 1.45 + p.y * 0.95 + t * 1.55);
-        float w2 = sin(p.x * 2.15 - p.y * 1.65 + t * 1.25);
-        float w3 = (smoothSeaNoise(p * 1.15 + vec2(t * 0.30, -t * 0.22)) - 0.5) * 2.0;
-        float w4 = (smoothSeaNoise(p * 2.75 - vec2(t * 0.48, t * 0.34)) - 0.5) * 2.0;
-
-        float dx = (0.060 * w1 - 0.044 * w2 + 0.068 * w3 + 0.036 * w4) * detailAtten;
-        float dz = (0.045 * w1 + 0.042 * w2 + 0.056 * w4 - 0.030 * w3) * detailAtten;
-        return normalize(vec3(-dx, 1.0, -dz));
-      }
-
-      void main() {
-        vec2 uv = (vWorldPos.xz + uWorldSize * 0.5) / uWorldSize;
-        vec2 uvClamped = clamp(uv, 0.002, 0.998);
-        float depth = texture2D(uBathymetry, uvClamped).r;
-        vec2 center;
-        float hd = hexEdgeDist(vWorldPos.xz,center);
-        vec2 size = vec2(textureSize(uVision, 0));
-        float row = round(center.y/1.5)+(size.y-1.)*.5;
-        float cellColumn = round(center.x/1.7320508-mod(row,2.)*.5)+(size.x-1.)*.5;
-        vec2 cell=vec2(cellColumn,row);
-        float shelf = any(lessThan(cell,vec2(0.))) || any(greaterThanEqual(cell,size)) ? 0. : texelFetch(uVision,ivec2(cell),0).g;
-        float vision = mix(1.0, texture2D(uVision, uvClamped).r, uFogEnabled);
-        float camDist = isOrthographic ? 32.0 : length(cameraPosition - vWorldPos);
-        float detailAtten = smoothstep(170.0, 26.0, camDist);
-
-        // Multi-band pelagic water palette (Prussian sapphire -> cobalt-teal -> jade -> reef aqua)
-        vec3 deepAbyss = vec3(0.032, 0.145, 0.295);
-        vec3 openSea   = vec3(0.058, 0.285, 0.455);
-        vec3 shoalJade = vec3(0.105, 0.485, 0.545);
-        vec3 reefAqua  = vec3(0.255, 0.745, 0.705);
-
-        // Large-scale painterly pelagic ocean currents (smooth at all altitudes)
-        float current = smoothSeaNoise(vWorldPos.xz * 0.095 + vec2(uTime * 0.025, 0.0));
-        vec3 baseWater = mix(deepAbyss, openSea, smoothstep(0.08, 0.92, current * 0.72 + (1.0 - depth) * 0.42));
-        baseWater = mix(shoalJade, baseWater, smoothstep(0.10, 0.56, depth));
-        baseWater = mix(reefAqua, baseWater, smoothstep(0.015, 0.17, depth));
-        baseWater = mix(baseWater, mix(shoalJade,reefAqua,current*.55), shelf*.62);
-
-        // Stylized directional wave normal, Fresnel sky reflection & golden-hour sun sparkle
-        vec3 N = waveNormal(vWorldPos.xz, uTime, 0.25 + 0.75 * detailAtten);
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        vec3 L = normalize(uSunDir);
-        vec3 H = normalize(L + V);
-
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        vec3 skyRefl = vec3(0.46, 0.75, 0.89);
-        vec3 col = mix(baseWater, skyRefl, fresnel * 0.44);
-
-        // Soft sunlit swell bands (faded out cleanly at strategic zoom)
-        float crest = smoothstep(0.58, 0.88, smoothSeaNoise(vWorldPos.xz * 0.65 + vec2(uTime * 0.18, -uTime * 0.12)));
-        col += vec3(0.05, 0.13, 0.15) * crest * detailAtten * (0.4 + 0.6 * vision);
-
-        // Golden-hour raking specular sheen + fine broken wave-facet sparkles (no blown-out blobs!)
-        float ndh = max(dot(N, H), 0.0);
-        float specBroad = pow(ndh, 32.0) * 0.24;
-        float microSpark = smoothstep(0.68, 0.94, noise(vWorldPos.xz * 7.5 + vec2(uTime * 1.2, -uTime * 0.9)));
-        float specGlint = smoothstep(0.972, 0.995, ndh) * microSpark * 0.72 * detailAtten;
-        vec3 sunWarm = vec3(1.0, 0.87, 0.58);
-        col += sunWarm * (specBroad + specGlint) * (0.20 + 0.80 * vision);
-
-        // Animated double-ring shoreline surf foam lapping organic island contours
-        float shoreNoise = smoothSeaNoise(vWorldPos.xz * 1.7 + vec2(uTime * 0.24, -uTime * 0.18));
-        float wavePush = sin(depth * 42.0 - uTime * 2.1 + shoreNoise * 3.2);
-        float innerFoam = smoothstep(0.068, 0.018, depth + (shoreNoise - 0.5) * 0.024);
-        float outerRing = smoothstep(0.66, 0.92, wavePush) * smoothstep(0.15, 0.04, depth) * smoothstep(0.01, 0.04, depth);
-        float foam = clamp(innerFoam * 0.90 + outerRing * 0.55 * detailAtten, 0.0, 0.92);
-        col = mix(col, vec3(0.97, 0.97, 0.92), foam);
-
-        // Whisper-subtle tactical nautical hex grid
-
-        float hexLine = smoothstep(0.866 - max(0.022, fwidth(hd) * 1.3), 0.866, hd);
-        float distSel = length(vWorldPos.xz - uSelectedPos);
-        float localBoost = uShowRangeRing * smoothstep(uHighlightRadius * 1.35, uHighlightRadius * 0.55, distSel);
-        float gridAlpha = uGridOpacity * (0.42 + 0.95 * localBoost) * smoothstep(0.015, 0.08, depth) * detailAtten;
-        vec3 gridColor = mix(vec3(0.64, 0.89, 0.96), vec3(0.99, 0.88, 0.56), localBoost * 0.58);
-        col = mix(col, gridColor, hexLine * gridAlpha);
-
-        // Crisp fine dashed nautical maneuver ring around selected unit (hidden in close beauty shot)
-        float angle = atan(vWorldPos.z - uSelectedPos.y, vWorldPos.x - uSelectedPos.x);
-        float dash = smoothstep(0.1, 0.35, sin(angle * 24.0));
-        float rangeRing = uShowRangeRing * exp(-pow((distSel - uHighlightRadius) * 18.0, 2.0)) * dash * step(0.05, depth);
-        col = mix(col, vec3(0.98, 0.88, 0.56), rangeRing * 0.62);
-
-        // Integrated Twilight Nautical Chart Shroud for unseen/fogged water
-        vec3 chartIndigo = vec3(0.032, 0.095, 0.180);
-        vec2 gridCell = abs(fract(vWorldPos.xz * 0.125 + 0.5) - 0.5);
-        float chartTick = (1.0 - smoothstep(0.0, 0.015, min(gridCell.x, gridCell.y))) * 0.11;
-        vec3 shrouded = mix(col * 0.42, chartIndigo, 0.62) + vec3(0.12, 0.24, 0.34) * chartTick;
-        col = mix(shrouded, col, smoothstep(0.18, 0.85, vision));
-
-        // Subtle atmospheric golden-blue horizon perspective haze
-        float haze = 1.0 - exp(-pow(camDist * 0.0085, 2.0));
-        col = mix(col, vec3(0.56, 0.76, 0.86), clamp(haze * 0.50, 0.0, 0.45));
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
+    vec4 groundswell=texture2D(uNoise,mat2(.021,-.035,.014,.065)*p+vec2(.003*t,-.012*t));
+    vec4 swell=texture2D(uNoise,p*vec2(.049,.118)+vec2(.004*t,-.019*t)+.008*groundswell.rg);
+    vec4 wind=texture2D(uNoise,mat2(.087,-.072,.047,.205)*p+vec2(-.009*t,-.028*t)+swell.rg*.008);
+    vec4 chop=texture2D(uNoise,p*vec2(.18,.51)+vec2(.014*t,-.051*t)+wind.rg*.009);
+    vec4 grain=texture2D(uNoise,mat2(.37,.16,-.11,.68)*p+vec2(-.025*t,.068*t)+swell.rg*.007);
+    float farDetail=smoothstep(8.,44.,uScale);
+    vec2 slope=.19*groundswell.rg+.28*swell.rg+.26*wind.rg+.17*chop.rg+.10*grain.rg-.5;
+    slope+=.046*vec2(sin(dot(p,vec2(1.51,4.88))-t*1.8+groundswell.a*6.),cos(dot(p,vec2(-2.41,9.12))+t*2.25+swell.a*4.));
+    float d=(texture2D(uBathymetry,(p+.0625)/256.+.5).r*255.-32.)/55.;
+    float pressure=0.;
+    for(int i=0;i<4;i++){
+      float age=t-uPulse[i].z;
+      if(age<0.||age>1.97)continue;
+      vec2 delta=p-uPulse[i].xy;
+      float r=length(delta);
+      float w=r-2.32*age;
+      float kick=sin(14.*w)*exp(-1.8*abs(w)-age*1.16);
+      slope+=.64*kick*delta/max(.01,r);
+      pressure+=max(kick,0.);
+    }
+    vec2 refracted=p+slope*.19;
+    vec4 geology=texture2D(uNoise,refracted*.0625);
+    float reef=d+(geology.a-.5)*.76+(geology.b-.5)*.31;
+    vec3 deep=mix(vec3(.052,.105,.192),vec3(.149,.215,.358),weather.a);
+    vec3 water=mix(deep,vec3(.085,.28,.39),.64*shelf+.16*(1.-smoothstep(.91,4.,reef)));
+    float shallows=1.-smoothstep(.5,3.8,reef);
+    vec3 lagoon=mix(vec3(.081,.224,.283),vec3(.23,.399,.418),geology.a);
+    water=mix(water,lagoon,shallows*.9);
+    float bed=smoothstep(.51,.72,geology.b*.61+geology.a*.72)*smoothstep(.35,1.21,reef)*shallows;
+    if(bed>.01){
+      vec3 reefColor=reefBed(refracted*3.12,water*.58,wind.a);
+      reefColor=reefBed(refracted*5.74+3.1,reefColor,wind.b);
+      water=mix(water,reefColor,bed*.66*farDetail*smoothstep(19.,69.,uScale));
+    }
+    water=mix(water,vec3(.56,.52,.386),1.-smoothstep(.025,.91,reef));
+    float caustics=1.-smoothstep(.015,.065,abs(wind.b-swell.b+.24*(grain.a-.5)));
+    water+=vec3(.018,.038,.032)*caustics*shallows*farDetail;
+    float sun=clamp(.54+.88*(weather.a-.45)+.72*(weather.b-.45),0.,1.);
+    vec2 ndc=screen*2.-1.;
+    float path=ndc.x+.41-.16*ndc.y;
+    float glitter=exp(-path*path*22.)*(.64+.36*screen.y);
+    float incidence=dot(slope,vec2(-.36,.92));
+    float sparkle=smoothstep(.123,.266,incidence+grain.b*.069-.035);
+    float gust=smoothstep(.19,.76,groundswell.a*.64+weather.a*.36);
+    water*=.73+.38*sun+.24*incidence+.14*groundswell.b;
+    water+=vec3(.061,.084,.116)*smoothstep(-.04,.26,-incidence)*(.54+.75*gust);
+    water+=pressure*vec3(.24,.54,.71);
+    water+=vec3(.021,.042,.073)*smoothstep(.52,.71,wind.b*.64+chop.b*.36)*farDetail;
+    float shadow=getShadowMask();
+    water*=mix(vec3(.42,.58,.675),vec3(1.),shadow);
+    #ifdef MIRROR
+      vec2 shift=slope*vec2(.009,.032)*clamp(uScale/37.,.3,2.7);
+      vec4 reflection=texture2D(uMirror,vec2(screen.x,1.-screen.y)+shift);
+      water=mix(water,pow(max(vec3(0.),reflection.rgb),vec3(.4545))*.46,reflection.a*(.68+.73*slope.y)*smoothstep(15.,22.,uScale));
+    #endif
+    float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
+    water+=vec3(.98,.875,.654)*(.106*flash+.04*glitter+sparkle*(.064+1.35*flash));
+    // Breakers arrive in sets. A glassy ridge catches light before a thin
+    // white lip curls over and fragments into receding patches of foam.
+    float crest=d+.105*(wind.b-.5)+.046*(chop.r-.5);
+    float surf=1.-smoothstep(.104,.233,crest);
+    float phase=fract(crest*1.43+.207*t+.44*swell.a+.22*geology.b);
+    float lace=smoothstep(.55,.9,phase)*(1.-smoothstep(.9,1.,phase));
+    float lip=smoothstep(.8,.93,phase)*(1.-smoothstep(.93,.99,phase));
+    float breakers=(.64*lace+lip)*(1.-smoothstep(.13,.94,crest))*smoothstep(.17,.69,wind.b*.48+chop.b*.52);
+    float froth=smoothstep(.28,.72,grain.b*.6+wind.b*.4);
+    water=mix(water,vec3(.96,.972,.921),clamp(surf*(.1+.6*froth)+breakers*.86,0.,.84)*(.64+.36*shadow));
+    float grid=1.-smoothstep(.0,max(.008,1.1/uScale),.8660254-edge);
+    water=mix(water,vec3(.68,.92,.965),grid*mix(.165,.067,smoothstep(28.,99.,uScale))*smoothstep(5.,20.,uScale)*smoothstep(.05,.62,d));
+    gl_FragColor=vec4(water,1.);
+   }`,
   });
-
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(opts.worldSize, opts.worldSize, 128, 128),
-    material,
-  );
+  const mesh = new T.Mesh(new T.PlaneGeometry(1024, 1024), material);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0;
-  mesh.receiveShadow = false; // Stylized shader handles sun/spec directly
-  return { mesh, material, uniforms };
+  mesh.position.y = -0.045;
+  mesh.receiveShadow = true;
+  return { mesh, uniforms };
 }

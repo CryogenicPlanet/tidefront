@@ -1,0 +1,311 @@
+import type { State, Tile, City } from "../../../game/isles";
+import { SculptKit } from "./palette";
+import * as T from "three";
+
+type Use = "airfield" | "strip" | "center" | "works" | "storage" | "village";
+export type District = { tile: Tile; use: Use; via: Tile; angle: number };
+export function portAngle(g: State, id: number) {
+  const t = g.grid.tiles[id];
+  let x = 0,
+    z = 0;
+  for (const i of g.grid.neighbors[id]) {
+    if (!g.op!.chart.has(i)) continue;
+    const v = g.grid.tiles[i];
+    if (!v.land) {
+      x += v.x - t.x;
+      z += v.z - t.z;
+    }
+  }
+  return Math.hypot(x, z) > 0.01 ? Math.atan2(x, z) : 0;
+}
+// Leave the first ring open for the gate approach and garrison. The second
+// ring is reached through a known land neighbour, never across an inlet.
+export function districtsFor(g: State, city: City, level: number): District[] {
+  const map = g.grid,
+    port = map.tiles[city.tile];
+  const land = (id: number) =>
+    g.op!.chart.has(id) &&
+    !g.op!.ports.has(id) &&
+    map.tiles[id].land &&
+    !map.tiles[id].mountain;
+  const inner = map.neighbors[city.tile].filter(land);
+  const outer = new Map<number, Tile>();
+  for (const via of inner)
+    for (const id of map.neighbors[via]) {
+      if (land(id) && !inner.includes(id) && !outer.has(id))
+        outer.set(id, map.tiles[via]);
+    }
+  const own = city.team === 0 && g.op!.ports.get(city.tile)?.team === 0;
+  const uses: Use[] = [];
+  if (own && city.buildings.includes("aviation")) uses.push("airfield");
+  else if (
+    own &&
+    g.air.fighters.some(
+      (f) =>
+        !f.team &&
+        f.hp > 0 &&
+        !f.grounded &&
+        (f.home === -city.tile - 1 || f.transit?.to === -city.tile - 1),
+    )
+  )
+    uses.push("strip");
+  if (own && city.buildings.includes("factory")) uses.push("works");
+  if (own && city.buildings.includes("depot")) uses.push("storage");
+  if (level >= 4) uses.push("center");
+  if (level >= 3 && uses.length < 3) uses.push("village");
+  const plan: District[] = [];
+  for (const use of uses) {
+    // Prefer lateral sites. Tall buildings on the near side of the camera
+    // project up by 0.75 world units per unit of height.
+    const score = (id: number) => {
+      const t = map.tiles[id],
+        dx = t.x - port.x,
+        dz = t.z - port.z;
+      const gap = Math.min(
+        3,
+        ...plan.map(({ tile }) => Math.hypot(t.x - tile.x, t.z - tile.z)),
+      );
+      return (
+        gap * 1.3 +
+        Math.abs(dx) * 1.1 +
+        Math.abs(dz) * 0.3 +
+        dx * 0.015 +
+        dz * 0.01
+      );
+    };
+    const id = [...outer.keys()].sort(
+      (a, b) => score(b) - score(a) || a - b,
+    )[0];
+    if (id === undefined) break;
+    const tile = map.tiles[id],
+      via = outer.get(id)!;
+    const dx = tile.x - via.x,
+      dz = tile.z - via.z;
+    const angle =
+      use === "airfield" || use === "strip"
+        ? Math.atan2(dx, dz) + Math.PI * 0.5
+        : 0;
+    plan.push({ tile, via, use, angle });
+    outer.delete(id);
+  }
+  return plan;
+}
+
+const box = new T.BoxGeometry(),
+  cylinder = new T.CylinderGeometry(1, 1, 1, 12);
+const pave = "#968b73",
+  white = "#dcd7c7",
+  dark = "#343f4a",
+  tile = "#805141",
+  slate = "#51565a",
+  gold = "#daa64b",
+  glass = "#375768";
+export function addDistricts(
+  kit: SculptKit,
+  port: Tile,
+  plan: District[],
+  trim: string,
+  yaw: number,
+  radius: number,
+) {
+  const roads = new Set<number>();
+  const gx = -Math.sin(yaw) * radius,
+    gz = -Math.cos(yaw) * radius;
+  function road(x: number, z: number, endX: number, endZ: number) {
+    const dx = endX - x,
+      dz = endZ - z;
+    kit.add(
+      box,
+      "#af9e7f",
+      (x + endX) * 0.5,
+      0.232,
+      (z + endZ) * 0.5,
+      0.115,
+      0.139,
+      Math.hypot(dx, dz) + 0.044,
+      Math.atan2(dx, dz),
+    );
+  }
+  for (const { tile: lot, use, via, angle } of plan) {
+    const site = new SculptKit();
+    const dx = lot.x - port.x,
+      dz = lot.z - port.z;
+    const vx = via.x - port.x,
+      vz = via.z - port.z;
+    if (!roads.has(via.id)) {
+      if (gx * vx + gz * vz > 0.5) {
+        if (!roads.size) road(gx * 0.69, gz * 0.69, gx * 1.2, gz * 1.2);
+        road(gx * 1.2, gz * 1.2, vx, vz);
+      } else road(0, 0, vx, vz);
+      roads.add(via.id);
+    }
+    const setback = use === "airfield" || use === "strip" ? 0.385 : 0.402;
+    const f = 1 - setback / Math.hypot(dx - vx, dz - vz);
+    road(vx, vz, vx + (dx - vx) * f, vz + (dz - vz) * f);
+    const block = (
+      c: string,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      tilt = 0,
+    ) => site.add(box, c, x, y, z, w, h, d, 0, 0, tilt, 0.27);
+    const drum = (
+      c: string,
+      x: number,
+      y: number,
+      z: number,
+      r: number,
+      h: number,
+    ) => site.add(cylinder, c, x, y, z, r, h, r);
+    function house(
+      x: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      c: string,
+    ) {
+      block(white, x, 0.309 + h / 2, z, w, h, d);
+      for (const side of [-1, 1]) {
+        block(
+          c,
+          x + side * w * 0.25,
+          0.31 + h + w * 0.095,
+          z,
+          w * 0.6,
+          0.026,
+          d + 0.05,
+          -side * 0.39,
+        );
+        block(
+          glass,
+          x,
+          0.309 + h * 0.52,
+          z + side * d * 0.5,
+          w * 0.68,
+          0.059,
+          0.014,
+        );
+      }
+    }
+    // Lots are entirely inside a non-mountain land hex.
+    if (use === "airfield" || use === "strip") {
+      block("#938976", 0.088, 0.183, 0, 0.956, 0.264, 1.48);
+      block("#c6b696", 0.23, 0.321, -0.513, 0.27, 0.013, 0.197);
+      block(slate, 0.193, 0.322, 0.015, 0.41, 0.019, 0.14);
+      block(dark, -0.145, 0.322, 0, 0.41, 0.023, 1.469);
+      for (const side of [-1, 1]) {
+        block(white, -0.145 + side * 0.18, 0.337, 0, 0.008, 0.009, 1.41);
+        for (let j = 0; j < 5; j++)
+          block(
+            white,
+            -0.257 + j * 0.056,
+            0.338,
+            side * 0.617,
+            0.021,
+            0.01,
+            0.126,
+          );
+        for (let j = 0; j < 7; j++)
+          block(
+            gold,
+            -0.145 + side * 0.223,
+            0.353,
+            -0.62 + 0.206 * j,
+            0.026,
+            0.044,
+            0.023,
+          );
+      }
+      for (let j = -4; j <= 4; j++)
+        block(white, -0.145, 0.337, j * 0.118, 0.019, 0.009, 0.069);
+      block(slate, 0.297, 0.32, 0, 0.53, 0.023, 1.29);
+      for (let j = 0; j < 5; j++)
+        block(white, 0.178, 0.334, -0.616 + j * 0.308, 0.21, 0.007, 0.012);
+      if (use === "airfield") {
+        for (const z of [-0.251, 0.127]) {
+          site.add(
+            cylinder,
+            "#9ba7a6",
+            0.444,
+            0.348,
+            z,
+            0.141,
+            0.235,
+            0.141,
+            0,
+            0,
+            Math.PI / 2,
+          );
+          block(dark, 0.318, 0.37, z, 0.024, 0.12, 0.224);
+          block(trim, 0.434, 0.491, z, 0.24, 0.018, 0.036);
+        }
+        drum(white, 0.431, 0.493, 0.458, 0.065, 0.34);
+        drum(glass, 0.431, 0.686, 0.458, 0.114, 0.092);
+        drum(slate, 0.431, 0.752, 0.458, 0.123, 0.034);
+        drum(gold, 0.431, 0.803, 0.458, 0.027, 0.065);
+      }
+    } else {
+      block(pave, 0, 0.175, 0, 0.965, 0.278, 0.883);
+      if (use === "center") {
+        for (const [x, z, h] of [
+          [-0.244, -0.144, 0.958],
+          [0.182, -0.154, 1.248],
+          [-0.253, 0.194, 0.638],
+          [0.148, 0.211, 0.776],
+        ]) {
+          block(glass, x, 0.312 + h * 0.5, z, 0.252, h, 0.247);
+          for (let j = 0.4; j < h + 0.3; j += 0.105)
+            block("#abb6b4", x, j, z, 0.281, 0.031, 0.272);
+          block(white, x, h + 0.316, z, 0.274, 0.04, 0.267);
+          block(slate, x, h + 0.368, z, 0.175, 0.067, 0.14);
+        }
+      } else if (use === "works") {
+        block("#ae7854", 0, 0.503, -0.03, 0.78, 0.392, 0.56);
+        for (let i = 0; i < 4; i++)
+          block(
+            slate,
+            -0.303 + i * 0.2,
+            0.736,
+            -0.026,
+            0.211,
+            0.06,
+            0.576,
+            0.32,
+          );
+        for (const side of [-1, 1]) {
+          const x = side * 0.185;
+          drum(tile, x, 0.998, -0.216, 0.074, 0.566);
+          for (const h of [1.07, 1.2]) drum(white, x, h, -0.216, 0.077, 0.055);
+          drum(dark, x, 1.28, -0.216, 0.08, 0.025);
+          block(glass, x, 0.516, 0.258, 0.264, 0.095, 0.019);
+        }
+      } else if (use === "storage") {
+        for (const x of [-0.217, 0.217])
+          for (const z of [-0.2, 0.2]) {
+            drum(white, x, 0.505, z, 0.17, 0.39);
+            drum(trim, x, 0.604, z, 0.174, 0.058);
+            drum(slate, x, 0.716, z, 0.176, 0.029);
+            drum("#a6acaf", x, 0.735, z, 0.13, 0.026);
+          }
+      } else {
+        for (const s of [-1, 1])
+          for (let j = -1; j <= 1; j++)
+            house(
+              j * 0.302,
+              s * 0.21,
+              0.234,
+              0.178 + 0.047 * (j + 1),
+              0.277,
+              j === s ? slate : tile,
+            );
+      }
+    }
+
+    const geom = site.buildGeometry();
+    kit.parts.push(geom.rotateY(angle).translate(dx, 0, dz));
+  }
+}

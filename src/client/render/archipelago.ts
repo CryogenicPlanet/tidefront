@@ -1,12 +1,23 @@
+import { sailing, motionClock } from "./chart-room/sailing";
+import { rig, animateRig } from "./chart-room/rig";
+import { action } from "./chart-room/action";
+import { deckRun, parking, apron, parkedSize, stand } from "./chart-room/deck";
+import { effects as createEffects } from "./chart-room/effects";
+import { patrolAircraft } from "./chart-room/rotors";
 import { flightPoint, type PlaneSample } from "../../multiplayer/flight-replay";
 import { chartBoard, harbor } from "./chart-room/board";
-import { buildVesselGeometry as chartVessel } from "./chart-room/vessels";
+import { finishedHull as chartVessel } from "./chart-room/finish";
 import { buildVesselGeometry, type UnitKind } from "./fleet-models";
 import { closeAttack } from "../../game/matchups";
 import { trails } from "./trails";
 import { angleDelta, clamp01, smooth, type Point } from "../../game/motion";
 import { visible, seen } from "../../game/missions";
-import { surfaceTime, fighterPosition, type Fighter } from "../../game/air";
+import {
+  missileTime,
+  surfaceTime,
+  fighterPosition,
+  type Fighter,
+} from "../../game/air";
 import * as T from "three";
 import { type State, type Unit } from "../../game/isles";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -71,6 +82,12 @@ function surveillancePlane(team: number) {
   return k.mesh();
 }
 const fleetScale = 0.56;
+const enamel = new T.MeshStandardMaterial({
+  vertexColors: true,
+  flatShading: true,
+  roughness: 0.52,
+  metalness: 0.15,
+});
 function neighborhoods(g: State) {
   const used = new Set(g.cities.map((c) => c.tile));
   const districts = new Map<number, number[]>();
@@ -280,25 +297,10 @@ function vessel(
 ) {
   if (diorama && kind !== "armor") {
     const model = kind === "air" ? "fighter" : kind;
-    const geometry = chartVessel(model, team === 0 ? 0 : 1, 0, false);
-    geometry.computeBoundingBox();
-    const length = {
-      carrier: 3.55,
-      cruiser: 3.18,
-      destroyer: 2.38,
-      submarine: 2.68,
-      transport: 2.18,
-      fighter: 1.82,
-    }[model];
-    const k = length / geometry.boundingBox!.getSize(new T.Vector3()).z;
-    geometry.scale(
-      model === "destroyer" ? k * 0.76 : k,
-      model === "carrier" ? 1.79 : k,
-      k,
-    );
-    const mesh = new T.Mesh(geometry, paint);
+    const geometry = chartVessel(model, team === 0 ? 0 : 1);
+    const mesh = new T.Mesh(geometry, enamel);
     mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
+    return rig(mesh, kind);
   }
   if (kind !== "transport") {
     const model = kind === "air" ? "fighter" : kind;
@@ -327,15 +329,40 @@ function vessel(
         );
       };
       mesh.material = material;
-      const base = new T.Mesh(
-        new T.CylinderGeometry(1, 1, 0.06, 6),
-        new T.MeshBasicMaterial({
-          color: team === 0 ? "#1d65c0" : "#b93120",
-        }),
-      );
-      base.material.onBeforeCompile = material.onBeforeCompile;
-      base.position.y = -0.02;
-      mesh.add(base);
+
+      const k = new Kit();
+      for (const side of [-1, 1]) {
+        k.add(box, "#44535e", 0.314 * side, 0.132, -0.068, 0.134, 0.15, 0.88);
+        k.add(box, "#192429", 0.311 * side, 0.079, -0.067, 0.133, 0.094, 0.92);
+        for (let i = 0; i < 7; i++)
+          k.add(
+            box,
+            i === 3 ? colors[team] : "#607079",
+            0.314 * side,
+            0.226,
+            -0.44 + i * 0.12,
+            0.152,
+            0.039,
+            0.1,
+          );
+        k.add(
+          box,
+          colors[team],
+          0.178 * side,
+          0.35,
+          -0.082,
+          0.063,
+          0.042,
+          0.255,
+        );
+        k.add(box, "#ffdd94", 0.265 * side, 0.195, 0.38, 0.058, 0.047, 0.042);
+      }
+      k.add(hex, "#3d5158", -0.079, 0.394, -0.097, 0.083, 0.04, 0.083);
+      for (let i = 0; i < 5; i++)
+        k.add(box, "#1c2c30", 0, 0.244, -0.47 + i * 0.04, 0.314, 0.036, 0.018);
+      const detail = k.mesh();
+      detail.material = material;
+      mesh.add(detail);
     }
     mesh.receiveShadow = mesh.castShadow = true;
     return mesh;
@@ -387,20 +414,36 @@ c+=.10*smoothstep(.866-max(.026,fwidth(d)*1.3),.866,d);
 gl_FragColor=vec4(c,1.);
 }`,
 });
-export function board(g: State) {
+function graphicsQuality() {
+  const preference = new URLSearchParams(location.search).get("quality");
+  if (preference === "low" || preference === "high" || preference === "ultra")
+    return preference;
+  return matchMedia("(pointer: coarse)").matches ? "high" : "ultra";
+}
+
+export function board(
+  g: State,
+  quality: "low" | "high" | "ultra" = graphicsQuality(),
+) {
   const { tiles, nearest, width, height } = g.grid;
   ocean.uniforms.offsetX.value =
     tiles[g.grid.id((width - 1) / 2, (height - 1) / 2)].x;
   const wide = width > 33;
   const { used, districts } = neighborhoods(g);
   const renderer = new T.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
+  renderer.setPixelRatio(
+    Math.min(
+      devicePixelRatio,
+      quality === "low" ? 1 : quality === "ultra" ? 2 : 1.65,
+    ),
+  );
   renderer.shadowMap.enabled = true;
   const canvas = renderer.domElement;
   document.body.prepend(canvas);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-  const chart = g.op?.contest ? chartBoard(g, used, scene, renderer) : null;
+  const chart = g.op?.contest ? chartBoard(g, scene, renderer, quality) : null;
+  if (chart) canvas.dataset.chartRoom = quality;
   if (!chart) {
     const light = new T.DirectionalLight("#fff2ce", 2.2);
     light.position.set(-22, 43, 19);
@@ -439,7 +482,16 @@ export function board(g: State) {
   ) {
     let obj = objects.get(id);
     if (!obj || obj.name !== key) {
-      if (obj) scene.remove(obj);
+      if (obj) {
+        scene.remove(obj);
+        // A port is unique to a tile. Retire its old geometry on growth or capture.
+        if (chart && id.startsWith("c")) {
+          cache.delete(obj.name);
+          obj.traverse((m) => {
+            if (m instanceof T.Mesh) m.geometry.dispose();
+          });
+        }
+      }
       obj = asset(key, make);
       obj.name = key;
       objects.set(id, obj);
@@ -504,7 +556,7 @@ export function board(g: State) {
   }
   function magnify(k: number, x = innerWidth / 2, y = innerHeight / 2) {
     const old = scale;
-    zoom = T.MathUtils.clamp(zoom * k, 1, wide ? 8 : 4);
+    zoom = T.MathUtils.clamp(zoom * k, 1, chart ? 32 : wide ? 8 : 4);
     resize();
     pan(
       (x - innerWidth / 2) * (1 - scale / old),
@@ -557,28 +609,60 @@ export function board(g: State) {
     );
     const hit = ray.intersectObjects(
       candidates.map((u) => objects.get("u" + u.id)!),
-      false,
+      true,
     )[0];
     if (hit)
-      return candidates.find((u) => objects.get("u" + u.id) === hit.object);
+      return candidates.find((u) => {
+        const hull = objects.get("u" + u.id);
+        return hull === hit.object || hull === hit.object.parent;
+      });
   }
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
   const ribbons = trails(scene);
+  const motion = sailing(),
+    advanceMotion = motionClock();
+  let trailTime = 0;
   function berth(base: number, slot: number, time: number, home: Point) {
+    const strip = chart?.airfields.get(base);
+    if (strip) {
+      const s = Math.sin(strip.yaw),
+        c = Math.cos(strip.yaw);
+      return {
+        x: strip.x + s * stand(slot) + 0.324 * c,
+        z: strip.z + c * stand(slot) - 0.324 * s,
+        y: 0.359,
+        size: parkedSize,
+      };
+    }
     if (base < 0)
       return {
         ...fighterPosition(undefined, home, base, slot, time),
         size: 0.73,
       };
     const yaw = poses.get(base)?.yaw ?? 0;
-    const along = (slot - 1) * 0.79 * fleetScale;
+    const along = chart ? parking(slot) : (slot - 1) * 0.79 * fleetScale;
+    if (chart) {
+      const hull = objects.get("u" + base);
+      if (hull) {
+        const point = hull.localToWorld(
+          new T.Vector3(apron(slot), 0.195, along),
+        );
+        return { x: point.x, y: point.y, z: point.z, size: parkedSize };
+      }
+    }
     return {
-      x: home.x + Math.sin(yaw) * along + Math.cos(yaw) * 0.088 * fleetScale,
-      z: home.z + Math.cos(yaw) * along - Math.sin(yaw) * 0.088 * fleetScale,
-      y: 0.589 * fleetScale,
-      size: 0.37,
+      x:
+        home.x +
+        Math.sin(yaw) * along +
+        Math.cos(yaw) * (chart ? apron(slot) : 0.088 * fleetScale),
+      z:
+        home.z +
+        Math.cos(yaw) * along -
+        Math.sin(yaw) * (chart ? apron(slot) : 0.088 * fleetScale),
+      y: chart ? 0.195 : 0.589 * fleetScale,
+      size: chart ? parkedSize : 0.37,
     };
   }
   // Preserve each berth across launches, losses and simultaneous rebases.
@@ -591,6 +675,7 @@ export function board(g: State) {
     for (const f of g.air.fighters) {
       const old = berths.get(f),
         base = f.transit?.to ?? f.home;
+      if (f.model === "awacs" || f.hp <= 0) continue;
       if (old?.base === base)
         occupied.set(base, (occupied.get(base) ?? 0) | (1 << old.slot));
     }
@@ -598,6 +683,10 @@ export function board(g: State) {
       const base = f.transit?.to ?? f.home,
         old = berths.get(f);
       if (old?.base === base) continue;
+      if (f.model === "awacs") {
+        berths.set(f, { base, slot: 0, origin: 0 });
+        continue;
+      }
       const used = occupied.get(base) ?? 0;
       let slot = 0;
       while (used & (1 << slot)) slot++;
@@ -605,9 +694,26 @@ export function board(g: State) {
       berths.set(f, { base, slot, origin: old?.slot ?? 0 });
     }
   }
-  const deckPose = (base: number) => poses.get(base);
+  const deckPose = (base: number) =>
+    poses.get(base) ?? chart?.airfields.get(base);
   function localPoint(f: Fighter, time: number) {
-    return flightPoint(g, f, time, berths.get(f)!, berth, deckPose);
+    const spot = berths.get(f)!;
+    const raw = (t: number) => flightPoint(g, f, t, spot, berth, deckPose);
+    const p = raw(time);
+    return chart && p
+      ? deckRun(
+          g,
+          f,
+          g.settling && (f.scout || f.transit || f.orbit) ? g.time : time,
+          p,
+          f.transit && time < f.transit.arrival - 5 ? spot.origin : spot.slot,
+          deckPose,
+          scale,
+          raw,
+          spot.origin,
+          spot.slot,
+        )
+      : p;
   }
   function drawPlane(
     f: Pick<Fighter, "model" | "id" | "team">,
@@ -622,29 +728,41 @@ export function board(g: State) {
     if (!mesh) {
       mesh =
         f.model === "awacs"
-          ? asset("awacs" + f.team, () => surveillancePlane(f.team))
+          ? asset("awacs" + f.team, () =>
+              chart
+                ? patrolAircraft(f.team, enamel)
+                : surveillancePlane(f.team),
+            )
           : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
       mesh.position.set(p.x, p.y, p.z);
       mesh.rotation.set(0, yaw, 0, "YXZ");
       planes.set(f.id, mesh);
       scene.add(mesh);
     }
+
+    if (chart && f.model === "awacs") {
+      for (const child of mesh.children) {
+        if (child.name === "dish") child.rotation.y = clock * 1.63;
+        else child.rotation.z = clock * 21.7;
+      }
+    }
     const error = angleDelta(mesh.rotation.y, yaw);
     const bank = T.MathUtils.clamp(-error * 1.45, -0.98, 0.98) * p.lift;
     const pitch =
       T.MathUtils.clamp(-Math.atan2(pitchDelta, speed), -0.42, 0.37) * p.lift;
     const ease = 1 - Math.exp(-dt * 26);
-    mesh.scale.setScalar(p.size * fleetScale);
+    mesh.scale.setScalar(p.size * (chart ? 1 : fleetScale));
     mesh.position.x += (p.x - mesh.position.x) * ease;
     mesh.position.y += (p.y - mesh.position.y) * ease;
     mesh.position.z += (p.z - mesh.position.z) * ease;
     mesh.rotation.set(
       mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
-      mesh.rotation.y + error * (1 - Math.exp(-dt * 18)),
+      mesh.rotation.y +
+        T.MathUtils.clamp(error * (1 - Math.exp(-dt * 18)), -dt * 6, dt * 6),
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
-    if (p.lift > 0.15)
+    if (p.lift > 0.28 && f.model !== "awacs")
       ribbons.sample(
         -1 - f.id,
         {
@@ -652,10 +770,10 @@ export function board(g: State) {
           y: mesh.position.y,
           z: mesh.position.z,
           yaw: mesh.rotation.y,
-          time: clock,
+          time: trailTime,
         },
         true,
-        1,
+        p.size,
       );
   }
   const presented = new Set<number>();
@@ -677,7 +795,12 @@ export function board(g: State) {
       }
     }
     for (const f of g.air.fighters) {
-      if (f.grounded || presented.has(f.id)) continue;
+      if (
+        f.hp <= 0 ||
+        (f.grounded && (!chart || f.home < 0)) ||
+        presented.has(f.id)
+      )
+        continue;
       if (replay && (f.team || f.scout || f.orbit || f.transit)) continue;
       const p = localPoint(f, time);
       if (!p || !p.size || (f.team === 1 && !seen(g, p))) continue;
@@ -689,12 +812,14 @@ export function board(g: State) {
       const speed = Math.hypot(dx, dz);
       const deck =
         f.transit && time > f.transit.arrival - 5 ? f.transit.to : f.home;
-      const heading = poses.get(deck)?.yaw ?? 0;
+      const heading = deckPose(deck)?.yaw ?? 0;
       const tangent = speed > 0.0001 ? Math.atan2(dx, dz) : heading;
       const yaw =
-        deck < 0
+        deck < 0 && !chart?.airfields.has(deck)
           ? tangent
-          : heading + angleDelta(heading, tangent) * smooth(p.lift * 3);
+          : heading +
+            angleDelta(heading, tangent) *
+              Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
       drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
     }
     for (const [id, m] of planes) {
@@ -703,24 +828,36 @@ export function board(g: State) {
       planes.delete(id);
     }
   }
-  const focus = new Map<number, { target: Unit; until: number }>();
-  const flashes: { group: T.Group; age: number }[] = [];
+  const focus = new Map<
+    number,
+    { target: Unit; x: number; z: number; until: number }
+  >();
+
+  const particles = createEffects(scene);
+  const orders = new Map<number, number>();
+  const display = action(g, particles, poses, planes, objects);
   function burst(x: number, z: number, air: boolean) {
-    const group = new T.Group();
-    for (let i = 0; i < 9; i++) {
-      const color = air ? 0x95faff : i % 2 ? 0xff8740 : 0xffeb9e;
-      const spark = asset(
-        "burst" + color,
-        () => new T.Mesh(sphere, new T.MeshBasicMaterial({ color })),
-      );
-      group.add(spark);
-    }
-    group.position.set(x, air ? 3.1 : 0.7, z);
-    scene.add(group);
-    flashes.push({ group, age: 0 });
+    const hit = air ? undefined : display.impact(x, z);
+    if (hit === "torpedo") chart?.swell(x, z);
+    particles.emit(
+      x,
+      z,
+      air
+        ? "air"
+        : nearest(x, z).land
+          ? "land"
+          : hit === "torpedo"
+            ? "deep"
+            : hit === "missile"
+              ? "overhead"
+              : "water",
+    );
   }
   const effects: {
     target: Unit;
+    duration: number;
+    source: number;
+    lit: boolean;
     mesh: T.Mesh;
     start: number;
     from: T.Vector3;
@@ -733,24 +870,32 @@ export function board(g: State) {
       (a.kind === "submarine" && !closeAttack(a, b))
     )
       return;
-    focus.set(a.id, { target: b, until: g.time + 1.2 });
+    focus.set(a.id, { target: b, x: b.x, z: b.z, until: g.time + 1.2 });
+    const origin = position(a);
+    const yaw = poses.get(a.id)?.yaw ?? 0;
+    const x = origin.x + 0.5 * Math.sin(yaw),
+      z = origin.z + 0.5 * Math.cos(yaw);
+    const delay = chart && a.kind === "destroyer" ? 0.155 : 0;
     const mesh = asset(
       "spark",
       () =>
         new T.Mesh(
-          new T.IcosahedronGeometry(0.17),
+          new T.IcosahedronGeometry(0.092),
           new T.MeshBasicMaterial({ color: 0xffce46 }),
         ),
     );
     mesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-    mesh.scale.set(0.56, 0.56, 1.65);
+    mesh.scale.set(0.39, 0.39, 2.21);
     scene.add(mesh);
     effects.push({
       target: b,
+      duration: surfaceTime - delay,
+      source: a.id,
+      lit: false,
       mesh,
-      start: g.time,
-      from: new T.Vector3(a.x, 1, a.z),
-      to: new T.Vector3(b.x, 0.6, b.z),
+      start: g.time + delay,
+      from: new T.Vector3(x, 0.4, z),
+      to: new T.Vector3(b.x, 0.35, b.z),
     });
   }
   const previous = new WeakMap<Unit, Point>();
@@ -766,24 +911,42 @@ export function board(g: State) {
     }
   }
   function draw(time: number, dt: number, simTime: number, planning: boolean) {
-    const blend = 1 - Math.exp(-dt * 16);
+    const { step, elapsed } = advanceMotion(simTime, dt);
+    const poseDt = chart ? step : dt;
+    trailTime = chart ? elapsed : time;
+    const blend = 1 - Math.exp(-poseDt * 16);
     const alpha = clamp01(1 - (g.time - simTime) / 0.05);
     const offset = 19 / scale;
     cam.position.set(cx, 64, cz + 48 + offset);
     cam.lookAt(cx, 0, cz + offset);
     cam.updateMatrixWorld();
-    if (chart) chart(time, cx, cz);
+    if (chart) chart.update(time, cx, cz, cam, scale);
     else ocean.uniforms.clock.value = time;
     for (const city of g.cities) {
       const c = g.op ? g.op.ports.get(city.tile) : city;
       if (!c) continue;
       const p = tiles[city.tile];
+      const buildings =
+        chart && c.team === 0 && city.team === 0 ? city.buildings : [];
+      const yaw = chart?.angles.get(city.tile) ?? 0;
+      const plan = chart?.plans.get(city.tile) ?? [];
       place(
         "c" + city.tile,
-        "city" + city.tile + "-" + c.team + "-" + c.level,
+        "city" +
+          city.tile +
+          "-" +
+          c.team +
+          "-" +
+          c.level +
+          "-" +
+          buildings.join("-") +
+          "-" +
+          yaw +
+          "-" +
+          plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
         () =>
           chart
-            ? harbor(g.grid, city.tile, c.team, c.level)
+            ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw)
             : town(
                 c.team,
                 c.level,
@@ -811,11 +974,36 @@ export function board(g: State) {
         z: u.z,
         yaw: initialYaw(u),
       };
+
+      if (chart && u.team === 0) {
+        const dest = u.path.at(-1);
+        if (dest === undefined) orders.delete(u.id);
+        else if (orders.get(u.id) !== dest) {
+          orders.set(u.id, dest);
+          if (planning && g.op!.chart.has(dest))
+            particles.emit(tiles[dest].x, tiles[dest].z, "order");
+        }
+      }
       const prior = previous.get(u) ?? u;
       const dx = prior.x + (u.x - prior.x) * alpha - pose.x,
         dz = prior.z + (u.z - prior.z) * alpha - pose.z;
-      pose.x += dx * blend;
-      pose.z += dz * blend;
+      const seaPose =
+        chart && u.kind !== "armor"
+          ? motion.move(
+              u,
+              pose,
+              { x: pose.x + dx, z: pose.z + dz },
+              poseDt,
+              time,
+              u.leader === null || u.team
+                ? undefined
+                : g.units.find((v) => v.id === u.leader),
+            )
+          : undefined;
+      if (!seaPose) {
+        pose.x += dx * blend;
+        pose.z += dz * blend;
+      }
       const underway = Math.hypot(dx, dz) > 0.002;
       const next = tiles[u.path[0]],
         after = tiles[u.path[1]];
@@ -834,7 +1022,7 @@ export function board(g: State) {
               ? u
               : null;
       let turn = 0;
-      if (facing) {
+      if (facing && !seaPose) {
         let x = facing.x,
           z = facing.z;
         if (next && moving && after) {
@@ -851,6 +1039,36 @@ export function board(g: State) {
               -dt * (u.kind === "armor" ? 15 : u.kind === "carrier" ? 7 : 10),
             ));
       }
+      if (chart && !underway && u.kind === "destroyer") {
+        const assigned =
+          u.target === null
+            ? undefined
+            : g.units.find((v) => v.id === u.target && visible(g, v));
+        const look =
+          assigned ??
+          (tracking && tracking.until > simTime ? tracking : undefined);
+        if (look) {
+          const delta = angleDelta(
+            pose.yaw,
+            Math.atan2(look.x - pose.x, look.z - pose.z),
+          );
+          const excess = Math.max(0, Math.abs(delta) - 1.12);
+          const step =
+            Math.sign(delta) *
+            Math.min(dt * 2.8, excess * (1 - Math.exp(-dt * 6)));
+          const yaw = pose.yaw + step;
+          if (
+            [-0.68, 0.68].every(
+              (d) =>
+                !nearest(pose.x + d * Math.sin(yaw), pose.z + d * Math.cos(yaw))
+                  .land,
+            )
+          ) {
+            pose.yaw = yaw;
+            turn = step * 5;
+          }
+        }
+      }
       poses.set(u.id, pose);
       const land = nearest(pose.x, pose.z).land;
       const kind = u.kind === "armor" && !land ? "transport" : u.kind;
@@ -859,22 +1077,34 @@ export function board(g: State) {
         kind + u.team,
         () => vessel(kind, u.team, !!chart),
         pose.x,
-        land ? 0.36 : 0.03 * Math.sin(time * 2 + u.id),
+        land ? 0.34 : (seaPose?.y ?? 0.014 * Math.sin(time * 2 + u.id)),
         pose.z,
       );
       obj.scale.setScalar(
-        kind === "armor" ? (chart ? 0.81 : 0.68) : fleetScale,
+        kind === "armor" ? (chart ? 0.81 : 0.68) : chart ? 1 : fleetScale,
       );
       const roll = land
         ? 0
         : T.MathUtils.clamp(-turn * 0.12, -0.105, 0.105) +
           Math.sin(time * 1.55 + u.id) * 0.018;
       obj.rotation.set(
-        land ? 0 : 0.016 * Math.cos(time * 2 + u.id),
+        land ? 0 : (seaPose?.pitch ?? 0.016 * Math.cos(time * 2 + u.id)),
         pose.yaw,
-        obj.rotation.z + (roll - obj.rotation.z) * blend,
+        obj.rotation.z + ((seaPose?.roll ?? roll) - obj.rotation.z) * blend,
         "YXZ",
       );
+      if (chart && (kind === "cruiser" || kind === "destroyer")) {
+        const round =
+          kind === "cruiser" &&
+          g.air.rounds.find((r) => r.from === u.id && r.missile);
+        animateRig(
+          obj,
+          pose.yaw,
+          simTime,
+          tracking,
+          round ? round.arrival - missileTime : undefined,
+        );
+      }
       if (u.kind === "submarine") {
         obj.scale.y *= u.submerged ? 0.38 : 1;
         obj.castShadow = !u.submerged;
@@ -882,48 +1112,86 @@ export function board(g: State) {
       if (!land && !u.submerged)
         ribbons.sample(
           u.id,
-          { ...pose, y: 0.028, time },
+          { ...pose, y: -0.015, time: trailTime },
           false,
-          kind === "carrier" ? 1.32 : kind === "submarine" ? 0.53 : 1,
+          kind === "carrier"
+            ? 1.46
+            : kind === "submarine"
+              ? 0.81
+              : kind === "cruiser"
+                ? 1.22
+                : 1,
         );
     }
     for (const [id] of poses)
       if (!objects.has("u" + id)) {
         poses.delete(id);
         focus.delete(id);
+        orders.delete(id);
       }
-    fighters(simTime, dt, time);
-    ribbons.draw(time);
-    for (let i = flashes.length - 1; i >= 0; i--) {
-      const { group } = flashes[i],
-        t = (flashes[i].age += dt) / 0.24;
-      if (t >= 1) {
-        scene.remove(group);
-        flashes.splice(i, 1);
-        continue;
+    motion.prune(poses);
+    fighters(simTime, poseDt, time);
+    ribbons.draw(trailTime, time);
+
+    particles.draw(dt, () => {
+      if (chart) {
+        display.draw(g.remote?.playbackTime ?? simTime, time);
+        if (scale > 24)
+          for (const [tile, plan] of chart.plans) {
+            const city = g.op!.ports.get(tile)!;
+            if (city.team !== 0) continue;
+            const p = tiles[tile];
+            if (
+              Math.abs(cx - p.x) > cam.right + 4 ||
+              Math.abs(cz - p.z) > cam.top * 1.25 + 4
+            )
+              continue;
+            const angle = chart.angles.get(tile) ?? 0;
+            const k = [0, 0.749, 0.817, 0.858, 0.897][city.level];
+            particles.beacon(
+              p.x + k * (0.75 * Math.cos(angle) + 0.651 * Math.sin(angle)),
+              1.002,
+              p.z + k * (0.651 * Math.cos(angle) - 0.75 * Math.sin(angle)),
+              time,
+            );
+            for (const d of plan)
+              if (d.use === "works") particles.vapor(d.tile.x, d.tile.z, time);
+          }
       }
-      group.children.forEach((m, n) => {
-        const r = 0.2 + Math.sqrt(t) * (1 + (n % 3) * 0.24);
-        m.position.set(
-          r * Math.cos(n * 2.4),
-          Math.sin(t * 3) * (n % 4) * 0.35,
-          r * Math.sin(n * 2.4),
-        );
-        m.scale.setScalar(0.29 * (1 - t));
-      });
-    }
+      for (const e of effects) {
+        if (simTime < e.start) continue;
+        const f = clamp01((simTime - e.start) / e.duration);
+        if (planning || f >= 1 || !visible(g, e.target)) continue;
+        if (!e.lit) {
+          const child = objects.get("u" + e.source)?.children[0];
+          if (child?.name === "mount")
+            e.from.copy(child.localToWorld(new T.Vector3(0, 0.066, 0.337)));
+          particles.emit(e.from.x, e.from.z, "spark");
+          e.lit = true;
+        }
+        const at = (u: number) => {
+          const v = e.from.clone().lerp(e.to, u);
+          v.y += Math.sin(Math.PI * u) * 0.81;
+          return v;
+        };
+        particles.line(at(f), at(Math.max(0, f - 0.115)), "gold", 1);
+        particles.head(at(f), 0, "gold");
+      }
+    });
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i],
-        f = Math.max(0, simTime - e.start) / surfaceTime;
+        f = Math.max(0, simTime - e.start) / e.duration;
+      e.mesh.visible = simTime >= e.start;
       if (planning || f >= 1 || !visible(g, e.target)) {
         scene.remove(e.mesh);
         effects.splice(i, 1);
         continue;
       }
-      e.to.set(e.target.x, 0.7, e.target.z);
+      e.to.set(e.target.x, 0.35, e.target.z);
       e.mesh.position.lerpVectors(e.from, e.to, f);
-      e.mesh.position.y += Math.sin(Math.PI * f) * 1;
+      e.mesh.position.y += Math.sin(Math.PI * f) * 0.81;
     }
+    chart?.reflect(cam);
     renderer.render(scene, cam);
   }
   return {

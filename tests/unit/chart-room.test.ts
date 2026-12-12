@@ -1,15 +1,37 @@
 import { expect, test } from "bun:test";
+import { Scene, type Mesh, type InstancedBufferGeometry } from "three";
+import { action } from "../../src/client/render/chart-room/action";
+import { effects } from "../../src/client/render/chart-room/effects";
 import { Raycaster, Vector3 } from "three";
-import { defaults, generateMap } from "../../src/game/archipelago-map";
+import { create } from "../../src/game/isles";
+import {
+  districtsFor,
+  portAngle,
+} from "../../src/client/render/chart-room/districts";
+import { finishedHull } from "../../src/client/render/chart-room/finish";
+import { skyTransfer } from "../../src/client/render/chart-room/sky-transfer";
+import type { VesselKind } from "../../src/client/render/chart-room/vessels";
 import { harbor } from "../../src/client/render/chart-room/board";
 
 test("harbors keep adjacent water hex centers open at every city level", () => {
-  const { map, cities } = generateMap(defaults);
+  const g = create("domination");
+  const { grid: map, cities } = g;
+  g.op!.chart = new Set(map.tiles.map((t) => t.id));
+  for (const city of cities)
+    g.op!.ports.set(city.tile, { team: city.team, level: city.level });
   const ray = new Raycaster();
   for (const city of cities) {
     const origin = map.tiles[city.tile];
     for (let level = 1; level <= 4; level++) {
-      const town = harbor(map, city.tile, city.team, level);
+      const town = harbor(
+        map,
+        city.tile,
+        city.team,
+        level,
+        city.buildings,
+        districtsFor(g, city, level),
+        portAngle(g, city.tile),
+      );
       town.updateMatrixWorld();
       for (const n of map.neighbors[city.tile]) {
         const t = map.tiles[n];
@@ -22,4 +44,51 @@ test("harbors keep adjacent water hex centers open at every city level", () => {
       }
     }
   }
+});
+
+test("baked lighting matches the production geometry of both fleets", () => {
+  for (const kind of Object.keys(skyTransfer) as VesselKind[]) {
+    for (const team of [0, 1] as const) {
+      const mesh = finishedHull(kind, team);
+      expect(mesh.attributes.position.count).toBe(
+        atob(skyTransfer[kind]).length * 2,
+      );
+      mesh.dispose();
+    }
+  }
+});
+
+test("PvP trails advance in settlement and break across hidden frames", () => {
+  const g = create("domination");
+  g.remote = {
+    detected: new Set(),
+    warnings: new Set(),
+    canBlock: new Set(),
+    lit: new Set(),
+    echoes: [],
+  };
+  const scene = new Scene();
+  const fx = effects(scene);
+  const display = action(g, fx, new Map(), new Map(), new Map());
+  const batch = scene.children[0] as Mesh<InstancedBufferGeometry>;
+  function frame(tick: number, hidden = false) {
+    g.remote!.projectiles = [
+      {
+        id: 7,
+        kind: "missile",
+        x: tick / 10,
+        y: 1,
+        z: 0,
+        warningOnly: hidden ? true : undefined,
+      },
+    ];
+    fx.draw(0.05, () => display.draw(tick / 20, tick / 20));
+    return batch.geometry.instanceCount;
+  }
+  const head = frame(201);
+  expect(head).toBeGreaterThan(0);
+  expect(frame(202)).toBeGreaterThan(head);
+  expect(frame(203, true)).toBe(0);
+  expect(batch.visible).toBeFalse();
+  expect(frame(204)).toBe(head);
 });

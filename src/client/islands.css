@@ -1,3 +1,10 @@
+/* Three draws projectile bodies. Keep warning text and the dashed HUD vectors. */
+canvas[data-chart-room]
+  ~ #routes
+  :is([data-missile], [data-torpedo], [data-shell-shot], [data-coastal-shot]) {
+  display: none;
+}
+
 @font-face {
   font-family: B;
   src: url(@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2);
