@@ -4143,6 +4143,21 @@ export function mountGame(
       if (!visible(g, a)) continue;
       const v = projected(a);
       const state = !a.team && progress(a);
+      // Never draw a route to an unseen flagship or show hidden members.
+      const enemyLeader =
+        a.team && a.leader !== null && scouting === null
+          ? g.units.find(
+              (v) =>
+                v.id === a.leader &&
+                v.team === a.team &&
+                visible(g, v) &&
+                protects(v, a),
+            )
+          : undefined;
+      if (enemyLeader) {
+        const center = projected(enemyLeader);
+        svg += `<line data-enemy-fleet-link="" x1="${center.x}" y1="${center.y}" x2="${v.x}" y2="${v.y}" stroke="#ff927c" stroke-width="2" stroke-dasharray="4 4"/>`;
+      }
       const source = city();
       const orders = source && contest?.cityOrders.get(cityBase(source.tile));
       const canTarget = !!(
@@ -4200,6 +4215,7 @@ export function mountGame(
             : alerts.pending.has(a.id)
               ? " · Alert!"
               : "") +
+          (enemyLeader ? " · Escort" : "") +
           (state ? " · " + state : "") +
           (marked ? " #" + a.id : ""),
         a.team,

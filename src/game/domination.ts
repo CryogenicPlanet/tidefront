@@ -129,7 +129,8 @@ export function expand(
   const cost = (u: Unit, c: City) =>
     distance(u, c) - (c.star ? priority : 0) - (c === d.capitals[0] ? 10 : 0);
   const best = (u: Unit) => Math.min(...targets.map((c) => cost(u, c)));
-  const capturers = ships.filter(
+  const independent = ships.filter((v) => v.leader === null);
+  const capturers = independent.filter(
     (u) =>
       u.kind === "destroyer" ||
       (d.options.trials && u.kind === "frigate") ||
@@ -171,7 +172,7 @@ export function expand(
     } else explore(ship);
   }
   const focus = targets.filter((c) => c.star);
-  const escorts = ships.filter((v) => !capturers.includes(v));
+  const escorts = independent.filter((v) => !capturers.includes(v));
   const support = escorts.filter(
     (u) => u.kind === "landing" || u.kind === "supply",
   );

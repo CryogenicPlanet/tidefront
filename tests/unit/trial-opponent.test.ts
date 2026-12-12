@@ -1,3 +1,4 @@
+import { linked } from "../../src/game/fleet";
 import { test, expect } from "bun:test";
 import {
   create,
@@ -132,4 +133,73 @@ test("a safe supply rendezvous pauses movement for actual repairs without trappi
   client.path = [36, 37, 38].map((x) => tile(x).id);
   step();
   expect(client.path.length).toBe(3);
+});
+
+test("solo carriers wait for their cruiser, then sail with cover while capture ships expand", () => {
+  for (const trials of [true, false]) {
+    const g = create("domination", 13, { ...defaults, trials, seed: 1 });
+    const red = g.units.filter((u) => u.team === 1);
+    const carrier = red.find((u) => u.kind === "carrier")!;
+    const cruiser = red.find((u) => u.kind === "cruiser")!;
+    const start = { x: carrier.x, z: carrier.z };
+    tick(g, 0.05, "turn");
+    expect(cruiser.leader).toBe(carrier.id);
+    expect(
+      red
+        .filter((u) => u.kind === "frigate" || u.kind === "destroyer")
+        .every((u) => u.leader === null),
+    ).toBeTrue();
+    for (let n = 1; n < 200; n++) tick(g, 0.05, "turn");
+    expect(linked(g, carrier)).toBeTrue();
+    for (let n = 0; n < 200; n++) tick(g, 0.05, "turn");
+    expect(
+      Math.hypot(carrier.x - start.x, carrier.z - start.z),
+    ).toBeGreaterThan(1);
+    expect(cruiser.leader).toBe(carrier.id);
+  }
+});
+test("the computer shares a visible target without breaking formation", () => {
+  const { g, find, place } = setup();
+  const carrier = find("carrier"),
+    cruiser = find("cruiser");
+  const target = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  place(carrier, 30);
+  place(cruiser, 32);
+  place(target, 34);
+  tick(g, 0.05, "turn");
+  expect(cruiser.leader).toBe(carrier.id);
+  for (const ship of [carrier, cruiser]) {
+    expect(ship.target).toBe(target.id);
+    expect(ship.targetMode).toBe("salvo");
+  }
+});
+test("a second human never has ships assigned to a fleet automatically", () => {
+  const g = create("domination", 13, { ...defaults }, "human");
+  tick(g, 0.05, "turn");
+  expect(g.units.every((u) => u.leader === null)).toBeTrue();
+});
+
+test("a passing carrier leaves the Crown defender on station", () => {
+  const g = create("domination", 13, { ...defaults, format: "crown" });
+  const crown = g.op!.contest!.objectives[0];
+  crown.team = 1;
+  const ships = g.units.filter((u) => u.team === 1);
+  const defender = ships.find((u) => u.kind === "destroyer")!;
+  const carrier = ships.find((u) => u.kind === "carrier")!;
+  const water = g.grid.neighbors[crown.tile]
+    .map((i) => g.grid.tiles[i])
+    .filter((t) => !t.land);
+  defender.x = water[0].x;
+  defender.z = water[0].z;
+  const nearby =
+    g.grid.tiles[
+      g.grid.neighbors[water[0].id].find((i) => !g.grid.tiles[i].land)!
+    ];
+  carrier.x = nearby.x;
+  carrier.z = nearby.z;
+  // Leave two independent capturers elsewhere, so recruitment is possible.
+  ships.find((u) => u.kind === "cruiser")!.kind = "destroyer";
+  tick(g, 0.05, "turn");
+  expect(defender.leader).toBeNull();
+  expect(defender.path).toHaveLength(0);
 });

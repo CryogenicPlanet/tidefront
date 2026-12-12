@@ -13,6 +13,8 @@ import {
   deploy,
   provider,
   canJoin,
+  joinRadius,
+  linked,
   stations,
   stationAt,
   inStation,
@@ -2089,6 +2091,82 @@ function trialProduction(g: State, fleet: Unit[], ports: City[]) {
   );
 }
 
+// Keep two capture ships free for expansion. The cruiser can guard the
+// carrier immediately without pulling anyone off a port.
+function formComputerFleets(g: State, fleet: Unit[]) {
+  const light = (u: Unit) => u.kind === "destroyer" || u.kind === "frigate";
+  const freeShips = () =>
+    fleet.filter((v) => light(v) && v.leader === null).length;
+  const contest = g.op!.contest!;
+  const crown =
+    contest.options.format === "crown" ? contest.objectives[0] : undefined;
+  const guardsCrown = (v: Unit) =>
+    crown?.team === 1 && dist(g.grid.tiles[crown.tile], v) < 1.85;
+  const committed = (v: Unit) =>
+    guardsCrown(v) ||
+    g.cities.some((c) => {
+      const known = g.op!.computerIntel?.ports.get(c.tile);
+      if (!known || known.team === 1) return false;
+      return (
+        dist(g.grid.tiles[c.tile], v) < 1.85 ||
+        (c.tile === v.waypoint && (c.star || v.path.length <= 3))
+      );
+    });
+  for (const carrier of fleet) {
+    if (carrier.kind !== "carrier") continue;
+    for (const escort of formation(g, carrier)) {
+      if (
+        (light(escort) && (freeShips() < 2 || guardsCrown(escort))) ||
+        (dist(escort, carrier) > joinRadius * dx + 1e-6 && escort.blocked)
+      )
+        setLeader(g, escort, null, 1);
+    }
+    const members = formation(g, carrier);
+    const candidates = fleet
+      .filter((v) => canJoin(v, carrier))
+      .sort((a, b) => dist(a, carrier) - dist(b, carrier));
+    if (!members.some((v) => v.kind === "cruiser")) {
+      const cruiser = candidates.find((v) => v.kind === "cruiser");
+      if (cruiser) setLeader(g, cruiser, carrier, 1);
+    }
+    if (members.some(light) || freeShips() <= 2) continue;
+    const escort = candidates.find((v) => light(v) && !committed(v));
+    if (escort) setLeader(g, escort, carrier, 1);
+  }
+}
+
+function coordinateComputerFleets(g: State, fleet: Unit[]) {
+  for (const carrier of fleet) {
+    if (carrier.kind !== "carrier") continue;
+    const escorts = formation(g, carrier);
+    if (!escorts.length) continue;
+    // Give stragglers a turn to regroup, but don't wait indefinitely when
+    // terrain prevents a rendezvous. Only stop on a tile center.
+    if (
+      !linked(g, carrier) &&
+      g.op!.contest!.round % 2 === 0 &&
+      dist(carrier, g.grid.nearest(carrier.x, carrier.z)) < 1e-6
+    ) {
+      carrier.path = [];
+      carrier.waypoint = null;
+    }
+    for (const ship of [carrier, ...escorts])
+      if (ship.targetMode !== "pursue") clearPursuit(ship);
+    let best: Unit[] = [];
+    let target: Unit | undefined;
+    for (const enemy of g.units) {
+      if (enemy.team === 1) continue;
+      const { ships } = fleetPreview(g, carrier, enemy, 1);
+      if (ships.length < 2 || ships.length < best.length) continue;
+      if (target && ships.length === best.length && target.hp <= enemy.hp)
+        continue;
+      best = ships;
+      target = enemy;
+    }
+    if (target) for (const ship of best) queueSalvo(g, ship, target);
+  }
+}
+
 export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   const { nearest, tiles } = g.grid;
   if (g.winner !== null || dt <= 0) return;
@@ -2206,7 +2284,9 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
           purchase(g, 1, airfield, "interceptor");
         if (!special) purchase(g, 1, airfield, "fighter");
       }
+      if (g.op.contest) formComputerFleets(g, fleet);
       patrol(g, (u, t) => assign(g, u, t));
+      if (g.op.contest) coordinateComputerFleets(g, fleet);
       for (const u of fleet)
         if (
           provider(u) &&
