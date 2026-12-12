@@ -300,6 +300,19 @@ export function mountGame(match?: Session) {
   type Production = "units" | "industry" | "defense";
   let production: Production = "units";
   let selected: Pick = { tag: "none" };
+  /** A small HUD-style label for the route SVG, centred on (x, y). */
+  const svgChip = (
+    x: number,
+    y: number,
+    text: string,
+    tone: "foam" | "mist" = "foam",
+  ) => {
+    const w = Math.round(text.length * 6.4 + 18);
+    return (
+      `<g transform="translate(${x} ${y})"><rect x="${-w / 2}" y="-11" width="${w}" height="22" rx="6" fill="#0e212c" fill-opacity=".92" stroke="#ffffff" stroke-opacity=".14"/>` +
+      `<text y="4" text-anchor="middle" font-family="Inter, I, sans-serif" font-size="12" font-weight="500" fill="${tone === "foam" ? "#eee8d8" : "#92abb7"}">${text}</text></g>`
+    );
+  };
   /** Unit card header: name, HP numbers and a colour-coded hull bar. */
   const hullBar = (name: string, hp: number, max: number) => {
     const ratio = Math.max(0, Math.min(1, hp / max));
@@ -3576,6 +3589,7 @@ export function mountGame(match?: Session) {
           '" ry="' +
           view.scale +
           '" stroke="#ffdc53" fill="#ffd44722" stroke-width="3"/>';
+      let terrainTip: { x: number; y: number; hint: string } | undefined;
       if (
         contest &&
         hover &&
@@ -3589,11 +3603,11 @@ export function mountGame(match?: Session) {
           : hover.land
             ? "Land"
             : hover.littoral
-              ? "Littoral · 1.5 moves"
-              : "Open ocean · 0.8 moves";
+              ? "Coast · 1.5 a hex · slow"
+              : "Open sea · 0.8 a hex · fast";
         const hint =
-          a.kind === "armor" && !hover.land ? "Embarked · 2 moves" : tip;
-        svg += `<text x="${q.x}" y="${q.y - 26}" text-anchor="middle" fill="#fff3cb" font-size="14" font-weight="bold" stroke="#062036" stroke-width="4" paint-order="stroke">${hint}</text>`;
+          a.kind === "armor" && !hover.land ? "Embarked · 2 a hex" : tip;
+        terrainTip = { ...q, hint };
       }
       const preview =
         hover &&
@@ -3604,6 +3618,14 @@ export function mountGame(match?: Session) {
       const dest = preview ? hover!.id : a.waypoint;
       const unknown = g.op && dest !== null && !g.op.chart.has(dest);
       const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
+      if (!path.length && !terrainTip && !unknown) continue;
+      const { now, later } = splitRoute(g, a, path);
+      const point = (p: { x: number; z: number }) => view.project(p.x, p.z);
+      // Put the labels on the outside of the two markers, even on southbound routes.
+      const stopAbove =
+        later.length && terrainTip && terrainTip.y > point(now.at(-1) ?? a).y;
+      if (terrainTip)
+        svg += svgChip(terrainTip.x, terrainTip.y + (stopAbove ? 30 : -30), terrainTip.hint);
       if (
         g.op &&
         (preview || path.length) &&
@@ -3646,8 +3668,6 @@ export function mountGame(match?: Session) {
             "</text></g></g>";
         }
       }
-      const { now, later } = splitRoute(g, a, path);
-      const point = (p: { x: number; z: number }) => view.project(p.x, p.z);
       const coords = (pts: { x: number; y: number }[]) =>
         pts.map((p) => p.x + "," + p.y).join(" ");
       const current = [v, ...now.slice(1).map(point)];
@@ -3681,12 +3701,7 @@ export function mountGame(match?: Session) {
           color +
           '"/>';
         if (later.length && a === focused && !running())
-          svg +=
-            '<g transform="translate(' +
-            stop.x +
-            "," +
-            stop.y +
-            ')"><rect x="-33" y="-32" width="66" height="20" rx="4" fill="#142e41"/><text text-anchor="middle" fill="#fff3bc" font-family="I" font-size="11" y="-18">This turn</text></g>';
+          svg += svgChip(stop.x, stop.y + (stopAbove ? -26 : 26), "This turn", "mist");
       }
     }
     layoutBadges();

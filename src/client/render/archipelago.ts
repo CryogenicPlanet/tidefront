@@ -1,3 +1,4 @@
+import { fogOrder } from "./chart-room/fog";
 import { sailing, motionClock } from "./chart-room/sailing";
 import { rig, animateRig } from "./chart-room/rig";
 import { action } from "./chart-room/action";
@@ -88,6 +89,13 @@ const enamel = new T.MeshStandardMaterial({
   roughness: 0.52,
   metalness: 0.15,
 });
+// Altitude can project an aircraft beyond the last visible ground hex.
+// Draw friendly planes in the transparent queue after the cloud mask, keeping
+// opaque colors and depth testing. Enemy meshes stay behind the mask.
+const friendlyAir = enamel.clone();
+friendlyAir.transparent = true;
+friendlyAir.blending = T.NoBlending;
+
 function neighborhoods(g: State) {
   const used = new Set(g.cities.map((c) => c.tile));
   const districts = new Map<number, number[]>();
@@ -734,6 +742,13 @@ export function board(
                 : surveillancePlane(f.team),
             )
           : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+      if (chart && f.team === 0) {
+        mesh.traverse((part) => {
+          if (!(part instanceof T.Mesh)) return;
+          part.material = friendlyAir;
+          part.renderOrder = fogOrder + 1;
+        });
+      }
       mesh.position.set(p.x, p.y, p.z);
       mesh.rotation.set(0, yaw, 0, "YXZ");
       planes.set(f.id, mesh);
