@@ -1,0 +1,14 @@
+.git
+.vscode
+.arena
+.env*
+node_modules
+dist
+replays
+public
+art-study
+*.log
+*.md
+*.test.ts
+*.smoke.ts
+service

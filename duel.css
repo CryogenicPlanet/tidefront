@@ -1,0 +1,113 @@
+body.duel {
+  background: radial-gradient(ellipse at 40% 35%, #12384c, #061926);
+  line-height: 1.55;
+}
+.duel #lobby {
+  max-width: 470px;
+  margin: 15vh auto;
+  padding: 32px;
+  background: #0d2839;
+  border: 1px solid #81d0ed44;
+  border-radius: 18px;
+}
+.duel h1,
+.duel h2 {
+  font: 38px B;
+  margin: 6px 0;
+}
+.duel h2 {
+  font-size: 26px;
+}
+.duel .eyebrow {
+  color: #87d3e8;
+  font: 16px B;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.duel a {
+  color: #8fcde2;
+}
+.duel input {
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.duel #chart {
+  position: absolute;
+  inset: 0 min(32vw, 340px) 0 0;
+  overflow: hidden;
+}
+.duel canvas {
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.duel #panel {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(32vw, 340px);
+  overflow: auto;
+  background: #102535;
+}
+.duel #panel > div {
+  padding: 16px;
+  border-bottom: 1px solid #ffffff20;
+}
+.duel #controls {
+  position: sticky;
+  top: 0;
+  background: #102535;
+  z-index: 1;
+}
+.duel #status {
+  color: #ffdb88;
+}
+.duel button {
+  font-size: 13px;
+  margin: 3px 4px 3px 0;
+  padding: 8px;
+  text-transform: capitalize;
+}
+.duel #fleet > div:last-child {
+  font-size: 12px;
+  color: #a4bfcc;
+  margin-top: 14px;
+}
+.duel #submit button,
+.duel #lobby button {
+  background: #ffda83;
+  color: #092436;
+  padding: 12px 20px;
+  font: 20px B;
+}
+.duel #submit button {
+  width: 100%;
+}
+.duel #orders:empty,
+.duel #details:empty {
+  display: none;
+}
+.duel #scoreline,
+.duel #tip,
+.duel #tools {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 8px 12px;
+  background: #071c2bee;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.duel #tools {
+  left: auto;
+  right: 16px;
+  pointer-events: auto;
+  padding: 2px 6px;
+}
+.duel #tip {
+  top: auto;
+  bottom: 16px;
+  font-size: 12px;
+}

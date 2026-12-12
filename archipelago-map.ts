@@ -1,0 +1,332 @@
+import { grid, type Grid } from "./grid";
+import type { City } from "./isles";
+
+export type MapOptions = {
+  seed: number;
+  size: "large" | "vast";
+  ports: number;
+  sea: "random" | "ocean" | "ridges" | "banks";
+  variation: "low" | "medium" | "high";
+  islets: boolean;
+  rough: boolean;
+  markers: boolean;
+};
+export const defaults: MapOptions = {
+  seed: 178,
+  size: "vast",
+  ports: 35,
+  sea: "random",
+  variation: "medium",
+  islets: true,
+  rough: true,
+  markers: false,
+};
+export function optionsFrom(params: URLSearchParams): MapOptions {
+  const seed = Number(params.get("seed")),
+    ports = Number(params.get("ports")),
+    sea = params.get("sea"),
+    variation = params.get("variation");
+  return {
+    seed:
+      seed >= 1 && seed < 2147483647 && Number.isInteger(seed)
+        ? seed
+        : defaults.seed,
+    size: params.get("size") === "large" ? "large" : "vast",
+    ports: [19, 27, 35, 43].includes(ports) ? ports : defaults.ports,
+    sea:
+      sea === "ocean" || sea === "ridges" || sea === "banks" ? sea : "random",
+    variation:
+      variation === "low" || variation === "high" ? variation : "medium",
+    islets: params.get("islets") !== "0",
+    rough: params.get("rough") !== "0",
+    markers: params.get("markers") === "1",
+  };
+}
+export const mirror = (map: Grid, x: number, y: number) =>
+  [map.width - 1 - x - (y % 2), map.height - 1 - y] as const;
+const pairs = [
+  "Haven Caldera",
+  "Pearl Jade",
+  "Atlas Vega",
+  "Northstar Solstice",
+  "Reef Sable",
+  "Coral Aster",
+  "Cove Mist",
+  "Faro Dawn",
+  "Drift Gale",
+  "Skye Ember",
+  "Pine Azure",
+  "Kite Opal",
+  "Anchor Bell",
+  "Cedar Fern",
+  "Delta Echo",
+  "Wind Tide",
+  "Flint Agate",
+  "Jet Bay",
+  "Lime Plum",
+  "Seal Otter",
+  "Ash Sand",
+].map((s) => s.split(" "));
+const extra =
+  "Alder Aluna Ardent Ashby Aurora Basalt Beacon Bellport Beryl Birch Bluebell Bracken Breaker Brine Cairn Cape Cascara Cinder Clove Cloudbank Coast Copper Crest Crown Cypress Dapple Deepwell Dune Estuary Falls Finch Fjord Foam Frost Glass Granite Gull Harbor Heath Indigo Iris Isle Ivory Juniper Kelpie Kestrel Lagoon Larch Lark Laurel Lotus Mako Marble Moss Nacre Narrows Navy Nimbus Oak Orchid Osprey Oyster Palm Pelican Pepper Pike Pilot Quartz Rain Raven Reach Ripple Rose Rowan Salt Sapphire Shoal Slate Sound Spruce Steel Storm Summit Swan Teal Umber Vale Violet Willow Wren Zephyr".split(
+    " ",
+  );
+type Island = { x: number; y: number; w: number; h: number; side: number };
+export function generateMap(opts: MapOptions) {
+  const X = opts.size === "vast" ? 60 : 48,
+    Y = opts.size === "vast" ? 36 : 28,
+    W = 2 * X + 1;
+  let state = opts.seed;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const pick = (n: number) => Math.floor(random() * n);
+  // Mix adjacent seeds before the large-scale decisions.
+  for (let i = 0; i < 5; i++) random();
+  const flip = (x: number, y: number) =>
+    [2 * X - x - (y % 2), 2 * Y - y] as const;
+  const count = (opts.ports - 1) / 2;
+  const spread = { low: 0.45, medium: 0.78, high: 1 }[opts.variation];
+  const preset =
+    opts.seed === 178 && opts.variation === "medium" && opts.sea === "random";
+  const roll = pick(3);
+  const coast =
+    opts.sea === "ocean"
+      ? 0
+      : opts.sea === "ridges"
+        ? 1
+        : opts.sea === "banks"
+          ? 2
+          : roll; // scattered chains, mountainous spines or broad banks
+  const start = preset
+    ? Y
+    : Y + 2 * Math.round((random() - 0.5) * (Y - 13) * spread);
+  const ships = [
+    [12, start],
+    [15, start - 6],
+    [15, start + 6],
+    [17, start - 2],
+    [9, start + 5],
+  ];
+  const names = [...pairs.flat(), "Meridian", ...extra];
+  for (let i = names.length - 1; i > 0; i--) {
+    const j = pick(i + 1);
+    [names[i], names[j]] = [names[j], names[i]];
+  }
+  const basinX = 18 + pick(X - 22),
+    basinY = 10 + pick(2 * Y - 20);
+  const basinRadius = (coast === 0 ? 14 : 10) * spread;
+  for (let attempt = 0; attempt < 36; attempt++) {
+    const islands: Island[] = [];
+    const far = (x: number, y: number, a: number, b: number, r: number) =>
+      Math.hypot(x - a, y - b) > r;
+    const free = (x: number, y: number, r: number) =>
+      x >= 4 &&
+      x <= X &&
+      y >= 4 &&
+      y <= 2 * Y - 4 &&
+      far(x, y, X, Y, 6) &&
+      far(x, y, ...flip(x, y), r) &&
+      islands.every(
+        (p) => far(x, y, p.x, p.y, r) && far(x, y, ...flip(p.x, p.y), r),
+      ) &&
+      ships.every(([a, b]) => far(x, y, a, b, 5));
+    function add(x: number, y: number, w: number, h: number, side = 1) {
+      islands.push({ x, y, w, h, side });
+    }
+    add(5, start, 4, 3);
+    if (preset) {
+      add(10, Y - 12, 3, 2);
+      add(27, Y - 10, 3, 2);
+      add(X - 2, 10, 3, 2);
+      add(21, Y, 2, 2);
+    } else {
+      // Reserve a nearby expansion, a reachable star, and a second contested flank.
+      const sign = start > Y ? -1 : start < Y ? 1 : pick(2) ? 1 : -1;
+      add(6 + pick(6), start + sign * (12 + pick(6)), 2 + pick(2), 2, sign);
+      const sy = start + sign * (4 + pick(15));
+      add(25 + pick(8), sy, 3, 2, sign);
+      const flankY = pick(2) ? 5 + pick(Y - 13) : Y + 9 + pick(Y - 13);
+      for (let k = 0; k < 80 && islands.length < 4; k++) {
+        const x = X - pick(1 + Math.round(15 * spread)),
+          y = k < 20 ? flankY : 5 + pick(2 * Y - 10);
+        if (free(x, y, 9)) add(x, y, 3, 2, y > Y ? -1 : 1);
+      }
+      if (islands.length !== 4) continue;
+      for (let k = 0; k < 80 && islands.length < 5; k++) {
+        const x = 19 + pick(5),
+          y = start + pick(21) - 10;
+        if (free(x, y, 7)) add(x, y, 2, 2, pick(2) ? 1 : -1);
+      }
+    }
+    for (let i = 0; i < 3600 && islands.length < count; i++) {
+      const x = 4 + pick(X - 3),
+        y = 4 + pick(2 * Y - 7);
+      if (i < 1600 && !far(x, y, basinX, basinY, basinRadius)) continue;
+      if (free(x, y, i < 500 ? 10 : i < 1500 ? 8 : 6))
+        add(x, y, 2 + pick(3), 1 + pick(3), pick(2) ? 1 : -1);
+    }
+    if (islands.length !== count) continue;
+    const land = new Set<number>(),
+      ridges = new Set<number>();
+    const put = (x: number, y: number, rock = false) => {
+      if (x < 1 || x >= 2 * X - 1 || y < 1 || y >= 2 * Y) return;
+      const [a, b] = flip(x, y);
+      for (const i of [y * W + x, b * W + a]) {
+        land.add(i);
+        if (rock) ridges.add(i);
+      }
+    };
+    // A curved spine can span several islands. Leave wide ocean basins between chains.
+    const chains = coast === 1 ? 5 : coast === 2 ? 3 : 2;
+    for (let k = 0; k < chains; k++) {
+      const origin = islands[2 + pick(islands.length - 2)];
+      const angle = random() * Math.PI * 2,
+        bend = (random() - 0.5) * 0.16;
+      let x = origin.x,
+        y = origin.y + 2 * origin.side;
+      const length = Math.round((9 + pick(coast === 1 ? 22 : 13)) * spread);
+      for (let j = 0; j < length; j++) {
+        const r = 1.4 + Math.sin(j * 0.48) * 0.6 + random() * 0.85;
+        const a = Math.round(x),
+          b = Math.round(y);
+        if (
+          far(a, b, basinX, basinY, basinRadius * 0.8) &&
+          far(a, b, 5, start, 10) &&
+          far(a, b, X, Y, 5)
+        ) {
+          for (let u = -3; u <= 3; u++)
+            for (let v = -3; v <= 3; v++)
+              if (Math.hypot(u, v) <= r + (opts.rough ? random() * 0.55 : 0))
+                put(a + u, b + v, u === 0 && v === 0);
+        }
+        x += Math.cos(angle + bend * j);
+        y += Math.sin(angle + bend * j);
+      }
+    }
+    for (const [n, { x, y, w, h, side }] of islands.entries()) {
+      const bay = n > 0 && random() < 0.38 * spread,
+        lean = n === 0 ? 0 : (random() - 0.5) * 1.4;
+      for (let j = 0; j <= 2 * h; j++)
+        for (let i = -w - 2; i <= w + 2; i++) {
+          const d = ((i - lean * j * 0.5) / w) ** 2 + ((j - h) / h) ** 2;
+          if (bay && j > h && Math.abs(i) < w * 0.5) continue;
+          if (d <= 1.01 && (!opts.rough || !i || d < 0.58 || random() > 0.26))
+            put(
+              x + i,
+              y + side * j,
+              n > 0 && h >= 2 && j === h && Math.abs(i) <= w * 0.5,
+            );
+        }
+    }
+    if (opts.islets)
+      for (let i = 0; i < (coast === 0 ? 30 : 62); i++) {
+        const x = 3 + pick(X - 4),
+          y = 3 + pick(2 * Y - 6);
+        if (free(x, y, 6) && far(x, y, basinX, basinY, basinRadius)) {
+          put(x, y);
+          put(x + 1, y);
+          if (random() < 0.7) put(x, y + 1);
+        }
+      }
+    put(X, Y);
+    put(X + 1, Y);
+    put(X + 2, Y);
+    const clear = (x: number, y: number) => {
+      const [a, b] = flip(x, y);
+      for (const id of [y * W + x, b * W + a]) {
+        land.delete(id);
+        ridges.delete(id);
+      }
+    };
+    for (const [x, y] of ships)
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) clear(x + i, y + j);
+    for (const { x, y, side } of islands) {
+      put(x, y);
+      for (let j = 1; j <= 2; j++)
+        for (let i = -1; i <= 1; i++) clear(x + i, y - side * j);
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const [a, b] = flip(x + i, y + j);
+          ridges.delete((y + j) * W + x + i);
+          ridges.delete(b * W + a);
+        }
+    }
+    put(5, start + 1);
+    const map = grid(W, Y * 2 + 1, (x, y) => land.has(y * W + x));
+    const port = (
+      name: string,
+      tile: number,
+      team: City["team"],
+      star: boolean,
+    ): City => ({
+      name,
+      tile,
+      team,
+      star,
+      level: team === -1 ? 1 : 2,
+      buildings: [],
+      jobs: [],
+      progress: 0,
+    });
+    const side = (team: 0 | 1) =>
+      islands.map(({ x, y }, i) =>
+        port(
+          preset ? pairs[i][team] : names[2 * i + team],
+          team ? map.id(...flip(x, y)) : map.id(x, y),
+          i === 0 ? team : -1,
+          i === 2 || i === 3,
+        ),
+      );
+    const cities = [
+      ...side(0),
+      port(preset ? "Meridian" : names[2 * count], map.id(X, Y), -1, true),
+      ...side(1).reverse(),
+    ];
+    const water = new Set([0]);
+    for (const t of water)
+      for (const n of map.neighbors[t]) if (!map.tiles[n].land) water.add(n);
+    if (
+      !ships.every(
+        ([x, y]) => water.has(map.id(x, y)) && water.has(map.id(...flip(x, y))),
+      ) ||
+      !cities.every(
+        (c) =>
+          map.tiles[c.tile].land &&
+          map.neighbors[c.tile].filter((n) => water.has(n)).length >= 2,
+      )
+    )
+      continue;
+    // Fill enclosed pools so every navigable hex connects to the main ocean.
+    for (const p of map.tiles)
+      if (!p.land && !water.has(p.id)) {
+        p.land = true;
+        map.islands.push(p);
+      }
+    const depths = new Uint8Array(map.tiles.length);
+    const queue = map.islands.map((t) => t.id);
+    for (const i of queue) {
+      if (ridges.has(i) && map.tiles[i].land) map.tiles[i].mountain = true;
+      if (depths[i] >= 4) continue;
+      for (const j of map.neighbors[i])
+        if (!map.tiles[j].land && !depths[j]) {
+          depths[j] = depths[i] + 1;
+          queue.push(j);
+        }
+    }
+    const phase = random() * 6.28;
+    for (const id of water) {
+      const tile = map.tiles[id],
+        x = Math.abs(tile.x),
+        z = tile.z;
+      const width =
+        1 +
+        Math.floor(
+          (1 + Math.sin(x * 0.09 + phase) * Math.cos(z * 0.11)) *
+            (coast === 2 ? 2 : coast === 1 ? 1.25 : 0.78),
+        );
+      tile.littoral = depths[id] > 0 && depths[id] <= width;
+    }
+    return { map, cities, start };
+  }
+  throw Error("Unable to generate connected ports");
+}

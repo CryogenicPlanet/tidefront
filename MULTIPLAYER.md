@@ -1,0 +1,42 @@
+# Archipelago Domination private playtest
+
+## Play online
+
+[Open the Railway lobby](https://tidefront-production.up.railway.app/), host a private match and share the copied invite. The other player opens the invite and joins. Keep both tabs open for the duration of the game. The server accepts secure WebSockets only from the configured public origin on this deployment.
+
+## Start locally
+
+Run `bun run duel` from this directory with the existing Bun dependencies installed. Open the printed URL, normally `http://127.0.0.1:4185/islands.html?mission=domination&duel`. Use `PORT=0 bun run duel` for an available ephemeral port. The command builds in a fresh temporary directory, binds IPv4 loopback and removes the build on normal exit. Stop it with Ctrl-C. It leaves the normal `dist` and any existing play server alone.
+
+1. Click **Host private match**. The host commands the blue west.
+2. Copy the invite into a second browser window or profile on the same machine. Click **Join private match** to command the coral east. The fragment contains a single-room bearer secret. Anyone with that link and local access can take the open seat.
+3. For separate computers use an already authorized private SSH connection. With the host using port 4185, the guest can run `ssh -N -L 127.0.0.1:4185:127.0.0.1:4185 user@host` with their own SSH destination and open the same invite. Both local ports must match for the unedited link. This tunnel was not tested here. A loopback link by itself cannot reach another computer.
+4. Select a unit in the roster or chart, then click its destination or a visible enemy. Drag to pan, scroll to zoom, and use Home to recenter. Escape clears selection or targeting. Select a port in the roster for construction. Click a pending order to remove it. Submit an empty plan to pass. Both players must submit before time advances.
+
+The ordinary `?mission=domination` URL keeps solo play. The original `bun run start` serves the older real-time rooms separately. It does not run the duel endpoint.
+
+## Rules and protocol
+
+The server generates one private, seeded vast map with 35 ports and independent combat randomness. Both seats use the same Domination movement, production, combat, capture, supply and victory code as solo. Hold at least two supplied stars to earn VP. Reach 100 VP or occupy the opposing capital for 30 simulation seconds. The HUD shows public scores and occupation. A simultaneous victory is a draw.
+
+Plans stay local until submitted. The server assigns seats by socket and checks the Effect schema, round, ownership, visible targets, production budget and duplicate commands against the unchanged turn. Only readiness is announced before resolution. Impossible unit matchups reject the whole plan before purchases are charged. Invalid plans can be edited. Accepted plans lock. Commands apply in list order, with first seat priority alternating by round, starting west. Movement collision priority alternates by seat regardless of ship creation order. Both players’ submarines start and enter service holding fire. Automatic fire, air defense and wall fire remain game rules. Neither seat runs the solo planner.
+
+Resolution steps by 0.05 seconds for a ten-second turn, then drains pending combat at frozen world time before scoring. A safety limit ends a match that fails to settle. Pathfinding and interactions such as diving while detected can fail during execution. The next view lists failed order numbers for the issuing player. The turn still advances.
+
+The wire projection includes explored terrain, own sight, last observed ports, currently detectable enemies, seat-local unit and plane handles, own funds, production and explored portions of friendly supply lanes. It omits seeds, uncharted terrain, opponent orders, paths, routes, budgets, aircraft inventories and raw combat events. Passive warnings and blockade availability are gameplay hints. The server checks the configured HTTPS host and origin in production or matching loopback host and origin locally, and the dedicated WebSocket path. Limits include 24 rooms, 64 sockets, 8 KiB per message, 64 orders per submission and 40 messages per second per socket. Unseated sockets expire after 15 seconds. Rooms expire after 30 minutes without a join or accepted submission. Heartbeats detect broken connections. A disconnect ends the room for both players. Victory closes both sockets after final views.
+
+## Scope and limits
+
+This is a desktop, turn-snapshot playtest using a dedicated 2D chart. Both seats have move, stand ground, aircraft transfers, engage, hold fire, sonar, dive, blockade, defense boost, carrier guard, scouting, AWACS patrol, construction, cancellation and city strikes. One construction or cancellation per port per turn is supported. The solo renderer, animated replay, formations, fleet salvos, rush production, detailed hangar controls, last-contact markers and route previews are outside this client. Orders use straight destination indicators. There is no save, reconnect, spectator, public matchmaking, account authentication or persistent storage. Resolution runs synchronously in one process. Large concurrent games and long-session performance have not been load-tested.
+
+The original room service used a different simulation and left the surviving socket attached to a removed match. Its disconnect handler now marks the room finished and closes the peer after notification. Solo Domination formerly applied the eastern AI and tracked only western exploration. A second intelligence record enables human eastern orders and chart checks, suppresses AI and leaves solo behavior intact.
+
+## Verification
+
+Run `bun run check`, `bun test` and `bun duel.smoke.ts`. The local browser check uses a temporary build and independent Chrome contexts to exercise solo play, invitations, purchases, moves, fog, disconnect and staged guest victory. The live smoke test in the [README](README.md) uses random map spawns and the deployed HTTPS and WebSocket endpoints.
+
+A separate in-memory match test plays from the starting position through 100 VP for each seat on seed 178. It buys one destroyer and orders three ships to mirrored destinations against a passing opponent. Both clients agree on the round, score and winner after every submission pair. This checks the scoring path without modifying the game state. It does not measure balance against an active opponent.
+
+## Agent play and recordings
+
+See [the MCP arena guide](ARENA.md) for private seats and [the study](PLAYTEST.md) for results and playback.

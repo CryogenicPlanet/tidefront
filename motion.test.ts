@@ -1,0 +1,56 @@
+import { expect, test } from "bun:test";
+import { Scene, Mesh } from "three";
+import { pass, arc, angleDelta } from "./motion";
+import { trails } from "./trails";
+
+test("sorties cross the aim point with continuous heading and return to base", () => {
+  const home = { x: 4, z: -1 },
+    goal = { x: -12, z: 8 };
+  for (const scout of [true, false])
+    for (const side of [-1, 1]) {
+      const path = (t: number) => pass(home, goal, t, scout, side);
+      expect(path(0)).toEqual(home);
+      expect(path(1)).toEqual(home);
+      expect(path(0.5).x).toBeCloseTo(goal.x, 6);
+      expect(path(0.5).z).toBeCloseTo(goal.z, 6);
+      let heading = 0;
+      for (let i = 1; i <= 500; i++) {
+        const a = path((i - 1) / 500),
+          b = path(i / 500);
+        const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+        expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeGreaterThan(0.001);
+        if (i > 1)
+          expect(Math.abs(angleDelta(heading, yaw))).toBeLessThan(0.08);
+        heading = yaw;
+      }
+    }
+});
+test("transfer path terminates on the receiving deck and turns take the short way", () => {
+  const a = { x: 3, z: 4 },
+    b = { x: 8, z: 10 };
+  expect(arc(a, b, 0, 1.4)).toEqual(a);
+  expect(arc(a, b, 1, 1.4)).toEqual(b);
+  expect(angleDelta(Math.PI - 0.01, -Math.PI + 0.01)).toBeCloseTo(0.02);
+});
+test("wakes share one draw and vanish when their units leave sight", () => {
+  const scene = new Scene(),
+    ribbons = trails(scene);
+  for (let n = 0; n < 4; n++) {
+    for (let id = 0; id < 3; id++)
+      ribbons.sample(
+        id,
+        { x: n * 0.3, y: 0, z: id, yaw: 1, time: n * 0.05 },
+        id === 0,
+        1,
+      );
+    ribbons.draw(n * 0.05);
+  }
+  expect(scene.children).toHaveLength(1);
+  const mesh = scene.children[0] as Mesh;
+  expect(mesh.geometry.drawRange.count).toBe(3 * 3 * 12);
+  ribbons.draw(0.25);
+  expect(mesh.visible).toBeFalse();
+  ribbons.sample(1, { x: 3, y: 0, z: 1, yaw: 0, time: 0.35 }, false, 1);
+  ribbons.draw(0.35);
+  expect(mesh.geometry.drawRange.count).toBe(0);
+});

@@ -1,0 +1,44 @@
+{
+  "name": "tidefront",
+  "version": "1.0.0",
+  "description": "Tidefront archipelago strategy game",
+  "scripts": {
+    "start": "vite build && bun server.ts",
+    "duel": "bun duel-server.ts",
+    "build:duel": "vite build --mode duel --outDir service/dist && bun build duel-server.ts --target=bun --outdir service",
+    "test": "bun test",
+    "check": "effect-tsgo tsc --noEmit",
+    "lsp": "effect-tsgo tsc --lsp --stdio",
+    "prepare": "effect-tsgo patch --typescript --no-oxlint",
+    "mcp": "bun arena-mcp.ts",
+    "arena": "bun play.ts referee",
+    "series": "bun series.ts",
+    "gallery": "bun gallery.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "effect": "^4.2.1",
+    "three": "^0.187.0",
+    "ws": "^8.23.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.76.2",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "type": "module",
+  "private": true,
+  "packageManager": "bun@1.4.4"
+}
