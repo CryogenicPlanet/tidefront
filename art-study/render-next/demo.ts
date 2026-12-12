@@ -27,6 +27,44 @@ function setup() {
   let movement: ReturnType<typeof convoy> | undefined;
   function view(name: string) {
     b.home();
+    if (
+      name === "shelf-swap" ||
+      name === "shelf-fresh" ||
+      name === "shelf-old"
+    ) {
+      const op = g.op!;
+      const water = [...op.chart]
+        .map((id) => g.grid.tiles[id])
+        .filter((t) => !t.land);
+      b.recenter(-92, 0);
+      b.magnify(1.65);
+      for (const tile of water) tile.littoral = name === "shelf-fresh";
+      draw(1, 1);
+      // A new snapshot can change tile data without changing visibility.
+      op.chart = new Set(op.chart);
+      op.visionVersion++;
+      if (name === "shelf-swap") for (const tile of water) tile.littoral = true;
+    }
+    if (name === "growth" || name === "growth-full") {
+      const op = g.op!;
+      const known = op.chart;
+      op.chart = new Set([...known].filter((id) => g.grid.tiles[id].x < -95));
+      b.recenter(-95, 1);
+      b.magnify(2.1);
+      draw(1, 1);
+      const copy = r.copyTextureToTexture.bind(r);
+      let uploads = 0;
+      r.copyTextureToTexture = (...args) => {
+        uploads++;
+        if (name === "growth-full") args[1].needsUpdate = true;
+        else copy(...args);
+      };
+      op.chart = known;
+      draw(2, 1);
+      r.copyTextureToTexture = copy;
+      if (!uploads)
+        throw Error("Reveal did not exercise partial depth uploads");
+    }
     if (name.startsWith("convoy") || name === "underway")
       movement = convoy(g, b, name);
     if (scenes.includes(name)) prepare(g, b, name);

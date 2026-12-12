@@ -144,8 +144,14 @@ const sand = new T.Color("#d9bd89"),
   stone = new T.Color("#696862"),
   shade = new T.Color("#304057"),
   snow = new T.Color("#f5f5eb");
-export function landscape(g: State, material: T.Material) {
-  const group = new T.Group();
+export function landscape(g: State, renderer: T.WebGLRenderer) {
+  // Depth rendering traverses in scene order. Keep the instanced tree
+  // program bound across chunks instead of switching at each shoreline.
+  const group = new T.Group(),
+    ground = new T.Group(),
+    groves = new T.Group();
+  group.add(ground, groves);
+  let material: T.Material, leaves: T.Material;
   let far = false;
   function optimize(m: T.Object3D) {
     if (m instanceof T.InstancedMesh) {
@@ -161,14 +167,19 @@ export function landscape(g: State, material: T.Material) {
   }
   const depth = new Uint8Array(n * n).fill(255);
   const bathymetry = new T.DataTexture(depth, n, n, T.RedFormat);
+  // Both textures reference the same CPU pixels. The upload source
+  // stays on the CPU, and the sea samples only the destination.
+  const source = new T.DataTexture(depth, n, n, T.RedFormat);
+  let allocated = false;
+  const region = new T.Box2();
   bathymetry.magFilter = bathymetry.minFilter = T.LinearFilter;
   const known = new Set<number>(),
-    chunks = new Map<number, T.Group>();
+    chunks = new Map<number, T.Mesh[]>();
   type Patch = { x: number; z: number; land: Tile[] };
   const patches = new Map<number, Patch>();
   let clearings = new Set<number>();
   function build(patch: Patch) {
-    const result = new T.Group();
+    const result: T.Mesh[] = [];
     const { x, z, land } = patch,
       m = side * resolution + 1;
     const points = new Float32Array(m * m * 3),
@@ -357,15 +368,15 @@ export function landscape(g: State, material: T.Material) {
     geometry.computeVertexNormals();
     const terrain = new T.Mesh(geometry, material);
     terrain.receiveShadow = terrain.castShadow = true;
-    result.add(terrain);
+    result.push(terrain);
     plants.forEach((entries, i) => {
       if (!entries.length) return;
-      const pool = new T.InstancedMesh(foliage[i], material, entries.length);
+      const pool = new T.InstancedMesh(foliage[i], leaves, entries.length);
       entries.forEach((matrix, id) => pool.setMatrixAt(id, matrix));
       pool.castShadow = pool.receiveShadow = true;
       pool.userData.species = i;
       optimize(pool);
-      result.add(pool);
+      result.push(pool);
     });
     return result;
   }
@@ -398,8 +409,8 @@ export function landscape(g: State, material: T.Material) {
     for (const id of dirty) {
       const old = chunks.get(id);
       if (old) {
-        group.remove(old);
-        for (const m of old.children) {
+        for (const m of old) {
+          m.removeFromParent();
           if (m instanceof T.InstancedMesh) m.dispose();
           else if (m instanceof T.Mesh) m.geometry.dispose();
         }
@@ -407,10 +418,26 @@ export function landscape(g: State, material: T.Material) {
       const patch = patches.get(id)!;
       patch.land.sort((a, b) => a.id - b.id);
       const chunk = build(patch);
-      group.add(chunk);
+      for (const mesh of chunk)
+        (mesh instanceof T.InstancedMesh ? groves : ground).add(mesh);
       chunks.set(id, chunk);
     }
-    if (dirty.size) bathymetry.needsUpdate = true;
+    if (!allocated || dirty.size > 48) {
+      bathymetry.needsUpdate = true;
+      allocated = true;
+    } else
+      for (const id of dirty) {
+        const patch = patches.get(id)!;
+        region.min.set(
+          (patch.x + size * 0.5) * resolution,
+          (patch.z + size * 0.5) * resolution,
+        );
+        region.max.copy(region.min).addScalar(side * resolution + 1);
+        region.min.clampScalar(0, n);
+        region.max.clampScalar(0, n);
+        if (region.max.x > region.min.x && region.max.y > region.min.y)
+          renderer.copyTextureToTexture(source, bathymetry, region, region.min);
+      }
   }
   return {
     group,
@@ -419,9 +446,8 @@ export function landscape(g: State, material: T.Material) {
     detail,
     finish(next: T.Material) {
       material = next;
-      group.traverse((m) => {
-        if (m instanceof T.Mesh) m.material = next;
-      });
+      leaves = next.clone();
+      leaves.onBeforeCompile = next.onBeforeCompile;
     },
   };
 }

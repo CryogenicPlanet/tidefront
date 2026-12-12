@@ -26,6 +26,10 @@ MOVIE=1 bun capture.ts air pair defend scout inbound outbound patrol
 MOVIE=1 bun capture.ts effects combat screen mount hatch
 bun capture.ts fog hidden removed revealed lost erased tracked
 shasum -a 256 images/fog/*.png
+bun capture.ts terrain-check growth growth-full shelf-swap shelf-fresh shelf-old
+cmp images/terrain-check/shelf-swap.png images/terrain-check/shelf-fresh.png
+! cmp -s images/terrain-check/shelf-swap.png images/terrain-check/shelf-old.png
+cmp images/terrain-check/growth.png images/terrain-check/growth-full.png
 BENCH=1 bun capture.ts final normal close vast full strait
 QUALITY=low BENCH=1 bun capture.ts low normal full
 QUALITY=high BENCH=1 bun capture.ts high normal full
@@ -40,12 +44,31 @@ Run each command separately. These build the actual Domination entry with Vite i
 ```sh
 node game-perf.mjs main
 DPR=2 node game-perf.mjs main-2x
+INPUT=1 node game-perf.mjs main-input
+TRACE_GL=1 node game-perf.mjs main-trace
+TRACE_GL=1 STUDY=1 node game-perf.mjs candidate-trace
 PROFILE=1 node game-perf.mjs main-profile
 DEPTH=1 node game-perf.mjs main-dive
 STUDY=1 node game-perf.mjs candidate
 ```
 
-By default the harness verifies that the production renderer was bundled. Only `STUDY=1` substitutes this study’s renderer. Both versions exercise the actual HUD, choose a destroyer, order a move, confirm the game enters turn resolution and zoom out. Set `QUALITY=low`, `high` or `ultra` (default). See `images/<tag>/game.json` for the renderer path, bundle digest, resolution, frame intervals, first animation callback times and asynchronous WebGL query results. An empty GPU sample count means the extension was unavailable or disjoint. Use profiling runs for function attribution only, since profiling also turns off minification. Compare warmed runs serially on the same machine. These measurements cover solo play and exclude multiplayer traffic.
+By default the harness verifies that the production renderer was bundled. Only `STUDY=1` substitutes this study’s renderer. Both versions exercise the actual HUD, choose a destroyer, order a move, confirm the game enters turn resolution and zoom out. Set `QUALITY=low`, `high` or `ultra` (default). See `images/<tag>/game.json` for the renderer path, bundle digest, resolution, frame intervals, first animation callback times and asynchronous WebGL query results. An empty GPU sample count means the extension was unavailable or disjoint. Use `INPUT=1` to include hover and camera panning. `TRACE_GL=1` counts draws, program switches, shader compilations and full or partial map uploads. Use trace runs for work counts and profiling runs for function attribution only, since the trace wraps WebGL calls and profiling turns off minification. Frame timestamps, callback start intervals and long callbacks are separate measurements. None measures compositor presentation time. Compare warmed runs serially on the same machine. These measurements cover solo play and exclude multiplayer traffic.
+
+### Full-game review results
+
+On an M4 Max running Chrome at 1440 × 900, Ultra, the first 150 frames of the ordered turn gave the following GL counts. Both builds use the integrated game and HUD. The study version swaps in the proposed renderer through the build alias. Use the `TRACE_GL` commands above to repeat the measurements.
+
+| Work                                | Integrated renderer | Study renderer |
+| ----------------------------------- | ------------------: | -------------: |
+| Median draw calls per frame         |                 277 |            201 |
+| Median program switches per frame   |                  72 |             20 |
+| Shader compilations during the turn |                   4 |              0 |
+| Full 2048 × 2048 depth uploads      |                   6 |              0 |
+| 65 × 65 depth patch uploads         |                   0 |             26 |
+
+This moves roughly 107 KiB of depth pixels instead of 24 MiB over the turn. The reveal fixture verifies the result against forced full texture uploads. These numbers exclude initial allocation. A separate 2× pixel ratio run with hover and pan found one turn callback above 16.7 ms in each version. GPU clock variation makes single-run speedups unreliable. The opening-turn scenario does not establish performance under late-game combat or multiplayer load.
+
+The next integration checks are the planning HUD’s repeated route previews, turn-start AI pathfinding and visibility scans. Those live outside this renderer study. Any route or visibility cache should be checked against the game’s replay and fog tests.
 
 ## Integration
 

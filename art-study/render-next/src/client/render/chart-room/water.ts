@@ -124,16 +124,27 @@ export function createPelagicOcean(opts: {
     float row=round(center.y/1.5)+(size.y-1.)*.5;
     float col=round(center.x/1.7320508-mod(row,2.)*.5)+(size.x-1.)*.5;
     vec2 cell=vec2(col,row);
-    float localShelf=texture2D(uVision,(cell+.5)/size).g;
-    float shelf=0.,total=0.;
-    for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
-      vec2 at=cell+vec2(float(i),float(j));
-      vec2 v=vec2((at.x-(size.x-1.)*.5+.5*mod(at.y,2.))*1.7320508,(at.y-(size.y-1.)*.5)*1.5)-p;
-      float weight=max(0.,1.-dot(v,v)*.158);
-      shelf+=texture2D(uVision,(at+.5)/size).g*weight*weight;
-      total+=weight*weight;
+    vec2 local=texture2D(uVision,(cell+.5)/size).rg;
+    // The cloud mask covers unknown cells. Leave a thin guard strip
+    // along the border for the small water/ground projection offset.
+    if((local.r==0. && edge<.815)||any(lessThan(cell,vec2(-1.)))||any(greaterThan(cell,size))){
+      gl_FragColor=vec4(.052,.105,.192,1.);
+      return;
     }
-    shelf=mix(shelf/max(.01,total),localShelf,.20);
+    float localShelf=step(.5,local.g);
+    float shelf=localShelf;
+    if(local.g>0. && local.g<1.){
+      float total=0.;
+      shelf=0.;
+      for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
+        vec2 at=cell+vec2(float(i),float(j));
+        vec2 v=vec2((at.x-(size.x-1.)*.5+.5*mod(at.y,2.))*1.7320508,(at.y-(size.y-1.)*.5)*1.5)-p;
+        float weight=max(0.,1.-dot(v,v)*.158);
+        shelf+=step(.5,texture2D(uVision,(at+.5)/size).g)*weight*weight;
+        total+=weight*weight;
+      }
+      shelf=mix(shelf/max(.01,total),localShelf,.20);
+    }
     float t=uTime;
     vec4 weather=texture2D(uNoise,p*.012+vec2(.0009*t,.001*t));
 

@@ -79,10 +79,40 @@ export function chartBoard(
   let lastFrame = 0;
   const visionTex = new T.DataTexture(data, map.width, map.height, T.RGFormat);
 
+  // Green encodes both the local shelf and whether the whole 3x3
+  // neighborhood agrees. Only boundary cells need per-pixel filtering.
+  const shelfCounts = new Uint8Array(map.tiles.length);
+  const shelfCells = new Uint8Array(map.tiles.length);
+  let shelfDirty = false;
+  function changeShelf(id: number, next: boolean) {
+    const delta = Number(next) - shelfCells[id];
+    if (!delta) return;
+    shelfDirty = true;
+    shelfCells[id] = Number(next);
+    const x = id % map.width,
+      y = Math.floor(id / map.width);
+    for (let j = Math.max(0, y - 1); j <= Math.min(map.height - 1, y + 1); j++)
+      for (
+        let i = Math.max(0, x - 1);
+        i <= Math.min(map.width - 1, x + 1);
+        i++
+      ) {
+        const neighbor = j * map.width + i;
+        const count = (shelfCounts[neighbor] += delta);
+        const shelf = shelfCells[neighbor];
+        data[2 * neighbor + 1] = shelf
+          ? count === 9
+            ? 255
+            : 191
+          : count === 0
+            ? 0
+            : 64;
+      }
+  }
   const angles = new Map<number, number>();
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
-  const terrain = landscape(g, materials.terrain);
+  const terrain = landscape(g, renderer);
   let signature = "";
   const mirror = quality === "ultra" ? new T.WebGLRenderTarget(1, 1) : null;
   // The reflected and main cameras see the same sun and shadow casters.
@@ -114,6 +144,7 @@ export function chartBoard(
     sea.mesh,
     fog.mesh,
   );
+  let previousChart: Set<number> | undefined;
   let visionVersion = -1,
     charted = -1,
     lastTime = -1;
@@ -211,26 +242,33 @@ export function chartBoard(
       const visible = liveChart(g, 0);
       // The red channel is terrain transmittance only. Entities and effects
       // still disappear immediately when the game removes a contact.
-      if (charted > chart.size) {
+      // The multiplayer view can replace both the set and the tile
+      // metadata in one snapshot. Remove stale cells before blending in new ones.
+      if (charted > chart.size || (previousChart && chart !== previousChart)) {
         for (let id = 0; id < visibility.length; id++)
           if (visibility[id] && !chart.has(id)) {
             fading.delete(id);
-            visibility[id] = data[2 * id] = data[2 * id + 1] = 0;
+            visibility[id] = data[2 * id] = 0;
+            changeShelf(id, false);
             visionTex.needsUpdate = true;
           }
       }
+      const replaced = chart !== previousChart;
+      previousChart = chart;
       for (const id of chart) {
+        if (replaced || !visibility[id])
+          changeShelf(id, !!map.tiles[id].littoral);
         const v = visible.has(id) ? 255 : 94;
         if (visibility[id] === v) continue;
         visibility[id] = v;
-        data[2 * id + 1] = map.tiles[id].littoral ? 255 : 0;
         if (initial) data[2 * id] = v;
         else fading.add(id);
       }
       visionVersion = g.op!.visionVersion;
       lastTime = g.time;
       charted = chart.size;
-      if (initial) visionTex.needsUpdate = true;
+      if (initial || shelfDirty) visionTex.needsUpdate = true;
+      shelfDirty = false;
     }
     if (fading.size) {
       const amount = 1 - Math.exp(-Math.max(0, time - lastFrame) * 9);
