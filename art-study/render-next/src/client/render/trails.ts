@@ -1,14 +1,16 @@
+import { smooth } from "../../game/motion";
 import * as T from "three";
 import { seaNoise } from "./chart-room/water";
 
 // One streaming buffer for bow spray, wake arms, churn and wingtip trails.
 type Sample = { x: number; y: number; z: number; yaw: number; time: number };
+type WakePoint = Sample & { speed: number; run: number; taper: number };
 type Track = {
-  samples: Sample[];
+  samples: WakePoint[];
   air: boolean;
   power: number;
   seen: number;
-  tip?: Sample;
+  tip?: WakePoint;
 };
 export function trails(scene: T.Scene) {
   const tracks = new Map<number, Track>();
@@ -69,17 +71,27 @@ export function trails(scene: T.Scene) {
     }
     track.seen = p.time;
     track.power = power;
-    const last = track.samples.at(-1);
+    let last = track.samples.at(-1);
+    const distance = last ? Math.hypot(last.x - p.x, last.z - p.z) : 0;
+    if (last && (p.time <= last.time || distance > 3)) {
+      track.samples.length = 0;
+      last = undefined;
+    }
+    const dt = last ? p.time - last.time : 0;
+    const speed = dt ? Math.min(1, distance / (dt * (air ? 3 : 1.09))) : 0;
+    // A point owns both edges shared by the adjoining quads. Taper in
+    // distance from rest, so even an abrupt start has a feathered tail.
+    const run = last && speed >= 0.032 ? last.run + distance : 0;
+    const taper = air
+      ? 1
+      : smooth(run / (0.39 * power)) * smooth((speed - 0.032) / 0.29);
+    const point = Object.assign(p, { speed, run, taper });
     track.tip = undefined;
-    if (last && p.time <= last.time) track.samples.length = 0;
-    else if (last && p.time - last.time < 0.024) {
-      // Attach spray to the current bow even between stored wake samples.
-      track.tip = p;
+    if (last && dt < 0.024) {
+      track.tip = point;
       return;
     }
-    if (last && Math.hypot(last.x - p.x, last.z - p.z) > 3)
-      track.samples.length = 0;
-    track.samples.push(p);
+    track.samples.push(point);
   }
   function draw(time: number, waterTime = time) {
     clock.value = waterTime;
@@ -118,12 +130,8 @@ export function trails(scene: T.Scene) {
       for (let i = samples.length - 1; i > 0 && n + 12 <= limit; i--) {
         const a = samples[i - 1],
           b = samples[i];
-        const speed = Math.min(
-          1,
-          Math.hypot(a.x - b.x, a.z - b.z) /
-            ((b.time - a.time) * (air ? 3 : 1.09)),
-        );
-        if (speed < 0.032) continue;
+        const speed = b.speed;
+        if (air ? speed < 0.032 : !a.taper && !b.taper) continue;
         for (const side of [-1, 1]) {
           for (const p of [a, b]) {
             const age = (time - p.time) / life;
@@ -142,9 +150,9 @@ export function trails(scene: T.Scene) {
                 p,
                 0,
                 side * (power * 0.161 + 0.61 * age),
-                0.118 * power + 0.29 * age,
+                (0.118 * power + 0.29 * age) * p.taper,
                 age,
-                speed * (1 - age) ** 1.73 * 0.71,
+                p.speed * p.taper * (1 - age) ** 1.73 * 0.71,
                 1,
               );
           }
@@ -156,9 +164,9 @@ export function trails(scene: T.Scene) {
               p,
               0.501 * power,
               0,
-              0.232 * power + 0.45 * age,
+              (0.232 * power + 0.45 * age) * p.taper,
               age,
-              speed * (1 - age) ** 1.81 * 0.96,
+              p.speed * p.taper * (1 - age) ** 1.81 * 0.96,
               2,
             );
           }
@@ -174,9 +182,10 @@ export function trails(scene: T.Scene) {
                     b,
                     power * bow * (f - 1),
                     side * power * (0.015 + 0.146 * Math.sqrt(f)),
-                    power * (0.027 + 0.091 * Math.sqrt(f)),
+                    power * (0.027 + 0.091 * Math.sqrt(f)) * b.taper,
                     0,
                     speed *
+                      b.taper *
                       (0.71 + 0.23 * Math.sin(f * Math.PI)) *
                       Math.min(1, f * 6),
                     1,

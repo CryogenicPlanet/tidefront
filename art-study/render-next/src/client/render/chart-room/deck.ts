@@ -1,18 +1,32 @@
 import { transfer } from "./transfer";
-import { smooth, clamp01 } from "../../../game/motion";
+import { smooth, clamp01, angleDelta } from "../../../game/motion";
 import type { Fighter } from "../../../game/air";
 import type { State } from "../../../game/isles";
 type Pose = { x: number; z: number; yaw: number };
 type Sample = { x: number; y: number; z: number; size: number; lift: number };
 
-export const parking = (slot: number) => [-0.636, 0.202, 0.596][slot] ?? -0.335;
-export const apron = (slot: number) => [0.129, 0.131, 0.099][slot] ?? -0.107;
+export const parking = (slot: number) => [-0.575, 0.202, 0.596][slot] ?? -0.335;
+export const apron = (slot: number) => [0.112, 0.131, 0.099][slot] ?? -0.107;
 export const parkedSize = 0.245;
 // Support aircraft stage directly on the strip, separate from all four fighter stands.
 export const stand = (slot: number) =>
   slot === 4 ? -0.49 : -0.462 + 0.308 * slot;
 export const taxiway = (slot: number) => (slot === 4 ? 0 : 0.324);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// Parked jets finish aligned fore and aft. Blend out the steering limit
+// above the deck so the first airborne bank follows the flight tangent.
+export function deckHeading(
+  heading: number,
+  tangent: number,
+  speed: number,
+  lift: number,
+) {
+  const delta = angleDelta(heading, tangent);
+  const steer = Math.PI / 6;
+  const wheel = steer * Math.tanh(delta / steer) * smooth(speed / 0.038);
+  return heading + mix(wheel, delta, smooth((lift - 0.045) / 0.085));
+}
 
 // The oblique camera projects height into the same screen axis as depth.
 // Reject a bend that stalls or doubles back in either view. Choose the bend
@@ -228,7 +242,7 @@ export function deckRun(
   const run = leaving ? roll ** 1.78 : roll ** 1.52;
   // Turn out of a berth before gathering speed on the runway.
   const taxi = smooth(
-    run / (field ? 0.35 : slot === 0 && leaving ? 0.19 : 0.48),
+    run / (field ? 0.35 : slot === 0 ? (leaving ? 0.19 : 1) : 0.48),
   );
   const lane = field
     ? mix(taxiway(slot), 0, taxi)

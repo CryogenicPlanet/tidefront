@@ -5,6 +5,7 @@ import { action } from "./chart-room/action";
 import {
   deckRun,
   parking,
+  deckHeading,
   apron,
   parkedSize,
   stand,
@@ -893,9 +894,11 @@ export function board(
       const yaw =
         deck < 0 && !chart?.airfields.has(deck)
           ? tangent
-          : heading +
-            angleDelta(heading, tangent) *
-              Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
+          : chart
+            ? deckHeading(heading, tangent, speed, p.lift)
+            : heading +
+              angleDelta(heading, tangent) *
+                Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
       drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
     }
     for (const [id, m] of planes) {

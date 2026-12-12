@@ -4,6 +4,8 @@ import { create } from "./src/game/isles";
 import { angleDelta, clamp01 } from "./src/game/motion";
 import { motionClock, sailing } from "./src/client/render/chart-room/sailing";
 import { convoy } from "./convoy";
+import { Scene } from "three";
+import { trails } from "./src/client/render/trails";
 
 for (const pace of [1, 4])
   for (const id of [1, 0, 4]) {
@@ -186,4 +188,32 @@ for (const pace of [1, 4])
   assert(g.units.length === 4 && g.units[0].x - start > 6);
   assert(maxDrift < 0.001 && maxTurn < 65);
   console.log("Linked fleet", { maxDrift, maxTurn });
+}
+
+// The arms and stern churn start with a transparent section of zero
+// width even if the first moving frame is already at cruising speed.
+{
+  const wake = trails(new Scene());
+  for (let i = 0; i <= 20; i++) {
+    const time = i / 30;
+    wake.sample(
+      5,
+      { x: 0, y: 0, z: Math.max(0, i - 4) / 24, yaw: 0, time },
+      false,
+      1,
+    );
+    wake.draw(time);
+  }
+  const buffer = wake.mesh.geometry;
+  const { params, position } = buffer.attributes;
+  const vertices = (buffer.drawRange.count * 2) / 3;
+  assert(vertices >= 72);
+  for (let i = vertices - 12; i < vertices; i += 4) {
+    assert.equal(params.getZ(i), 0);
+    assert.equal(position.getX(i), position.getX(i + 1));
+    assert(params.getZ(i + 2) > 0);
+    assert.equal(params.getZ(i + 2), params.getZ(i - 12));
+  }
+  wake.draw(1);
+  assert(!wake.mesh.visible, "Unseen ship retained a wake");
 }

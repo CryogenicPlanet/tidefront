@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { create } from "./src/game/isles";
 import { prepare, sceneFrame } from "./sequences";
-import { deckRun, parkedSize } from "./src/client/render/chart-room/deck";
+import {
+  deckRun,
+  parkedSize,
+  deckHeading,
+} from "./src/client/render/chart-room/deck";
 import { flightPoint } from "./src/multiplayer/flight-replay";
 import { transfer } from "./src/client/render/chart-room/transfer";
 import { angleDelta } from "./src/game/motion";
@@ -62,8 +66,24 @@ for (const name of ["outbound", "inbound", "defend", "trio", "scout"]) {
     let turn = 0,
       snap = 0,
       total = 0;
+    let taxi = 0;
     for (let i = 1; i <= (f.transit || f.scout ? 600 : 384); i++) {
       const p = sample(g.time + i / 60);
+      if (name === "trio" && f.id === 1 && i > 300 && p.lift <= 0.041) {
+        const t = g.time + i / 60,
+          a = sample(t - 0.045),
+          b = sample(t + 0.045);
+        const dx = b.x - a.x,
+          dz = b.z - a.z;
+        const axis = getPose(f.home).yaw;
+        const yaw = deckHeading(
+          axis,
+          Math.atan2(dx, dz),
+          Math.hypot(dx, dz),
+          p.lift,
+        );
+        taxi = Math.max(taxi, Math.abs(angleDelta(axis, yaw)));
+      }
       if (p.lift < 0.05 && f.team === 0) {
         const others = grounded.get(i) ?? [];
         for (const other of others)
@@ -99,6 +119,13 @@ for (const name of ["outbound", "inbound", "defend", "trio", "scout"]) {
       heading = yaw;
       screen = angle;
       prev = p;
+    }
+    if (name === "trio" && f.id === 1) {
+      console.log("Aft stand peak taxi angle", (taxi * 180) / Math.PI);
+      assert(
+        taxi > 0.1 && taxi <= Math.PI / 6,
+        "Excessive or absent steering at the aft stand",
+      );
     }
     assert.ok(Number.isFinite(total));
     assert.ok(seam < 0.28, name + " speed jump at touchdown or liftoff");

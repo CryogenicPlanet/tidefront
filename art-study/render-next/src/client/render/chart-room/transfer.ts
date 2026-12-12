@@ -101,8 +101,10 @@ export function transfer(
           t /
             (end.runway === 0
               ? 0.41
-              : leaving && end.park < -0.5
-                ? 0.19
+              : end.park < -0.5
+                ? leaving
+                  ? 0.19
+                  : 1
                 : 0.47),
         ),
       ),
@@ -112,7 +114,7 @@ export function transfer(
       y:
         end.height +
         0.025 * smooth((u - 0.8) * 5) -
-        (support && end.runway !== 0 ? 0.13 * (1 - smooth(u / 0.31)) : 0),
+        (support && end.runway !== 0 ? 0.13 * (1 - smooth(u / 0.47)) : 0),
       lift: 0,
       size,
     };
