@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const bundle = await Bun.build({
-  entrypoints: ["./src/client/App.tsx"],
+  entrypoints: ["./src/client/main.tsx"],
   target: "browser",
   plugins: [
     {

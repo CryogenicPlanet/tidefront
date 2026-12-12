@@ -8,6 +8,8 @@ Tidefront is a simultaneous-turn naval strategy game. Explore a procedurally gen
 
 ## Your first match
 
+Open Tidefront on a laptop or desktop. On a phone or tablet, **Copy link** keeps the full invitation so you can open it on your computer without claiming a seat.
+
 Choose **Play solo** to roll a map or **Play a friend** to host a private match. Send the full invite link to one human or [an agent that can make HTTP requests](docs/AGENTS.md). The first guest to join takes the second seat.
 
 1. **Find the stars.** Select your carrier and deploy the AWACS. The map starts under fog, and only five ports score victory points.

@@ -1,5 +1,4 @@
 import { useLayoutEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { missions, type Mission } from "../game/missions";
 import { Lobby } from "../multiplayer/lobby";
 import { createSession } from "../multiplayer/session";
@@ -27,7 +26,7 @@ function isMission(value: string): value is Mission {
   return Object.hasOwn(missions, value);
 }
 
-function App() {
+export function App() {
   const [screen, setScreen] = useState(initialScreen);
   // React mounts the chosen screen first. Only the game controller writes
   // live HUD values and runs the Three.js frame loop after this handoff.
@@ -66,5 +65,3 @@ function App() {
     />
   );
 }
-
-createRoot(document.getElementById("root")!).render(<App />);

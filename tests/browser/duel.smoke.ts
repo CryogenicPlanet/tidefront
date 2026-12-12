@@ -1,5 +1,5 @@
 import { checkBoard, buyDestroyer, submit, turn } from "./shared.smoke";
-import { chromium, type Page } from "playwright";
+import { chromium, devices, type Page } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
@@ -63,6 +63,17 @@ try {
     await a.locator("#playerName").fill("Emerald");
     await a.getByText("Host private match").click();
     const invite = await a.locator("#invite").inputValue();
+    // Visiting the real invitation on a phone must leave the seat free.
+    const phone = await browser.newPage(devices["iPhone 13"]);
+    const sockets: string[] = [];
+    phone.on("websocket", (socket) => sockets.push(socket.url()));
+    await phone.goto(invite);
+    await phone
+      .getByRole("heading", { name: "Open on desktop" })
+      .waitFor({ timeout: 5000 });
+    assert.deepEqual(sockets, []);
+    assert(await a.locator("#invite").isVisible());
+    await phone.close();
     await guest.goto(invite);
     await guest.locator("#playerName").fill("Topaz");
     await guest.getByText("Join private match").click();
