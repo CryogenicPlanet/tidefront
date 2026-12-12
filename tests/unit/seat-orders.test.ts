@@ -13,7 +13,12 @@ import {
   setLeader,
   setStance,
 } from "../../src/game/isles";
-import { setEmcon, scout } from "../../src/game/missions";
+import {
+  passiveContact,
+  setSensors,
+  setEmcon,
+  scout,
+} from "../../src/game/missions";
 import { match, world } from "../../src/multiplayer/duel";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { seatState } from "../../src/multiplayer/seat-state";
@@ -149,4 +154,33 @@ test("a changed city queue retains job indices and rejects ambiguous multi-edits
   expect(plan).toEqual([{ kind: "rush", id: home.tile, index: 1 }]);
   expect(cancelBuild(after, home.tile, 0)).toBe(true);
   expect(() => seatOrders(before, after, v)).toThrow(/one production change/);
+});
+
+test("quiet and active are single reversible orders across turns", () => {
+  const game = match(world(178, 2));
+  for (const [round, mode] of (
+    ["quiet", "active", "quiet"] as const
+  ).entries()) {
+    const v = game.view(1),
+      before = seatState(v),
+      after = seatState(v);
+    const ship = after.units.find((u) => !u.team && u.kind === "destroyer")!;
+    expect(setSensors(after, [ship], mode)).toBeTrue();
+    const orders = seatOrders(before, after, v);
+    expect(orders).toHaveLength(1);
+    expect(game.submit(1, round, orders)).toBe("waiting");
+    expect(game.submit(0, round, [])).toEqual([[], []]);
+    const settled = game.view(1).units.find((u) => u.id === ship.id)!.own!;
+    expect(settled.sonar).toBe(mode === "active");
+    expect(settled.signal!.radar).toBe(mode === "active" ? 3 : 0);
+  }
+});
+
+test("a passive warning clears immediately on selecting active sonar", () => {
+  const g = seatState(match(world(178, 2)).view(1));
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  g.remote!.warnings.add(ship.id);
+  expect(passiveContact(g, ship)).toBeTrue();
+  expect(setSensors(g, [ship], "active")).toBeTrue();
+  expect(passiveContact(g, ship)).toBeFalse();
 });

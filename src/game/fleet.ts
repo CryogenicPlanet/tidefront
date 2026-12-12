@@ -70,6 +70,7 @@ export function deploy(g: State, u: Unit) {
     !g.op ||
     g.winner !== null ||
     !provider(u) ||
+    u.radarOff ||
     u.screenReady > g.time ||
     !g.units.includes(u) ||
     u.hp <= 0

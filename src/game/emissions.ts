@@ -22,21 +22,58 @@ export function emissions(g: State, u: Unit) {
   const total = radar + sonar + boost;
   return { radar, sonar, boost, total, range: signalPoints.base + total };
 }
-export function canSetEmcon(
+export type SensorMode = "quiet" | "radar" | "active";
+
+export function sensorMode(u: Unit): SensorMode {
+  if (u.sonar) return "active";
+  return hasRadar(u) && !u.radarOff ? "radar" : "quiet";
+}
+
+// Fleet presets apply active sonar only to ships that have it.
+export function modesFor(g: State, ships: readonly Unit[]): SensorMode[] {
+  const modes: SensorMode[] = ["quiet"];
+  if (g.op?.contest && ships.every(hasRadar)) modes.push("radar");
+  if (ships.some((u) => u.kind === "destroyer" || u.kind === "submarine"))
+    modes.push("active");
+  return modes;
+}
+
+export function modeForShip(u: Unit, mode: SensorMode): SensorMode {
+  return mode === "active" && u.kind !== "destroyer" && u.kind !== "submarine"
+    ? "radar"
+    : mode;
+}
+
+export function canSetSensors(
   g: State,
-  u: Unit,
-  on: boolean,
-  team: Unit["team"],
+  ships: readonly Unit[],
+  mode: SensorMode,
+  team: Unit["team"] = 0,
 ) {
-  return (
-    !!g.op?.contest &&
-    g.winner === null &&
-    u.team === team &&
-    u.hp > 0 &&
-    hasRadar(u) &&
-    g.time >= u.radarReady &&
-    u.radarOff !== on
-  );
+  if (
+    !g.op ||
+    g.winner !== null ||
+    !ships.length ||
+    !modesFor(g, ships).includes(mode)
+  )
+    return false;
+  return ships.every((u) => {
+    if (
+      !g.units.includes(u) ||
+      u.team !== team ||
+      u.hp <= 0 ||
+      (!hasRadar(u) && u.kind !== "submarine")
+    )
+      return false;
+    const next = modeForShip(u, mode);
+    if (
+      next === "quiet" &&
+      hasRadar(u) &&
+      (!g.op?.contest || screening(g, u) || g.time < u.radarReady)
+    )
+      return false;
+    return (next === "active") === u.sonar || g.time >= u.sonarUntil;
+  });
 }
 
 // Only escorts inside the formation count. A detached or straggling escort

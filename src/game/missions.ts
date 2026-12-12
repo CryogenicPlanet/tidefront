@@ -1,4 +1,12 @@
-import { canSetEmcon, contactRange, hasRadar, unitVision } from "./emissions";
+import {
+  canSetSensors,
+  modeForShip,
+  sensorMode,
+  type SensorMode,
+  contactRange,
+  hasRadar,
+  unitVision,
+} from "./emissions";
 import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows } from "./matchups";
@@ -181,11 +189,11 @@ function inRange(a: Unit, b: Unit, radius: number) {
 }
 // A boolean hint only. Passive contacts never enter the map or targeting log.
 export function passiveContact(g: State, listener: Unit) {
+  if (listener.sonar) return false;
   if (g.remote && !listener.team) return g.remote.warnings.has(listener.id);
   return (
     !!g.op &&
     (listener.kind === "submarine" || listener.kind === "destroyer") &&
-    !listener.sonar &&
     g.units.some(
       (v) =>
         v.team !== listener.team &&
@@ -235,46 +243,65 @@ export function setDive(
   intel(g);
   return true;
 }
-export function setSonar(g: State, id: number, on: boolean, team: Team = 0) {
-  const u = g.units.find((v) => v.id === id && v.team === team);
-  if (
-    !g.op ||
-    g.winner !== null ||
-    !u ||
-    (u.kind !== "destroyer" && u.kind !== "submarine") ||
-    u.sonar === on ||
-    g.time < u.sonarUntil
-  )
-    return false;
-  u.sonar = on;
-  if (on) u.sonarUntil = g.time + 10;
-  if (g.op.contest && hasRadar(u))
+export function setSensors(
+  g: State,
+  ships: readonly Unit[],
+  mode: SensorMode,
+  team: Team = 0,
+) {
+  if (!g.op || !canSetSensors(g, ships, mode, team)) return false;
+  const changes = ships.filter((u) => sensorMode(u) !== modeForShip(u, mode));
+  if (!changes.length) return false;
+  // Validate the whole fleet before changing any member. Switching a sensor on
+  // commits that sensor for the turn so a brief scan cannot be undone.
+  for (const u of changes) {
+    const next = modeForShip(u, mode);
+    if (hasRadar(u)) {
+      if (u.radarOff && next !== "quiet") u.radarReady = g.time + 10;
+      u.radarOff = next === "quiet";
+    }
+    if (!u.sonar && next === "active") u.sonarUntil = g.time + 10;
+    u.sonar = next === "active";
+  }
+  g.op.visionVersion++;
+  if (g.op.contest && changes.some(hasRadar))
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   intel(g);
   return true;
 }
-// Turning radar back on commits it for a turn so a player cannot briefly
-// reveal the map and immediately return to quiet during the same planning phase.
+
+export function setSonar(g: State, id: number, on: boolean, team: Team = 0) {
+  const u = g.units.find((v) => v.id === id && v.team === team);
+  if (
+    !u ||
+    u.sonar === on ||
+    (u.kind !== "destroyer" && u.kind !== "submarine")
+  )
+    return false;
+  if (!g.op?.contest && u.kind === "destroyer") {
+    if (!g.op || g.winner !== null || u.hp <= 0 || g.time < u.sonarUntil)
+      return false;
+    u.sonar = on;
+    if (on) u.sonarUntil = g.time + 10;
+    intel(g);
+    return true;
+  }
+  return setSensors(
+    g,
+    [u],
+    on ? "active" : hasRadar(u) ? "radar" : "quiet",
+    team,
+  );
+}
 export function setEmcon(
   g: State,
   ships: readonly Unit[],
   on: boolean,
   team: Team = 0,
 ) {
-  if (
-    !g.op ||
-    !ships.length ||
-    !ships.every((u) => g.units.includes(u) && canSetEmcon(g, u, on, team))
-  )
-    return false;
-  for (const u of ships) {
-    u.radarOff = on;
-    if (!on) u.radarReady = g.time + 10;
-  }
-  g.op.visionVersion++;
-  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  intel(g);
-  return true;
+  return (
+    ships.every(hasRadar) && setSensors(g, ships, on ? "quiet" : "radar", team)
+  );
 }
 export function visible(g: State, u: Unit, team: Team = 0) {
   if (g.remote && team && !u.team && u.kind === "submarine")
@@ -439,7 +466,7 @@ export function patrol(g: State, move: (u: Unit, tile: number) => void) {
   );
   for (const ship of red)
     if (ship.kind === "destroyer")
-      ship.sonar = alarm || (phase + ship.id) % 3 === 0;
+      ship.sonar = !ship.radarOff && (alarm || (phase + ship.id) % 3 === 0);
   for (const ship of red) {
     if (ship.kind !== "submarine" || ship.sonarUntil > g.time) continue;
     const warning = passiveContact(g, ship);

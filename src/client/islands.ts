@@ -1,11 +1,10 @@
+import { sensorPicker } from "./sensor-picker";
 import { projectileOverlay } from "../multiplayer/projectile-replay";
 import {
   blockadeRadius,
   contactRange,
-  emissions,
   hasRadar,
   unitVision,
-  sight,
 } from "../game/emissions";
 import { echoes, signature } from "../game/submarine-search";
 import { minimap } from "./minimap";
@@ -35,7 +34,6 @@ import { controlled, payout } from "../game/domination";
 import { openWater } from "../game/grid";
 import {
   missions,
-  setEmcon,
   sonarRadius,
   launchWarningRadius,
   passiveContact,
@@ -1277,6 +1275,7 @@ export function mountGame(match?: Session) {
         v.id,
         v.radarOff,
         v.sonar,
+        v.sonarUntil > g.time,
         screening(g, v),
         v.radarReady > g.time,
       ]),
@@ -1598,6 +1597,10 @@ export function mountGame(match?: Session) {
         false,
         intent === "move" && u.target === null ? "active" : "",
       );
+      if (contest && (hasRadar(u) || u.kind === "submarine")) {
+        const ships = u.kind === "carrier" ? [u, ...members] : [u];
+        row.append(sensorPicker(g, ships, locked(), refresh));
+      }
       if (g.op && u.kind === "carrier") {
         if (candidates.length || !members.length)
           add(
@@ -1655,61 +1658,19 @@ export function mountGame(match?: Session) {
           false,
           intent === "fleet" ? "attacking" : "",
         );
-      if (contest && hasRadar(u)) {
-        const toggle = (ships: Unit[]) => {
-          const fleet = ships.length > 1;
-          const active = ships.filter((v) => !v.radarOff);
-          const on = active.length > 0;
-          const change = on ? active : ships;
-          const held = change.some((v) => v.radarReady > g.time);
-          const label = fleet
-            ? on
-              ? "Fleet radar off"
-              : "Fleet radar on"
-            : on
-              ? "EMCON · Radar on"
-              : "EMCON · Radar off";
-          const sub = held
-            ? "Locked this turn"
-            : fleet
-              ? active.length + "/" + ships.length + " transmitting"
-              : on
-                ? "Go quiet · 3 vision"
-                : "Restore · " + sight[u.kind] + " vision";
-          const b = add(
-            label + "<small>" + sub + "</small>",
-            () => {
-              if (!setEmcon(g, change, on)) return;
-              const other = ships.some((v) => v.sonar || screening(g, v));
-              notify(
-                on
-                  ? other
-                    ? "Radar off · Sonar or defense boost still emitting"
-                    : "Radar off · 3 vision · Cities and aircraft can still spot you"
-                  : "Radar on · Full vision · Locked for one turn",
-              );
-              refresh();
-            },
-            held,
-            on ? "" : "defending",
-          );
-          b.title =
-            "Radar adds 3 hexes to ship contact range. Active sonar and defense boosts add their own signals.";
-        };
-        toggle([u]);
-        if (u.kind === "carrier" && members.length) toggle([u, ...members]);
-      }
       if (g.op && provider(u)) {
         const cooling = u.screenReady > g.time;
         const boost = add(
           "Boost defense<small>" +
-            (screening(g, u)
-              ? "Active"
-              : cooling
-                ? "Ready in " +
-                  Math.ceil((u.screenReady - g.time) / 10) +
-                  " turns"
-                : "+20 block · +5 AA · 1 turn") +
+            (u.radarOff
+              ? "Requires radar"
+              : screening(g, u)
+                ? "Active"
+                : cooling
+                  ? "Ready in " +
+                    Math.ceil((u.screenReady - g.time) / 10) +
+                    " turns"
+                  : "+20 block · +5 AA · 1 turn") +
             "</small>",
           () => {
             if (!deploy(g, u)) return;
@@ -1719,7 +1680,7 @@ export function mountGame(match?: Session) {
             );
             refresh();
           },
-          cooling,
+          cooling || u.radarOff,
           screening(g, u) ? "defending" : "",
         );
 
@@ -1787,7 +1748,11 @@ export function mountGame(match?: Session) {
           u.blockading === "area" ? "attacking" : "",
         );
       }
-      if (g.op && (u.kind === "submarine" || u.kind === "destroyer")) {
+      if (
+        !contest &&
+        g.op &&
+        (u.kind === "submarine" || u.kind === "destroyer")
+      ) {
         const cooling = g.time < u.sonarUntil;
         add(
           u.sonar
@@ -2017,9 +1982,9 @@ export function mountGame(match?: Session) {
     )
       return `Link escorts within 6 hexes · Inside the 3-hex ring, linked ships get +${formationBonus.block} block and +${formationBonus.aa} AA.`;
     if (g.op && u && !u.path.length && intent === "move") {
-      if (!u.blockading && passiveContact(g, u))
+      if (!u.sonar && !u.blockading && passiveContact(g, u))
         return "Sub nearby · Passive warning only. Active sonar reveals it and can give away your position.";
-      if (u.kind === "submarine" && u.sonar && !u.blockading)
+      if (!contest && u.kind === "submarine" && u.sonar && !u.blockading)
         return (
           `Active sonar · Spots subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius}` +
           (u.sonarUntil > g.time
@@ -2042,17 +2007,15 @@ export function mountGame(match?: Session) {
               : "Raid with Blockade near a route · Passive warns of nearby subs · Active reveals both sides.";
       if (u.kind === "cruiser")
         return "18 hex range · 10.8 across mountains · Keep target visible · Cannot capture";
-      if (u.kind === "destroyer")
+      if (u.kind === "destroyer") {
+        if (contest) return "";
         return u.sonar
-          ? (contest
-              ? "Active sonar · +4 signal · Ship contact " +
-                contactRange(g, u) +
-                " hexes"
-              : "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers") +
+          ? "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers" +
               (g.time < u.sonarUntil
                 ? " · Locked for " + durationLabel(u.sonarUntil - g.time)
                 : "")
           : "Passive sonar · Go active to locate nearby subs for at least a turn. Active ships are easier to spot.";
+      }
       if (u.kind === "carrier" && !guarding(g, u))
         return "Choose Scout beside a fighter, then click the map. Keep other fighters ready for strikes.";
     }
@@ -2383,7 +2346,7 @@ export function mountGame(match?: Session) {
       fleet?.filter((v) =>
         inStation(u.kind === "carrier" ? v : u, u.kind === "carrier" ? u : v),
       ).length;
-    const signal = u && contest && hasRadar(u) ? emissions(g, u) : null;
+    const signal = u && contest && hasRadar(u);
     const lead = u?.kind === "carrier" ? u : fleet?.[0];
     const zone = lead ? blockadeRadius(g, lead) : 0;
     const selectionHtml = u
@@ -2420,7 +2383,7 @@ export function mountGame(match?: Session) {
           : "") +
         (g.op ? '</small></div><div class="unitReadout">' : "</small>") +
         (signal
-          ? `<small class="signalReadout" title="Ship contact starts at 3 hexes. Cities and aircraft use their own vision."><meter min="0" max="9" value="${signal.total}" aria-label="Signal"></meter> ${signal.total ? "Signal +" + signal.total : "Quiet"} · Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone : ""} · Radar +${signal.radar} · Sonar +${signal.sonar} · Boost +${signal.boost}</small>`
+          ? `<small class="signalReadout" title="How far away enemy ships can spot you">Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone + " hexes" : ""}</small>`
           : "") +
         "<small>" +
         (queued
@@ -3396,7 +3359,7 @@ export function mountGame(match?: Session) {
           (a.kind === "cruiser" && !a.team && a.reloadAt > g.time
             ? " · " + Math.ceil(a.reloadAt - g.time) + "s"
             : "") +
-          (!a.team && a.radarOff ? " · RADAR OFF" : "") +
+          (!a.team && a.radarOff && u !== a ? " · EMCON" : "") +
           (a.sonar
             ? " · SONAR"
             : !a.team && passiveContact(g, a)

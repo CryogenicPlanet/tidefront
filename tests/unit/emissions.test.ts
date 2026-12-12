@@ -5,7 +5,13 @@ import {
   contactRange,
   unitVision,
 } from "../../src/game/emissions";
-import { setEmcon, setSonar, visible, seen } from "../../src/game/missions";
+import {
+  setSensors,
+  setEmcon,
+  setSonar,
+  visible,
+  seen,
+} from "../../src/game/missions";
 import { deploy } from "../../src/game/fleet";
 import { updateSupply } from "../../src/game/supply";
 import { setLeader } from "../../src/game/isles";
@@ -34,9 +40,9 @@ test("ship signals stack without revealing surrounding terrain or an enemy's con
   expect(visible(g, ship, 1)).toBeTrue();
   other.x = row[27].x;
   expect(setSonar(g, ship.id, true)).toBeTrue();
-  expect(contactRange(g, ship)).toBe(7);
+  expect(ship.radarOff).toBeFalse();
   expect(visible(g, ship, 1)).toBeTrue();
-  expect(setEmcon(g, [ship], false)).toBeTrue();
+  expect(setEmcon(g, [ship], false)).toBeFalse();
   expect(setEmcon(g, [ship], true)).toBeFalse();
   expect(contactRange(g, ship)).toBe(10);
   other.x = row[32].x;
@@ -151,6 +157,54 @@ test("a lone destroyer's active signal immediately closes and reopens its nearby
   expect(setSonar(g, ship.id, true, 1)).toBeTrue();
   expect(lane.blockedAt).not.toBeNull();
   g.time = 10;
-  expect(setSonar(g, ship.id, false, 1)).toBeTrue();
+  expect(setEmcon(g, [ship], true, 1)).toBeTrue();
+  expect(ship.sonar).toBeFalse();
   expect(lane.blockedAt).toBeNull();
 });
+
+test("fleet presets respect individual locks without partially switching the group", () => {
+  const g = world(178, 4);
+  const [carrier, escort] = g.units;
+  const ships = [carrier, escort];
+  expect(setSensors(g, ships, "active")).toBeTrue();
+  expect(carrier.sonar).toBeFalse();
+  expect(escort.sonar).toBeTrue();
+  expect(setSensors(g, ships, "quiet")).toBeFalse();
+  expect(carrier.radarOff).toBeFalse();
+  g.time = 10;
+  expect(setSensors(g, ships, "quiet")).toBeTrue();
+  expect(ships.every((u) => u.radarOff && !u.sonar)).toBeTrue();
+  expect(deploy(g, escort)).toBeFalse();
+  expect(setSensors(g, [escort], "active")).toBeTrue();
+  expect(escort.radarOff).toBeFalse();
+  expect(escort.sonar).toBeTrue();
+  expect(carrier.radarOff).toBeTrue();
+  g.time = 20;
+  expect(deploy(g, escort)).toBeTrue();
+  expect(setSensors(g, ships, "quiet")).toBeFalse();
+});
+for (const team of [0, 1] as const) {
+  test(
+    "quiet rejects conflicting orders in either order for seat " + team,
+    () => {
+      const g = world(178, 5),
+        m = match(g);
+      const id = m
+        .view(team)
+        .units.find((u) => u.own && u.kind === "destroyer")!.id;
+      const quiet = { kind: "emcon", on: true, id } as const;
+      for (const other of [
+        { kind: "boost", id },
+        { kind: "sonar", id, on: true },
+      ] as const) {
+        for (const plan of [
+          [quiet, other],
+          [other, quiet],
+        ]) {
+          expect(m.submit(team, 0, plan)).toContain("Invalid order 2");
+        }
+      }
+      expect(m.submit(team, 0, [quiet])).toBe("waiting");
+    },
+  );
+}

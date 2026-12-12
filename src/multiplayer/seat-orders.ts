@@ -81,9 +81,10 @@ export function seatOrders(before: State, after: State, view: View): Command[] {
     const old = before.units.find((u) => u.id === id);
     const u = after.units.find((u) => u.id === id);
     if (!old || !u) continue;
-    if (old.radarOff !== u.radarOff)
+    if (old.sonar !== u.sonar && !u.radarOff)
+      orders.push({ kind: "sonar", id, on: u.sonar });
+    else if (old.radarOff !== u.radarOff)
       orders.push({ kind: "emcon", id, on: u.radarOff });
-    if (old.sonar !== u.sonar) orders.push({ kind: "sonar", id, on: u.sonar });
     if (old.screenReady < u.screenReady) orders.push({ kind: "boost", id });
     if (before.air.defense.has(id) !== after.air.defense.has(id))
       orders.push({ kind: "guard", id, on: after.air.defense.has(id) });

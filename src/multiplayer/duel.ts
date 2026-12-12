@@ -3,7 +3,9 @@ import { Schema, Option } from "effect";
 import {
   blockadeRadius,
   contactRange,
-  canSetEmcon,
+  canSetSensors,
+  sensorMode,
+  type SensorMode,
   emissions,
   hasRadar,
   unitVision,
@@ -57,8 +59,7 @@ import {
   cityVision,
   liveChart,
   setDive,
-  setSonar,
-  setEmcon,
+  setSensors,
   scout,
   scoutPosition,
   scoutRange,
@@ -259,14 +260,14 @@ function project(g: State, team: Team, s: Seat) {
                   ...emissions(g, u),
                   range: contactRange(g, u),
                   zone: blockadeRadius(g, u),
-                  locked: g.time < u.radarReady,
+                  locked: !u.radarOff && !canSetSensors(g, [u], "quiet", team),
                 }
               : null,
             canPing: g.time >= u.sonarUntil,
             warning: passiveContact(g, u),
             dive: u.submerged,
             guard: g.air.defense.has(u.id),
-            boost: provider(u) && u.screenReady <= g.time,
+            boost: provider(u) && !u.radarOff && u.screenReady <= g.time,
             blockade: !!u.blockading,
             signature: u.search
               ? { ...signature(u), lastNoise: u.search.lastNoise }
@@ -445,6 +446,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   }
   const joining = new Map<number, number>();
   const plannedBlockade = new Map<number, boolean>();
+  const plannedMode = new Map<number, SensorMode>();
   const plannedDepth = new Map<number, boolean>();
   for (const m of orders) {
     const u = g.units.find(
@@ -660,7 +662,12 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             actions.push(() => standGround(g, u));
             break;
           case "boost":
-            if (!provider(u) || u.screenReady > g.time) return;
+            if (
+              !provider(u) ||
+              u.screenReady > g.time ||
+              (plannedMode.get(u.id) ?? sensorMode(u)) === "quiet"
+            )
+              return;
             actions.push(() => deploy(g, u));
             break;
           case "hold":
@@ -671,18 +678,35 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             actions.push(() => setDefense(g, u, m.on, t));
             break;
           case "emcon":
-            if (!canSetEmcon(g, u, m.on, t)) return;
-            actions.push(() => setEmcon(g, [u], m.on, t));
-            break;
-          case "sonar":
+          case "sonar": {
+            if (plannedMode.has(u.id)) return;
             if (
-              !["destroyer", "submarine"].includes(u.kind) ||
-              u.sonarUntil > g.time ||
-              u.sonar === m.on
+              m.kind === "emcon"
+                ? !hasRadar(u)
+                : (u.kind !== "destroyer" && u.kind !== "submarine") ||
+                  u.sonar === m.on
             )
               return;
-            actions.push(() => setSonar(g, u.id, m.on, t));
+            const mode: SensorMode =
+              m.kind === "emcon"
+                ? m.on
+                  ? "quiet"
+                  : "radar"
+                : m.on
+                  ? "active"
+                  : hasRadar(u)
+                    ? "radar"
+                    : "quiet";
+            if (
+              sensorMode(u) === mode ||
+              !canSetSensors(g, [u], mode, t) ||
+              (mode === "quiet" && used.has("boost:" + m.id))
+            )
+              return;
+            plannedMode.set(u.id, mode);
+            actions.push(() => setSensors(g, [u], mode, t));
             break;
+          }
           case "dive":
             if (
               u.kind !== "submarine" ||

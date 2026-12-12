@@ -145,10 +145,7 @@ if (import.meta.main) {
           assert(v.units.some((u) => u.own?.leader != null));
           assert(v.cash < 32);
           await carrier(page).click();
-          await page
-            .locator("#actions button")
-            .filter({ hasText: "Fleet radar off" })
-            .click();
+          await page.locator("#fleetEmissionMode").selectOption("quiet");
         }
       }
       if (round === 3) {
@@ -161,7 +158,7 @@ if (import.meta.main) {
           await carrier(page).click();
           await page
             .locator(".signalReadout")
-            .filter({ hasText: "Quiet" })
+            .filter({ hasText: "Contact 3 hexes" })
             .waitFor();
         }
       }
