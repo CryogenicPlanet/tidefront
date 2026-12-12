@@ -10,6 +10,10 @@ export const newToken = () =>
   ).join("");
 export function savedSeat(code = location.hash.slice(1)) {
   if (!/^[a-f0-9]{32}$/.test(code)) return;
-  const token = localStorage.getItem(seatKey(code));
-  if (token) return { type: "resume", code, token } as const;
+  try {
+    const token = localStorage.getItem(seatKey(code));
+    if (token) return { type: "resume", code, token } as const;
+  } catch {
+    return;
+  }
 }

@@ -437,7 +437,12 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     try {
       localStorage.setItem(nameKey, player);
     } catch {
-      // Private browsing may disable storage. Names still work for this match.
+      setStage({
+        kind: "failed",
+        message:
+          "Allow site storage to keep your private seat key, then try again.",
+      });
+      return;
     }
     const token = newToken();
     if (code) localStorage.setItem(seatKey(code), token);
@@ -516,7 +521,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         <div className="mx-4 h-px bg-rule" />
         <MenuChoice
           title="Play a friend"
-          detail="A private match. Send them an invite link."
+          detail="Invite a friend or an AI agent with one link."
           mark="fill-coral"
           onClick={() => setStage({ kind: "setup" })}
         />
@@ -533,6 +538,16 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
             ? "Join your opponent’s private match."
             : "Each turn starts when both players have sent their orders."}
         </PanelHead>
+        {code && stage.kind === "setup" && (
+          <a
+            className={ui.link}
+            href="/llms.txt"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Joining as an agent? Read the turn API guide
+          </a>
+        )}
         {stage.kind === "setup" && (
           <form
             className="grid gap-5"

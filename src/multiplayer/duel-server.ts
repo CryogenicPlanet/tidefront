@@ -110,6 +110,11 @@ export function openDuel({
       .writeHead(200, {
         "Content-Type":
           mime[name.split(".").at(-1)!] ?? "application/octet-stream",
+        ...(name === "/islands.html"
+          ? {
+              Link: '</llms.txt>; rel="help", </api/agent>; rel="service-desc"',
+            }
+          : {}),
         "Referrer-Policy": "no-referrer",
         "Cache-Control": "no-store",
       })
@@ -132,9 +137,11 @@ export function openDuel({
     );
   });
   function find(code: string): Room | undefined {
-    const room = rooms.get(code) ?? store.load(code);
+    const connected = rooms.get(code);
+    if (connected)
+      return now() - connected.active < ttl ? connected : undefined;
+    const room = store.load(code);
     if (!room || now() - room.active >= ttl) return;
-    if ("players" in room) return room as Room;
     const restored: Room = { ...room, players: [] };
     rooms.set(code, restored);
     return restored;
@@ -324,6 +331,8 @@ export function openDuel({
         old.close();
       }
       if (!room.game) return send(p, { type: "invite", code: room.code });
+      const other = room.players[1 - team];
+      if (other && !old) send(other, { type: "returned" });
       send(p, snapshot(room, team));
     }
     let window = now(),

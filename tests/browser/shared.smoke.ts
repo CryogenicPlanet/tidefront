@@ -7,7 +7,10 @@ export async function checkBoard(page: Page, opponent: string) {
   await page.locator(".city.blue").first().waitFor();
   await page.locator('.unit.blue[data-name^="Carrier"]').first().waitFor();
   await page.locator("#overview").waitFor();
-  assert.match(await page.locator("#briefingFog").innerText(), /five star cities/);
+  assert.match(
+    await page.locator("#briefingFog").innerText(),
+    /five star cities/,
+  );
   assert.equal(await page.locator(".city.red").count(), 0);
   assert.equal(await page.locator("#chart").count(), 0);
   // A connected socket and a populated HUD alone did not catch the blank
@@ -181,6 +184,10 @@ if (import.meta.main) {
       .locator("#peerStatus")
       .filter({ hasText: /left|disconnected/i })
       .waitFor();
+    host.once("dialog", (d) => d.accept());
+    await host.locator("#logo").click();
+    await host.locator("#backToMenu").click();
+    await host.locator("#lobbyTitle").waitFor();
     assert.deepEqual(errors, []);
     console.log(
       "PASS HTTPS invite copy, names, two WebGL boards, purchases, fleet link, EMCON, three simultaneous turns and disconnect",

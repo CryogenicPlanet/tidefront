@@ -122,6 +122,9 @@ function session(socket: WebSocket, first: Snapshot) {
         phase = "planning";
         message = reply.message;
         break;
+      case "returned":
+        message = "Opponent reconnected";
+        break;
       case "away":
         message = "Opponent disconnected · Waiting for return";
         break;

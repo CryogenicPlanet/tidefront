@@ -179,7 +179,7 @@ export type Reply =
       names: [string, string];
       failed: number[];
     }
-  | { type: "away" }
+  | { type: "away" | "returned" }
   | { type: "ready"; team: Team }
   | { type: "error" | "closed"; message: string };
 
