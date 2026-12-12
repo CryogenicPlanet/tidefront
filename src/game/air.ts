@@ -249,6 +249,8 @@ export function slotCount(g: State, base: Base) {
       : 0)
   );
 }
+export const aircraftHP = 100;
+
 export function commission(
   g: State,
   team: Team,
@@ -261,7 +263,7 @@ export function commission(
     orbit: null,
     home,
     team,
-    hp: 100,
+    hp: aircraftHP,
     scout: null,
     grounded: false,
     flew: false,
@@ -467,7 +469,7 @@ export function setGrounded(
     reserved(g, f) ||
     f.transit ||
     g.air.flights.get(f.home)?.ids.includes(id) ||
-    (value && f.hp >= 100)
+    (value && f.hp >= aircraftHP)
   )
     return false;
   f.grounded = value;
@@ -497,9 +499,9 @@ export function recordFlights(g: State) {
 }
 export function recoverFighters(g: State) {
   for (const f of g.air.fighters) {
-    if (!f.flew && !f.transit && f.hp < 100)
-      f.hp = Math.min(100, f.hp + repairRate(g, f.home));
-    if (f.hp === 100) f.grounded = false;
+    if (!f.flew && !f.transit && f.hp < aircraftHP)
+      f.hp = Math.min(aircraftHP, f.hp + repairRate(g, f.home));
+    if (f.hp === aircraftHP) f.grounded = false;
     f.flew = false;
     f.attacked = false;
   }

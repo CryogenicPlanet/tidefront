@@ -1048,7 +1048,7 @@ export const unitOrder = (kind: JobKind) =>
   kind !== "upgrade" && !isSpecialty(kind);
 export const unitDiscount = (level: number) =>
   level >= 4 ? 10 : level === 3 ? 5 : 0;
-const unlockLevel = (kind: JobKind) =>
+export const unlockLevel = (kind: JobKind) =>
   kind === "carrier"
     ? 3
     : ["submarine", "cruiser", "fighter", "awacs", "aviation"].includes(kind)

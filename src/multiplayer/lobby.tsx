@@ -18,7 +18,9 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { defaults } from "../game/archipelago-map";
+import { missions } from "../game/missions";
 import type { Reply } from "./duel";
+import { FieldGuide } from "./FieldGuide";
 import { TitleArt } from "./TitleArt";
 
 type FirstState = Extract<Reply, { type: "state" }>;
@@ -613,54 +615,91 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       </div>
     );
 
+  const home = stage.kind === "home";
+  // The guide sits below the fold on the home menu only. Scroll to it rather
+  // than linking a #hash, which this page reads as an invite code.
+  const guideId = "field-guide";
+  const showGuide = () =>
+    document.getElementById(guideId)?.scrollIntoView({
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+
   return (
     <main
       id="lobby"
       aria-labelledby="lobbyTitle"
       className="flex min-h-dvh flex-col bg-abyss px-3 pb-3 font-sans text-foam antialiased sm:px-6 sm:pb-6"
     >
-      <div className="flex h-14 shrink-0 items-center justify-between px-1 sm:h-16">
-        <h1
-          id="lobbyTitle"
-          className="flex items-center gap-2.5 font-display text-[24px] font-bold leading-none tracking-[0.01em] text-foam"
-        >
-          <HexMark className="size-[17px] fill-brass" />
-          Tidefront
-        </h1>
-        <p className="text-[13px] text-haze max-sm:hidden">
-          Turn-based naval strategy
-        </p>
-      </div>
-
-      <div className="relative isolate flex flex-1 flex-col overflow-hidden rounded-xl border border-rule bg-hull">
-        <div className="relative h-[32svh] min-h-[150px] shrink-0 [mask-image:linear-gradient(#000_70%,transparent)] lg:absolute lg:inset-0 lg:h-auto lg:[mask-image:linear-gradient(#000_32%,transparent_81%)]">
-          <TitleArt />
+      {/* Header and hero fill the first screen, so the guide never pushes the menu down. */}
+      <div className="flex min-h-[calc(100dvh-0.75rem)] flex-1 flex-col sm:min-h-[calc(100dvh-1.5rem)]">
+        <div className="flex h-14 shrink-0 items-center justify-between px-1 sm:h-16">
+          <h1
+            id="lobbyTitle"
+            className="flex items-center gap-2.5 font-display text-[24px] font-bold leading-none tracking-[0.01em] text-foam"
+          >
+            <HexMark className="size-[17px] fill-brass" />
+            Tidefront
+          </h1>
+          <div className="flex items-center gap-5">
+            <p className="text-[13px] text-haze max-sm:hidden">
+              Turn-based naval strategy
+            </p>
+            {home && (
+              <button
+                type="button"
+                onClick={showGuide}
+                aria-controls={guideId}
+                className={`${ui.link} cursor-pointer`}
+              >
+                How to play
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="relative -mt-10 grid grid-cols-1 gap-6 lg:mt-auto p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:items-end lg:gap-12 lg:p-12">
-          <div
-            className={`min-w-0 max-w-[680px] gap-4 ${stage.kind === "home" ? "grid" : "hidden lg:grid"}`}
-          >
-            <p className="font-display text-[min(9vw,68px)] lg:text-[min(5vw,76px)] font-bold leading-[0.92] tracking-[-0.005em] text-foam">
-              <span className="block whitespace-nowrap">Hold the ports.</span>
-              <span className="block whitespace-nowrap">
-                Keep the lanes open.
-              </span>
-            </p>
-            <p className="max-w-[44ch] text-[16px] leading-relaxed text-mist text-pretty">
-              Supply two star ports to start scoring. Reach 100 points or hold
-              the enemy capital for three turns.
-            </p>
+        <div className="relative isolate flex flex-1 flex-col overflow-hidden rounded-xl border border-rule bg-hull">
+          <div className="relative h-[32svh] min-h-[150px] shrink-0 [mask-image:linear-gradient(#000_70%,transparent)] lg:absolute lg:inset-0 lg:h-auto lg:[mask-image:linear-gradient(#000_32%,transparent_81%)]">
+            <TitleArt />
           </div>
 
-          <section
-            aria-label="Play"
-            className={`w-full rounded-lg border border-rule bg-hull/90 shadow-[0_30px_70px_-30px_#000a] backdrop-blur-md ${stage.kind === "home" ? "p-2" : "p-6"}`}
-          >
-            {panel}
-          </section>
+          <div className="relative -mt-10 grid grid-cols-1 gap-6 lg:mt-auto p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:items-end lg:gap-12 lg:p-12">
+            <div
+              className={`min-w-0 max-w-[680px] gap-4 ${home ? "grid" : "hidden lg:grid"}`}
+            >
+              {home && (
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+                    {missions.domination.title}
+                  </span>
+                  <span className="text-[12.5px] text-haze">
+                    More modes coming soon
+                  </span>
+                </p>
+              )}
+              <p className="font-display text-[min(9vw,68px)] lg:text-[min(5vw,76px)] font-bold leading-[0.92] tracking-[-0.005em] text-foam">
+                <span className="block whitespace-nowrap">Hold the ports.</span>
+                <span className="block whitespace-nowrap">
+                  Keep the lanes open.
+                </span>
+              </p>
+              <p className="max-w-[44ch] text-[16px] leading-relaxed text-mist text-pretty">
+                Supply two star ports to start scoring. Reach 100 points or hold
+                the enemy capital for three turns.
+              </p>
+            </div>
+
+            <section
+              aria-label="Play"
+              className={`w-full rounded-lg border border-rule bg-hull/90 shadow-[0_30px_70px_-30px_#000a] backdrop-blur-md ${home ? "p-2" : "p-6"}`}
+            >
+              {panel}
+            </section>
+          </div>
         </div>
       </div>
+      {home && <FieldGuide id={guideId} />}
     </main>
   );
 }
