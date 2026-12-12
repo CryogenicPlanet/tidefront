@@ -1,0 +1,1 @@
+../../../../../../src/client/render/chart-room/palette.ts

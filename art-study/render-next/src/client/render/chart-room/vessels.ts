@@ -1,0 +1,855 @@
+import * as T from "three";
+import { SculptKit } from "./palette";
+
+// Coordinates in hundredths of a board unit. Bow / nose is +Z.
+export type VesselKind =
+  | "carrier"
+  | "cruiser"
+  | "destroyer"
+  | "submarine"
+  | "transport"
+  | "fighter"
+  | "awacs";
+type Point = [number, number];
+const box = new T.BoxGeometry(),
+  disk = new T.CylinderGeometry(1, 1, 1, 12),
+  dome = new T.SphereGeometry(1, 12, 8);
+const sides = [-1, 1];
+const ivory = "#d7dedb",
+  gold = "#dfa34d",
+  ink = "#112133",
+  glass = "#10314c",
+  rubber = "#192637",
+  alloy = "#8094a9";
+const profile = (stations: Point[]): Point[] => [
+  ...stations,
+  ...stations
+    .filter(([w]) => w > 0)
+    .reverse()
+    .map(([w, z]): Point => [-w, z]),
+];
+const chamfer = (w: number, l: number, c = Math.min(w, l) * 0.19) =>
+  profile([
+    [w / 2 - c, -l / 2],
+    [w / 2, -l / 2 + c],
+    [w / 2, l / 2 - c],
+    [w / 2 - c, l / 2],
+  ]);
+function loft(
+  points: Point[],
+  y: number,
+  h: number,
+  w: number,
+  d: number,
+  dz: number,
+) {
+  const vertices: number[] = [];
+  const top = points.map(([x, z]) => new T.Vector2(x * w, z * d + dz));
+  const base = points.map(([x, z]) => new T.Vector2(x, z));
+  const add = (p: T.Vector2, Y: number) => vertices.push(p.x, Y, p.y);
+  for (let i = 0; i < points.length; i++) {
+    const j = (i + 1) % points.length;
+    add(base[i], y);
+    add(top[i], y + h);
+    add(base[j], y);
+    add(base[j], y);
+    add(top[i], y + h);
+    add(top[j], y + h);
+  }
+  for (const [a, b, c] of T.ShapeUtils.triangulateShape(top, [])) {
+    add(top[c], y + h);
+    add(top[b], y + h);
+    add(top[a], y + h);
+    add(base[a], y);
+    add(base[b], y);
+    add(base[c], y);
+  }
+  const geom = new T.BufferGeometry();
+  geom.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  return geom;
+}
+export function buildVesselGeometry(
+  kind: VesselKind,
+  team: 0 | 1,
+): T.BufferGeometry {
+  const k = new SculptKit();
+  const vertexCount = () =>
+    k.parts.reduce((n, geo) => n + geo.attributes.position.count, 0);
+  let start = 0,
+    end = 0,
+    watchStart = 0,
+    watchEnd = 0;
+  const paint = team ? "#bb3528" : "#225fa7",
+    bright = team ? "#ec5b3a" : "#419bdc",
+    steel = team ? "#777a7c" : "#8d9fae",
+    deck = team ? "#534c47" : "#606d77",
+    light = team ? "#acaaa3" : "#c5cfd3";
+  const block = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    r = 0,
+    p = 0,
+    b = 0,
+  ) => k.add(box, c, x, y, z, w, h, d, r, p, b);
+  const layer = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    ring: Point[],
+    h: number,
+    w = 1,
+    d = w,
+    dz = 0,
+  ) => k.add(loft(ring, y, h, w, d, dz), c, x, 0, z);
+  const cabin = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    t = 1,
+    lean = 0,
+  ) => layer(c, x, y, z, chamfer(w, d), h, t, t, lean);
+  const disc = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d = w,
+  ) => k.add(disk, c, x, y, z, w, h, d);
+
+  const rod = (c: string, a: T.Vector3, b: T.Vector3, r = 0.28) => {
+    const dir = b.clone().sub(a);
+    const mid = a.clone().lerp(b, 0.5);
+    const tube = new T.CylinderGeometry(r, r, dir.length(), 5);
+    tube.applyQuaternion(
+      new T.Quaternion().setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        dir.normalize(),
+      ),
+    );
+    k.add(tube, c, mid.x, mid.y, mid.z);
+  };
+  function rail(points: Point[], h: number) {
+    for (let i = 0; i < points.length; i++) {
+      const [x, z] = points[i],
+        [x2, z2] = points[(i + 1) % points.length];
+      const steps = Math.ceil(Math.hypot(x2 - x, z2 - z) / 10);
+      for (let j = 0; j < steps; j++) {
+        const t = j / steps;
+        block(
+          alloy,
+          x + (x2 - x) * t,
+          h + 1.15,
+          z + (z2 - z) * t,
+          0.35,
+          2.5,
+          0.35,
+        );
+      }
+      rod(
+        light,
+        new T.Vector3(x, h + 2.34, z),
+        new T.Vector3(x2, h + 2.34, z2),
+        0.19,
+      );
+    }
+  }
+  const mast = (x: number, y: number, z: number, size: number) => {
+    cabin(steel, x, y, z, 9 * size, 14 * size, 12 * size, 0.5, -2 * size);
+    block(ink, x, y + 12 * size, z - 2 * size, 18 * size, 1.6 * size, 2 * size);
+    block(
+      ink,
+      x,
+      y + 18 * size,
+      z - 2 * size,
+      1.4 * size,
+      14 * size,
+      1.4 * size,
+    );
+    block(
+      light,
+      x,
+      y + 19 * size,
+      z - 2 * size,
+      11 * size,
+      2.6 * size,
+      2 * size,
+      0.28,
+    );
+
+    for (const s of sides) {
+      disc(
+        ink,
+        x + s * 6 * size,
+        y + 15 * size,
+        z - 2 * size,
+        0.5 * size,
+        8 * size,
+      );
+      rod(
+        deck,
+        new T.Vector3(x + s * 4 * size, y, z),
+        new T.Vector3(x + s * 8 * size, y + 12 * size, z - 2 * size),
+        0.42,
+      );
+      block(
+        glass,
+        x + s * 3.68 * size,
+        y + 6 * size,
+        z - 1 * size,
+        0.8 * size,
+        6 * size,
+        6 * size,
+        0,
+        -0.12,
+        0.16 * s,
+      );
+    }
+    disc(bright, x, y + 25 * size, z - 2 * size, 0.97 * size, 1.1 * size);
+    block(
+      paint,
+      x + 5 * size,
+      y + 22 * size,
+      z - 3 * size,
+      10 * size,
+      5.2 * size,
+      0.53 * size,
+      0.25,
+    );
+    block(
+      ivory,
+      x + 2 * size,
+      y + 22 * size,
+      z - 2.2 * size,
+      1.5 * size,
+      5.4 * size,
+      0.66 * size,
+      0.25,
+    );
+  };
+
+  function smallMount(y: number, z: number, facing: number) {
+    disc(deck, 0, y + 1.5, z, 7, 3);
+    watchStart = vertexCount();
+    disc(steel, 0, y + 4.5, z, 5.7, 4);
+    disc(ink, 0, y + 6.8, z, 5.9, 1.3);
+    cabin(light, 0, y + 7, z, 9, 5, 9, 0.92);
+    k.add(dome, ivory, 0, y + 13, z, 4.38, 5.1, 4.38);
+    block(ink, 0, y + 8, z + facing * 7, 3.4, 3.3, 9, 0, -0.1 * facing);
+    block(alloy, 0, y + 8.8, z + facing * 13, 2.7, 2.8, 4, 0, -0.1 * facing);
+    watchEnd = vertexCount();
+  }
+  function bridge(x: number, y: number, z: number, w: number, l: number) {
+    cabin(steel, x, y, z, w, 7, l, 0.87, -1);
+    cabin(paint, x, y + 6, z, w * 0.91, 2, l * 0.9, 1.07);
+    cabin(glass, x, y + 8, z, w, 4, l * 0.96, 1.06);
+    cabin(light, x, y + 12, z, w * 1.12, 1.3, l * 1.08, 0.93);
+    cabin(deck, x, y + 13, z, w * 0.84, 1, l * 0.82);
+    for (let j = -2; j <= 2; j++)
+      block(alloy, x + j * w * 0.133, y + 10, z + l * 0.494, 0.52, 4, 1);
+    for (const s of sides)
+      k.add(dome, ivory, x + s * w * 0.31, y + 14, z + l * 0.23, 1.8, 1.8, 1.8);
+    for (const s of sides) {
+      for (const f of [-0.22, 0, 0.22])
+        block(alloy, x + s * w * 0.522, y + 10, z + l * f, 0.6, 4, 0.6);
+      block(
+        s === 1 ? "#05efae" : "#ff472a",
+        x + s * w * 0.55,
+        y + 13.9,
+        z,
+        1.5,
+        1.5,
+        2,
+      );
+    }
+  }
+  function chevron(x: number, y: number, z: number, w: number, c: string) {
+    for (const s of sides)
+      block(c, x + s * w * 0.239, y, z, w * 0.56, 0.48, w * 0.14, 0.48 * s);
+  }
+  function hull(ring: Point[], h: number) {
+    const scaled = (w: number, l: number): Point[] =>
+      ring.map(([x, z]) => [x * w, z * l]);
+    layer(rubber, 0, -9, 0, scaled(0.8, 0.94), 9, 1.25, 1 / 0.94);
+    layer(steel, 0, 0, 0, ring, h, 0.92, 0.99);
+    layer(light, 0, h, 0, scaled(0.92, 0.99), 1.8, 0.95, 0.99);
+    layer(deck, 0, h + 1.8, 0, scaled(0.874, 0.9801), 0.43, 0.96, 0.99);
+    if (kind === "cruiser" || kind === "destroyer")
+      rail(scaled(0.857, 0.97), h + 2.2);
+  }
+  if (kind === "carrier") {
+    const ring: Point[] = [
+      [-23, -91],
+      [21, -91],
+      [29, -76],
+      [29, -54],
+      [35, -49],
+      [35, 14],
+      [24, 30],
+      [20, 88],
+      [-19, 88],
+      [-23, 50],
+      [-37, 30],
+      [-37, 6],
+      [-29, -12],
+      [-29, -77],
+    ];
+    hull(
+      profile([
+        [15, -88],
+        [22, -70],
+        [23, 29],
+        [16, 65],
+        [0, 91],
+      ]),
+      12,
+    );
+    layer(ink, 0, 12, 0, ring, 6, 1.025, 1.01);
+    layer(steel, 0, 18, 0, ring, 2, 1.02, 1.01);
+    layer("#56616c", 0, 20, 0, ring, 0.6);
+    // Port angled landing strip, twin bow lanes, and chequered elevator edges.
+    block("#373f49", -12, 20.69, -22, 23, 0.15, 131, -0.111);
+    for (const s of sides) {
+      block(ivory, -12 + 10.8 * s, 20.84, -22, 1, 0.18, 131, -0.111);
+      block(gold, s * 12, 20.84, 61, 1.1, 0.2, 46);
+      block(ink, s * 14, 20.84, 61, 1.4, 0.2, 46);
+      block(paint, s * 25, 20.96, -65, 6, 0.42, 25);
+      for (let i = 0; i < 4; i++)
+        block(light, s * 25, 21.22, -73 + i * 4, 5, 0.18, 1.5, 0.32);
+    }
+    for (let i = 0; i < 14; i++)
+      block(gold, -5.5 - i, 21, -80 + i * 9, 1, 0.25, 4.5, -0.111);
+    for (let i = 0; i < 5; i++)
+      block(alloy, -9, 21, -61 + i * 4, 18, 0.14, 0.72, -0.111);
+    for (const z of [-67, 19]) {
+      block(ink, 15, 20.86, z, 12, 0.35, 20);
+      block(steel, 15, 21.13, z, 10, 0.22, 18);
+    }
+    block(deck, 0, 21, 67, 18, 0.32, 37);
+    for (const z of [67, 76]) chevron(0, 21.6, z, 14, ivory);
+    for (const side of sides)
+      for (let i = 0; i < 11; i++)
+        block(i % 3 ? steel : paint, side * 20, 20.88, -79 + i * 9, 4, 0.36, 8);
+    for (let j = 0; j < 5; j++) {
+      const z = -46 + j * 13;
+      block(steel, 34, 18, z, 6, 4, 10);
+      block(ink, 35, 20.5, z, 3, 1.5, 6);
+    }
+    cabin(steel, 23, 21, -17, 17, 9, 53, 0.91);
+    cabin(paint, 23, 29, -16, 15, 4, 44, 0.92);
+    bridge(23, 32, -6, 16, 23);
+    mast(23, 46, -10, 0.92);
+    cabin(ink, 23, 33, -29, 11, 9, 13, 0.9, -2);
+    for (const s of sides)
+      k.add(dome, ivory, 23, 43, -28 + s * 5, 3.7, 3.7, 3.7);
+    for (const z of [-44, -23, 0, 23]) block(steel, -28, 13, z, 3, 5, 13);
+    for (const s of sides) {
+      for (let i = 0; i < 13; i++)
+        block(ink, s * 22.8, 11, -58 + i * 6, 1, 3, 4);
+      for (const z of [-64, -42, 38, 53]) {
+        block(steel, s * 23, 16, z, 4, 6, 8);
+        disc(light, s * 23, 20, z, 2.5, 3);
+      }
+    }
+    for (let j = 0; j < 6; j++) block(ink, 23, 36, -11 + j * 4, 17.5, 1.5, 2.2);
+    rod(ink, new T.Vector3(23, 62, -12), new T.Vector3(23, 38, -37), 0.22);
+    for (let j = 0; j < 4; j++) block(light, 23, 21, -63 + 3 * j, 3, 0.48, 1.2);
+  } else if (kind === "destroyer" || kind === "cruiser") {
+    const big = kind === "cruiser";
+    const ring = big
+      ? profile([
+          [14, -80],
+          [21, -68],
+          [22, 14],
+          [18, 45],
+          [10, 68],
+          [0, 85],
+        ])
+      : profile([
+          [11, -65],
+          [16, -56],
+          [16, 6],
+          [11, 39],
+          [0, 69],
+        ]);
+    const top = big ? 15 : 12;
+    hull(ring, top - 2.25);
+    for (const s of sides) {
+      block(
+        paint,
+        s * (big ? 16.7 : 11.6),
+        top + 0.31,
+        -14,
+        big ? 3 : 2,
+        0.6,
+        big ? 76 : 62,
+      );
+      for (let j = 0; j < 6; j++)
+        block(
+          ink,
+          s * (big ? 20.78 : 15.19),
+          top - 5,
+          -34 + j * 8,
+          0.87,
+          1.7,
+          4,
+        );
+      for (const z of [-36, -27])
+        k.add(dome, "#ad7746", s * (big ? 16 : 11), top + 2, z, 2, 2, 4);
+    }
+    if (big) {
+      cabin(steel, 0, top, -5, 34, 11, 81, 0.81, -3);
+      cabin(deck, 0, top + 10, -1, 28, 3, 62, 0.91);
+      bridge(0, top + 12, 13, 27, 26);
+
+      cabin(steel, 0, top + 25, 9, 19, 13, 17, 0.66, -2);
+      cabin(ink, 0, top + 34, 8, 14, 3, 14, 0.91);
+      mast(0, top + 36, 7, 0.86);
+      mast(0, top + 16, -30, 0.72);
+      for (const s of sides) {
+        rod(
+          ink,
+          new T.Vector3(s * 4, top + 49, 6),
+          new T.Vector3(s * 5, top + 28, -30),
+          0.19,
+        );
+        for (let j = 0; j < 6; j++)
+          block(ink, s * 13.6, top + 9, -17 + j * 6, 2.2, 2, 3.7);
+        for (let j = 0; j < 4; j++)
+          block(steel, s * 12, top + 13, -20 + j * 5, 4, 2, 3.8);
+      }
+
+      for (const z of [-22, -8]) {
+        cabin(light, 0, top + 12, z, 19, 10, 12, 0.78, -3);
+        cabin(ink, 0, top + 22, z - 3, 16, 2, 10);
+        for (const s of sides) block(alloy, s * 4, top + 23.3, z - 3, 1, 1, 8);
+      }
+      for (const s of sides) k.add(dome, ivory, s * 10, top + 16, -31, 4, 4, 4);
+
+      // Paired inset banks of contrasting hatch covers on the aft quarter.
+      cabin(steel, 0, top, -59, 32, 3.7, 35, 0.9);
+      cabin(ink, 0, top + 3.7, -59, 27, 1.5, 30);
+      for (const side of sides) {
+        block(paint, side * 15.3, top + 3, -59, 2.8, 2.5, 28);
+        for (let row = 0; row < 5; row++)
+          for (let col = 0; col < 2; col++) {
+            const x = side * (3.9 + col * 5.7),
+              z = -70 + 5.5 * row;
+            block(row === 0 ? light : alloy, x, top + 5.55, z, 4.72, 1.1, 4.33);
+            block(steel, x, top + 6.1, z + 1.43, 4.72, 0.66, 0.58);
+          }
+        block(gold, side * 7.7, top + 4.5, -75, 9, 1, 1.2);
+      }
+      cabin(ink, 0, top, 39, 23, 3, 19);
+      for (const side of sides)
+        for (let col = 0; col < 2; col++)
+          for (let j = 0; j < 4; j++) {
+            if (col === 0 && j >= 2) continue;
+            block(
+              steel,
+              side * (3.1 + col * 5.2),
+              top + 3.5,
+              32.5 + j * 4.3,
+              4.25,
+              1,
+              3.5,
+            );
+          }
+      block("#070f1a", 0, top + 3.04, 43.23, 10.8, 0.11, 8.37);
+      start = vertexCount();
+      block(light, 0, top + 3.62, 43.23, 10.34, 1.05, 7.98);
+      for (const side of sides)
+        block(gold, side * 4.33, top + 4.17, 43.23, 0.93, 0.19, 7.92);
+      block(ink, 0, top + 4.2, 43.23, 0.48, 0.21, 7.98);
+      end = vertexCount();
+      cabin(deck, 0, top, 59, 12, 3, 10);
+      smallMount(top + 3, 58, 1);
+      for (const side of sides) disc(ink, side * 4, top + 0.5, 71, 1.7, 1.4);
+    } else {
+      // Long unbroken planes on the smaller cutter, swept fins at the stern.
+      layer(
+        steel,
+        0,
+        top,
+        0,
+        profile([
+          [10, -44],
+          [13, -16],
+          [12, 16],
+          [0, 48],
+        ]),
+        8,
+        0.76,
+        0.76,
+        -3,
+      );
+      bridge(0, top + 7, 4, 19, 28);
+      mast(0, top + 21, 0, 0.79);
+      cabin(steel, 0, top + 8, -22, 13, 7, 13, 0.86, -3);
+      cabin(ink, 0, top + 15, -25, 11, 2, 11);
+
+      for (const s of sides) {
+        const runner = profile([
+          [2, -38],
+          [4, -29],
+          [4, 12],
+          [0, 39],
+        ]);
+        layer(steel, s * 21, -7, -21, runner, 14, 0.84);
+        layer(paint, s * 21, 7, -21, runner, 2, 0.67);
+        block(steel, s * 13, top - 3, -29, 17, 5, 27, 0, -0.08, 0.15 * s);
+        for (const z of [-33, -26]) block(ink, s * 12, top + 1, z, 8, 2, 3);
+        block(paint, s * 10, top + 5, -42, 3, 10, 23, -0.13 * s, -0.24);
+      }
+      disc(ink, 0, top + 4, 34, 11.9, 5);
+      disc(paint, 0, top + 6.9, 34, 11.1, 2.1);
+      start = vertexCount();
+      cabin(light, 0, top + 7, 34, 21, 11.5, 19, 0.68, -2);
+      cabin(steel, 0, top + 18, 32, 12, 1.3, 11, 0.88);
+      block(deck, 0, top + 13, 44, 7, 6, 12, 0, -0.1);
+      block(alloy, 0, top + 14, 55, 3.2, 3.3, 25, 0, -0.1);
+      block(ink, 0, top + 15.2, 67, 3.85, 3.91, 3, 0, -0.1);
+
+      end = vertexCount();
+      smallMount(top, -48, -1);
+      chevron(0, top + 0.75, 54, 11, bright);
+    }
+  } else if (kind === "submarine") {
+    // Curved pressure hull with a long tapered tail and a contrasting dorsal spine.
+    const section: Point[] = [
+      [1, -69],
+      [5, -55],
+      [11, -36],
+      [14, -14],
+      [14, 30],
+      [12, 47],
+      [9, 57],
+      [5, 62],
+      [0, 63],
+    ];
+    const body = new T.LatheGeometry(
+      section.map(([r, z]) => new T.Vector2(r, z)),
+      20,
+    ).rotateX(Math.PI / 2);
+
+    k.add(body, "#394b5b", 0, -3, 0, 1, 0.92, 1);
+    layer(
+      "#677c8c",
+      0,
+      7,
+      0,
+      profile([
+        [4, -40],
+        [8, -26],
+        [9, 31],
+        [6, 44],
+        [0, 50],
+      ]),
+      3,
+      0.78,
+      0.77,
+    );
+    cabin(deck, 0, 9, 9, 11, 16, 24, 0.66, 3);
+    cabin(paint, 0, 19, 11, 9, 6, 20, 0.82, 1);
+    cabin(ink, 0, 25, 12, 7, 2, 16);
+    block(steel, 0, 16, 13, 27, 2.5, 6);
+    for (const s of sides) {
+      block(alloy, 12 * s, 16, 13, 3, 2.7, 6);
+      block(deck, s * 9, 1, -55, 15, 2.2, 8, s * 0.39);
+      block(paint, 0, 5, -54, 2, 18, 10, 0, -0.36);
+      disc(steel, s * 1.6, 31, 11 + s * 3, 0.77, 11);
+      disc(gold, s * 1.6, 37, 11 + s * 3, 0.94, 2);
+    }
+    for (let i = 0; i < 5; i++)
+      block(alloy, 0, 10.55, -23 + i * 4, 5, 0.5, 1.3);
+  } else if (kind === "transport") {
+    hull(
+      profile([
+        [22, -59],
+        [27, -51],
+        [27, 33],
+        [17, 60],
+      ]),
+      9,
+    );
+    for (const s of sides) {
+      cabin(steel, s * 22, 10, -6, 9, 10, 94);
+      block(paint, s * 22, 20, -8, 7, 1, 70);
+      for (const z of [-40, 24, 39]) block(ivory, s * 22, 20.5, z, 9, 1, 6);
+      for (const z of [-11, 13]) {
+        block(z > 0 ? "#ac643d" : deck, s * 8, 16, z, 14, 10, 22);
+        for (let i = 0; i < 4; i++)
+          block(deck, s * 8, 21.5, z - 7 + i * 5, 13, 1, 1.8);
+      }
+    }
+    bridge(0, 14, -39, 37, 20);
+    mast(-9, 28, -39, 0.65);
+    block(alloy, 0, 14, 45, 35, 4, 26, 0.0, -0.17);
+    for (let i = -3; i <= 3; i++)
+      block(i % 2 ? ink : gold, i * 4.7, 18, 53, 4.7, 1, 6, 0.24);
+  } else {
+    const eye = kind === "awacs";
+    const body = (
+      c: string,
+      x: number,
+      y: number,
+      shape: Point[],
+      height = 1,
+    ) => {
+      const rings = new T.LatheGeometry(
+        shape.map(([width, z]) => new T.Vector2(width, z)),
+        12,
+      ).rotateX(Math.PI / 2);
+      k.add(rings, c, x, y, 0, 1, height, 1);
+    };
+    if (eye) {
+      // A continuous rounded nose with a recessed band of cockpit windows.
+      const sections = [
+        [-56, 0.2, 2, 0.2],
+        [-47, 3, 3, 3],
+        [-28, 6.8, 2, 6.8],
+        [9, 8, 2, 8.1],
+        [25, 8, 2, 8.1],
+        [31, 7.8, 1.8, 8],
+        [35, 7.5, 1.55, 7.2],
+        [39, 6.9, 1.05, 5.4],
+        [42, 6, 0.43, 4.4],
+        [45, 4.4, 0.15, 3.3],
+        [47, 2.1, 0.1, 1.87],
+        [47.6, 0.01, 0.1, 0.01],
+      ];
+      const faces = [[], [], []] as number[][];
+      const point = (index: number, j: number) => {
+        const [z, r, y, h] = sections[index],
+          a = (j * Math.PI) / 16;
+        return [Math.sin(a) * r, y + Math.cos(a) * h, z];
+      };
+      for (let i = 0; i < sections.length - 1; i++)
+        for (let j = -16; j < 16; j++) {
+          const arc = Math.abs(j + 0.5);
+          const windshield =
+            (i === 6 && arc < 6) ||
+            (i === 5 && arc >= 4 && arc < 6) ||
+            (i === 4 && arc >= 4 && arc < 6);
+          const group = windshield ? 1 : i >= 9 ? 2 : 0;
+          faces[group].push(
+            ...point(i, j),
+            ...point(i + 1, j),
+            ...point(i, j + 1),
+            ...point(i + 1, j),
+            ...point(i + 1, j + 1),
+            ...point(i, j + 1),
+          );
+        }
+      for (const [i, vertices] of faces.entries()) {
+        const geom = new T.BufferGeometry();
+        geom.setAttribute(
+          "position",
+          new T.Float32BufferAttribute(vertices, 3),
+        );
+        k.add(geom, [light, glass, steel][i]);
+      }
+      for (const j of [-5, -3, 0, 3, 5])
+        rod(
+          steel,
+          new T.Vector3().fromArray(point(6, j)),
+          new T.Vector3().fromArray(point(7, j)),
+          0.24,
+        );
+      for (const j of [-5, 5])
+        rod(
+          steel,
+          new T.Vector3().fromArray(point(5, j)),
+          new T.Vector3().fromArray(point(5, j + (j < 0 ? -1 : 1))),
+          0.26,
+        );
+      layer(
+        steel,
+        0,
+        6,
+        0,
+        profile([
+          [8, -15],
+          [66, -9],
+          [70, -6],
+          [69, 1],
+          [62, 5],
+          [8, 11],
+        ]),
+        2.5,
+        0.98,
+        0.93,
+      );
+      layer(
+        steel,
+        0,
+        5,
+        -42,
+        profile([
+          [6, -7],
+          [25, -9],
+          [27, -6],
+          [26, 3],
+          [6, 7],
+        ]),
+        2,
+      );
+
+      for (const s of sides) {
+        body(
+          alloy,
+          25 * s,
+          4,
+          [
+            [0, -21],
+            [4, -11],
+            [5.5, 14],
+            [4, 21],
+            [0, 24],
+          ],
+          1.16,
+        );
+        k.add(disk, ink, s * 25, 4, 21, 3.72, 3, 3.72, 0, Math.PI / 2);
+        k.add(dome, light, s * 25, 4, 24, 1.8, 1.8, 3.4);
+        for (const f of [9, 23]) {
+          block(steel, s * f, 10, -42, 1.9, 14, 11, 0, -0.34);
+          block(paint, s * f, 16, -44, 2.2, 5, 11, 0, -0.34);
+        }
+        block(paint, s * 61, 8.72, -1.6, 8, 0.78, 12, 0.08 * s);
+        for (let j = 0; j < 5; j++)
+          block(ink, s * 7.8, 4, 13 + j * 4, 0.91, 2, 2);
+
+        block(light, s * 6.5, 15, -10, 3.6, 17, 8.2, 0, -0.16, -s * 0.19);
+        block(deck, s * 6.8, 16, -10, 3.8, 2.2, 8.6, 0, -0.16, -s * 0.19);
+      }
+      cabin(steel, 0, 7, -9, 14, 6, 19, 0.87);
+      disc(deck, 0, 17, -10.8, 4.8, 13);
+      disc(light, 0, 21, -10.8, 10, 4.5);
+      disc(ink, 0, 23, -10.8, 9, 2.5);
+    } else {
+      // Swept wing roots and a long, continuous faceted spine.
+      const wings = profile([
+        [10, -16],
+        [36, -16],
+        [38, -14],
+        [38, -6],
+        [14, 8],
+        [9, 21],
+        [4, 24],
+      ]);
+      layer(steel, 0, 1, 0, wings, 1.8, 0.99);
+      layer(
+        light,
+        0,
+        1.8,
+        0,
+        profile([
+          [9, -12],
+          [12, -13],
+          [14, 7],
+          [7, 27],
+          [3, 31],
+        ]),
+        2.2,
+        0.77,
+      );
+      layer(
+        alloy,
+        0,
+        0.1,
+        -35,
+        profile([
+          [4, -5],
+          [19, -11],
+          [22, -7],
+          [20, -2],
+          [7, 8],
+        ]),
+        1.6,
+      );
+      body(
+        light,
+        0,
+        2,
+        [
+          [0, -39],
+          [4, -30],
+          [7, -9],
+          [6.3, 11],
+          [5.3, 27],
+          [3.4, 37],
+          [0.2, 50],
+        ],
+        0.88,
+      );
+      body(
+        glass,
+        0,
+        6,
+        [
+          [0, 5],
+          [3.4, 10],
+          [4.1, 18],
+          [3.4, 23],
+          [1.2, 29],
+          [0, 30],
+        ],
+        1.13,
+      );
+      k.add(disk, steel, 0, 6.2, 16, 4.24, 1.2, 4.24, 0, Math.PI / 2);
+      for (const s of sides) {
+        body(
+          steel,
+          5.3 * s,
+          1,
+          [
+            [3.5, -39],
+            [4.7, -30],
+            [5.5, -15],
+            [5.1, 5],
+            [3.5, 10],
+            [0, 12],
+          ],
+          0.89,
+        );
+        k.add(disk, ink, s * 5.3, 1, -38.3, 3.98, 6, 3.98, 0, Math.PI / 2);
+        k.add(disk, alloy, s * 5.3, 1, -36.4, 4.32, 2.1, 4.32, 0, Math.PI / 2);
+        block(glass, s * 9.3, 0.2, 7.6, 4.1, 3.4, 3, 0.12 * s);
+        block(deck, s * 21, 3, -13.8, 19, 0.39, 1.2);
+        block(light, s * 25, 3, 0.32, 21, 0.41, 1.2, s * 0.52);
+        block(paint, s * 34, 3, -10, 4, 0.42, 10);
+        block(ink, s * 38.2, 2, -10, 0.94, 1.69, 15);
+        block(steel, s * 9, 8, -28, 1.5, 16, 12, 0, -0.49, -s * 0.33);
+        block(paint, s * 11.3, 13, -31, 1.81, 7, 11.9, 0, -0.49, -s * 0.33);
+        block(gold, s * 12.4, 16, -33, 1.94, 1.56, 11.75, 0, -0.49, -s * 0.33);
+        disc(paint, s * 23, 3, -6, 3.13, 0.45);
+        disc(ivory, s * 23, 3.3, -6, 1.56, 0.37);
+      }
+    }
+  }
+
+  const [beam, height, length] = {
+    carrier: [0.83, 0.81, 1.06],
+    cruiser: [0.72, 0.85, 0.975],
+    destroyer: [0.675, 0.76, 0.985],
+    submarine: [0.84, 0.88, 1.02],
+    transport: [0.78, 0.85, 1],
+    fighter: [0.93, 1, 1],
+    awacs: [1, 1, 1],
+  }[kind];
+  const g = k.buildGeometry().scale(beam * 0.01, height * 0.01, length * 0.01);
+  if (end > start)
+    g.userData.articulation = { start, end, watchStart, watchEnd };
+  return g;
+}
