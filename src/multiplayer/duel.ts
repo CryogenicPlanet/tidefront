@@ -19,6 +19,8 @@ import {
   tick,
   order,
   engage,
+  fleetPreview,
+  queueSalvo,
   setStance,
   setLeader,
   standGround,
@@ -96,7 +98,7 @@ const Order = Schema.Union([
     tile: id,
   }),
   Schema.Struct({
-    kind: Schema.Literals(["attack", "battery", "air"]),
+    kind: Schema.Literals(["attack", "salvo", "battery", "air"]),
     id,
     target: id,
   }),
@@ -484,6 +486,16 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
       ":" +
       m.id;
     if (used.has(key) || ("tile" in m && !g.grid.tiles[m.tile])) return;
+    // Only a carrier can keep its course while issuing a fleet salvo.
+    // All other course commands reserve both slots, in either order.
+    if (
+      key === "course:" + m.id &&
+      !(m.kind === "move" && u?.kind === "carrier")
+    ) {
+      const salvo = "salvo:" + m.id;
+      if (used.has(salvo)) return;
+      used.add(salvo);
+    }
     used.add(key);
     switch (m.kind) {
       case "orbit":
@@ -633,6 +645,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           case "move":
             actions.push(() => order(g, u.id, m.tile, t));
             break;
+          case "salvo":
           case "attack":
             if (
               !target ||
@@ -646,7 +659,13 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             )
               return;
             if (u.kind === "carrier") carrierStrikes.add(u.id);
-            actions.push(() => engage(g, u.id, target.id, t));
+            if (m.kind === "salvo") {
+              actions.push(
+                () =>
+                  fleetPreview(g, u, target, t).ships.includes(u) &&
+                  queueSalvo(g, u, target),
+              );
+            } else actions.push(() => engage(g, u.id, target.id, t));
             break;
           case "stop":
             actions.push(() => {

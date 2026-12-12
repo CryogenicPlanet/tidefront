@@ -26,6 +26,7 @@ const bundle = await Bun.build({
  if(location.hash==="#fleet"){
    const [leader,escort,,,cruiser,,enemy]=g.units;
    g.units=[leader,escort,cruiser,enemy];
+   cruiser.reloadAt=8;
    for(const [ship,x,z] of [[escort,13,34],[cruiser,13,38],[enemy,15,34]]){
      const tile=g.grid.tiles[g.grid.id(x,z)];
      ship.x=tile.x;ship.z=tile.z;
@@ -128,7 +129,7 @@ try {
   await action("Leave fleet").waitFor();
   await action("Fleet attack").click();
   await ui("[data-fleet-target]")
-    .filter({ hasText: "3 ships" })
+    .filter({ hasText: "3 ships · Missile 8s" })
     .waitFor({ state: "attached" });
   await enemy.click();
   assert.match(await ui("#message").innerText(), /Fleet attack · 3 ships/);

@@ -8,12 +8,14 @@ import {
 } from "../../src/game/air";
 import {
   buy,
+  fleetAttack,
   cancelBuild,
   order,
   setLeader,
   setStance,
 } from "../../src/game/isles";
 import {
+  intel,
   passiveContact,
   setSensors,
   setEmcon,
@@ -184,3 +186,60 @@ test("a passive warning clears immediately on selecting active sonar", () => {
   expect(setSensors(g, [ship], "active")).toBeTrue();
   expect(passiveContact(g, ship)).toBeFalse();
 });
+
+for (const team of [0, 1] as const) {
+  test(
+    "fleet orders retain carrier timing and delayed missiles for seat " + team,
+    () => {
+      const g = world(178, 37);
+      const carrier = g.units.find(
+        (u) => u.team === team && u.kind === "carrier",
+      )!;
+      const cruiser = g.units.find(
+        (u) => u.team === team && u.kind === "cruiser",
+      )!;
+      const enemy = g.units.find(
+        (u) => u.team !== team && u.kind === "destroyer",
+      )!;
+      g.units = [carrier, cruiser, enemy];
+      cruiser.x = carrier.x + Math.sqrt(3);
+      cruiser.z = carrier.z + 3;
+      enemy.x = carrier.x + 5;
+      enemy.z = carrier.z;
+      enemy.hp = enemy.max = 3000;
+      enemy.stance = "hold";
+      expect(setLeader(g, cruiser, carrier, team)).toBeTrue();
+      cruiser.reloadAt = 8;
+      cruiser.stance = "hold";
+      intel(g);
+      const m = match(g, true);
+      const v = m.view(team);
+      const before = seatState(v);
+      const after = seatState(v);
+      const leader = after.units.find((u) => u.kind === "carrier")!;
+      const target = after.units.find((u) => u.team === 1)!;
+      const start = after.grid.nearest(leader.x, leader.z);
+      const goal = after.grid.neighbors[start.id].find(
+        (i) => !after.grid.tiles[i].land && after.grid.tiles[i].x < leader.x,
+      )!;
+      expect(order(after, leader.id, goal)).toBeTrue();
+      expect(fleetAttack(after, leader, target)).toHaveLength(2);
+      const orders = seatOrders(before, after, v);
+      expect(orders.filter((o) => o.kind === "salvo")).toHaveLength(2);
+      expect(orders).toContainEqual({
+        kind: "move",
+        id: leader.id,
+        tile: goal,
+      });
+      expect(m.submit(team, 0, orders)).toBe("waiting");
+      expect(m.submit(team ? 0 : 1, 0, [])).toEqual([[], []]);
+      const replay = m.replays[team];
+      expect(replay.shots.find((s) => s.kind === "missile")?.at).toBe(160);
+      expect(
+        replay.flights.some(
+          (f) => !f.team && f.at <= 42 && f.path.some((p) => p[4] > 0),
+        ),
+      ).toBeTrue();
+    },
+  );
+}

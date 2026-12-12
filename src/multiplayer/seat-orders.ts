@@ -105,8 +105,10 @@ export function seatOrders(before: State, after: State, view: View): Command[] {
 
     // Moving an escort detaches it automatically. A formation adjustment
     // changes its local path, but is not an independent movement order.
+    const salvo = u.targetMode === "salvo";
     if (u.waypoint !== null && u.waypoint !== old.waypoint) {
       if (
+        !(salvo && u.kind === "carrier") &&
         u.target !== null &&
         (u.target !== old.target || u.targetMode !== old.targetMode)
       )
@@ -141,7 +143,7 @@ export function seatOrders(before: State, after: State, view: View): Command[] {
       u.target !== null &&
       (u.target !== old.target || u.targetMode !== old.targetMode)
     )
-      attacks.push({ kind: "attack", id, target: u.target });
+      attacks.push({ kind: salvo ? "salvo" : "attack", id, target: u.target });
   }
 
   const contest = after.op?.contest;

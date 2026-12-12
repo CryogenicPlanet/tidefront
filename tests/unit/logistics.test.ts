@@ -4,6 +4,7 @@ import {
   engage,
   fleetAttack,
   fleetAttackers,
+  fleetPreview,
   setStance,
   order,
   repairForecast,
@@ -14,7 +15,12 @@ import {
 } from "../../src/game/isles";
 import { formation, protection } from "../../src/game/fleet";
 import { grid } from "../../src/game/grid";
-import { supplied, tradePartners, tradeRoutes, updateSupply } from "../../src/game/supply";
+import {
+  supplied,
+  tradePartners,
+  tradeRoutes,
+  updateSupply,
+} from "../../src/game/supply";
 
 test("carrier zero can rally the starting escorts, keep formation and release them", () => {
   const g = create("domination");
@@ -305,7 +311,7 @@ test("fleet attack skips ships outside range, on cooldown or unable to join", ()
   const { g, leader, escort, cruiser, enemy } = formationScenario();
   enemy.x += 3 * Math.sqrt(3);
   expect(fleetAttackers(g, leader, enemy)).toEqual([leader, cruiser]);
-  cruiser.reloadAt = 8;
+  cruiser.reloadAt = 10.1;
   expect(fleetAttack(g, escort, enemy)).toEqual([leader]);
   expect(escort.target).toBeNull();
   expect(cruiser.target).toBeNull();
@@ -329,4 +335,36 @@ test("carrier routing and formation attack orders are independent in either orde
   expect(setStance(g, leader.id, "hold")).toBeTrue();
   expect(leader.target).toBeNull();
   expect(leader.path.at(-1)).toBe(next);
+});
+
+test("a held cruiser joins a fleet strike on its first loaded volley this turn", () => {
+  for (const ready of [14, 16, 18, 20]) {
+    const { g, leader, cruiser, enemy } = formationScenario();
+    g.time = 10;
+    cruiser.stance = "hold";
+    cruiser.reloadAt = ready;
+    enemy.hp = enemy.max = 3000;
+    expect(fleetPreview(g, leader, enemy).missiles).toEqual([ready - 10]);
+    expect(fleetAttack(g, leader, enemy)).toContain(cruiser);
+    const shots: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      tick(g, 0.05, "turn");
+      if (g.shots.some((s) => s.from === cruiser.id && s.to === enemy.id))
+        shots.push(g.time);
+    }
+    expect(shots).toEqual([ready]);
+    expect(cruiser.leader).toBe(leader.id);
+  }
+});
+
+test("only the last escort leaving cancels the carrier's queued fleet salvo", () => {
+  for (const move of [false, true]) {
+    const { g, leader, escort, cruiser, enemy } = formationScenario();
+    fleetAttack(g, leader, enemy);
+    expect(setLeader(g, cruiser, null)).toBeTrue();
+    expect(leader.target).toBe(enemy.id);
+    if (move) expect(order(g, escort.id, g.grid.id(12, 33))).toBeTrue();
+    else expect(setLeader(g, escort, null)).toBeTrue();
+    expect(leader.target).toBeNull();
+  }
 });

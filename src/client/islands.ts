@@ -120,6 +120,7 @@ import {
   engage,
   fleetAttack,
   fleetAttackers,
+  fleetPreview,
   rank,
   moveLimit,
   tradeBonus,
@@ -493,6 +494,13 @@ export function mountGame(match?: Session) {
       return "Attacking";
     }
     return "";
+  }
+  function missileNote(missiles: ReturnType<typeof fleetPreview>["missiles"]) {
+    if (!missiles.length) return "";
+    const times = missiles.map((m) =>
+      typeof m === "number" ? m + "s" : m === "ridge" ? "ridge limits range" : m,
+    );
+    return " · " + (times.length === 1 ? "Missile " : "Missiles ") + times.join(", ");
   }
   function finishOrder(u: Unit, details: string) {
     skipped.add("unit" + u.id);
@@ -1261,10 +1269,11 @@ export function mountGame(match?: Session) {
       if (!source) return notify("Select a blue unit first.", true);
       if (locked()) return notify("Orders open when this turn ends.", true);
       if (intent === "fleet") {
+        const note = missileNote(fleetPreview(g, source, u).missiles);
         const ships = fleetAttack(g, source, u);
         if (!ships.length)
           return notify(
-            "No ready fleet member can reach this target. Move the fleet closer or choose another target.",
+            "No fleet member can attack this turn" + note,
             true,
           );
         for (const ship of ships) skipped.add("unit" + ship.id);
@@ -1272,9 +1281,9 @@ export function mountGame(match?: Session) {
           ships.includes(source) ? source : ships[0],
           "Fleet attack · " +
             ships.length +
-            " ships targeting " +
+            (ships.length === 1 ? " ship targeting " : " ships targeting ") +
             title(u) +
-            " · Formation held",
+            note + " · Formation held",
         );
       }
       if (!canHit(source, u))
@@ -1990,7 +1999,7 @@ export function mountGame(match?: Session) {
     if (locked()) return "Both sides are moving · Orders reopen next turn.";
     if (intent === "fleet" && u)
       return g.units.some((v) => v.team && fleetAttackers(g, u, v).length)
-        ? "Fleet attack · Pick a marked enemy. Counts show ready ships in range. Participating ships switch to attack and keep formation."
+        ? "Fleet attack · Pick a marked enemy. Missile times show when each cruiser can fire this turn. Ships stay in formation."
         : "Fleet attack · No visible target in range of a ready ship. Esc cancels.";
     if (u && formation(g, u).length && intent === "attack")
       return "Choose a target · This ship stays in formation and fires when in range.";
@@ -3504,10 +3513,11 @@ export function mountGame(match?: Session) {
       }
       if (canTarget) marker.get("u" + a.id)?.classList.add("strikeTarget");
       if (u && intent === "fleet" && a.team) {
-        const count = fleetAttackers(g, u, a).length;
+        const { ships, missiles } = fleetPreview(g, u, a);
+        const count = ships.length;
         if (count) {
           marker.get("u" + a.id)?.classList.add("validTarget");
-          svg += `<text data-fleet-target="${a.id}" x="${v.x}" y="${v.y - 18}" text-anchor="middle" font-family="B" font-size="17" fill="#ffde95" stroke="#081d31" stroke-width="4" paint-order="stroke">${count} ${count === 1 ? "ship" : "ships"}</text>`;
+          svg += `<text data-fleet-target="${a.id}" x="${v.x}" y="${v.y - 18}" text-anchor="middle" font-family="B" font-size="17" fill="#ffde95" stroke="#081d31" stroke-width="4" paint-order="stroke">${count} ${count === 1 ? "ship" : "ships"}${missileNote(missiles)}</text>`;
         }
       }
       if (

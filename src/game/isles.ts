@@ -784,6 +784,16 @@ function movingWing(g: State, leader: Unit, goal: Tile) {
   }
   return wing;
 }
+function detachEscort(g: State, ship: Unit) {
+  if (ship.leader === null) return;
+  const carrier = g.units.find((v) => v.id === ship.leader);
+  ship.leader = null;
+  ship.station = -1;
+  if (carrier?.targetMode === "salvo" && !formation(g, carrier).length) {
+    carrier.target = null;
+    carrier.targetMode = "formation";
+  }
+}
 export function setLeader(
   g: State,
   ship: Unit,
@@ -821,8 +831,8 @@ export function setLeader(
       .sort((a, b) => Number(a.blocked) - Number(b.blocked) || a.d - b.d)[0];
     if (!slot) return false;
     ship.station = slot.i;
-  } else ship.station = -1;
-  ship.leader = carrier?.id ?? null;
+    ship.leader = carrier.id;
+  } else detachEscort(g, ship);
   ship.target = null;
   ship.path = [];
   ship.blocked = false;
@@ -835,9 +845,10 @@ export function order(g: State, id: number, tile: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
   if (g.winner !== null || !u || !assign(g, u, tile)) return false;
   const detached = u.leader !== null;
-  u.leader = null;
-  u.station = -1;
-  if (detached) updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  if (detached) {
+    detachEscort(g, u);
+    updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  }
   return true;
 }
 // Finish a committed crossing, then stay on station without chasing contacts.
@@ -901,45 +912,79 @@ function pursuit(g: State, u: Unit, enemy: Unit) {
     : null;
 }
 // A formation target changes firing priority without replacing the course.
-export function fleetAttackers(g: State, source: Unit, enemy: Unit) {
+export function fleetPreview(
+  g: State,
+  source: Unit,
+  enemy: Unit,
+  team: Team = 0,
+) {
+  const ships: Unit[] = [];
+  const missiles: (
+    number | "out of range" | "ridge" | "reloading" | "invalid target"
+  )[] = [];
+  const result = { ships, missiles };
   if (
     g.winner !== null ||
-    source.team ||
+    source.team !== team ||
     !g.units.includes(source) ||
     !g.units.includes(enemy) ||
-    !enemy.team ||
+    enemy.team === team ||
     enemy.hp <= 0 ||
-    !visible(g, enemy)
+    !visible(g, enemy, team)
   )
-    return [];
+    return result;
   const leader =
     source.kind === "carrier"
       ? source
       : g.units.find((v) => v.id === source.leader);
-  if (!leader || leader.hp <= 0) return [];
+  if (!leader || leader.hp <= 0) return result;
   const escorts = formation(g, leader);
-  if (!escorts.length) return [];
-  const nextVolley = (Math.floor(g.time / 2) + 1) * 2;
-  return [leader, ...escorts].filter(
-    (v) =>
-      v.hp > 0 &&
-      v.reloadAt <= nextVolley + 1e-6 &&
-      canHit(v, enemy) &&
-      dist(v, enemy) <= attackRange(g, v, enemy) + 1e-6 &&
-      (v.kind !== "carrier" ||
-        (!g.air.flights.has(v.id) && available(g, v.id).length > 0)),
-  );
+  if (!escorts.length) return result;
+  // The final volley at the turn boundary resolves before planning resumes.
+  const first = (Math.floor(g.time / 2) + 1) * 2;
+  const last = (Math.floor(g.time / 10) + 1) * 10;
+  for (const v of [leader, ...escorts]) {
+    if (v.hp <= 0) continue;
+    const ready = Math.max(first, Math.ceil((v.reloadAt - 1e-6) / 2) * 2);
+    const distance = dist(v, enemy);
+    const reason = !canHit(v, enemy)
+      ? "invalid target"
+      : distance > attackRange(g, v) + 1e-6
+        ? "out of range"
+        : distance > attackRange(g, v, enemy) + 1e-6
+          ? "ridge"
+          : ready > last
+            ? "reloading"
+            : null;
+    if (v.kind === "cruiser")
+      missiles.push(reason ?? Math.ceil(ready - g.time));
+    if (reason) continue;
+    if (
+      v.kind === "carrier" &&
+      (g.air.flights.has(v.id) || !available(g, v.id).length)
+    )
+      continue;
+    ships.push(v);
+  }
+  return result;
+}
+export function fleetAttackers(g: State, source: Unit, enemy: Unit) {
+  return fleetPreview(g, source, enemy).ships;
 }
 export function fleetAttack(g: State, source: Unit, enemy: Unit) {
   const ships = fleetAttackers(g, source, enemy);
-  for (const v of ships) {
-    clearPursuit(v);
-    if (v.kind === "carrier") g.air.defense.delete(v.id);
-    v.stance = "auto";
-    v.target = enemy.id;
-    v.targetMode = "salvo";
-  }
+  for (const v of ships) queueSalvo(g, v, enemy);
   return ships;
+}
+// Apply only the participant the player committed, never re-enlist a ship
+// that received a different individual order later in planning.
+export function queueSalvo(g: State, ship: Unit, enemy: Unit) {
+  clearPursuit(ship);
+  if (ship.kind === "carrier") g.air.defense.delete(ship.id);
+  ship.stance = "auto";
+  ship.target = enemy.id;
+  ship.targetMode = "salvo";
+  return true;
 }
 export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
