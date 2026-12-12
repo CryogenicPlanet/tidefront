@@ -610,6 +610,21 @@ function advance(endWhenDone: boolean) {
 }
 go.onclick = () => (planning() ? advance(true) : resolveTurn());
 early.onclick = resolveTurn;
+// Keyboard panning shares the drag camera and runs on render time, even while planning.
+const arrows = new Set<string>();
+function panKeys(pixels: number) {
+  const dx = Number(arrows.has("ArrowLeft")) - Number(arrows.has("ArrowRight"));
+  const dy = Number(arrows.has("ArrowUp")) - Number(arrows.has("ArrowDown"));
+  if (!dx && !dy) return;
+  const step = pixels / Math.hypot(dx, dy);
+  view.pan(dx * step, dy * step);
+  hover = null;
+}
+window.addEventListener("keyup", (e) => arrows.delete(e.key));
+window.addEventListener("blur", () => arrows.clear());
+document.addEventListener("visibilitychange", () => arrows.clear());
+document.addEventListener("focusin", () => arrows.clear());
+document.addEventListener("beforetoggle", () => arrows.clear(), true);
 let tabNavigation = false;
 window.addEventListener(
   "pointerdown",
@@ -627,7 +642,6 @@ window.addEventListener("keydown", (e) => {
   }
   if (
     !contest ||
-    phase.mode !== "turn" ||
     e.defaultPrevented ||
     e.isComposing ||
     e.ctrlKey ||
@@ -640,6 +654,31 @@ window.addEventListener("keydown", (e) => {
         (tabNavigation && e.target.closest("button") && e.target !== go)))
   )
     return;
+  if (e.key.startsWith("Arrow")) {
+    e.preventDefault();
+    if (!e.repeat) {
+      arrows.add(e.key);
+      panKeys(22);
+    }
+    return;
+  }
+  if (e.key === "Home" || e.key === "+" || e.key === "=" || e.key === "-") {
+    e.preventDefault();
+    if (e.key === "Home") view.home();
+    else view.magnify(e.key === "-" ? 1 / 1.3 : 1.3);
+    hover = null;
+    return;
+  }
+  if (phase.mode !== "turn") return;
+  if (
+    e.key.toLowerCase() === "a" &&
+    !alertButton.hidden &&
+    !alertButton.disabled
+  ) {
+    e.preventDefault();
+    if (!e.repeat) alertButton.click();
+    return;
+  }
   if (e.key === "Enter") {
     e.preventDefault();
     if (e.repeat || !planning()) return;
@@ -2433,7 +2472,7 @@ function refresh() {
   alertButton.disabled = !planning();
   const watching = !!u && alerts.active(u.id);
   alertButton.setAttribute("aria-pressed", String(watching));
-  alertButton.textContent = watching ? "Alert on" : "Alert";
+  alertButton.textContent = watching ? "Alert on · A" : "Alert · A";
   el("selection").title = c ? c.buildings.map((k) => names[k]).join(" · ") : "";
   const left = Math.ceil(300 - g.time);
   el("phase").innerHTML =
@@ -3535,6 +3574,7 @@ let last = 0,
 function frame(ms: number) {
   const dt = Math.min(0.2, (ms - last) / 1000);
   last = ms;
+  if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
   const quiet =
     locked() &&
     !g.units.some(
