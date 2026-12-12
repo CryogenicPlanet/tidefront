@@ -1,3 +1,5 @@
+import { lessonIndex, trainingGame } from "../game/tutorial";
+import { coach } from "./Tutorial";
 import { showReport as showMatchReport } from "./MatchReport";
 import { sensorPicker } from "./sensor-picker";
 import { projectileOverlay } from "../multiplayer/projectile-replay";
@@ -155,7 +157,13 @@ export function mountGame(
   mode: NonNullable<Parameters<typeof create>[0]>,
   match?: Session,
 ) {
+  const lesson =
+    !match && mode === "domination"
+      ? lessonIndex(new URLSearchParams(location.search))
+      : null;
+  const training = lesson === null ? null : trainingGame(lesson);
   const g =
+      training?.g ??
       match?.state ??
       create(
         mode,
@@ -223,12 +231,12 @@ export function mountGame(
       );
       document.body.classList.add("domination");
       el("rulesButton").hidden = false;
-      el("briefingButton").hidden = false;
+      el("briefingButton").hidden = !!training;
       // PvP only sends discovered objectives. The map always has five.
       el("briefingFog").textContent = contest.options.markers
         ? "Gold tags mark all five star cities on the map and minimap, even in fog."
         : "Scout to find the five star cities hidden in the fog. Look for gold tags.";
-      if (contest.round === 0) {
+      if (!training && contest.round === 0) {
         const key = "tidefront.briefed";
         let seen = false;
         try {
@@ -1673,6 +1681,14 @@ export function mountGame(
             () => {
               if (!buy(g, c.tile, kind))
                 return notify("Cannot build here.", true);
+              if (
+                training?.index === 1 &&
+                c === training.haven &&
+                kind === "destroyer" &&
+                c.level >= 3 &&
+                c.buildings.includes("shipyard")
+              )
+                training.trainingOrder = c.jobs.at(-1);
               notify(names[kind] + " queued at " + c.name + " · " + duration);
               refresh();
             },
@@ -2647,7 +2663,8 @@ export function mountGame(
       locked() ||
       (!!contest && scouting !== null);
     document.body.classList.toggle("cityAim", !!aiming);
-    el("message").textContent = hint();
+    el("message").textContent =
+      training && expires <= performance.now() ? "" : hint();
     document.body.classList.toggle(
       "aim",
       intent !== "move" && !!selectedUnit && !locked(),
@@ -3741,6 +3758,7 @@ export function mountGame(
   let last = 0,
     acc = 0,
     lastUi = -100;
+  const updateLesson = training ? coach(training, marker, view, target) : null;
   function frame(ms: number) {
     const dt = Math.min(0.2, (ms - last) / 1000);
     last = ms;
@@ -3959,6 +3977,7 @@ export function mountGame(
         tone(520, 0.5, 0.08, 1400);
       if (until !== null && !g.settling && g.time >= until - 0.0001) {
         until = null;
+        if (training) lastUi = -Infinity;
         recap();
         tone(480, 0.28);
         acc = 0;
@@ -3986,6 +4005,17 @@ export function mountGame(
     if (ms - lastUi > 125) {
       refresh();
       lastUi = ms;
+    }
+    if (updateLesson) {
+      el("objective").textContent = "Training";
+      updateLesson({
+        unit: unit()?.id,
+        city: city()?.tile,
+        scouting,
+        attacking: intent !== "move",
+        production,
+        locked: locked(),
+      });
     }
     if (g.winner !== null) {
       const dialog = document.querySelector("dialog")!;

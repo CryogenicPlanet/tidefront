@@ -1,0 +1,146 @@
+import { createRoot } from "react-dom/client";
+import {
+  guidance,
+  lessonURL,
+  lessons,
+  type Training,
+  type Guide,
+  type Controls,
+} from "../game/tutorial";
+import "./tutorial.css";
+
+const key = "tidefront.tutorial.v1";
+export function completedLessons() {
+  try {
+    return Number(localStorage.getItem(key)) || 0;
+  } catch {
+    return 0;
+  }
+}
+function Card({
+  guide,
+  index,
+  center,
+}: {
+  guide: Guide;
+  index: number;
+  center: () => void;
+}) {
+  const next = index + 1;
+  const last = next === lessons.length;
+  const done = completedLessons();
+  return (
+    <aside id="training" aria-label="Tutorial">
+      <div className="lesson-top">
+        <strong>
+          Training · {next} / {lessons.length}
+        </strong>
+        <a href="./">Exit</a>
+      </div>
+      <nav aria-label="Choose lesson">
+        {lessons.map((name, i) => (
+          <a
+            key={name}
+            href={lessonURL(i)}
+            aria-label={name}
+            title={name}
+            aria-current={i === index ? "step" : undefined}
+            data-done={!!(done & (1 << i))}
+          />
+        ))}
+      </nav>
+      <div aria-live="polite">
+        <div className="lesson-name">{lessons[index]}</div>
+        <h2>{guide.title}</h2>
+        <p>{guide.copy}</p>
+      </div>
+      {guide.complete ? (
+        <a className="lesson-next" href={last ? "./" : lessonURL(next)}>
+          {last ? "Finish tutorial" : "Next · " + lessons[next]} →
+        </a>
+      ) : null}
+      <footer>
+        <button type="button" onClick={center}>
+          Recenter
+        </button>
+        <a href={lessonURL(index)}>Restart</a>
+        {!guide.complete && !last ? <a href={lessonURL(next)}>Skip →</a> : null}
+      </footer>
+    </aside>
+  );
+}
+
+export function coach(
+  t: Training,
+  markers: Map<string, HTMLButtonElement>,
+  view: {
+    center: (x: number, z: number) => void;
+    project: (x: number, z: number) => { x: number; y: number };
+  },
+  target: (tile: number) => void,
+) {
+  const host = document.createElement("div");
+  const ring = document.createElement("button");
+  ring.id = "lesson-target";
+  ring.hidden = true;
+  document.body.append(host, ring);
+  const root = createRoot(host);
+  const center = () => {
+    const point = t.g.grid.tiles[t.focus];
+    view.center(point.x, point.z);
+  };
+  center();
+  let last = "",
+    highlight: HTMLElement | undefined;
+  return (ui: Controls) => {
+    const guide = guidance(t, ui);
+    const signature = JSON.stringify(guide);
+    if (signature !== last) {
+      last = signature;
+      if (guide.complete) {
+        try {
+          localStorage.setItem(
+            key,
+            String(completedLessons() | (1 << t.index)),
+          );
+        } catch {
+          /* Training also runs without storage. */
+        }
+      }
+      root.render(<Card guide={guide} index={t.index} center={center} />);
+    }
+    let control: HTMLElement | undefined;
+    if (guide.marker) control = markers.get(guide.marker);
+    if (guide.action) {
+      const selector =
+        guide.action === "Patrol" ||
+        (guide.action === "Move" && ui.unit === t.deck.id && t.index !== 2)
+          ? "#hangar .supportRow button"
+          : "#actions button";
+      control = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(selector),
+      ).find((b) => b.textContent?.trim().startsWith(guide.action!));
+    }
+    if (guide.end) {
+      const early = document.getElementById("endEarly")!;
+      control = early.hidden ? document.getElementById("go")! : early;
+    }
+    if (highlight !== control) {
+      highlight?.removeAttribute("data-guide");
+      highlight = control;
+      if (control) {
+        control.setAttribute("data-guide", "");
+        if (guide.action)
+          control.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+    ring.hidden = guide.tile === undefined;
+    if (guide.tile !== undefined) {
+      const tile = t.g.grid.tiles[guide.tile],
+        p = view.project(tile.x, tile.z);
+      ring.style.transform = `translate(${p.x - 21}px,${p.y - 21}px)`;
+      ring.setAttribute("aria-label", guide.title);
+      ring.onclick = () => target(tile.id);
+    }
+  };
+}

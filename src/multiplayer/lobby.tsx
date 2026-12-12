@@ -1,3 +1,5 @@
+import { lessonURL, lessons } from "../game/tutorial";
+import { completedLessons } from "../client/Tutorial";
 import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
@@ -511,9 +513,26 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     };
   }
 
+  const tutorialProgress = completedLessons();
+  const nextLesson = lessons.findIndex(
+    (_, i) => !(tutorialProgress & (1 << i)),
+  );
   const panel =
     stage.kind === "home" ? (
       <div className="grid gap-1">
+        <MenuChoice
+          title={
+            tutorialProgress && nextLesson >= 0 ? "Resume tutorial" : "Tutorial"
+          }
+          detail={
+            nextLesson > 0
+              ? lessons[nextLesson]
+              : "Learn by playing six short missions."
+          }
+          mark="fill-brass"
+          onClick={() => location.assign(lessonURL(Math.max(0, nextLesson)))}
+        />
+        <div className="mx-4 h-px bg-rule" />
         <MenuChoice
           title="Play solo"
           detail="Against the computer, on a map you set up."
