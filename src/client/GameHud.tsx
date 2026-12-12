@@ -1,3 +1,4 @@
+import { formats, type Format } from "../game/experiments";
 function MapLayers() {
   return (
     <>
@@ -182,7 +183,9 @@ function GameMenu() {
   );
 }
 
-function Briefing() {
+type Ruleset = { format: Format; trials: boolean };
+
+function Briefing({ format, trials }: Ruleset) {
   return (
     <>
       <section
@@ -193,13 +196,13 @@ function Briefing() {
       >
         <header className="static grid gap-1.5">
           <span className="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
-            Archipelago Domination
+            {formats[format].title}
           </span>
           <h2
             id="briefingTitle"
             className="m-0 font-display text-[30px] leading-none font-semibold text-foam"
           >
-            Hold the star cities
+            {formats[format].goal}
           </h2>
         </header>
         <div
@@ -207,7 +210,12 @@ function Briefing() {
           className="flex items-center gap-2.5 rounded-xl border border-rule bg-abyss/60 px-4 py-3.5"
         >
           <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap border border-brass bg-brass/15 px-2.5 font-sans text-[14px] font-semibold text-brass-soft shadow-[0_0_0_3px_#ffd27a1f]">
-            <span className="size-[7px] rounded-full bg-haze"></span>★ Atlas
+            <span className="size-[7px] rounded-full bg-haze"></span>
+            {format === "trade"
+              ? "Port"
+              : format === "crown"
+                ? "★ Central port"
+                : "★ Star port"}
           </span>
           <span
             id="briefingFog"
@@ -226,8 +234,9 @@ function Briefing() {
               Find and capture them
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              Scout with ships and your carrier's AWACS, then move a destroyer
-              or landed tank in. Stay uncontested for 2 turns (3 with walls).
+              {trials
+                ? "Scout with your AWACS. Move frigates, destroyers or landed tanks alongside a port. Group them to capture it faster."
+                : "Scout with ships and your carrier’s AWACS, then move a destroyer or landed tank in. Stay uncontested for 2 turns (3 with walls)."}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -238,8 +247,7 @@ function Briefing() {
               Keep them supplied
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              Only supplied stars score. Each turn, 2★ earn 2 VP, 3★ earn 5 VP,
-              4★ earn 8 VP and 5★ earn 11 VP.
+              {formats[format].rule}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -250,7 +258,7 @@ function Briefing() {
               First to 100 VP wins
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              Score and stars sit at the top of the screen. Holding the enemy ♛
+              Scores appear at the top of the screen. Holding the enemy ♛
               capital for 3 turns also wins.
             </p>
           </li>
@@ -276,7 +284,7 @@ function Briefing() {
   );
 }
 
-function Rules() {
+function Rules({ format, trials }: Ruleset) {
   return (
     <>
       <section
@@ -294,7 +302,7 @@ function Rules() {
               id="rulesTitle"
               className="m-0 font-display text-[28px] leading-none font-semibold text-foam"
             >
-              Archipelago Domination
+              {formats[format].title}
             </h2>
           </div>
           <button
@@ -310,24 +318,28 @@ function Rules() {
           <div className="columns-2 gap-x-8">
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
               <h3>Winning</h3>
-              <div className="flex flex-wrap gap-1.5" aria-label="VP per turn">
-                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
-                  2★ +2 VP
-                </span>
-                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
-                  3★ +5 VP
-                </span>
-                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
-                  4★ +8 VP
-                </span>
-                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
-                  5★ +11 VP
-                </span>
-              </div>
+              {format === "domination" && (
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  aria-label="VP per turn"
+                >
+                  <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                    2★ +2 VP
+                  </span>
+                  <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                    3★ +5 VP
+                  </span>
+                  <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                    4★ +8 VP
+                  </span>
+                  <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                    5★ +11 VP
+                  </span>
+                </div>
+              )}
               <ul>
                 <li>
-                  Every turn, <b>supplied star cities</b> pay VP.{" "}
-                  <b>First to 100 VP</b> wins.
+                  {formats[format].rule} <b>First to 100 VP</b> wins.
                 </li>
                 <li>
                   Or capture the enemy capital ♛ and{" "}
@@ -340,9 +352,22 @@ function Rules() {
               <h3>Capturing ports</h3>
               <ul>
                 <li>
-                  Send a <b>destroyer or landed tank</b> to a port. Stay
-                  uncontested for <b>two turns</b> to capture it, or three with
-                  walls.
+                  {trials ? (
+                    <>
+                      Bring <b>frigates, destroyers or landed tanks</b>{" "}
+                      alongside. A fresh destroyer takes two turns for a neutral
+                      port, three for a supplied enemy port or five against
+                      intact walls. Reinforcements and veteran crews speed
+                      capture. Injuries slow it down. Cut supply or damage walls
+                      to weaken resistance.
+                    </>
+                  ) : (
+                    <>
+                      Send a <b>destroyer or landed tank</b> to a port. Stay
+                      uncontested for <b>two turns</b> to capture it, or three
+                      with walls.
+                    </>
+                  )}
                 </li>
                 <li>
                   Aircraft evacuate to the nearest friendly airfield or carrier
@@ -654,14 +679,14 @@ function ResultsDialog() {
   );
 }
 
-export function GameHud() {
+export function GameHud({ format, trials }: Ruleset) {
   return (
     <>
       <MapLayers />
       <Scoreboard />
       <GameMenu />
-      <Briefing />
-      <Rules />
+      <Briefing format={format} trials={trials} />
+      <Rules format={format} trials={trials} />
       <MapControls />
       <CommandDock />
       <ResultsDialog />

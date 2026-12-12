@@ -23,6 +23,9 @@ type JobKind = OfferView["job"];
 type Pt = { x: number; z: number };
 
 const UNIT_VALUE: Record<UnitView["kind"], number> = {
+  supply: 50, landing: 40,
+  frigate: 34,
+  battleship: 100,
   carrier: 115,
   cruiser: 80,
   submarine: 60,
@@ -1438,7 +1441,7 @@ export function plan(view: View): Command[] {
   // =========================================================================
   // 10. MACRO ECONOMY & PRODUCTION (Snowball Trade Hubs + Dominant Military!)
   // =========================================================================
-  const queued: Partial<Record<JobKind, number>> = {};
+  const queued: Partial<Record<import("../../src/game/isles").JobKind, number>> = {};
   for (const c of ownCities) {
     for (const j of c.own!.jobs) {
       queued[j.kind] = (queued[j.kind] ?? 0) + 1;

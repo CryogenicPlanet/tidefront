@@ -252,7 +252,7 @@ test("A ship rejects a target beyond the coast without breaking hold fire", () =
 });
 
 test("Each unit stops at its allowance and resumes a long route next turn", () => {
-  const caps = { armor: 4, carrier: 3, destroyer: 6, submarine: 5, cruiser: 4 };
+  const caps = { supply:4, landing:5, frigate: 7, battleship: 2, armor: 4, carrier: 3, destroyer: 6, submarine: 5, cruiser: 4 };
   for (const index of [1, 2]) {
     const g = create(),
       u = g.units[index],

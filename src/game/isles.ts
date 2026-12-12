@@ -1,3 +1,13 @@
+import { productionRate, trialCapture, updateIsolation } from "./capture";
+import {
+  railBaseRange,
+  railReach,
+  release,
+  updatePulse,
+  type Flash,
+} from "./rail";
+import { logisticsAt, supportRadius } from "./logistics";
+import { acrossRidge, gateClosed } from "./grid";
 import { newSearch, resolveSearch, type SearchState } from "./submarine-search";
 import {
   deploy,
@@ -15,8 +25,10 @@ import { canHit, closeAttack, inShallows } from "./matchups";
 import {
   type Mission,
   type Operation,
+  type Source,
   intel,
   patrol,
+  sources,
   visible,
   outcome,
 } from "./missions";
@@ -29,6 +41,7 @@ import {
   type Lane,
 } from "./supply";
 import {
+  bomberRange,
   strikeHexes,
   slotCount,
   supportFull,
@@ -55,8 +68,13 @@ export type Tile = {
   land: boolean;
   mountain?: boolean;
   littoral?: boolean;
+  lock?: City;
 };
 export type City = {
+  isolation?: number;
+  wallHP?: number;
+  abandonedFor?: number;
+  canal?: boolean;
   star?: boolean;
   recoveryUntil?: number;
   tile: number;
@@ -81,9 +99,24 @@ export type Specialty = (typeof specialties)[number];
 export function isSpecialty(kind: JobKind): kind is Specialty {
   return specialties.some((s) => s === kind);
 }
-export type JobKind = Specialty | Kind | "upgrade" | "fighter" | "awacs";
-export type Kind = "submarine" | "cruiser" | "carrier" | "destroyer" | "armor";
+export type JobKind =
+  Specialty | Kind | "upgrade" | "fighter" | "awacs" | "interceptor" | "bomber";
+export type Kind =
+  | "supply"
+  | "landing"
+  | "frigate"
+  | "battleship"
+  | "submarine"
+  | "cruiser"
+  | "carrier"
+  | "destroyer"
+  | "armor";
 export type Unit = {
+  railTarget?: number;
+  jammedUntil?: number;
+  disruptedAt?: number;
+  resumeSonar?: boolean;
+  trial?: boolean;
   radarOff: boolean;
   radarReady: number;
   screenReady: number;
@@ -109,7 +142,11 @@ export type Unit = {
   leader: number | null;
   station: number;
   blocked: boolean;
-  crossing: { to: number; mode: "boarding" | "landing" } | null;
+  crossing: {
+    assisted?: boolean;
+    to: number;
+    mode: "boarding" | "landing";
+  } | null;
   remaining: number;
   path: number[];
   stance: "auto" | "hold";
@@ -117,6 +154,7 @@ export type Unit = {
   targetMode: "pursue" | "formation" | "salvo";
 };
 export type State = {
+  flashes?: Flash[];
   dice?: number;
   remote?: {
     playbackTime?: number;
@@ -145,7 +183,11 @@ export type State = {
   claimants: (Team | null)[];
 };
 type Point = Pick<Tile, "x" | "z">;
-const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const dist = (a: Point, b: Point) => {
+  const x = a.x - b.x,
+    z = a.z - b.z;
+  return Math.sqrt(x * x + z * z);
+};
 const dx = Math.sqrt(3);
 // Rows describe the two continental coastlines and the islands between them.
 const west = [-1, 2, 4, 3, 5, 5, 7, 5, 6, 5, 6, 7, 6, 4, 4, 2, 3, 1, -1];
@@ -181,8 +223,14 @@ const original = grid(33, 19, (col, row) => {
 export const { tiles, nearest } = original;
 const { id, neighbors } = original;
 export const costs: Record<JobKind, number> = {
+  frigate: 16,
+  battleship: 155,
   submarine: 11,
+  supply: 30,
+  landing: 40,
   cruiser: 16,
+  interceptor: 25,
+  bomber: 85,
   fighter: 8,
   awacs: 60,
   armor: 6,
@@ -199,8 +247,14 @@ export const costs: Record<JobKind, number> = {
   battery: 40,
 };
 export const buildTime: Record<JobKind, number> = {
+  supply: 20,
+  landing: 20,
+  frigate: 10,
+  battleship: 40,
   submarine: 20,
   cruiser: 30,
+  interceptor: 20,
+  bomber: 30,
   fighter: 10,
   awacs: 20,
   armor: 10,
@@ -217,6 +271,16 @@ export const buildTime: Record<JobKind, number> = {
   battery: 20,
 };
 export const stats = {
+  supply: { moves: 4, hp: 90, speed: 1.75, range: 0, hit: 0 },
+  landing: { moves: 5, hp: 130, speed: 1.85, range: 2 * dx, hit: 6 },
+  frigate: { moves: 7, hp: 80, speed: 2.35, range: 3 * dx, hit: 8 },
+  battleship: {
+    moves: 4,
+    hp: 250,
+    speed: 1.85,
+    range: railBaseRange * dx,
+    hit: 120,
+  },
   submarine: {
     moves: 5,
     hp: 85,
@@ -241,14 +305,27 @@ export function attackRange(
   target?: Point,
   from: Point = u,
 ) {
-  const max = u.kind === "carrier" ? strikeHexes(g) * dx : stats[u.kind].range;
+  if (u.kind === "battleship") {
+    if (
+      target &&
+      (g.grid.nearest(target.x, target.z).mountain ||
+        acrossRidge(g.grid, from, target))
+    )
+      return 0;
+    return railReach(u) * dx;
+  }
+  const max =
+    u.kind === "carrier"
+      ? strikeHexes(g) * dx
+      : stats[u.kind].range +
+        (u.trial && u.kind === "cruiser" && u.xp >= 100 ? 2 * dx : 0);
   return target && g.op?.contest && u.kind === "cruiser"
     ? ridgeRange(g.grid, from, target, max)
     : max;
 }
-export function travelCost(u: Unit, t: Tile) {
+export function travelCost(u: Unit, t: Tile, g?: State) {
   return u.kind === "armor"
-    ? t.land
+    ? t.land || logisticsAt(g, u, "landing", t)
       ? 1
       : 2
     : t.littoral === undefined
@@ -279,32 +356,41 @@ export function tradeBonus(g: State, c: City) {
     : 0;
 }
 export function cityIncome(g: State, c: City) {
-  return c.team === -1 || !supplied(g, c)
-    ? 0
-    : g.op?.contest
-      ? c.level +
-        (g.lanes?.has(c.tile) ? 0 : 2) +
-        tradeBonus(g, c) +
-        (c.buildings.includes("factory") ? 2 : 0)
-      : 3 * c.level +
-        tradeBonus(g, c) +
-        (c.buildings.includes("factory") ? 3 : 0);
+  if (c.team === -1 || (!g.op?.contest?.options.trials && !supplied(g, c)))
+    return 0;
+  const base = g.op?.contest
+    ? c.level +
+      (g.lanes?.has(c.tile) ? 0 : 2) +
+      tradeBonus(g, c) +
+      (c.buildings.includes("factory") ? 2 : 0)
+    : 3 * c.level +
+      tradeBonus(g, c) +
+      (c.buildings.includes("factory") ? 3 : 0);
+  return g.op?.contest?.options.trials
+    ? Math.ceil(base * productionRate(c))
+    : base;
 }
-export const rank = (u: Unit) => (u.xp >= 100 ? 2 : u.xp >= 40 ? 1 : 0);
+export const rank = (u: Unit) =>
+  u.trial && u.xp >= 200 ? 3 : u.xp >= 100 ? 2 : u.xp >= 40 ? 1 : 0;
 function baseMoves(grid: Grid, kind: Kind) {
   return stats[kind].moves + (grid !== original ? 1 : 0);
 }
-export const moveLimit = (u: Unit) => baseMoves(u.grid, u.kind) + rank(u);
+export const moveLimit = (u: Unit) =>
+  baseMoves(u.grid, u.kind) + (u.trial ? Math.min(1, rank(u)) : rank(u));
 export function income(g: State, t: Team) {
   return g.cities.reduce(
     (sum, c) => sum + (c.team === t ? cityIncome(g, c) : 0),
     0,
   );
 }
+export const startingHP = (kind: Kind, trials: boolean) =>
+  stats[kind].hp + (kind === "destroyer" && trials ? 15 : 0);
+
 function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
-    max = stats[kind].hp;
+    max = startingHP(kind, !!g.op?.contest?.options.trials);
   g.units.push({
+    trial: g.op?.contest?.options.trials,
     radarOff: false,
     radarReady: 0,
     screenReady: 0,
@@ -441,6 +527,10 @@ export function create(
     if (sandbox) g.cash = [32, 32];
     g.op = {
       contest: sandbox ? createContest(g.cities, options) : null,
+      computerIntel:
+        sandbox && opponent !== "human"
+          ? { chart: new Set(), ports: new Map(), contacts: new Map() }
+          : undefined,
       eastIntel:
         sandbox && opponent === "human"
           ? { chart: new Set(), ports: new Map(), contacts: new Map() }
@@ -464,7 +554,7 @@ export function create(
       const deck = g.nextId;
       g.op.flagships[t] = deck;
       fleet("carrier", x, sandbox && t ? g.grid.height - 1 - y : y);
-      for (let n = 0; n < 3; n++) commission(g, t, deck);
+      for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
       commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
       if (sandbox) {
         commission(g, t, deck, "awacs");
@@ -475,6 +565,20 @@ export function create(
         place("submarine", 17, y - 2);
         place("cruiser", 9, y + 5);
         place("armor", 5, y + 1);
+        if (options.trials && opponent === "computer") {
+          // Replace one duplicate escort and the cruiser. Keep both starting
+          // budgets and port progression intact for the opening comparison.
+          const group = g.units.filter((u) => u.team === t);
+          for (const [from, to] of [
+            ["destroyer", "frigate"],
+            ["cruiser", "battleship"],
+          ] as const) {
+            const ship = group.find((u) => u.kind === from)!;
+            ship.kind = to;
+            ship.hp = ship.max = stats[to].hp;
+            ship.remaining = moveLimit(ship);
+          }
+        }
         continue;
       }
       fleet("destroyer", x + (t ? -3 : 2), y - 4);
@@ -517,7 +621,13 @@ export function transfer(u: Unit) {
 }
 
 function radius(kind: Kind) {
-  return kind === "carrier" ? 1.86 : kind === "destroyer" ? 1.16 : 1.1;
+  return kind === "battleship"
+    ? 1.5
+    : kind === "carrier"
+      ? 1.86
+      : kind === "destroyer"
+        ? 1.16
+        : 1.1;
 }
 function atSea(u: Unit) {
   return u.kind !== "armor" || embarked(u) || !!transfer(u);
@@ -557,70 +667,376 @@ function clear(ships: Unit[], u: Unit, a: Point, b: Tile) {
   return true;
 }
 
+const landingRadiusSq = (supportRadius * dx + 1e-6) ** 2;
+function routeBuffers(n: number, ships: number) {
+  return {
+    stamp: 0,
+    seen: new Int32Array(n),
+    occ: new Int32Array(n),
+    prev: new Int32Array(n),
+    heap: new Int32Array(n),
+    heapPos: new Int32Array(n),
+    costs: new Float64Array(n),
+    fCosts: new Float64Array(n),
+    endDist: new Float64Array(n),
+    shipX: new Float64Array(ships),
+    shipZ: new Float64Array(ships),
+    shipLimSq: new Float64Array(ships),
+    shipLimSqEps: new Float64Array(ships),
+    landX: new Float64Array(ships),
+    landZ: new Float64Array(ships),
+  };
+}
+const routeCache = new WeakMap<Tile[], ReturnType<typeof routeBuffers>>();
+function scratch(tiles: Tile[], units: number) {
+  let buffers = routeCache.get(tiles);
+  if (
+    !buffers ||
+    buffers.shipX.length < units ||
+    buffers.stamp === 0x7fffffff
+  ) {
+    buffers = routeBuffers(tiles.length, Math.max(64, units * 2));
+    routeCache.set(tiles, buffers);
+  }
+  buffers.stamp++;
+  return buffers;
+}
+
+function targetBlocked(g: State, u: Unit, target: number) {
+  const { nearest, tiles, neighbors } = u.grid;
+  const tile = tiles[target];
+  if (!tile) return true;
+  const isArmor = u.kind === "armor";
+  if ((!isArmor && tile.land) || gateClosed(tile, u.team)) return true;
+  const start = nearest(u.x, u.z).id;
+  if (target === start) return true;
+  const srcs = g.op ? sources(g, u.team) : undefined;
+  const ships: Unit[] = [];
+  for (let k = 0; k < g.units.length; k++) {
+    const v = g.units[k];
+    if (v.id === u.id || v.leader === u.id) continue;
+    if (!visible(g, v, u.team, srcs)) continue;
+    const occTile =
+      !g.op || v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
+    if (occTile === target) return true;
+    if (atSea(v)) ships.push(v);
+  }
+  // If every passable neighbor of target fails swept-edge clearance into target,
+  // search() can never enter target, so detour.at(-1) === target is impossible.
+  if (ships.length > 0 && !(isArmor && tile.land)) {
+    const nbrs = neighbors[target];
+    let anyEntry = false;
+    for (let k = 0; k < nbrs.length; k++) {
+      const nb = nbrs[k];
+      const nbTile = tiles[nb];
+      if ((!isArmor && nbTile.land) || gateClosed(nbTile, u.team)) continue;
+      const from = nb === start ? u : nbTile;
+      if (clear(ships, u, from, tile)) {
+        anyEntry = true;
+        break;
+      }
+    }
+    if (!anyEntry) return true;
+  }
+  return false;
+}
+
 // Route cost includes the movement forfeited by a transfer. Earlier arrival
 // always dominates later arrival at the same tile, including a fresh turn.
 function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
   const { nearest, tiles, neighbors } = u.grid;
+  const {
+    stamp,
+    seen,
+    occ,
+    prev,
+    heap,
+    heapPos,
+    costs,
+    fCosts,
+    endDist,
+    shipX,
+    shipZ,
+    shipLimSq,
+    shipLimSqEps,
+    landX,
+    landZ,
+  } = scratch(tiles, g?.units.length ?? 0);
   const start = u.crossing?.to ?? nearest(u.x, u.z).id;
   const origin = u.crossing ? tiles[start] : u;
   const max = moveLimit(u);
-  const occupied = new Set(
-    g?.units
-      .filter(
-        (v) => v.id !== u.id && v.leader !== u.id && visible(g, v, u.team),
-      )
-      .map((v) =>
-        !g?.op || v.team === u.team ? destination(v) : nearest(v.x, v.z).id,
-      ),
-  );
-  const ships = blocks(g, u).filter(
-    (v) => v.leader !== u.id && (!g || visible(g, v, u.team)),
-  );
-  const prev = new Int16Array(tiles.length).fill(-1);
-  const costs = new Float64Array(tiles.length).fill(Infinity);
-  const queue = [start];
+  const isArmor = u.kind === "armor";
+  const uAtSea = atSea(u);
+  const originLand = isArmor ? nearest(origin.x, origin.z).land : false;
+  const checkLanding = isArmor && !!g?.op?.contest?.options.trials;
+
+  let shipCount = 0;
+  let landCount = 0;
+  let minSX = Infinity,
+    maxSX = -Infinity,
+    minSZ = Infinity,
+    maxSZ = -Infinity;
+
+  if (g) {
+    const srcs: Source[] | undefined = g.op ? sources(g, u.team) : undefined;
+    const units = g.units;
+    for (let k = 0; k < units.length; k++) {
+      const v = units[k];
+      if (v.id === u.id) continue;
+      if (
+        checkLanding &&
+        v.team === u.team &&
+        v.kind === "landing" &&
+        v.hp > 0
+      ) {
+        landX[landCount] = v.x;
+        landZ[landCount] = v.z;
+        landCount++;
+      }
+      if (v.leader === u.id) continue;
+      if (!visible(g, v, u.team, srcs)) continue;
+      const occTile =
+        !g.op || v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
+      occ[occTile] = stamp;
+      if (atSea(v)) {
+        const vx = v.x,
+          vz = v.z;
+        const lim = separation(u.kind, u.team, v);
+        const limSq = lim * lim;
+        shipX[shipCount] = vx;
+        shipZ[shipCount] = vz;
+        shipLimSq[shipCount] = limSq;
+        shipLimSqEps[shipCount] = limSq - 1e-8;
+        shipCount++;
+        if (vx < minSX) minSX = vx;
+        if (vx > maxSX) maxSX = vx;
+        if (vz < minSZ) minSZ = vz;
+        if (vz > maxSZ) maxSZ = vz;
+      }
+    }
+  }
+
+  const endX = end ? end.x : 0;
+  const endZ = end ? end.z : 0;
+  const hasEnd = !!end;
+  const endTile =
+    end && "id" in end && typeof end.id === "number" && tiles[end.id] === end
+      ? tiles[end.id]
+      : undefined;
+  const endInvalid =
+    !!endTile &&
+    range === 0 &&
+    (occ[endTile.id] === stamp ||
+      (!isArmor && endTile.land) ||
+      gateClosed(endTile, u.team) ||
+      (landOnly && !endTile.land));
+  const stopRange = endInvalid ? dx + 1e-6 : range;
+  const useHeuristic = hasEnd;
+  const minRate = isArmor ? 1 : 0.8;
+  const hScale = (minRate * 0.999999) / dx;
+  const isRangeCheckedContest =
+    !!g?.op?.contest &&
+    (u.kind === "cruiser" || u.kind === "battleship") &&
+    !!range;
+  const invDx = 1 / dx;
+
+  const startCost = u.crossing ? max : max - u.remaining;
+  seen[start] = stamp;
+  prev[start] = -1;
+  costs[start] = startCost;
+  let startF = startCost;
+  if (useHeuristic) {
+    const sx = tiles[start].x - endX,
+      sz = tiles[start].z - endZ;
+    const sd = Math.sqrt(sx * sx + sz * sz);
+    endDist[start] = sd;
+    if (sd > stopRange) startF += (sd - stopRange) * hScale;
+  }
+  fCosts[start] = startF;
+  heap[0] = start;
+  heapPos[start] = 0;
+  let heapSize = 1;
+
   const available: Tile[] = [];
-  costs[start] = u.crossing ? max : max - u.remaining;
   let best = start,
     bestDist = Infinity;
-  while (queue.length) {
-    const i = queue.pop()!,
-      a = tiles[i],
-      pos = i === start ? origin : a;
-    if (i !== start && !occupied.has(i) && costs[i] <= max + 1e-6)
-      available.push(a);
-    if (end && !occupied.has(i) && (!landOnly || a.land)) {
-      const d = dist(a, end);
+
+  while (heapSize > 0) {
+    const i = heap[0];
+    heapPos[i] = -1;
+    heapSize--;
+    if (heapSize > 0) {
+      const last = heap[heapSize];
+      const lastKey = fCosts[last];
+      let idx = 0;
+      const half = heapSize >> 1;
+      while (idx < half) {
+        let childIdx = (idx << 1) + 1;
+        let childNode = heap[childIdx];
+        let childKey = fCosts[childNode];
+        const rightIdx = childIdx + 1;
+        if (rightIdx < heapSize) {
+          const rightNode = heap[rightIdx];
+          const rightKey = fCosts[rightNode];
+          if (rightKey < childKey) {
+            childIdx = rightIdx;
+            childNode = rightNode;
+            childKey = rightKey;
+          }
+        }
+        if (lastKey <= childKey) break;
+        heap[idx] = childNode;
+        heapPos[childNode] = idx;
+        idx = childIdx;
+      }
+      heap[idx] = last;
+      heapPos[last] = idx;
+    }
+
+    const a = tiles[i];
+    const ci = costs[i];
+    if (!hasEnd) {
+      if (i !== start && occ[i] !== stamp && ci <= max + 1e-6)
+        available.push(a);
+      if (ci >= max - 1e-6) continue;
+    } else if (occ[i] !== stamp && (!landOnly || a.land)) {
+      const d = endDist[i];
       if (d < bestDist - 1e-6) {
         best = i;
         bestDist = d;
       }
       if (
-        d <= range &&
-        (!g?.op?.contest ||
-          u.kind !== "cruiser" ||
-          !range ||
-          d <= attackRange(g, u, end, a) + 1e-6)
+        d <= stopRange &&
+        (!isRangeCheckedContest || d <= attackRange(g!, u, end, a) + 1e-6)
       ) {
         best = i;
         break;
       }
     }
-    if (!end && costs[i] >= max - 1e-6) continue;
-    for (const j of neighbors[i]) {
+
+    const isStart = i === start;
+    const px = isStart ? origin.x : a.x;
+    const pz = isStart ? origin.z : a.z;
+    const aLand = isStart ? originLand : a.land;
+    const nearShips =
+      shipCount > 0 &&
+      px >= minSX - 7 &&
+      px <= maxSX + 7 &&
+      pz >= minSZ - 7 &&
+      pz <= maxSZ + 7;
+    const nbrs = neighbors[i];
+    for (let k = 0; k < nbrs.length; k++) {
+      const j = nbrs[k];
       const b = tiles[j];
-      if (u.kind !== "armor" && b.land) continue;
-      const crossing = u.kind === "armor" && a.land !== b.land;
-      const cost = crossing
-        ? Math.ceil((costs[i] + 2 - 1e-7) / max) * max
-        : costs[i] + (dist(pos, b) / dx) * travelCost(u, b);
-      if (cost >= costs[j] - 1e-6 || !clear(ships, u, pos, b)) continue;
-      if (costs[j] !== Infinity) queue.splice(queue.indexOf(j), 1);
+      if ((!isArmor && b.land) || gateClosed(b, u.team)) continue;
+
+      let assisted = false;
+      if (landCount > 0) {
+        for (let l = 0; l < landCount; l++) {
+          const ldx = landX[l] - b.x,
+            ldz = landZ[l] - b.z;
+          if (ldx * ldx + ldz * ldz <= landingRadiusSq) {
+            assisted = true;
+            break;
+          }
+        }
+      }
+
+      let cost: number;
+      if (isArmor && a.land !== b.land && !assisted) {
+        cost = Math.ceil((ci + 2 - 1e-7) / max) * max;
+      } else {
+        const weight = isArmor
+          ? b.land || assisted
+            ? 1
+            : 2
+          : b.littoral === undefined
+            ? 1
+            : b.littoral
+              ? 1.5
+              : 0.8;
+        if (isStart && !u.crossing) {
+          const ex = b.x - px,
+            ez = b.z - pz;
+          cost = ci + Math.sqrt(ex * ex + ez * ez) * invDx * weight;
+        } else {
+          cost = ci + weight;
+        }
+      }
+
+      const wasSeen = seen[j] === stamp;
+      if (wasSeen && cost >= costs[j] - 1e-6) continue;
+
+      // Swept-edge ship clearance check
+      if (nearShips && !(isArmor && b.land && aLand)) {
+        const ex = b.x - px,
+          ez = b.z - pz,
+          q = ex * ex + ez * ez;
+        let blocked = false;
+        for (let s = 0; s < shipCount; s++) {
+          const ax = shipX[s] - px;
+          if (ax > 7 || ax < -7) continue;
+          const az = shipZ[s] - pz;
+          if (az > 7 || az < -7) continue;
+          let t = q ? (ax * ex + az * ez) / q : 0;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const rx = ax - ex * t,
+            rz = az - ez * t;
+          if (rx * rx + rz * rz < shipLimSqEps[s]) {
+            if (
+              ax * ex + az * ez < 0 &&
+              uAtSea &&
+              ax * ax + az * az < shipLimSq[s]
+            )
+              continue;
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+      }
+
       prev[j] = i;
       costs[j] = cost;
-      let idx = queue.length;
-      while (idx && cost > costs[queue[idx - 1]]) idx--;
-      queue.splice(idx, 0, j);
+      let f = cost;
+      if (useHeuristic) {
+        let bd: number;
+        if (!wasSeen) {
+          const bdx = b.x - endX,
+            bdz = b.z - endZ;
+          bd = Math.sqrt(bdx * bdx + bdz * bdz);
+          endDist[j] = bd;
+        } else {
+          bd = endDist[j];
+        }
+        if (bd > stopRange) f += (bd - stopRange) * hScale;
+      }
+      fCosts[j] = f;
+
+      let idx: number;
+      if (!wasSeen) {
+        seen[j] = stamp;
+        idx = heapSize++;
+        heap[idx] = j;
+        heapPos[j] = idx;
+      } else if (heapPos[j] >= 0) {
+        idx = heapPos[j];
+      } else {
+        idx = heapSize++;
+        heap[idx] = j;
+        heapPos[j] = idx;
+      }
+      while (idx > 0) {
+        const parentIdx = (idx - 1) >> 1;
+        const parentNode = heap[parentIdx];
+        if (f >= fCosts[parentNode]) break;
+        heap[idx] = parentNode;
+        heapPos[parentNode] = idx;
+        idx = parentIdx;
+      }
+      heap[idx] = j;
+      heapPos[j] = idx;
     }
   }
   const list: number[] = [];
@@ -635,11 +1051,13 @@ export function route(u: Unit, tile: number, g?: State) {
     u,
     g,
     tiles[tile],
-    u.kind === "destroyer" && tiles[tile].land ? 1.85 : 0,
+    (u.kind === "destroyer" || u.kind === "frigate") && tiles[tile].land
+      ? 1.85
+      : 0,
     u.kind === "armor" && tiles[tile].land,
   ).path;
   if (
-    u.kind === "destroyer" &&
+    (u.kind === "destroyer" || u.kind === "frigate") &&
     g?.cities.some((c) => c.tile === tile) &&
     dist(tiles[course.at(-1) ?? nearest(u.x, u.z).id], tiles[tile]) > 1.85
   )
@@ -703,6 +1121,7 @@ function giveWay(g: State, leader: Unit, goal: Tile, wing: Unit[]) {
       .filter(
         (p) =>
           !p.land &&
+          !gateClosed(p, ship.team) &&
           dist(p, ship) > 1e-6 &&
           dist(p, edge) >= dist(ship, edge) - 1e-6 &&
           dist(p, ship) <= dx + 1e-6 &&
@@ -749,7 +1168,8 @@ function follow(g: State, u: Unit, leader: Unit) {
     (v) =>
       visible(g, v, u.team) && dist(goal, v) < separation(u.kind, u.team, v),
   );
-  const range = goal.land || occupied ? dx + 1e-6 : 0;
+  const range =
+    goal.land || gateClosed(goal, u.team) || occupied ? dx + 1e-6 : 0;
   u.path = search(u, g, goal, range).path;
   // Never circle a landmass to recover a slot just across the channel.
   if (leader.path.length && u.path.length > dist(u, goal) / dx + 4) {
@@ -777,6 +1197,7 @@ function movingWing(g: State, leader: Unit, goal: Tile) {
     );
     if (
       tile.land ||
+      gateClosed(tile, v.team) ||
       v.remaining + 1e-6 < (dist(leader, goal) * travelCost(v, tile)) / dx ||
       dist(tile, p) > 1e-6 ||
       !clear(outside, v, v, tile)
@@ -824,6 +1245,7 @@ export function setLeader(
         const tile = g.grid.nearest(point.x, point.z);
         const blocked =
           tile.land ||
+          gateClosed(tile, ship.team) ||
           dist(point, tile) > 1e-6 ||
           g.units.some(
             (v) => v !== ship && v.hp > 0 && dist(v, tile) < dx * 0.5,
@@ -837,6 +1259,7 @@ export function setLeader(
     ship.leader = carrier.id;
   } else detachEscort(g, ship);
   ship.target = null;
+  delete ship.railTarget;
   ship.path = [];
   ship.blocked = false;
   ship.waypoint = null;
@@ -847,6 +1270,7 @@ export function setLeader(
 export function order(g: State, id: number, tile: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
   if (g.winner !== null || !u || !assign(g, u, tile)) return false;
+  delete u.railTarget;
   const detached = u.leader !== null;
   if (detached) {
     detachEscort(g, u);
@@ -877,6 +1301,7 @@ export function setStance(
   const u = g.units.find((v) => v.id === id && v.team === team);
   if (!u || g.winner !== null) return false;
   clearPursuit(u);
+  delete u.railTarget;
   u.stance = stance;
   return true;
 }
@@ -964,7 +1389,8 @@ export function fleetPreview(
     if (reason) continue;
     if (
       v.kind === "carrier" &&
-      (g.air.flights.has(v.id) || !available(g, v.id).length)
+      ((!g.op?.contest?.options.trials && g.air.flights.has(v.id)) ||
+        !available(g, v.id).length)
     )
       continue;
     ships.push(v);
@@ -986,6 +1412,7 @@ export function queueSalvo(g: State, ship: Unit, enemy: Unit) {
   if (ship.kind === "carrier") g.air.defense.delete(ship.id);
   ship.stance = "auto";
   ship.target = enemy.id;
+  delete ship.railTarget;
   ship.targetMode = "salvo";
   return true;
 }
@@ -1004,6 +1431,7 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   if (u.leader !== null || (u.kind === "carrier" && formation(g, u).length)) {
     clearPursuit(u);
     u.stance = "auto";
+    delete u.railTarget;
     u.target = enemyId;
     u.targetMode = "formation";
     return true;
@@ -1017,6 +1445,7 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   u.stance = "auto";
   u.waypoint = null;
   u.targetMode = "pursue";
+  delete u.railTarget;
   u.target = enemyId;
   u.path = planned;
   return true;
@@ -1049,15 +1478,30 @@ export const unitOrder = (kind: JobKind) =>
 export const unitDiscount = (level: number) =>
   level >= 4 ? 10 : level === 3 ? 5 : 0;
 export const unlockLevel = (kind: JobKind) =>
-  kind === "carrier"
-    ? 3
-    : ["submarine", "cruiser", "fighter", "awacs", "aviation"].includes(kind)
-      ? 2
-      : 1;
+  kind === "bomber"
+    ? 4
+    : kind === "interceptor"
+      ? 3
+      : kind === "battleship"
+        ? 4
+        : kind === "carrier"
+          ? 3
+          : [
+                "supply",
+                "landing",
+                "submarine",
+                "cruiser",
+                "fighter",
+                "awacs",
+                "aviation",
+              ].includes(kind)
+            ? 2
+            : 1;
 export function buildLock(level: number, kind: JobKind, recovery: number) {
   const required = unlockLevel(kind);
   if (level < required) return "Needs Lv " + required;
-  if (kind === "carrier" && recovery) return "Recovering · " + recovery + "t";
+  if ((kind === "carrier" || kind === "battleship") && recovery)
+    return "Recovering · " + recovery + "t";
   return null;
 }
 export function quote(g: State, city: City, kind: JobKind) {
@@ -1070,6 +1514,10 @@ export function buildQuote(
   recovery = 0,
 ) {
   const ship =
+    kind === "supply" ||
+    kind === "landing" ||
+    kind === "frigate" ||
+    kind === "battleship" ||
     kind === "destroyer" ||
     kind === "carrier" ||
     kind === "submarine" ||
@@ -1109,6 +1557,18 @@ export const canSpecialize = (c: City) =>
 export const reservedBuilding = (c: City, k: Specialty) =>
   c.buildings.includes(k) || c.jobs.some((j) => j.kind === k);
 export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
+  if (
+    [
+      "supply",
+      "landing",
+      "frigate",
+      "battleship",
+      "interceptor",
+      "bomber",
+    ].includes(kind) &&
+    (!g.op?.contest?.options.trials || g.op.eastIntel || g.remote)
+  )
+    return false;
   const { paid } = quote(g, city, kind);
   if (g.op?.contest && buildLock(city.level, kind, recoveryTurns(g, city)))
     return false;
@@ -1133,7 +1593,7 @@ export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
       (!g.op?.contest ||
         city.level < 2 ||
         supportFull(g, cityBase(city.tile)))) ||
-    (kind === "fighter" &&
+    ((kind === "fighter" || kind === "interceptor" || kind === "bomber") &&
       (city.level < 2 ||
         slotCount(g, cityBase(city.tile)) >= capacity(cityBase(city.tile)))) ||
     (kind === "upgrade" &&
@@ -1173,7 +1633,12 @@ function launchTile(g: State, city: City, kind: Kind, team: Team) {
     const next: number[] = [];
     for (const from of ring)
       for (const i of neighbors[from]) {
-        if (visited.has(i) || tiles[i].land !== land) continue;
+        if (
+          visited.has(i) ||
+          tiles[i].land !== land ||
+          gateClosed(tiles[i], team)
+        )
+          continue;
         visited.add(i);
         if (
           !g.units.some(
@@ -1201,6 +1666,8 @@ function produce(g: State, city: City, dt: number) {
     else if (kind === "awacs")
       commission(g, team, cityBase(city.tile), "awacs");
     else if (kind === "fighter") commission(g, team, cityBase(city.tile));
+    else if (kind === "bomber" || kind === "interceptor")
+      commission(g, team, cityBase(city.tile), kind);
     else {
       const free = launchTile(g, city, kind, team);
       if (free === undefined) return true;
@@ -1243,7 +1710,7 @@ export function rush(g: State, c: City, index: number, team: Team = 0) {
   if (g.cash[team] < price) return false;
   job.remaining = 0;
   produce(g, c, 0);
-  if (job.kind === "upgrade")
+  if (job.kind === "upgrade" || job.kind === "supply")
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   if (c.jobs.includes(job)) {
     job.remaining = remaining;
@@ -1337,9 +1804,15 @@ function volleyTarget(g: State, u: Unit, airReady: boolean) {
 }
 function fire(g: State, airReady: boolean) {
   const exposed: Unit[] = [];
+  const pending: Array<() => void> = [];
   // All groups that were alive at the start of the volley act together.
   for (const u of g.units) {
     if (u.reloadAt > g.time + 1e-6) continue;
+    if (u.kind === "battleship" && u.railTarget !== undefined) {
+      release(g, u, u.railTarget, pending);
+      delete u.railTarget;
+      continue;
+    }
     const target = volleyTarget(
       g,
       u,
@@ -1347,6 +1820,14 @@ function fire(g: State, airReady: boolean) {
     );
     if (u.targetMode === "salvo") u.targetMode = "formation";
     if (target) {
+      if (u.kind === "battleship") {
+        if (target.kind === "submarine") {
+          launchSurface(g, u, target);
+          u.acted = true;
+          g.shots.push({ from: u.id, to: target.id });
+        } else release(g, u, g.grid.nearest(target.x, target.z).id, pending);
+        continue;
+      }
       if (u.kind === "carrier") launch(g, u, target);
       else launchSurface(g, u, target);
       u.acted = true;
@@ -1355,6 +1836,7 @@ function fire(g: State, airReady: boolean) {
       g.shots.push({ from: u.id, to: target.id });
     }
   }
+  for (const apply of pending) apply();
   for (const u of exposed)
     u.revealedUntil = Math.ceil(g.time / 10) * 10 + 10.05;
 }
@@ -1386,6 +1868,8 @@ export function repairSite(g: State, u: Unit) {
     if (amount > best.amount)
       best = { amount, site: c.name + (yard ? " shipyard" : "") };
   }
+  if (!tank && best.amount < 20 && logisticsAt(g, u, "supply"))
+    return { amount: 20, site: "Supply ship" };
   return best;
 }
 export function trainingYard(g: State, u: Unit) {
@@ -1417,7 +1901,7 @@ export function repairForecast(g: State, u: Unit) {
         ? "Blockading"
         : u.acted
           ? "Already acted"
-          : u.target !== null
+          : u.target !== null || u.railTarget !== undefined
             ? "Attack ordered"
             : u.path.length
               ? "Moving"
@@ -1455,14 +1939,41 @@ export const captureSeconds = 2 * 10;
 export const captureDuration = (c: City) =>
   c.buildings.includes("walls") ? 30 : captureSeconds;
 export function canCapture(u: Unit) {
-  return u.kind === "destroyer" || u.kind === "armor";
+  return u.kind === "destroyer" || u.kind === "frigate" || u.kind === "armor";
+}
+function transferPort(g: State, c: City, t: City["team"]) {
+  c.jobs = [];
+  const base = cityBase(c.tile);
+  g.op?.contest?.guardOnly.delete(base);
+  g.op?.contest?.cityOrders.delete(base);
+  // refreshBases uses the flight position to route evacuating planes.
+  g.strikes = g.strikes.filter(
+    (s) => (g.air.flights.get(s.from)?.home ?? s.from) !== base,
+  );
+  c.team = t;
+  if (g.op?.contest?.options.trials) {
+    c.isolation = 0;
+    c.abandonedFor = t === -1 ? 20 : 0;
+  }
+  if (t === -1) {
+    delete c.recoveryUntil;
+    return;
+  }
+  if (g.op?.contest) c.recoveryUntil = Math.ceil(g.time / 10) + recoveryLength;
+  c.progress = 0;
 }
 function capture(g: State, c: City, i: number, dt: number) {
+  if (g.op?.contest?.options.trials) {
+    const team = trialCapture(g, c, i, dt);
+    if (team !== null) transferPort(g, c, team);
+    return;
+  }
   const { nearest, tiles } = g.grid;
   const here = g.units.filter(
     (u) =>
       canCapture(u) &&
       (u.kind === "destroyer" ||
+        u.kind === "frigate" ||
         (u.kind === "armor" &&
           nearest(u.x, u.z).land &&
           (!u.crossing || dist(u, tiles[u.crossing.to]) < 1e-6))) &&
@@ -1478,18 +1989,103 @@ function capture(g: State, c: City, i: number, dt: number) {
   c.progress += dt / captureDuration(c);
   if (c.progress >= 1 - 1e-8) {
     if (g.op) for (const u of here) if (u.kind === "destroyer") u.xp += 20;
-    c.jobs = [];
-    const base = cityBase(c.tile);
-    g.op?.contest?.guardOnly.delete(base);
-    g.op?.contest?.cityOrders.delete(base);
-    // refreshBases uses the flight position to route evacuating planes.
-    g.strikes = g.strikes.filter((s) => s.from !== base);
-    c.team = t;
-    if (g.op?.contest)
-      c.recoveryUntil = Math.ceil(g.time / 10) + recoveryLength;
-    c.progress = 0;
+    transferPort(g, c, t);
   }
 }
+// Trial logistics is discretionary. Never withhold the opening escort budget,
+// and bank at most one turn when a forward airfield is nearly affordable.
+function trialProduction(g: State, fleet: Unit[], ports: City[]) {
+  const d = g.op?.contest;
+  const memory = g.op?.computerIntel;
+  if (
+    !d?.options.trials ||
+    !memory ||
+    fleet.filter((u) => u.kind === "destroyer").length < 2
+  )
+    return false;
+  const pending = (kind: JobKind) =>
+    g.cities.some((c) => c.team === 1 && c.jobs.some((j) => j.kind === kind));
+  const near = (u: Unit, kind: "supply" | "landing") => {
+    if (fleet.some((v) => v.kind === kind) || pending(kind)) return;
+    const byDistance = (c: City) => dist(g.grid.tiles[c.tile], u);
+    ports
+      .filter((c) => canBuy(g, 1, c, kind))
+      .sort((a, b) => byDistance(a) - byDistance(b))
+      .some((c) => purchase(g, 1, c, kind));
+  };
+  const hurt = fleet.find(
+    (u) => u.kind !== "armor" && u.kind !== "landing" && u.hp < u.max * 0.8,
+  );
+  if (hurt) near(hurt, "supply");
+  const tank = fleet.find(
+    (u) =>
+      u.kind === "armor" &&
+      (embarked(u) || u.crossing || u.path.some((i) => !g.grid.tiles[i].land)),
+  );
+  if (tank) near(tank, "landing");
+  const transport = fleet.find((u) => u.kind === "landing");
+  if (
+    transport &&
+    !fleet.some((u) => u.kind === "armor") &&
+    !pending("armor")
+  ) {
+    const nearTransport = (c: City) => dist(g.grid.tiles[c.tile], transport);
+    ports
+      .filter((c) => canBuy(g, 1, c, "armor"))
+      .sort((a, b) => nearTransport(a) - nearTransport(b))
+      .some((c) => purchase(g, 1, c, "armor"));
+  }
+  if (!hurt && fleet.length >= 9) {
+    const flagship = fleet.find(
+      (u) => u.kind === "carrier" || u.kind === "battleship",
+    );
+    if (flagship) near(flagship, "supply");
+  }
+  if (
+    (ports.length < 3 && !ports.some((c) => c.level === 4)) ||
+    pending("bomber") ||
+    g.air.fighters.some((f) => f.team === 1 && f.model === "bomber")
+  )
+    return false;
+  const objectives = d.objectives.filter(
+    (c) =>
+      c.canal ||
+      d.options.markers ||
+      d.options.format === "crown" ||
+      memory.ports.has(c.tile),
+  );
+  const inReach = (city: City) => {
+    const tile = g.grid.tiles[city.tile];
+    return (
+      objectives.some(
+        (c) => dist(tile, g.grid.tiles[c.tile]) <= bomberRange * dx,
+      ) ||
+      [...memory.contacts.values()].some(
+        (contact) => dist(tile, contact) <= bomberRange * dx,
+      )
+    );
+  };
+  const field = ports
+    .filter(
+      (c) =>
+        slotCount(g, cityBase(c.tile)) < capacity(cityBase(c.tile)) &&
+        inReach(c),
+    )
+    .sort((a, b) => b.level - a.level)[0];
+  if (
+    !field ||
+    field.jobs.length >= buildSlots(field) ||
+    field.jobs.some((j) => j.kind === "upgrade")
+  )
+    return false;
+  const kind = field.level < 4 ? "upgrade" : "bomber";
+  if (purchase(g, 1, field, kind)) return false;
+  const price = quote(g, field, kind).paid;
+  return (
+    d.round % 2 === 0 && g.cash[1] < price && g.cash[1] + income(g, 1) >= price
+  );
+}
+
 export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   const { nearest, tiles } = g.grid;
   if (g.winner !== null || dt <= 0) return;
@@ -1505,50 +2101,77 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
     g.op?.contest ? Infinity : 300,
     Math.round((before + dt) * 1e6) / 1e6,
   );
+  if (g.flashes?.length)
+    g.flashes = g.flashes.filter((f) => g.time - f.time < 2);
+  if (g.op?.contest?.options.trials) updatePulse(g);
   const crossed = (n: number) =>
     Math.floor(before / n) !== Math.floor(g.time / n);
   if (g.op) {
     if (!g.op.eastIntel && before % 10 === 0) {
       const base = g.cities.at(-1)!;
       const fleet = g.units.filter((u) => u.team === 1);
+      let saving = false;
       if (g.op.contest) {
         const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
         const desired = Math.min(10, 4 + cities.length);
         const front = cities.sort((a, b) => tiles[a.tile].x - tiles[b.tile].x);
-        const needsEscort =
-          fleet.filter((u) => u.kind === "destroyer").length < desired;
-        if (needsEscort) {
-          for (const c of front) if (purchase(g, 1, c, "destroyer")) break;
-        } else if (fleet.length < desired + 5) {
-          for (const c of front) if (purchase(g, 1, c, "cruiser")) break;
-        }
-        for (const c of cities) {
+        saving = trialProduction(g, fleet, front);
+        if (!saving) {
+          const needsEscort =
+            fleet.filter((u) => u.kind === "destroyer").length < desired;
+          const wantsScout =
+            g.op.contest.options.trials &&
+            !fleet.some((u) => u.kind === "frigate") &&
+            fleet.filter((u) => u.kind === "destroyer").length >= 3;
+          const heavy =
+            g.op.contest.options.trials &&
+            !fleet.some((u) => u.kind === "battleship") &&
+            !front.some((c) => c.jobs.some((j) => j.kind === "battleship"));
           if (
-            g.cash[1] <
-            (needsEscort
-              ? contestPrices.destroyer + contestPrices.factory
-              : contestPrices.factory)
-          )
-            break;
-          const fortifiedPort =
-            c === base || g.op.contest.objectives.includes(c);
-          if (
-            fortifiedPort &&
-            c.buildings.length &&
-            canSpecialize(c) &&
-            !reservedBuilding(c, "walls")
-          )
-            purchase(g, 1, c, "walls");
-          else if (!c.buildings.length)
-            purchase(g, 1, c, c === base ? "shipyard" : "factory");
-          else if (c.level < 4 && c.buildings.length >= c.level)
-            purchase(g, 1, c, "upgrade");
-          else if (canSpecialize(c)) {
-            const choice = specialties.find(
-              (k) =>
-                !reservedBuilding(c, k) && (k !== "aviation" || c.level >= 2),
-            );
-            if (choice) purchase(g, 1, c, choice);
+            wantsScout &&
+            !front.some((c) => c.jobs.some((j) => j.kind === "frigate"))
+          ) {
+            for (const c of front) if (purchase(g, 1, c, "frigate")) break;
+          } else if (needsEscort) {
+            for (const c of front) if (purchase(g, 1, c, "destroyer")) break;
+          } else if (fleet.length < desired + 5) {
+            if (!heavy || !front.some((c) => purchase(g, 1, c, "battleship")))
+              for (const c of front) if (purchase(g, 1, c, "cruiser")) break;
+          }
+          for (const c of cities) {
+            if (
+              g.cash[1] <
+              (needsEscort
+                ? contestPrices.destroyer + contestPrices.factory
+                : contestPrices.factory)
+            )
+              break;
+            const fortifiedPort =
+              c === base || g.op.contest.objectives.includes(c);
+            if (
+              fortifiedPort &&
+              c.buildings.length &&
+              canSpecialize(c) &&
+              !reservedBuilding(c, "walls")
+            )
+              purchase(g, 1, c, "walls");
+            else if (!c.buildings.length)
+              purchase(g, 1, c, c === base ? "shipyard" : "market");
+            else if (
+              c.level >= 2 &&
+              canSpecialize(c) &&
+              !reservedBuilding(c, "market")
+            )
+              purchase(g, 1, c, "market");
+            else if (c.level < 4 && c.buildings.length >= c.level)
+              purchase(g, 1, c, "upgrade");
+            else if (canSpecialize(c)) {
+              const choice = specialties.find(
+                (k) =>
+                  !reservedBuilding(c, k) && (k !== "aviation" || c.level >= 2),
+              );
+              if (choice) purchase(g, 1, c, choice);
+            }
           }
         }
       } else {
@@ -1573,7 +2196,13 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
         }
       }
       const airfield = resupply(g);
-      if (airfield) purchase(g, 1, airfield, "fighter");
+      if (airfield && !saving) {
+        const special =
+          g.op.contest?.options.trials &&
+          airfield.level >= 3 &&
+          purchase(g, 1, airfield, "interceptor");
+        if (!special) purchase(g, 1, airfield, "fighter");
+      }
       patrol(g, (u, t) => assign(g, u, t));
       for (const u of fleet)
         if (
@@ -1640,6 +2269,13 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       }
     }
     const goal = tiles[u.crossing?.to ?? u.path[0]];
+    if (goal && gateClosed(goal, u.team)) {
+      // An order can predate a change in ownership.
+      u.crossing = null;
+      u.path = route(u, u.waypoint ?? destination(u), g);
+      u.blocked = !u.path.length;
+      continue;
+    }
     if (!goal) {
       u.blocked = false;
       continue;
@@ -1662,8 +2298,10 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       }
       if (crossed(0.5) && !u.crossing) {
         const target = destination(u);
-        const detour = route(u, target, g);
-        if (detour.at(-1) === target) u.path = detour;
+        if (!targetBlocked(g, u, target)) {
+          const detour = route(u, target, g);
+          if (detour.at(-1) === target) u.path = detour;
+        }
       }
       continue;
     }
@@ -1674,11 +2312,13 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       u.kind === "armor" &&
       nearest(u.x, u.z).land !== goal.land
     ) {
-      if (u.remaining < 2 - 1e-6) continue;
+      const assisted = !!logisticsAt(g, u, "landing", goal);
+      if (u.remaining < (assisted ? 1 : 2) - 1e-6) continue;
       u.crossing = { to: goal.id, mode: goal.land ? "landing" : "boarding" };
-      u.remaining = 0;
+      if (assisted) u.crossing.assisted = true;
+      u.remaining = assisted ? Math.max(0, u.remaining - 1) : 0;
     }
-    const weight = travelCost(u, goal);
+    const weight = travelCost(u, goal, g);
     const step = Math.min(
       stats[u.kind].speed * dt,
       u.crossing ? Infinity : (u.remaining * dx) / weight,
@@ -1693,6 +2333,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       u.x = goal.x;
       u.z = goal.z;
       if (u.path[0] === goal.id) u.path.shift();
+      if (u.crossing?.assisted) u.crossing = null;
     } else {
       u.x += ((goal.x - u.x) * step) / d;
       u.z += ((goal.z - u.z) * step) / d;
@@ -1755,9 +2396,23 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
   updateSupply(g, dt, tiles, neighbors);
   let newHub = false;
   for (const c of g.cities) {
-    if (!supplied(g, c)) continue;
+    const rate = g.op?.contest?.options.trials
+      ? productionRate(c)
+      : Number(supplied(g, c));
+    if (g.op?.contest?.options.trials && updateIsolation(g, c, dt)) {
+      transferPort(g, c, -1);
+      newHub = true;
+      continue;
+    }
+    if (!rate) continue;
     const level = c.level;
-    produce(g, c, dt);
+    const before = g.units.length;
+    produce(g, c, dt * rate);
+    if (
+      g.units.length > before &&
+      g.units.slice(before).some((u) => u.kind === "supply")
+    )
+      newHub = true;
     if (level === 1 && c.level >= 2) newHub = true;
   }
   if (newHub && g.op?.contest) updateSupply(g, 0, tiles, neighbors);
@@ -1824,9 +2479,20 @@ export function splitRoute(g: State, u: Unit, path: number[]) {
     const crossing =
       u.kind === "armor" &&
       (land !== b.land || (i === 1 && u.crossing?.to === b.id));
-    const cost = crossing ? 2 : (length / dx) * travelCost(u, b);
+    const assisted =
+      crossing &&
+      (u.crossing?.to === b.id
+        ? !!u.crossing.assisted
+        : !!logisticsAt(g, u, "landing", b));
+    const cost = crossing
+      ? assisted
+        ? u.crossing?.to === b.id
+          ? 0
+          : 1
+        : 2
+      : (length / dx) * travelCost(u, b, g);
     const limit = crossing
-      ? budget >= 2 - 1e-6 || u.crossing?.to === b.id
+      ? budget >= cost - 1e-6 || u.crossing?.to === b.id
         ? 1
         : 0
       : budget / cost;
@@ -1841,7 +2507,7 @@ export function splitRoute(g: State, u: Unit, path: number[]) {
         later: [stop, ...points.slice(i)],
       };
     }
-    budget = crossing ? 0 : Math.max(0, budget - cost);
+    budget = crossing && !assisted ? 0 : Math.max(0, budget - cost);
     distance -= length;
     land = b.land;
   }

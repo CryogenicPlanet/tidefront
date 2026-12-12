@@ -4,6 +4,10 @@ export type TargetClass = "surface" | "land" | "submarine";
 type Damage = Record<TargetClass, number>;
 // Base HP lost per hit. Carrier values are per surviving multirole fighter.
 export const matchups = {
+  supply: {surface:0,land:0,submarine:0},
+  landing: {surface:6,land:4,submarine:0},
+  frigate:{surface:8,land:0,submarine:0},
+  battleship:{surface:120,land:120,submarine:20},
   cruiser: { surface: 85, land: 32, submarine: 0 },
   destroyer: { surface: 18, land: 6, submarine: 24 },
   submarine: { surface: 110, land: 0, submarine: 48 },
@@ -24,6 +28,7 @@ export function targetClass(u: Unit): TargetClass {
 }
 export const canHit = (source: Unit, target: Unit) =>
   source.team !== target.team &&
+  !(source.kind==="battleship" && target.kind==="submarine" && Math.hypot(source.x-target.x,source.z-target.z)>3*Math.sqrt(3)+1e-6) &&
   (!source.submerged || target.kind === "submarine") &&
   (!target.submerged ||
     source.kind === "submarine" ||

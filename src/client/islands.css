@@ -866,3 +866,33 @@ body:not(.operation) #damageToggle {
   border-color: #ffd27a40;
   color: #ffd27aa8;
 }
+
+#hangar [data-strike="bomber"].inRange {
+  background: #39305a;
+  border-color: #d3beff;
+  color: #e2d5ff;
+}
+#hangar:has(.escortAssignment) {
+  width: min(370px, 90vw);
+}
+#hangar .planeRow:has(.escortAssignment) {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#hangar .planeRow:has(.escortAssignment) button {
+  padding-inline: 6px;
+}
+#hangar .escortAssignment {
+  display: block;
+  margin-top: 4px;
+  font: 12px I;
+  color: #b2edff;
+  background: #19364b;
+  border: 1px solid #ffffff38;
+  border-radius: 5px;
+  padding: 4px;
+  cursor: pointer;
+}
+#hangar .escortAssignment:focus-visible {
+  outline: 2px solid #ffd27a;
+}

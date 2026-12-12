@@ -7,7 +7,14 @@ import {
   canPatrol,
   awacsSight,
   strikePreview,
+  flightFor,
+  flightsAt,
+  setEscort,
   cityRange,
+  bomberRange,
+  coverHexes,
+  interceptorRange,
+  bomberHeavyBonus,
   cityReady,
   orderCityStrike,
   reserved,
@@ -55,7 +62,11 @@ export function hangar(
     const transferTime = mode === "turn" ? "1 turn" : "10s";
     const rate = repairRate(g, base);
     const wing = stationed(g, base);
-    const flight = g.air.flights.get(base);
+    const flights = flightsAt(g, base);
+    const trials = !!g.op?.contest?.options.trials;
+    const hasBombers = wing.some((f) => f.model === "bomber");
+    const hasFighters = wing.some((f) => f.model === "multirole");
+    const hasInterceptors = wing.some((f) => f.model === "interceptor");
     const bases = [
       ...g.cities
         .filter((c) => c.level >= 2 && c.team === 0)
@@ -79,6 +90,7 @@ export function hangar(
       orders,
       mode,
       targets?.air.length,
+      targets?.bomber.length,
       targets?.battery.length,
       port?.level,
       port?.buildings,
@@ -95,14 +107,19 @@ export function hangar(
           : null,
       ),
       rate,
-      flight?.ids,
-      flight?.role,
+      flights.map((flight) => [flight.ids, flight.role]),
       legs.map((f) => [
         f.id,
         f.transit?.to,
         Math.ceil(f.transit!.arrival - g.time),
       ]),
-      bases.map((id) => [id, slotCount(g, id), supportFull(g, id)]),
+      bases.map((id) => [
+        id,
+        slotCount(g, id),
+        capacity(id, g),
+        supportFull(g, id),
+      ]),
+      capacity(base, g),
       slotCount(g, base),
     ]);
     if (previous === key) return;
@@ -139,14 +156,29 @@ export function hangar(
             : "Flight deck"),
     );
     if (port) {
-      for (const kind of ["air", "battery"] as const) {
+      for (const kind of ["air", "bomber", "battery"] as const) {
         if (
-          kind === "air" ? port.level < 2 : !port.buildings.includes("battery")
+          kind === "battery"
+            ? !port.buildings.includes("battery")
+            : port.level < 2 ||
+              (kind === "bomber" ? !hasBombers : trials && !hasFighters)
         )
           continue;
         const queued = orders?.[kind];
         const row = line("strikeRow", "");
-        const label = kind === "air" ? "Air strike" : "Missile strike";
+        const label =
+          kind === "battery"
+            ? "Missile strike"
+            : kind === "bomber"
+              ? "Bomber strike"
+              : trials
+                ? "Fighter strike"
+                : "Air strike";
+        const flying = wing.some(
+          (f) =>
+            f.model === (kind === "bomber" ? "bomber" : "multirole") &&
+            flightFor(g, f),
+        );
         const ready = cityReady(g, port, kind);
         const count = targets?.[kind].length ?? 0;
         const status = queued
@@ -154,12 +186,12 @@ export function hangar(
           : !supplied(g, port)
             ? "Cut off"
             : !ready
-              ? flight
+              ? flying
                 ? "Busy"
-                : "No fighter"
+                : "No strike wing"
               : count
                 ? count + (count === 1 ? " target" : " targets")
-                : cityRange(g, kind) + " hexes";
+                : cityRange(g, kind, base) + " hexes";
         const b = button(row, label + " · " + status, () => aim(kind), !ready);
         b.dataset.strike = kind;
         b.classList.toggle("inRange", count > 0 && !queued);
@@ -172,12 +204,13 @@ export function hangar(
             confirm(label + " cancelled · Default behavior restored");
           }).setAttribute("aria-label", "Cancel " + label);
       }
-      if (orders?.air || orders?.battery)
-        line(
-          "baseNote",
-          "Queued for the next launch · Select a strike to retarget.",
-        );
-      else if (port.buildings.includes("battery"))
+      if (orders?.air || orders?.bomber || orders?.battery) {
+        if (!trials)
+          line(
+            "baseNote",
+            "Queued for the next launch · Select a strike to retarget.",
+          );
+      } else if (port.buildings.includes("battery"))
         line(
           "baseNote",
           "Battery fires automatically unless you choose a target.",
@@ -186,13 +219,37 @@ export function hangar(
     }
     line(
       "baseStats",
-      wing.filter((f) => f.model === "multirole").length +
+      wing.filter((f) => f.model !== "awacs").length +
         " / " +
-        capacity(base) +
-        (g.op ? " multirole fighters · AA " : " fighters · Air defense ") +
+        capacity(base, g) +
+        (d?.options.trials
+          ? " combat slots · AA "
+          : g.op
+            ? " multirole fighters · AA "
+            : " fighters · Air defense ") +
         (base < 0 ? airDefense.city : airDefense.carrier),
     );
-    if (g.op) line("baseNote", "Air strike · " + strikePreview(g, base));
+    if (g.op && (!trials || hasFighters))
+      line(
+        "baseNote",
+        (trials ? "" : "Air strike · ") + strikePreview(g, base),
+      );
+    if (hasBombers) line("baseNote", strikePreview(g, base, "bomber"));
+    if (d?.options.trials && base >= 0)
+      line(
+        "baseNote",
+        "Fill slots via Transfer at an airfield · 40 XP for slot 3 · 100 for faster repair · 200 for slot 4.",
+      );
+    if (hasInterceptors)
+      line(
+        "baseNote",
+        `Defense or escort · ${interceptorRange} hexes. Beyond that, escorts stay on defense.`,
+      );
+    if (hasBombers)
+      line(
+        "baseNote",
+        `Bombers · ${bomberRange} hexes · +${bomberHeavyBonus} vs battleships. Stealth reduces interception outside AWACS cover.`,
+      );
     if (!wing.length)
       line(
         "baseNote",
@@ -203,11 +260,20 @@ export function hangar(
           : "Transfer fighters here from an airfield.",
       );
     for (const f of wing) {
-      const active = flight?.ids.includes(f.id);
+      const flight = flightFor(g, f);
+      const active = !!flight;
       const row = line("planeRow", "");
       const label = document.createElement("div");
       label.textContent =
-        (f.model === "awacs" ? "AWACS " : "✈ ") +
+        (f.model === "bomber"
+          ? "Bomber "
+          : f.model === "interceptor"
+            ? "Interceptor "
+            : f.model === "awacs"
+              ? "AWACS "
+              : trials
+                ? "Fighter "
+                : "✈ ") +
         String(f.id).padStart(2, "0") +
         "   " +
         f.hp +
@@ -221,7 +287,43 @@ export function hangar(
       bar.value = f.hp;
       label.append(bar);
       row.append(label);
-      if (reserved(g, f)) {
+      if (
+        !active &&
+        f.model === "interceptor" &&
+        !f.scout &&
+        !f.grounded &&
+        !f.attacked &&
+        trials
+      ) {
+        const assignment = document.createElement("select");
+        assignment.setAttribute(
+          "aria-label",
+          "Interceptor " + f.id + " assignment",
+        );
+        assignment.className = "escortAssignment";
+        assignment.title =
+          "Escorts take on defending aircraft instead of covering this base while away.";
+        assignment.disabled = locked;
+        assignment.add(new Option("Air defense", ""));
+        assignment.add(new Option("Escort fighters", "air"));
+        if (port) assignment.add(new Option("Escort bombers", "bomber"));
+        assignment.value =
+          f.escort === "bomber" && !port ? "" : (f.escort ?? "");
+        assignment.onchange = () => {
+          const mode = assignment.value;
+          const role = mode === "air" || mode === "bomber" ? mode : undefined;
+          if (!setEscort(g, f.id, role)) {
+            assignment.value = f.escort ?? "";
+            return confirm("This interceptor is no longer available.");
+          }
+          transferId = null;
+          confirm(
+            "Interceptor " + f.id + " · " + assignment.selectedOptions[0].text,
+          );
+        };
+        label.append(assignment);
+      }
+      if (!active && reserved(g, f)) {
         button(row, "On strike order", () => {}, true);
         continue;
       }
@@ -270,7 +372,13 @@ export function hangar(
           !canPatrol(g, f, 0),
         );
         if (f.orbit) continue;
-      } else if (g.op && !active && !f.grounded)
+      } else if (
+        g.op &&
+        (f.model === "multirole" || f.model === "interceptor") &&
+        !active &&
+        !f.grounded &&
+        !f.attacked
+      )
         button(row, "Scout", () => {
           transferId = null;
           chooseScout(f.id);
@@ -307,8 +415,12 @@ export function hangar(
         row,
         active
           ? flight?.role === "strike"
-            ? "On strike"
-            : "Intercepting"
+            ? f.model === "interceptor"
+              ? "Escorting"
+              : "On strike"
+            : flight?.role === "returning"
+              ? "Returning"
+              : "Intercepting"
           : transferId === f.id
             ? "Cancel"
             : "Transfer",
@@ -323,7 +435,9 @@ export function hangar(
       line(
         "baseNote",
         rate
-          ? "Idle fighters heal " +
+          ? trials
+            ? "Idle aircraft heal " + rate + " HP per turn."
+            : "Idle fighters heal " +
               rate +
               " HP per turn. Repair keeps a damaged fighter out of missions until full."
           : "Repairs paused until supply returns.",
@@ -336,17 +450,24 @@ export function hangar(
           ? "Choose a destination · " + transferTime
           : "No other friendly airfield or carrier.",
       );
-      const support = wing.find((f) => f.id === id)?.model === "awacs";
+      const model = wing.find((f) => f.id === id)?.model;
+      const support = model === "awacs";
       for (const to of bases) {
         const full = support
           ? supportFull(g, to)
-          : slotCount(g, to) >= capacity(to);
+          : slotCount(g, to) >= capacity(to, g);
         button(
           panel,
           name(to) +
             "   " +
-            (support ? "AWACS berth" : slotCount(g, to) + "/" + capacity(to)) +
-            (full ? " · Full" : ""),
+            (support
+              ? "AWACS berth"
+              : slotCount(g, to) + "/" + capacity(to, g)) +
+            (model === "bomber" && to >= 0
+              ? " · City only"
+              : full
+                ? " · Full"
+                : ""),
           () => {
             if (!rebase(g, id, to))
               return confirm("That transfer is no longer available.");
@@ -378,15 +499,24 @@ export function hangar(
             ? "1 turn"
             : Math.ceil(f.transit!.arrival - g.time) + "s"),
       );
-    if (d && base < 0) {
+    if (d && base < 0 && (!trials || hasFighters || hasBombers)) {
       const guard = d.guardOnly.has(base);
       line(
         "baseNote",
-        guard
-          ? orders?.air
-            ? "Defense resumes after this strike"
-            : "Defense only · 9 hexes"
-          : "Auto wing · Strike 13 · Defend 9 hexes",
+        trials && (orders?.air || orders?.bomber)
+          ? "Only the selected wings will launch. Other fighters can defend."
+          : guard
+            ? orders?.air || orders?.bomber
+              ? "Defense resumes after this strike"
+              : "Defense only · " + coverHexes(g, base) + " hexes"
+            : "Auto wing · Strike " +
+              (hasBombers
+                ? (hasFighters ? cityRange(g, "air", base) + "/" : "") +
+                  bomberRange
+                : cityRange(g, "air", base)) +
+              " · Defend " +
+              coverHexes(g, base) +
+              " hexes",
       );
       button(
         panel,
@@ -396,15 +526,18 @@ export function hangar(
           else d.guardOnly.add(base);
           update(base, locked, targets, mode);
         },
-        !!orders?.air,
+        !!(orders?.air || orders?.bomber),
       );
       return;
     }
+    if (d && base < 0) return;
     if (g.op && base >= 0) {
       if (d)
         line(
           "baseNote",
-          "Idle fighters intercept unless you select Hold fire or assign a strike.",
+          trials
+            ? "While fighters strike, unassigned interceptors defend unless you select Hold fire."
+            : "Idle fighters intercept unless you select Hold fire or assign a strike.",
         );
       return;
     }

@@ -113,15 +113,23 @@ function CheckField({
   label,
   name,
   defaultChecked,
+  onChange,
 }: {
   label: string;
   name: string;
   defaultChecked: boolean;
+  onChange?: (checked: boolean) => void;
 }) {
   const id = useId();
   return (
     <div className="flex items-center gap-2.5">
-      <Checkbox id={id} name={name} value="1" defaultChecked={defaultChecked} />
+      <Checkbox
+        id={id}
+        name={name}
+        value="1"
+        onCheckedChange={(value) => onChange?.(value === true)}
+        defaultChecked={defaultChecked}
+      />
       <Label
         htmlFor={id}
         className="cursor-pointer text-[14px] leading-snug font-normal text-foam"
@@ -145,7 +153,7 @@ function HexMark({ className }: { className: string }) {
   );
 }
 
-function MapSettings() {
+function MapSettings({ solo = false }: { solo?: boolean }) {
   return (
     <div className="grid grid-cols-1 min-[380px]:grid-cols-[1.3fr_1fr] gap-x-3 gap-y-4">
       <SelectField
@@ -155,6 +163,7 @@ function MapSettings() {
         options={[
           { value: "large", label: "Large · 97 × 57" },
           { value: "vast", label: "Vast · 121 × 73" },
+          ...(solo ? [{ value: "grand", label: "Grand · 161 × 97" }] : []),
         ]}
       />
       <SelectField
@@ -237,6 +246,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
 }
 
 function LocalSetup({ onBack }: { onBack: () => void }) {
+  const [trials, setTrials] = useState(true);
   const [seed, setSeed] = useState(randomSeed);
 
   return (
@@ -257,10 +267,40 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             "markers",
             new FormData(event.currentTarget).has("markers") ? "1" : "0",
           );
+          const fields = new FormData(event.currentTarget);
+          if (fields.has("trials")) {
+            params.set("trials", "1");
+            params.set("rail", String(fields.get("rail") ?? "friendly"));
+          }
+          for (const key of ["layout", "format"])
+            params.set(key, String(fields.get(key)));
           location.search = params.toString();
         }}
       >
-        <MapSettings />
+        <div className="grid grid-cols-2 gap-3">
+          <SelectField
+            label="Victory rules"
+            name="format"
+            defaultValue="domination"
+            options={[
+              { value: "domination", label: "Domination" },
+              { value: "crown", label: "Crown Island" },
+              { value: "trade", label: "Trading League" },
+            ]}
+          />
+          <SelectField
+            label="Island shape"
+            name="layout"
+            defaultValue="classic"
+            options={[
+              { value: "classic", label: "Archipelago" },
+              { value: "fjords", label: "Fjords" },
+              { value: "atolls", label: "Atolls" },
+              { value: "canal", label: "Twin Locks canal" },
+            ]}
+          />
+        </div>
+        <MapSettings solo />
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
           <div className="grid gap-1.5">
             <Label htmlFor="mapSeed" className={ui.label}>
@@ -286,6 +326,30 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
           >
             Roll
           </Button>
+        </div>
+        <div className="grid gap-3 rounded-lg border border-rule bg-deck/50 p-3">
+          <CheckField
+            label="Fleet trials"
+            name="trials"
+            onChange={setTrials}
+            defaultChecked
+          />
+          <p className="m-0 text-[13px] leading-relaxed text-mist">
+            Start with a frigate and a battleship. Unlock support ships and new
+            aircraft as your ports grow.
+          </p>
+          {trials && (
+            <SelectField
+              label="Railgun effect"
+              name="rail"
+              defaultValue="friendly"
+              options={[
+                { value: "friendly", label: "Friendly fire" },
+                { value: "standard", label: "Enemies only" },
+                { value: "pulse", label: "Sensor pulse" },
+              ]}
+            />
+          )}
         </div>
         <CheckField
           label="Show objectives and capitals through fog"
@@ -693,7 +757,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
                     {missions.domination.title}
                   </span>
                   <span className="text-[12.5px] text-haze">
-                    More modes coming soon
+                    Crown Island and Trading League in solo
                   </span>
                 </p>
               )}
@@ -704,8 +768,8 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
                 </span>
               </p>
               <p className="max-w-[44ch] text-[16px] leading-relaxed text-mist text-pretty">
-                Supply two star ports to start scoring. Reach 100 points or hold
-                the enemy capital for three turns.
+                Choose how to score in solo play. Reach 100 points or hold the
+                enemy capital for three turns.
               </p>
             </div>
 

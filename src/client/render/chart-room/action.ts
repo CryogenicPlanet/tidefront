@@ -1,4 +1,6 @@
+import { airPair, formation } from "../../../multiplayer/flight-replay";
 import type * as T from "three";
+import { releaseJetShot, advanceJetShot, type JetShot } from "./air-shot";
 import {
   sampleProjectiles,
   type ProjectileSample,
@@ -47,10 +49,10 @@ export function action(
       pose = poses.get(id);
     if (!ship || !pose || defending.has(id)) return;
     const guard = ship.children.find((child) => child.name === "guard");
-    const pivot = guard?.position.z ?? 0;
+    const pivot = guard ? guard.position.z * ship.scale.z : 0;
     const from = {
       x: pose.x + pivot * Math.sin(pose.yaw),
-      y: guard?.position.y ?? 0.35,
+      y: guard ? ship.position.y + guard.position.y * ship.scale.y : 0.35,
       z: pose.z + pivot * Math.cos(pose.yaw),
     };
     const dx = p.x - from.x,
@@ -174,18 +176,74 @@ export function action(
     for (const [key, hit] of contacts)
       if (hit.until < clock) contacts.delete(key);
   }
+  const released = new WeakMap<object, Set<number>>();
+  const jetShots = new Map<number, JetShot>();
+  const exchanges = new Map<number, { at: number; pos: Spot }>();
   function air(time: number) {
+    for (const [id, hit] of exchanges) {
+      const age = time - hit.at;
+      if (age > 0.36 || age < -0.9) {
+        exchanges.delete(id);
+        continue;
+      }
+      if (age < 0 || !seen(g, hit.pos)) continue;
+      const { x, y, z } = hit.pos,
+        fade = 1 - smooth(age / 0.36);
+      fx.stamp(x, y, z, 1.22 * fade, 1.22 * fade, 0, 0, 1, 0.72, 0.29, fade);
+      fx.stamp(x, y, z, 0.54 * fade, 0.54 * fade, 0, 0, 1, 1, 1, fade);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4,
+          r = age * (1.1 + 0.38 * (i % 4));
+        fx.stamp(
+          x + Math.cos(a) * r,
+          y + Math.sin(a) * r - age * age * 2,
+          z,
+          0.17,
+          0.026,
+          a,
+          2,
+          1,
+          0.75,
+          0.34,
+          fade,
+        );
+      }
+    }
     const alive = new Set<number>();
     for (const [base, f] of g.air.flights) {
       const left = f.start + f.leg - time;
-      if (left < 0 || left > 1.19 || f.role === "returning") continue;
-      const attack = f.role === "strike";
+      if (left < -1.08 || left > 1.38 || f.role === "returning") continue;
+      const strike = f.role === "strike";
       const opponent =
         f.role === "intercept" ? g.air.flights.get(f.target) : undefined;
       for (const [i, key] of f.ids.entries()) {
         const a = planes.get(key);
         if (!a) continue;
-        const b = attack ? undefined : planes.get(opponent?.ids[i] ?? f.target);
+        // Pair the screen with defenders before showing any attack on a ship.
+        const escortIndex = f.escorts?.indexOf(key) ?? -1;
+        const attack = strike && escortIndex < 0;
+        const cover =
+          escortIndex < 0
+            ? undefined
+            : [...g.air.flights.values()].find(
+                (v) => v.role === "intercept" && v.target === base,
+              );
+        if (attack && left < 0) continue;
+        const group =
+          f.role === "intercept" && g.op?.contest?.options.trials
+            ? formation(g, f)
+            : undefined;
+        const pair = group
+          ? airPair(group.strike, group.ids.indexOf(key))
+          : opponent && airPair(opponent, i);
+        const defended = pair?.primary;
+        const b = attack
+          ? undefined
+          : planes.get(
+              strike
+                ? (cover?.ids[escortIndex] ?? -1)
+                : (defended ?? (f.role === "scoutIntercept" ? f.target : -1)),
+            );
         const ship = attack
           ? g.units.find((u) => u.id === f.target)
           : undefined;
@@ -197,8 +255,76 @@ export function action(
         )
           continue;
         if (!attack && !b) continue;
-        const end = b?.position ?? { x: f.aim.x, y: 0.19, z: f.aim.z };
-        if (!seen(g, end) && !ship) continue;
+        if (b) {
+          if (!seen(g, b.position)) continue;
+          // Short streaks during the chase never carry an impact or an extra roll.
+          if (
+            (opponent || cover) &&
+            g.air.fighters.some(
+              (j) => j.id === key && j.model === "interceptor",
+            )
+          ) {
+            const other =
+              pair?.second !== undefined &&
+              left < -0.1 &&
+              (group?.ids ?? f.ids).length === 1
+                ? planes.get(pair.second)
+                : undefined;
+            const aim = other ?? b;
+            const burst = cover
+              ? -left - 0.79
+              : left > 0.01
+                ? 0.32 - left
+                : -left - (other ? 0.51 : 0.7);
+            if (burst >= 0 && burst < 0.26 && seen(g, aim.position)) {
+              const start = a.localToWorld(
+                a.position.clone().set(0, -0.04, 0.57),
+              );
+              const dir = aim.position.clone().sub(start);
+              const gap = dir.length();
+              if (
+                gap > 0.25 &&
+                gap < 3.4 &&
+                dir.dot(a.getWorldDirection(start.clone())) >
+                  (other ? 0.68 : 0.82) * gap
+              ) {
+                const q = (burst * 12) % 1;
+                fx.line(
+                  point(start, aim.position, q),
+                  point(start, aim.position, Math.max(0, q - 0.29)),
+                  "gold",
+                  0.96,
+                );
+              }
+            }
+          }
+          if (left < 0) continue;
+          alive.add(key);
+          let shot = jetShots.get(key);
+          if (!shot) {
+            if (left > Math.min(1.38, f.leg * 0.56) || left < 0.1) continue;
+            if (released.get(f)?.has(key)) continue;
+            shot = releaseJetShot(a, b.position, time);
+            if (!shot) continue;
+            if (!released.has(f)) released.set(f, new Set());
+            released.get(f)!.add(key);
+            jetShots.set(key, shot);
+          }
+          if (shot.finished) continue;
+          if (advanceJetShot(shot, b.position, time)) {
+            exchanges.set(key, { at: time, pos: b.position.clone() });
+          }
+          if (shot.finished) continue;
+          const trail = shot.trail;
+          for (let j = trail.length - 1; j > 0; j--) {
+            fx.line(trail[j], trail[j - 1], "vapor", 0.78 * (j / trail.length));
+          }
+          const previous = trail.at(-2) ?? shot.head.clone().sub(shot.forward);
+          fx.head(shot.head, angle(shot.head, previous), "vapor");
+          continue;
+        }
+        const end = { x: f.aim.x, y: 0.19, z: f.aim.z };
+        if (left > 1.19) continue;
         if (attack && ship) {
           defense(ship.id, a.position, time);
           for (const escort of g.units) {
@@ -206,60 +332,35 @@ export function action(
               escort.team === ship.team &&
               escort.id !== ship.id &&
               visible(g, escort) &&
-              (escort.kind === "destroyer" || escort.kind === "cruiser") &&
+              (escort.kind === "destroyer" || escort.kind === "frigate") &&
               Math.hypot(escort.x - ship.x, escort.z - ship.z) < 1.85
             )
               defense(escort.id, a.position, time);
           }
         }
-        const duration = Math.min(
-          f.leg * 0.57,
-          attack ? 0.46 - i * 0.043 : 0.59,
-        );
+        const duration = Math.min(f.leg * 0.57, 0.46 - i * 0.043);
         if (left > duration) continue;
         alive.add(key);
-        if (!departure.has(key))
-          departure.set(key, { from: a.position.clone(), start: time });
+        if (!departure.has(key)) {
+          const from = a.localToWorld(a.position.clone().set(0, -0.14, 0.16));
+          departure.set(key, { from, start: time });
+        }
         const { from, start } = departure.get(key)!;
         const t = clamp01(
           (time - start) / Math.max(0.001, left + time - start),
         );
-        const at = (v: number) => {
-          const p = point(from, end, v);
-          if (attack) p.y = mix(from.y - 0.085, end.y, v * v);
-          else p.y += Math.sin(Math.PI * v) * 0.24;
-          return p;
-        };
+        const at = (v: number) => ({
+          ...point(from, end, v),
+          y: mix(from.y, end.y, v * v),
+        });
         const p = at(t),
           q = at(Math.max(0, t - 0.038));
-        if (attack) {
-          fx.head(p, angle(p, q), "drop");
-          fx.line(p, q, "vapor", 0.43);
-        } else {
-          for (let j = 0; j < 12; j++) {
-            const u = t - 0.028 * j;
-            if (u <= 0) break;
-            fx.line(
-              at(u),
-              at(Math.max(0, u - 0.028)),
-              "vapor",
-              (1 - j / 12) * 0.84,
-            );
-          }
-          fx.head(p, angle(p, q), "vapor");
-          if (t > 0.54)
-            for (let j = 0; j < 3; j++) {
-              const u = (t * 4 + 0.157 * j) % 1;
-              fx.line(
-                point(a.position, end, u),
-                point(a.position, end, Math.min(1, u + 0.066)),
-                "gold",
-                0.92,
-              );
-            }
-        }
+        fx.head(p, angle(p, q), "drop");
+        fx.line(p, q, "vapor", 0.43);
       }
     }
+    for (const key of jetShots.keys())
+      if (!alive.has(key)) jetShots.delete(key);
     for (const key of departure.keys())
       if (!alive.has(key)) departure.delete(key);
   }
@@ -285,7 +386,9 @@ export function action(
       air(time);
       for (const [id] of poses) {
         if (defending.has(id)) continue;
-        const child = objects.get("u" + id)?.children[1];
+        const child = objects
+          .get("u" + id)
+          ?.children.find((c) => c.name === "guard");
         if (child?.name === "guard")
           child.rotation.y =
             Math.atan2(Math.sin(child.rotation.y), Math.cos(child.rotation.y)) *

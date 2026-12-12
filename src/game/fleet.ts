@@ -2,9 +2,13 @@ import type { State, Unit, Kind } from "./isles";
 import { targetClass } from "./matchups";
 
 export const roles: Record<Kind, string> = {
-  destroyer: "Escort · captures ports",
-  carrier: "Flight deck · scout, strike or guard",
-  cruiser: "Long-range support · ships and land",
+  supply: "Mobile supply hub · Repairs nearby idle ships and aircraft",
+  landing: "Assault transport · Faster sea crossings for nearby tanks",
+  frigate: "Fast scout · fleet air cover, fragile alone",
+  battleship: "Railgun · line and blast, needs a spotter",
+  destroyer: "Captures ports · close combat and submarine defense",
+  carrier: "Mobile airfield · needs escorts and ready aircraft",
+  cruiser: "Longest reach · needs spotters, cannot capture",
   submarine: "Hidden raider · disrupts trade",
   armor: "Land control · captures ports",
 };
@@ -25,23 +29,37 @@ export function stationAt(ship: Unit, center: { x: number; z: number }) {
   const offset = stations[ship.station];
   return { x: center.x + offset.x, z: center.z + offset.z };
 }
+const inStationEpsSq = 1e-12;
+const joinRadiusSq = (joinRadius * Math.sqrt(3) + 1e-6) ** 2;
+const escortRadiusSq = (escortRadius * Math.sqrt(3) + 1e-6) ** 2;
 export function inStation(ship: Unit, leader: Unit) {
   if (ship.leader !== leader.id) return false;
   const p = stationAt(ship, leader);
-  return Math.hypot(ship.x - p.x, ship.z - p.z) < 1e-6;
+  const dx = ship.x - p.x,
+    dz = ship.z - p.z;
+  return dx * dx + dz * dz < inStationEpsSq;
 }
 
 export function canJoin(ship: Unit, carrier: Unit) {
-  return (
-    (ship.kind === "destroyer" || ship.kind === "cruiser") &&
-    carrier.kind === "carrier" &&
-    ship.team === carrier.team &&
-    ship.hp > 0 &&
-    carrier.hp > 0 &&
-    ship.leader === null &&
-    Math.hypot(ship.x - carrier.x, ship.z - carrier.z) <=
-      joinRadius * Math.sqrt(3) + 1e-6
-  );
+  if (
+    !(
+      ship.kind === "supply" ||
+      ship.kind === "landing" ||
+      ship.kind === "frigate" ||
+      ship.kind === "battleship" ||
+      ship.kind === "destroyer" ||
+      ship.kind === "cruiser"
+    ) ||
+    carrier.kind !== "carrier" ||
+    ship.team !== carrier.team ||
+    ship.hp <= 0 ||
+    carrier.hp <= 0 ||
+    ship.leader !== null
+  )
+    return false;
+  const dx = ship.x - carrier.x,
+    dz = ship.z - carrier.z;
+  return dx * dx + dz * dz <= joinRadiusSq;
 }
 export function formation(g: State, ship: Unit) {
   if (ship.kind === "carrier")
@@ -58,18 +76,22 @@ export function linked(g: State, ship: Unit) {
 
 type Protection = { missile: number; torpedo: number; aa: number };
 export const profiles: Partial<Record<Kind, Protection>> = {
+  frigate: { missile: 25, torpedo: 15, aa: 18 },
+  battleship: { missile: 35, torpedo: 25, aa: 24 },
+  landing: { missile: 15, torpedo: 10, aa: 10 },
   destroyer: { missile: 45, torpedo: 50, aa: 18 },
   carrier: { missile: 25, torpedo: 25, aa: 12 },
   cruiser: { missile: 15, torpedo: 0, aa: 14 },
 };
 export const provider = (u: Unit) =>
-  u.kind === "destroyer" || u.kind === "carrier";
+  u.kind === "frigate" || u.kind === "destroyer" || u.kind === "carrier";
 export const screening = (g: State, u: Unit) => u.screenReady > g.time + 20;
 export function deploy(g: State, u: Unit) {
   if (
     !g.op ||
     g.winner !== null ||
     !provider(u) ||
+    u.jammedUntil ||
     u.radarOff ||
     u.screenReady > g.time ||
     !g.units.includes(u) ||
@@ -80,14 +102,12 @@ export function deploy(g: State, u: Unit) {
   return true;
 }
 export function protects(u: Unit, target: Unit) {
-  return (
-    u.team === target.team &&
-    u.hp > 0 &&
-    (u === target ||
-      (provider(u) &&
-        Math.hypot(u.x - target.x, u.z - target.z) <=
-          escortRadius * Math.sqrt(3) + 1e-6))
-  );
+  if (u.team !== target.team || u.hp <= 0) return false;
+  if (u === target) return true;
+  if (!provider(u)) return false;
+  const dx = u.x - target.x,
+    dz = u.z - target.z;
+  return dx * dx + dz * dz <= escortRadiusSq;
 }
 // One roll per incoming game piece. Multiplicative stacking keeps extra
 // escorts useful while leaving a chance of a hit even at maximum coverage.
@@ -97,11 +117,17 @@ export function protection(g: State, target: Unit) {
     aa = 0,
     escorts = 0,
     bonus = 0;
-  const fleet = !!g.op && linked(g, target);
+  const fleet = !!g.op && !target.jammedUntil && linked(g, target);
   if (g.op && targetClass(target) === "surface") {
     for (const u of g.units) {
       const profile = profiles[u.kind];
       if (!profile || !protects(u, target)) continue;
+      if (u.jammedUntil) {
+        missile *= 1 - profile.missile / 200;
+        torpedo *= 1 - profile.torpedo / 200;
+        aa = Math.max(aa, Math.floor(profile.aa / 2));
+        continue;
+      }
       if (u !== target) escorts++;
       missile *= 1 - profile.missile / 100;
       torpedo *= 1 - profile.torpedo / 100;

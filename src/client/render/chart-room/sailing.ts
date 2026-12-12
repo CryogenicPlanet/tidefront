@@ -1,6 +1,6 @@
 import { angleDelta, smooth, clamp01, type Point } from "../../../game/motion";
 import { inStation, stations } from "../../../game/fleet";
-import { travelCost, type Unit } from "../../../game/isles";
+import { stats, travelCost, type Unit } from "../../../game/isles";
 
 type Heading = Point & { yaw: number };
 type Leg = { start: Point; dir: Point; length: number; at: number };
@@ -144,7 +144,12 @@ export function sailing() {
       turn: 0,
     };
     const carrier = u.kind === "carrier",
-      heavy = carrier || u.kind === "cruiser";
+      heavy =
+        carrier ||
+        u.kind === "cruiser" ||
+        u.kind === "battleship" ||
+        u.kind === "landing" ||
+        u.kind === "supply";
     // The simulation translates a formed escort with its carrier and clears
     // its path. Sample the same course in station space until it peels off.
     const formed = leader && !u.team && !leader.team && inStation(u, leader);
@@ -184,19 +189,30 @@ export function sailing() {
     const target = bend ?? p;
     const omega = guide.kind === "carrier" ? 9 : heavy ? 10 : 11.5;
     const decay = Math.exp(-omega * dt);
-    const ex = pose.x - target.x,
-      ez = pose.z - target.z;
+    const gapX = target.x - pose.x,
+      gapZ = target.z - pose.z;
+    // On a sharp departure let the bow lead. Limit the spring's reach so
+    // that the hull cannot lunge forward to catch up after turning.
+    const gap = Math.hypot(gapX, gapZ);
+    const bearing = Math.atan2(gapX, gapZ);
+    const offCourse = Math.abs(angleDelta(pose.yaw, bearing));
+    const thrust =
+      planning || gap < 0.012 ? 1 : smooth((0.61 - offCourse) / 0.46);
+    const reach = (2.8 * stats[guide.kind].speed) / omega;
+    const weight = thrust * Math.min(1, reach / Math.max(gap, 1e-6));
+    const ex = -gapX * weight,
+      ez = -gapZ * weight;
     const ax = state.vx + omega * ex,
       az = state.vz + omega * ez;
-    pose.x = target.x + (ex + dt * ax) * decay;
-    pose.z = target.z + (ez + dt * az) * decay;
+    pose.x += (ex + dt * ax) * decay - ex;
+    pose.z += (ez + dt * az) * decay - ez;
     state.vx = (state.vx - dt * omega * ax) * decay;
     state.vz = (state.vz - dt * omega * az) * decay;
     const speed = Math.hypot(state.vx, state.vz);
     const accelerating = speed - state.speed;
     state.speed += accelerating * (1 - Math.exp(-dt * 6.7));
-    const dx = bend?.dx ?? -ex,
-      dz = bend?.dz ?? -ez;
+    const dx = bend?.dx ?? gapX,
+      dz = bend?.dz ?? gapZ;
     const delta =
       !planning && Math.hypot(dx, dz) > (bend ? 0.1 : 0.012)
         ? angleDelta(pose.yaw, Math.atan2(dx, dz))
@@ -206,7 +222,8 @@ export function sailing() {
     const helm = omega;
     if (planning) state.turn = 0;
     const helmDecay = Math.exp(-helm * dt);
-    const error = clamp(delta, (2 * yawRate) / helm);
+    const rudder = 1 + 1.4 * smooth((Math.abs(delta) - 0.42) / 1.2);
+    const error = clamp(delta, (2 * yawRate * rudder) / helm);
     const a = state.turn - helm * error;
     pose.yaw += error + (-error + dt * a) * helmDecay;
     state.turn = (state.turn - dt * helm * a) * helmDecay;

@@ -1,3 +1,6 @@
+import { create, stats } from "../../src/game/isles";
+import { defaults } from "../../src/game/archipelago-map";
+import { sailing } from "../../src/client/render/chart-room/sailing";
 import { expect, test } from "bun:test";
 import { Scene, Mesh } from "three";
 import { pass, arc, angleDelta } from "../../src/game/motion";
@@ -56,4 +59,51 @@ test("wakes share one draw and vanish when their units leave sight", () => {
   ribbons.sample(1, { x: 3, y: 0, z: 1, yaw: 0, time: 0.35 }, false, 1);
   ribbons.draw(0.35);
   expect(mesh.geometry.drawRange.count).toBe(0);
+});
+
+test("a distant bomber carries speed through its pass without missing the target", () => {
+  const at = (seconds: number) =>
+    pass({ x: 0, z: 0 }, { x: 30, z: 0 }, seconds / 10.4, false, 1, true);
+  expect(at(5.2).x).toBeCloseTo(30);
+  expect(at(5.2).z).toBeCloseTo(0);
+  for (let i = 250; i < 373; i++) {
+    const a = at(i / 60),
+      b = at((i + 1) / 60);
+    expect(60 * Math.hypot(b.x - a.x, b.z - a.z)).toBeGreaterThan(5);
+  }
+});
+
+test("a reversing hull turns before gathering speed and settles at the commanded stop", () => {
+  const g = create("domination", 13, { ...defaults, trials: true });
+  const start = g.grid.tiles[g.grid.id(31, 10)];
+  for (const kind of ["carrier", "destroyer"] as const) {
+    const unit = {
+      ...g.units[0],
+      kind,
+      x: start.x,
+      z: start.z,
+      path: [1, 2, 3].map((i) => g.grid.id(31 + i, 10)),
+      remaining: 3,
+    };
+    const pose = { x: start.x, z: start.z, yaw: -Math.PI / 2 };
+    const motion = sailing();
+    let slip = 0;
+    for (let i = 0; i <= 360; i++) {
+      const d = Math.min(3 * Math.sqrt(3), (stats[kind].speed * i) / 60);
+      unit.x = start.x + d;
+      unit.remaining = 3 - d / Math.sqrt(3);
+      while (unit.path.length && g.grid.tiles[unit.path[0]].x <= unit.x + 1e-6)
+        unit.path.shift();
+      const { x, z } = pose;
+      motion.move(unit, pose, { x: unit.x, z: unit.z }, 1 / 60, i / 60);
+      if (Math.hypot(pose.x - x, pose.z - z) * 60 > 0.6)
+        slip = Math.max(
+          slip,
+          Math.abs(angleDelta(pose.yaw, Math.atan2(pose.x - x, pose.z - z))),
+        );
+    }
+    expect(slip).toBeLessThan(Math.PI / 6);
+    expect(pose.x).toBeCloseTo(unit.x, 3);
+    expect(pose.z).toBeCloseTo(unit.z, 3);
+  }
 });

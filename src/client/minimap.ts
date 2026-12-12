@@ -84,10 +84,11 @@ export function minimap(
       ctx.fillText("?", x(p.x), y(p.z));
     }
     for (const c of g.cities) {
-      const memory = op.ports.get(c.tile),
+      const memory = c.canal ? c : op.ports.get(c.tile),
         star = contest.objectives.includes(c);
       if (
         !memory &&
+        !(contest.options.format === "crown" && star) &&
         !(contest.options.markers && (star || contest.capitals.includes(c)))
       )
         continue;

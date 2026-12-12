@@ -60,7 +60,7 @@ export function resolveSearch(g: State) {
     if (u.blockading === "area") continue;
     const near = g.units.filter(
       (v) =>
-        v.team !== u.team &&
+        !v.jammedUntil && v.team !== u.team &&
         v.hp > 0 &&
         (v.kind === "submarine" || (!u.submerged && v.kind === "destroyer")) &&
         Math.hypot(v.x - u.x, v.z - u.z) <= hex * 7 + 1e-6,

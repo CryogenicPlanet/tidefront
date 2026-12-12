@@ -1,3 +1,4 @@
+import { sampleFlights } from "../../src/multiplayer/flight-replay";
 import { match, world } from "../../src/multiplayer/duel";
 import { expect, test } from "bun:test";
 import { create, buy, tick, rush } from "../../src/game/isles";
@@ -235,4 +236,29 @@ test("lost home leaves the patrol visible to its owner but unavailable for new o
       { kind: "patrol", id: p.id, tile: g.cities[0].tile },
     ]),
   ).toContain("Invalid order");
+});
+
+test("home orbit recall continues from the airborne pose and completes a landing", () => {
+  const g = create("domination");
+  const f = g.air.fighters.find(
+    (f) => f.model === "awacs" && f.team === 0 && f.home >= 0,
+  )!;
+  expect(setOrbit(g, f, true)).toBeTrue();
+  expect(setOrbit(g, f, false)).toBeTrue();
+  expect(f.transit).toBeNull();
+  expect(setOrbit(g, f, true)).toBeTrue();
+  g.time = 12;
+  const pose = (time: number) =>
+    sampleFlights(g, 0, time, (id) => id).find((p) => p.id === f.id)!;
+  const before = pose(g.time);
+  expect(setOrbit(g, f, false)).toBeTrue();
+  expect(f.transit?.to).toBe(f.home);
+  const recalled = pose(g.time);
+  for (const axis of ["x", "y", "z", "lift", "size"] as const)
+    expect(recalled[axis]).toBeCloseTo(before[axis], 6);
+  expect(pose(21).lift).toBeLessThan(1);
+  g.time = 22;
+  refreshBases(g);
+  expect(f.transit).toBeNull();
+  expect(pose(g.time)).toBeUndefined();
 });

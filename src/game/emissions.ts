@@ -2,7 +2,8 @@ import type { Kind, State, Unit } from "./isles";
 import { screening, protects, escortRadius } from "./fleet";
 
 export const sight: Record<Kind, number> = {
-  carrier: 5,
+  frigate:8, battleship:6, carrier: 5,
+  supply:4, landing:4,
   destroyer: 6,
   armor: 3,
   submarine: 8,
@@ -10,12 +11,13 @@ export const sight: Record<Kind, number> = {
 };
 export const signalPoints = { base: 3, radar: 3, sonar: 4, boost: 2 };
 export const hasRadar = (u: Unit) =>
-  u.kind === "carrier" || u.kind === "destroyer" || u.kind === "cruiser";
+  u.kind === "supply" || u.kind === "landing" || u.kind === "frigate" || u.kind === "battleship" || u.kind === "carrier" || u.kind === "destroyer" || u.kind === "cruiser";
 export const unitVision = (u: Unit) =>
-  u.radarOff ? signalPoints.base : sight[u.kind];
+  u.jammedUntil ? 2 : u.radarOff ? signalPoints.base : sight[u.kind]+(u.kind==="frigate"&&u.xp>=100?2:0);
 
 // Board-game signal points. An emitting piece can be visible outside charted terrain.
 export function emissions(g: State, u: Unit) {
+  if(u.jammedUntil)return {radar:0,sonar:0,boost:0,total:0,range:3};
   const radar = u.radarOff ? 0 : signalPoints.radar;
   const sonar = u.sonar ? signalPoints.sonar : 0;
   const boost = screening(g, u) ? signalPoints.boost : 0;
@@ -59,7 +61,7 @@ export function canSetSensors(
     return false;
   return ships.every((u) => {
     if (
-      !g.units.includes(u) ||
+      u.jammedUntil || !g.units.includes(u) ||
       u.team !== team ||
       u.hp <= 0 ||
       (!hasRadar(u) && u.kind !== "submarine")

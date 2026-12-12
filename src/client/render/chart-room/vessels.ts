@@ -2,6 +2,7 @@ import * as T from "three";
 import { SculptKit } from "./palette";
 
 // Coordinates in hundredths of a board unit. Bow / nose is +Z.
+export type Variant="frigate"|"battleship"|"landing"|"supply"|"interceptor"|"bomber";
 export type VesselKind =
   | "carrier"
   | "cruiser"
@@ -71,7 +72,7 @@ function loft(
 }
 export function buildVesselGeometry(
   kind: VesselKind,
-  team: 0 | 1,
+  team: 0 | 1,variant?:Variant,
 ): T.BufferGeometry {
   const k = new SculptKit();
   const vertexCount = () =>
@@ -286,9 +287,158 @@ export function buildVesselGeometry(
     layer(steel, 0, 0, 0, ring, h, 0.92, 0.99);
     layer(light, 0, h, 0, scaled(0.92, 0.99), 1.8, 0.95, 0.99);
     layer(deck, 0, h + 1.8, 0, scaled(0.874, 0.9801), 0.43, 0.96, 0.99);
-    if (kind === "cruiser" || kind === "destroyer")
+    if (!variant && (kind === "cruiser" || kind === "destroyer"))
       rail(scaled(0.857, 0.97), h + 2.2);
   }
+  // A single low, split prow and a high aft island give the battleship
+  // its silhouette. Leave actual sky between the two halves of the lance.
+  if(variant==="battleship"){
+    const glow=team?"#ffe8a8":"#4deaff", dark="#283d53";
+    const outline=profile([[17,-92],[25,-77],[28,-40],[27,23],[21,56],[10,84],[0,99]]);
+    hull(outline,12);
+    const stripe=outline.map(([x,z]):Point=>[x*.998,z]);
+    layer(paint,0,2,0,stripe,3,.99,1);
+    cabin(dark,0,14,-18,41,6,82,.9);
+    cabin(steel,0,19,-25,34,9,54,.82,-2);
+    bridge(0,27,-16,28,19);
+    cabin(steel,0,38,-20,17,12,15,.57,-4);
+    cabin(paint,0,47,-23,13,3,12,.85);
+    mast(0,50,-24,.78);
+    for(const s of sides){
+      // Stepped sponsons, paired exhaust stacks and inset deck walkways.
+      layer(paint,18*s,14,-14,profile([[3,-49],[5,-39],[5,29],[0,53]]),7,.6,.91);
+      for(let i=0;i<6;i++)block(dark,21.9*s,17,-37+i*6,1.2,3.1,3.8);
+      block(bright,18*s,21,-12,3,.42,56);
+      block(gold,18*s,21.4,14,3.2,.5,3);
+      cabin(light,s*9,26,-40,12,11,16,.75,-4);
+      cabin(ink,s*9,37,-44,9,1.6,12);
+      for(let j=-1;j<=1;j++)block(alloy,s*9,38.1,-44+j*3,8,.65,1);
+      k.add(dome,ivory,s*12,29,-30,3,3,3);
+      rod(ink,new T.Vector3(s*5,60,-26),new T.Vector3(s*12,23,-63),.2);
+      for(const z of [-58,-3]){
+        disc(ink,s*15,21,z,4.3,1.5);
+        cabin(light,s*15,21.7,z,7,4,7,.64);
+        block(dark,s*15,24,z+Math.sign(z)*5,2,2,9);
+      }
+      for(let j=0;j<4;j++)block(ivory, s*15,15,-69-j*3,4,.55,1.2);
+    }
+    cabin(ink,0,14,-72,23,2,26);
+    cabin(paint,0,16,-72,21,.7,24);
+    disc(gold,0,16.8,-72,10.2,.5);
+    disc(dark,0,17.1,-72,9.55,.6);
+    for(const s of sides){
+      for(const z of [-62,-37,-12,13,38]){
+        const x=z>20?23.1:26;
+        block(dark,s*x,7,z,1.45,3.2,12,s*(z>20?-.2:0));
+        for(let j=-1;j<=1;j++)block(glow,s*(x+.76-j*(z>20?.6:0)),7,z+j*3,.5,.85,1.45);
+      }
+    }
+    disc(ink,0,15,30,17,3);disc(paint,0,17.5,30,15,3);
+    start=vertexCount();
+    disc(alloy,0,19,30,13,1.5,9.6);
+    cabin(dark,0,19,29,26,10,29,.73,-2);
+    cabin(light,0,28,25,19,4,18,.79,-1);
+    chevron(0,32.2,24,12,paint);
+    const tiltStart=k.parts.length;
+    for(const s of sides){
+      cabin(paint,s*10,21,31,9,10,22,.74);
+      block(gold,s*10,31.2,29,4,.5,2);
+      // Bright inner seam remains legible as a single stroke at world zoom.
+      cabin(ink,s*5,22,64,6,7,64,.85);
+      block(glow,s*2.3,26,65,1.25,3,60);
+      block(light,s*5.4,29,65,4,.8,58);
+      block(paint,s*5.4,29.52,63,2,.36,50);
+      for(const z of [43,50,57,64,71,78,85,92]){
+        block(dark,s*5.25,26,z,6.7,8,2);
+        block(z>=85?gold:glow,s*5.25,30.15,z,4,.42,1.7);
+      }
+      cabin(dark,s*5,21,96,7,9,8,.86);
+      block(glow,s*5,25.6,100,4.5,4.2,.6);
+
+    }
+    for(const part of k.parts.slice(tiltStart))
+      part.translate(0,-26,-30).rotateX(-.15).translate(0,26,30);
+    end=vertexCount();
+    for(const s of sides)for(let j=0;j<3;j++)block(gold,s*12.7,14.65,51+j*4,4,.5,1.8,s*.36);
+    smallMount(17.5,-72,-1);
+  } else if(variant==="frigate"){
+    hull(profile([[11,-68],[16,-53],[15,20],[8,49],[0,72]]),7);
+    cabin(paint,0,9,-3,24,7,61,.75);
+    bridge(0,16,6,17,17);
+    mast(0,30,3,.53);
+    disc(ink,0,17,-18,8,3);
+    k.add(dome,ivory,0,20,-18,8,8,8);
+    smallMount(9,38,1);
+    cabin(steel,0,9,-47,20,2,23);
+    chevron(0,11.2,-48,15,paint);
+    for(const s of sides)for(let i=0;i<3;i++)block(ink,s*11,13,-18+i*6,2,3,4);
+  } else if(variant==="supply"||variant==="landing"){
+    const supply=variant==="supply";
+    hull(profile([[16,-78],[22,-71],[22,40],[13,67],[0,80]]),10);
+    if(supply){
+      cabin(ivory,0,12,-51,34,9,28,.86);
+      bridge(0,21,-48,26,14);mast(0,35,-51,.53);
+      for(const s of sides){
+        for(let i=0;i<3;i++){
+          const z=-18+i*25;
+          cabin(ink,s*9,12,z,16,5,22);
+          k.add(disk,i===1?gold:paint,s*9,17,z,7,20,7,0,Math.PI/2);
+          for(const j of [-6,6])k.add(disk,light,s*9,17,z+j,7.35,1.8,7.35,0,Math.PI/2);
+        }
+        block(gold,s*17,22,-32,2,20,2);
+        block(gold,s*11,32,-32,15,2,2);
+      }
+      cabin(paint,0,12,53,16,1,14);
+      for(const i of [0,Math.PI/2])block(ivory,0,13.4+i*.02,53,3,.6,11,i);
+    } else {
+      cabin(steel,0,12,34,34,6,53,.9);
+      bridge(0,18,32,29,19);mast(0,32,28,.62);
+      cabin(ink,0,12,-32,28,1,81);
+      for(const s of sides){
+        cabin(paint,s*14,12,-33,8,10,79,.8);
+        block(light,s*14,22.25,-32,2,.55,71);
+        for(let i=0;i<5;i++)block(gold,s*10,13.2,-64+i*13,2,.6,7);
+      }
+      for(const z of [-35,-4]){
+        for(const s of sides)block(rubber,s*6,16,z,4,6,20);
+        cabin("#b0b282",0,14,z,13,6,19,.8);
+        cabin("#808962",0,20,z,9,4,9,.75);block(ink,0,22,z-7,1.7,1.7,9);
+      }
+      for(const z of [-66,-60])chevron(0,13.5,z,15,gold);
+    }
+  } else if(variant==="interceptor"){
+    const graphite=team?"#503d3d":"#394d64", topcoat=team?"#806761":"#627991";
+    const wing=profile([[0,-19],[15,-25],[52,-6],[52,-2],[10,26],[4,40],[0,59]]);
+    layer(graphite,0,-1,0,wing,3,.96,.97);
+    layer(topcoat,0,2,0,profile([[0,-16],[15,-22],[49,-5],[13,20],[0,34]]),2,.48,.8);
+    // A long tapered spine, faceted canopy and swept, raised tailplanes.
+    layer(graphite,0,2,0,profile([[0,-23],[6,-18],[9,8],[6,34],[0,59]]),7,.63,.8,1);
+    for(const s of sides){
+      layer(graphite,12*s,1,-9,profile([[5,-31],[7,-9],[6,16],[0,28]]),7,.82,.82,1);
+      layer(topcoat,12*s,8,-8,profile([[4,-22],[5,-7],[4,11],[0,20]]),1.4,.59,.81,1);
+      cabin(ink,12*s,2,-34,9,2,14,.8);
+      block("#5acbff",12*s,3,-40,6,.8,1.3);
+      const fin=chamfer(3.1,27,1);
+      layer(graphite,15*s,3,-30,fin,23,.36,.34,-14);
+      const part=k.parts.at(-1)!,a=part.attributes.position;
+      for(let i=0;i<a.count;i++)a.setX(i,a.getX(i)+s*.68*(a.getY(i)-3));
+      part.computeVertexNormals();
+      block(bright,s*28.8,23.2,-42.4,2,2.3,10.5,0,.39,-s*.6);
+      block(bright,s*34,3.37,-1,23,.45,4.5,s*.57);
+      block(ivory,s*43,3.69,-6.75,2,.33,4.5,s*.57);
+    }
+    k.add(dome,glass,0,8.2,25,3.95,3.8,11);
+    k.add(disk,alloy,0,8.2,24,3.95,.88,3.83,0,Math.PI/2);
+  } else if(variant==="bomber"){
+    layer("#465c76",0,-2,0,profile([[0,-19],[12,-30],[25,-17],[39,-24],[53,-14],[78,-26],[0,40]]),5,.95,.87);
+    layer("#253349",0,3,0,profile([[6,-25],[15,-12],[8,18],[0,39]]),6,.5,.8);
+    cabin(glass,0,8,15,7,3,15,.6);
+    for(const s of sides){
+      block(paint,41*s,3.3,-2,48,.7,5.4,s*.69);
+      block(bright,55*s,3.45,-13,14,.8,1.7,s*.69);
+      cabin(ink,18*s,3,-4,8,2,17,.8);
+    }
+  } else
   if (kind === "carrier") {
     const ring: Point[] = [
       [-23, -91],
@@ -976,7 +1126,8 @@ export function buildVesselGeometry(
     awacs: [1, 1, 1],
   }[kind];
   const g = k.buildGeometry().scale(beam * 0.01, height * 0.01, length * 0.01);
-  if (end > start)
-    g.userData.articulation = { start, end, watchStart, watchEnd };
+  if(variant==="frigate")g.scale(1.32,1,.88);
+  if (end > start||variant==="frigate")
+    g.userData.articulation = { start, end, watchStart, watchEnd, bow:variant==="frigate",rail:variant==="battleship" };
   return g;
 }

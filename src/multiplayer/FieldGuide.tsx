@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { payout } from "../game/domination";
 import { roles } from "../game/fleet";
-import { unlockLevel, buildQuote, captureSeconds, stats } from "../game/isles";
+import {
+  unlockLevel,
+  buildQuote,
+  captureSeconds,
+  startingHP,
+} from "../game/isles";
 import { aircraftHP } from "../game/air";
 import { missions } from "../game/missions";
 import { reserveSeconds } from "../game/supply";
@@ -22,29 +27,41 @@ const topPayout = Math.max(...scoring.map((row) => row.vp));
 
 const aircraftRoles = {
   fighter: "Scout, strike or intercept enemy aircraft",
+  interceptor: "Defend your airspace or escort a strike wing",
+  bomber: "Launch long-range strikes from city airfields",
   awacs: "Deploy on patrol to reveal distant hexes",
 };
 
 const units = (
   [
+    ["supply", "Supply ship · trials"],
+    ["landing", "Amphibious assault · trials"],
+    ["frigate", "Frigate · trials"],
     ["destroyer", "Destroyer"],
     ["armor", "Tank"],
     ["cruiser", "Cruiser"],
     ["submarine", "Submarine"],
     ["carrier", "Carrier"],
+    ["battleship", "Battleship · trials"],
     ["fighter", "Multirole fighter"],
     ["awacs", "AWACS"],
+    ["interceptor", "Interceptor · trials"],
+    ["bomber", "Stealth bomber · trials"],
   ] as const
 ).map(([kind, name]) => {
   const level = unlockLevel(kind);
-  const aircraft = kind === "fighter" || kind === "awacs";
+  const aircraft =
+    kind === "fighter" ||
+    kind === "awacs" ||
+    kind === "interceptor" ||
+    kind === "bomber";
   return {
     kind,
     name,
     role: aircraft ? aircraftRoles[kind] : roles[kind],
     level,
     cost: buildQuote({ level, buildings: [] }, kind, true).paid,
-    hp: aircraft ? aircraftHP : stats[kind].hp,
+    hp: aircraft ? aircraftHP : startingHP(kind, true),
   };
 });
 
@@ -55,7 +72,7 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
   },
   {
     title: "Capture star cities",
-    body: `Scout through the fog, then move a destroyer or landed tank in. Hold it uncontested for ${captureTurns} turns, or ${walledTurns} against walls.`,
+    body: `In Fleet trials, combine frigates, destroyers and landed tanks. Damage walls and cut supply to weaken a port. Standard games take ${captureTurns} uncontested turns, or ${walledTurns} against walls.`,
   },
   {
     title: "Keep the lanes open",
@@ -223,7 +240,9 @@ function UnitRoles() {
         </tbody>
       </table>
       <p className="text-[12.5px] leading-normal text-haze">
-        Cost in credits at the lowest port level that can build it.
+        Prices assume the minimum port level. Fleet trials are on by default in
+        solo. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
+        HP and trial units are unavailable.
       </p>
     </div>
   );

@@ -54,7 +54,9 @@ export function effects(scene: T.Scene) {
        seed=origin.xz*.074+params.z*.28;
        vec2 r=vec2(cos(params.z),sin(params.z));
        vec2 v=mat2(r.x,r.y,-r.y,r.x)*(position.xy*params.xy);
-       if((mode>2.5&&mode<4.5)||mode>6.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
+       if(mode>9.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
+       else if(mode>8.5){center.xy+=v; center.z+=.75*v.y+.36;}
+       else if((mode>2.5&&mode<4.5)||mode>6.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
        else center.xy+=v;
        gl_Position=projectionMatrix*center;
      }`,
@@ -62,6 +64,40 @@ export function effects(scene: T.Scene) {
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       // Water-plane pressure fronts. Per-fragment age lets the trough
+       // open behind the advancing flash without a row of billboard sprites.
+       if(mode>9.5){
+         bool radial=mode>10.5;
+         float along=v.x*.5+.5;
+         float age=rgba.r-(radial?0.:along*rgba.g);
+         if(age<0.)discard;
+         vec2 st=v*vec2(rgba.b,1.)+seed;
+         vec4 n=texture2D(uNoise,st*.69+vec2(.04,-.09)*age);
+         vec4 micro=texture2D(uNoise,st*3.1+vec2(-.17,.13)*age);
+         float grit=.65*n.b+.35*micro.g;
+         float r=radial?length(v):abs(v.y);
+         // The first crest outruns the residual froth. Leave broken patches
+         // in the trough as the pressure wave disperses into the swell.
+         float spread=sqrt(1.-exp(-age*.92));
+         float crest=(radial?.08:.015)+(radial?.78:.82)*spread;
+         float swell=texture2D(uNoise,st*.34+seed+age*.06).b;
+         float churn=smoothstep(.22,2.8,age);
+         float d=r-crest+(.22*(swell-.5)+.17*(grit-.5))*(radial?.68:1.)*(1.+churn*.76);
+         float foam=(1.-smoothstep(.008,.087,abs(d)))*smoothstep(.26,.74,grit);
+         float lace=(1.-smoothstep(.002,.04,abs(d+.12*crest+.048*micro.a)))*grit;
+         float remnant=smoothstep(.28,.92,age)*(1.-smoothstep(.0,.54,abs(d+.23)));
+         float froth=remnant*smoothstep(.43,.72,.42*swell+.58*grit);
+         foam*=1.-smoothstep(.5,3.4,age)*.88;
+         lace*=1.-smoothstep(.35,2.35,age);
+         float trough=(1.-smoothstep(.0,.08,d))*(1.-smoothstep(.42,1.35,age));
+         float haze=exp(-10.*r)*(1.-smoothstep(.0,.42,age));
+         float edge=radial?(.62+.38*grit):smoothstep(0.,.045,along)*(1.-smoothstep(.91,1.,along));
+         vec3 c=mix(vec3(.008,.055,.105),vec3(.065,.67,.83),clamp(haze+lace,0.,1.));
+         c=mix(c,vec3(.88,1.,1.),min(1.,foam*1.27+lace*.66+froth*.94));
+         gl_FragColor=vec4(c,edge*rgba.a*min(1.,foam+froth*.88+lace*.68+trough*.29+haze*.63));
+         return;
+       }
+       if(mode>8.5){gl_FragColor=vec4(rgba.rgb,rgba.a*(1.-smoothstep(.25,1.,abs(v.y)))*(1.-smoothstep(.91,1.,abs(v.x))));return;}
        if(mode>7.5){
          // A narrow, broken meniscus over the water, widening at the
          // stern. The two ripples move at different rates around the hull.
@@ -604,7 +640,7 @@ export function effects(scene: T.Scene) {
     strength: number,
   ) {
     material.uniforms.tide.value = time;
-    const length =
+    const length =kind==="battleship"?1.98:kind==="landing"||kind==="supply"?1.82:kind==="frigate"?1.12:
       kind === "carrier"
         ? 1.88
         : kind === "cruiser"
@@ -612,7 +648,7 @@ export function effects(scene: T.Scene) {
           : kind === "transport"
             ? 1.19
             : 1.31;
-    const width =
+    const width =kind==="battleship"?.43:kind==="landing"||kind==="supply"?.4:kind==="frigate"?.26:
       kind === "carrier"
         ? 0.47
         : kind === "cruiser"
@@ -705,6 +741,7 @@ export function effects(scene: T.Scene) {
   }
   return {
     emit,
+    stamp,
     draw,
     line,
     head,

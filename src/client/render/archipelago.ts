@@ -1,3 +1,5 @@
+import { lances } from "./chart-room/lance";
+import type { Variant } from "./chart-room/vessels";
 import { fogOrder } from "./chart-room/fog";
 import { sailing, motionClock } from "./chart-room/sailing";
 import { rig, animateRig } from "./chart-room/rig";
@@ -13,7 +15,11 @@ import {
 } from "./chart-room/deck";
 import { effects as createEffects } from "./chart-room/effects";
 import { patrolAircraft } from "./chart-room/rotors";
-import { flightPoint, type PlaneSample } from "../../multiplayer/flight-replay";
+import {
+  bankedPass,
+  flightPoint,
+  type PlaneSample,
+} from "../../multiplayer/flight-replay";
 import { chartBoard, harbor } from "./chart-room/board";
 import { finishedHull as chartVessel } from "./chart-room/finish";
 import { buildVesselGeometry, type UnitKind } from "./fleet-models";
@@ -372,10 +378,11 @@ function vessel(
   kind: UnitKind | "air" | "transport",
   team: number,
   diorama = false,
+  variant?: Variant,
 ) {
   if (diorama) {
     const model = kind === "air" ? "fighter" : kind;
-    const geometry = chartVessel(model, team === 0 ? 0 : 1);
+    const geometry = chartVessel(model, team === 0 ? 0 : 1, variant);
     const mesh = new T.Mesh(geometry, kind === "submarine" ? surfaced : enamel);
     mesh.castShadow = mesh.receiveShadow = true;
     if (kind === "armor") {
@@ -621,7 +628,17 @@ export function board(
     const preferred = u.team ? -1.95 : 1.18;
     if (u.kind === "armor") return preferred;
     const reach =
-      u.kind === "carrier" ? 1.85 : u.kind === "cruiser" ? 1.5 : 1.28;
+      u.kind === "battleship"
+        ? 1.98
+        : u.kind === "landing" || u.kind === "supply"
+          ? 1.82
+          : u.kind === "frigate"
+            ? 1.12
+            : u.kind === "carrier"
+              ? 1.85
+              : u.kind === "cruiser"
+                ? 1.5
+                : 1.28;
     for (const delta of [
       0,
       -0.39,
@@ -672,7 +689,7 @@ export function board(
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
-  const ribbons = trails(scene);
+  const ribbons = trails(scene, !!chart);
   const motion = sailing(),
     advanceMotion = motionClock();
   let trailTime = 0;
@@ -748,34 +765,40 @@ export function board(
   }
   const deckPose = (base: number) =>
     poses.get(base) ?? chart?.airfields.get(base);
-  function localPoint(f: Fighter, time: number) {
+  function localPoint(
+    f: Fighter,
+    time: number,
+  ): Omit<PlaneSample, "team" | "model" | "id"> | undefined {
     const spot = berths.get(f)!;
     const raw = (t: number) => flightPoint(g, f, t, spot, berth, deckPose);
     const p = raw(time);
     const returning =
       f.model === "awacs" && f.transit?.to === f.home && planes.get(f.id);
-    return chart && p
-      ? deckRun(
-          g,
-          f,
-          g.settling && (f.scout || f.transit || f.orbit) ? g.time : time,
-          p,
-          f.transit && time < f.transit.arrival - 5 ? spot.origin : spot.slot,
-          deckPose,
-          scale,
-          raw,
-          spot.origin,
-          spot.slot,
-          returning
-            ? {
-                x: returning.position.x,
-                y: returning.position.y,
-                z: returning.position.z,
-                yaw: returning.rotation.y,
-              }
-            : undefined,
-        )
-      : p;
+    const deckPoint =
+      chart && p
+        ? deckRun(
+            g,
+            f,
+            g.settling && (f.scout || f.transit || f.orbit) ? g.time : time,
+            p,
+            f.transit && time < f.transit.arrival - 5 ? spot.origin : spot.slot,
+            deckPose,
+            scale,
+            raw,
+            spot.origin,
+            spot.slot,
+            returning
+              ? {
+                  x: returning.position.x,
+                  y: returning.position.y,
+                  z: returning.position.z,
+                  yaw: returning.rotation.y,
+                }
+              : undefined,
+            localPoint,
+          )
+        : p;
+    return chart ? deckPoint : deckPoint && bankedPass(g, f, time, deckPoint);
   }
   function drawPlane(
     f: Pick<Fighter, "model" | "id" | "team">,
@@ -795,7 +818,16 @@ export function board(
                 ? patrolAircraft(f.team, enamel)
                 : surveillancePlane(f.team),
             )
-          : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+          : asset("jet" + f.model + f.team, () =>
+              vessel(
+                "air",
+                f.team,
+                !!chart,
+                f.model === "bomber" || f.model === "interceptor"
+                  ? f.model
+                  : undefined,
+              ),
+            );
       // Aerial silhouettes already cast a sun shadow. Keep the entire
       // aircraft, including its propellers, out of the planar sea mirror.
       if (chart) mesh.traverse((part) => part.layers.set(1));
@@ -824,11 +856,29 @@ export function board(
       }
     }
     const error = angleDelta(mesh.rotation.y, yaw);
-    const bank = T.MathUtils.clamp(-error * 1.45, -0.98, 0.98) * p.lift;
+    const heavy = f.model === "bomber",
+      agile = f.model === "interceptor";
+    const limit = heavy ? 0.41 : agile ? 1.09 : 0.98;
+    const bank =
+      T.MathUtils.clamp(
+        -error * (heavy ? 0.61 : agile ? 1.63 : 1.45),
+        -limit,
+        limit,
+      ) * p.lift;
     const pitch =
-      T.MathUtils.clamp(-Math.atan2(pitchDelta, speed), -0.42, 0.37) * p.lift;
+      T.MathUtils.clamp(
+        -Math.atan2(pitchDelta, speed),
+        heavy ? -0.185 : -0.42,
+        heavy ? 0.18 : 0.37,
+      ) * p.lift;
     const ease = 1 - Math.exp(-dt * 26);
-    mesh.scale.setScalar(p.size * (chart ? 1 : fleetScale));
+    const size = heavy
+      ? 0.69 + 0.31 * smooth(p.lift * 2)
+      : agile
+        ? 0.81 + 0.19 * smooth(p.lift * 2)
+        : 1;
+    mesh.scale.setScalar(p.size * size * (chart ? 1 : fleetScale));
+
     mesh.position.x += (p.x - mesh.position.x) * ease;
     mesh.position.y += (p.y - mesh.position.y) * ease;
     mesh.position.z += (p.z - mesh.position.z) * ease;
@@ -895,7 +945,13 @@ export function board(
         deck < 0 && !chart?.airfields.has(deck)
           ? tangent
           : chart
-            ? deckHeading(heading, tangent, speed, p.lift)
+            ? deckHeading(
+                heading,
+                tangent,
+                speed,
+                p.lift,
+                f.model === "bomber" || f.model === "interceptor",
+              )
             : heading +
               angleDelta(heading, tangent) *
                 Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
@@ -923,6 +979,9 @@ export function board(
   }
   const orders = new Map<number, number>();
   const display = action(g, particles, poses, planes, objects);
+  const drawLances = g.op?.contest?.options.trials
+    ? lances(g, objects, particles)
+    : undefined;
   function burst(x: number, z: number, air: boolean) {
     const hit = air ? undefined : display.impact(x, z);
     if (hit === "torpedo") chart?.swell(x, z);
@@ -1012,7 +1071,7 @@ export function board(
     cam.position.set(cx, 64, cz + 48 + offset);
     cam.lookAt(cx, 0, cz + offset);
     cam.updateMatrixWorld();
-    if (chart) chart.update(time, cx, cz, cam, scale);
+    if (chart) chart.update(time, cx, cz, cam, scale, cz + offset);
     else ocean.uniforms.clock.value = time;
     for (const city of g.cities) {
       const c = g.op ? g.op.ports.get(city.tile) : city;
@@ -1164,11 +1223,29 @@ export function board(
       }
       poses.set(u.id, pose);
       const land = nearest(pose.x, pose.z).land;
-      const kind = u.kind === "armor" && !land ? "transport" : u.kind;
+      const variant =
+        u.kind === "frigate" ||
+        u.kind === "battleship" ||
+        u.kind === "landing" ||
+        u.kind === "supply"
+          ? u.kind
+          : undefined;
+      const kind =
+        u.kind === "supply"
+          ? "transport"
+          : u.kind === "landing"
+            ? "carrier"
+            : u.kind === "frigate"
+              ? "destroyer"
+              : u.kind === "battleship"
+                ? "cruiser"
+                : u.kind === "armor" && !land
+                  ? "transport"
+                  : u.kind;
       const obj = place(
         "u" + u.id,
-        kind + u.team,
-        () => vessel(kind, u.team, !!chart),
+        (variant ?? kind) + u.team,
+        () => vessel(kind, u.team, !!chart, variant),
         pose.x,
         land ? 0.34 : (seaPose?.y ?? 0.014 * Math.sin(time * 2 + u.id)),
         pose.z,
@@ -1176,6 +1253,15 @@ export function board(
       obj.scale.setScalar(
         kind === "armor" ? (chart ? 0.64 : 0.68) : chart ? 1 : fleetScale,
       );
+      if (u.kind === "supply") obj.scale.multiplyScalar(1.16);
+      if (u.kind === "landing") obj.scale.multiplyScalar(1.08);
+      if (variant === "frigate") obj.scale.multiplyScalar(0.93);
+      if (variant === "battleship") {
+        obj.scale.multiplyScalar(1.06);
+        // Keep the transient firing heel out of the sailing integrator.
+        obj.rotation.z -= obj.userData.salvoHeel ?? 0;
+        obj.userData.salvoHeel = 0;
+      }
       const roll = land
         ? 0
         : T.MathUtils.clamp(-turn * 0.12, -0.105, 0.105) +
@@ -1302,6 +1388,7 @@ export function board(
           );
         }
         display.draw(g.remote?.playbackTime ?? simTime, time);
+        drawLances?.(time);
         if (scale > 24)
           for (const [tile, plan] of chart.plans) {
             const city = g.op!.ports.get(tile)!;

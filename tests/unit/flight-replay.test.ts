@@ -88,3 +88,35 @@ test("replay includes patrol, scouting, transfer and interception", () => {
   ).toBe(true);
   expect(frames.some((p) => p.model === "awacs")).toBe(true);
 });
+
+test("a strike casualty preserves both possible survivors' positions and outbound tangents", () => {
+  const g = world(178, 37);
+  const [a, b] = g.air.fighters.filter(
+    (f) => f.team === 0 && f.home >= 0 && f.model === "multirole",
+  );
+  const base = basePosition(g, a.home)!;
+  const ids = [a.id, b.id];
+  const flight = {
+    role: "strike" as const,
+    start: 0,
+    leg: 3.2,
+    ids,
+    target: 999,
+    aim: { x: base.x + 19, z: base.z },
+  };
+  g.air.flights.set(a.home, flight);
+  const poses = (id: number) =>
+    [3.2, 3.24, 3.6, 4.3].map((t) =>
+      sampleFlights(g, 0, t, handle).find((p) => p.id === handle(id)),
+    );
+  for (const id of ids) {
+    flight.ids = ids;
+    const before = poses(id);
+    expect(before.every(Boolean)).toBeTrue();
+    flight.ids = [id];
+    const roster = g.air.fighters;
+    g.air.fighters = roster.filter((f) => !ids.includes(f.id) || f.id === id);
+    expect(poses(id)).toEqual(before);
+    g.air.fighters = roster;
+  }
+});

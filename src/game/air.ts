@@ -1,3 +1,5 @@
+import { wallHP } from "./capture";
+import { logisticsAt } from "./logistics";
 import { recordLoss } from "./history";
 import type { CityStrike } from "./domination";
 import type { City } from "./isles";
@@ -15,9 +17,22 @@ import { scoutPosition, visible } from "./missions";
 import { supplied } from "./supply";
 import { stats, type Kind, type Team, type Unit, type State } from "./isles";
 
-export const coverHexes = (g: State) => (g.op ? 9 : 3);
+export const interceptorRange = 18;
+export function coverHexes(g: State, base?: Base) {
+  if (base !== undefined && g.op?.contest?.options.trials) {
+    const wing = interceptors(g, base).filter((f) => !committedToStrike(g, f));
+    if (!wing.length) return 0;
+    if (wing.some((f) => f.model === "interceptor")) return interceptorRange;
+  }
+  return g.op ? 9 : 3;
+}
 export const strikeHexes = (g: State) => (g.op ? 13 : 5);
+export const bomberRange = 26;
+export const bomberHeavyBonus = 20;
+export const bomberDamage = { surface: 40, land: 45, submarine: 0 };
 const aircraft = {
+  interceptor: { interception: 0.9, defenseDamage: 32, returnDamage: 9 },
+  bomber: { interception: 0, defenseDamage: 0, returnDamage: 5 },
   awacs: { interception: 0, defenseDamage: 0, returnDamage: 0 },
   multirole: { interception: 0.75, defenseDamage: 24, returnDamage: 9 },
 };
@@ -26,9 +41,18 @@ type Point = { x: number; z: number };
 // Carrier ids are non-negative. City keys stay stable across ownership changes.
 export type Base = number;
 export const cityBase = (tile: number): Base => -tile - 1;
-export const capacity = (base: Base) => (base < 0 ? 4 : 3);
+export function capacity(base: Base, g?: State) {
+  if (base < 0) return 4;
+  if (!g?.op?.contest?.options.trials) return 3;
+  const xp = shipAt(g, base)?.xp ?? 0;
+  return xp >= 200 ? 4 : xp >= 40 ? 3 : 2;
+}
 export const airDefense: Record<Kind | "city", number> = {
+  frigate: 18,
+  battleship: 24,
   submarine: 2,
+  supply: 4,
+  landing: 10,
   cruiser: 14,
   city: 16,
   carrier: 12,
@@ -36,6 +60,7 @@ export const airDefense: Record<Kind | "city", number> = {
   armor: 3,
 };
 export type Fighter = {
+  escort?: "air" | "bomber";
   model: keyof typeof aircraft;
   orbit: {
     start: number;
@@ -57,9 +82,11 @@ export type Fighter = {
   hp: number;
   team: Team;
   home: Base;
-  transit: null | { to: Base; arrival: number; from: Point };
+  transit: null | { to: Base; arrival: number; from: Point; orbitAge?: number };
 };
 export type Flight = {
+  home?: Base;
+  escorts?: number[];
   leg: number;
   ids: number[];
   role: "strike" | "intercept" | "scoutIntercept" | "returning";
@@ -87,10 +114,12 @@ type AirState = {
   saves: { target: Unit; threat: "missile" | "torpedo" }[];
   impacts: { x: number; z: number; damage: number; id: number; team: Team }[];
   defense: Set<number>;
+  nextSortie?: number;
   flights: Map<number, Flight>;
   events: {
     scoutTeam?: Team;
     surveillance?: boolean;
+    screened?: number;
     blocked: number;
     defender: number;
     attacker: number;
@@ -195,8 +224,8 @@ export function moveAwacs(g: State, f: Fighter, tile: number, team: Team = 0) {
 export function orbitPoint(home: Point, elapsed: number) {
   const radius = 4 * Math.min(1, Math.max(0, elapsed / 1.5));
   return {
-    x: home.x + radius * Math.cos(elapsed * 0.62),
-    z: home.z + radius * Math.sin(elapsed * 0.62),
+    x: home.x + radius * Math.cos(elapsed * 0.62 - Math.PI / 2),
+    z: home.z + radius * Math.sin(elapsed * 0.62 - Math.PI / 2),
   };
 }
 export function canPatrol(g: State, f: Fighter, team: Team) {
@@ -216,10 +245,13 @@ export function canPatrol(g: State, f: Fighter, team: Team) {
 export function setOrbit(g: State, f: Fighter, on: boolean, team: Team = 0) {
   if (!canPatrol(g, f, team) || !!f.orbit === on) return false;
   const { x, z } = basePosition(g, f.home)!;
-  if (!on && f.orbit?.patrol) {
-    const from = patrolCenter(f.orbit, { x, z }, g.time);
-    if (Math.hypot(from.x - x, from.z - z) > 1e-6)
-      f.transit = { from, to: f.home, arrival: g.time + 10 };
+  // A home patrol is still airborne. An order cancelled before the
+  // simulation advances can go straight back to the hangar.
+  if (!on && f.orbit && g.time > f.orbit.start) {
+    const center = patrolCenter(f.orbit, { x, z }, g.time);
+    const orbitAge = g.time - f.orbit.start;
+    const from = orbitPoint(center, orbitAge);
+    f.transit = { from, to: f.home, arrival: g.time + 10, orbitAge };
   }
   f.orbit = on
     ? { start: g.time, challenged: -1, origin: { x, z }, patrol: null }
@@ -245,7 +277,12 @@ export function slotCount(g: State, base: Base) {
         f.model !== "awacs" && (f.transit?.to ?? f.home) === base && f.hp > 0,
     ).length +
     (base < 0
-      ? (cityAt(g, base)?.jobs.filter((j) => j.kind === "fighter").length ?? 0)
+      ? (cityAt(g, base)?.jobs.filter(
+          (j) =>
+            j.kind === "fighter" ||
+            j.kind === "interceptor" ||
+            j.kind === "bomber",
+        ).length ?? 0)
       : 0)
   );
 }
@@ -280,12 +317,13 @@ function eligible(g: State, f: Fighter, to: Base) {
     !reserved(g, f) &&
     !f.transit &&
     f.home !== to &&
+    (f.model !== "bomber" || to < 0) &&
     owner(g, f.home) === f.team &&
     owner(g, to) === f.team &&
-    !g.air.flights.get(f.home)?.ids.includes(f.id) &&
+    !flightFor(g, f) &&
     (f.model === "awacs"
       ? !supportFull(g, to) && (to >= 0 || (cityAt(g, to)?.level ?? 0) >= 2)
-      : slotCount(g, to) < capacity(to))
+      : slotCount(g, to) < capacity(to, g))
   );
 }
 export function canRebase(
@@ -310,8 +348,17 @@ export function rebase(g: State, fighterId: number, to: Base, team: Team = 0) {
   return !!f && f.team === team && transfer(g, f, to);
 }
 function clearEmptyWing(g: State, u: Unit) {
-  if (u.kind !== "carrier" || available(g, u.id).length) return;
-  if (!stationed(g, u.id).some((f) => f.model === "multirole"))
+  if (
+    u.kind !== "carrier" ||
+    available(g, u.id).length ||
+    g.air.flights.get(u.id)?.role === "strike"
+  )
+    return;
+  if (
+    !stationed(g, u.id).some(
+      (f) => f.model === "multirole" || f.model === "interceptor",
+    )
+  )
     g.air.defense.delete(u.id);
   if (u.target !== null) {
     if (u.targetMode === "pursue") u.path = [];
@@ -327,11 +374,12 @@ function divert(g: State, f: Fighter, from: Point) {
   let nearest: Base | undefined;
   let distance = Infinity;
   for (const base of bases) {
-    if (owner(g, base) !== f.team) continue;
+    if (owner(g, base) !== f.team || (f.model === "bomber" && base >= 0))
+      continue;
     if (
       f.model === "awacs"
         ? supportFull(g, base)
-        : slotCount(g, base) >= capacity(base)
+        : slotCount(g, base) >= capacity(base, g)
     )
       continue;
     const p = basePosition(g, base)!;
@@ -377,11 +425,12 @@ export function refreshBases(g: State) {
           });
         } else if (
           owner(g, f.home) !== f.team ||
-          slotCount(g, f.home) >= capacity(f.home)
+          slotCount(g, f.home) >= capacity(f.home, g)
         )
           f.hp = 0;
         else f.transit = null;
       } else if (journey.arrival <= g.time + 1e-6) {
+        if (f.home !== journey.to) delete f.escort;
         f.home = journey.to;
         f.transit = null;
       }
@@ -392,9 +441,12 @@ export function refreshBases(g: State) {
         f.orbit.origin.z = home.z;
       } else divert(g, f, patrolCenter(f.orbit, f.orbit.origin, g.time));
     } else if (owner(g, f.home) !== f.team) {
-      const home = basePosition(g, f.home);
+      // An abandoned city has lost its owner, but its runway still has coordinates.
+      const home =
+        basePosition(g, f.home) ??
+        (f.home < 0 ? g.grid.tiles[-1 - f.home] : undefined);
       if (f.home < 0 && home && f.hp > 0) {
-        const flight = air.flights.get(f.home);
+        const flight = flightFor(g, f);
         const slot = flight?.ids.indexOf(f.id) ?? -1;
         const from =
           slot >= 0
@@ -411,9 +463,15 @@ export function refreshBases(g: State) {
   air.fighters = air.fighters.filter((f) => f.hp > 0);
   for (const [base, flight] of air.flights) {
     flight.ids = flight.ids.filter((id) =>
-      air.fighters.some((f) => f.id === id && !f.transit && f.home === base),
+      air.fighters.some(
+        (f) => f.id === id && !f.transit && f.home === (flight.home ?? base),
+      ),
     );
-    if (!flight.ids.length) air.flights.delete(base);
+    if (!flight.ids.length) {
+      air.flights.delete(base);
+      if (flight.role === "strike")
+        g.strikes = g.strikes.filter((s) => s.from !== base);
+    }
   }
   for (const id of air.defense) if (!shipAt(g, id)) air.defense.delete(id);
   for (const u of g.units) clearEmptyWing(g, u);
@@ -425,18 +483,24 @@ export function resupply(g: State) {
     if (
       ship.team !== 1 ||
       ship.kind !== "carrier" ||
-      slotCount(g, ship.id) >= 2
+      slotCount(g, ship.id) >=
+        (g.op?.contest?.options.trials ? capacity(ship.id, g) : 2)
     )
       continue;
     for (const city of bases) {
       const wing = stationed(g, cityBase(city.tile));
-      const spare = wing.find((f) => eligible(g, f, ship.id));
+      const spare = wing.find(
+        (f) => f.model !== "awacs" && eligible(g, f, ship.id),
+      );
       if (spare && wing.length >= 2) {
         transfer(g, spare, ship.id);
         break;
       }
     }
-    if (slotCount(g, ship.id) < 2)
+    if (
+      slotCount(g, ship.id) <
+      (g.op?.contest?.options.trials ? capacity(ship.id, g) : 2)
+    )
       return bases.find(
         (c) =>
           c.jobs.length < (c.level >= 3 ? 2 : 1) &&
@@ -448,9 +512,67 @@ export function resupply(g: State) {
       c.jobs.length < (c.level >= 3 ? 2 : 1) && !slotCount(g, cityBase(c.tile)),
   );
 }
-export function available(g: State, base: Base) {
+// Ordinary sorties keep their historical base key. Concurrent sorties get
+// separate keys so each incoming flight can be challenged independently.
+export function flightsAt(g: State, base: Base): Flight[] {
+  const result: Flight[] = [];
+  for (const [key, flight] of g.air.flights)
+    if ((flight.home ?? key) === base) result.push(flight);
+  return result;
+}
+export function flightFor(g: State, f: Fighter) {
+  const primary = g.air.flights.get(f.home);
+  if (primary?.ids.includes(f.id)) return primary;
+  if (g.op?.contest?.options.trials)
+    for (const flight of g.air.flights.values())
+      if (flight.home === f.home && flight.ids.includes(f.id)) return flight;
+}
+function dispatch(g: State, base: Base, flight: Flight) {
+  let key = base;
+  if (g.air.flights.has(key)) {
+    flight.home = base;
+    // Outside both the ship and city id spaces.
+    key = g.air.nextSortie ?? -1000000;
+    g.air.nextSortie = key - 1;
+  }
+  g.air.flights.set(key, flight);
+  return key;
+}
+export function setEscort(
+  g: State,
+  id: number,
+  kind: "air" | "bomber" | undefined,
+  team: Team = 0,
+) {
+  const f = g.air.fighters.find((f) => f.id === id);
+  if (
+    !g.op?.contest?.options.trials ||
+    g.winner !== null ||
+    !f ||
+    f.team !== team ||
+    f.model !== "interceptor" ||
+    f.transit ||
+    f.grounded ||
+    f.scout ||
+    flightFor(g, f) ||
+    (kind === "bomber" && f.home >= 0)
+  )
+    return false;
+  f.escort = kind;
+  return true;
+}
+export function available(g: State, base: Base, kind: CityStrike = "air") {
+  if (
+    kind === "battery" ||
+    (kind === "bomber" && (base >= 0 || !g.op?.contest?.options.trials))
+  )
+    return [];
   return stationed(g, base).filter(
-    (f) => f.model === "multirole" && !f.grounded && !f.scout,
+    (f) =>
+      f.model === (kind === "bomber" ? "bomber" : "multirole") &&
+      !f.grounded &&
+      !f.scout &&
+      (!g.op?.contest?.options.trials || !flightFor(g, f)),
   );
 }
 export function setGrounded(
@@ -468,7 +590,7 @@ export function setGrounded(
     f.orbit ||
     reserved(g, f) ||
     f.transit ||
-    g.air.flights.get(f.home)?.ids.includes(id) ||
+    flightFor(g, f) ||
     (value && f.hp >= aircraftHP)
   )
     return false;
@@ -478,7 +600,14 @@ export function setGrounded(
   return true;
 }
 export function repairRate(g: State, base: Base) {
-  if (base >= 0) return 20;
+  if (base >= 0) {
+    const carrier = shipAt(g, base);
+    return carrier &&
+      (logisticsAt(g, carrier, "supply") ||
+        (carrier.trial && carrier.xp >= 100))
+      ? 40
+      : 20;
+  }
   const c = cityAt(g, base);
   if (!c || !supplied(g, c)) return 0;
   if (g.op?.contest && c.buildings.includes("aviation") && c.level >= 3)
@@ -487,15 +616,14 @@ export function repairRate(g: State, base: Base) {
 }
 export function recordFlights(g: State) {
   for (const f of g.air.fighters) {
-    if (
-      f.orbit ||
-      f.scout ||
-      f.transit ||
-      g.air.flights.get(f.home)?.ids.includes(f.id)
-    )
-      f.flew = true;
+    if (f.orbit || f.scout || f.transit || flightFor(g, f)) f.flew = true;
   }
-  for (const u of g.units) if (g.air.flights.has(u.id)) u.acted = true;
+  for (const u of g.units)
+    if (
+      g.air.flights.has(u.id) ||
+      (g.op?.contest?.options.trials && flightsAt(g, u.id).length)
+    )
+      u.acted = true;
 }
 export function recoverFighters(g: State) {
   for (const f of g.air.fighters) {
@@ -506,20 +634,40 @@ export function recoverFighters(g: State) {
     f.attacked = false;
   }
 }
-function wing(g: State, base: Base) {
-  return available(g, base)
+function wing(g: State, base: Base, kind: CityStrike = "air") {
+  return available(g, base, kind)
     .sort((a, b) => b.hp - a.hp)
     .map((f) => f.id);
 }
 const legacyFighterDamage = 10;
-export function strikePreview(g: State, base: Base) {
-  const flight = g.air.flights.get(base);
+export function strikePreview(g: State, base: Base, kind: CityStrike = "air") {
+  if (kind === "battery") return "Missile strike";
+  const flight = flightsAt(g, base).find(
+    (f) =>
+      f.role === "strike" &&
+      f.ids.some((id) =>
+        g.air.fighters.some(
+          (p) =>
+            p.id === id &&
+            p.model === (kind === "bomber" ? "bomber" : "multirole"),
+        ),
+      ),
+  );
   const count = flight
-    ? flight.role === "strike"
-      ? flight.ids.length
-      : 0
-    : (g.op?.contest?.cityOrders.get(base)?.air?.ids.length ??
-      available(g, base).length);
+    ? flight.ids.filter((id) => !flight.escorts?.includes(id)).length
+    : (g.op?.contest?.cityOrders.get(base)?.[kind]?.ids.length ??
+      available(g, base, kind).length);
+  if (kind === "bomber")
+    return (
+      count +
+      " bomber" +
+      (count === 1 ? "" : "s") +
+      " · up to " +
+      count * bomberDamage.surface +
+      " damage vs ships · " +
+      count * bomberDamage.land +
+      " vs land"
+    );
   return (
     count +
     (count === 1 ? " fighter" : " fighters") +
@@ -533,7 +681,7 @@ export function guarding(g: State, u: Unit) {
   return (
     u.kind === "carrier" &&
     g.air.defense.has(u.id) &&
-    available(g, u.id).length > 0
+    interceptors(g, u.id).length > 0
   );
 }
 export function setDefense(
@@ -547,7 +695,7 @@ export function setDefense(
     u.kind !== "carrier" ||
     u.team !== team ||
     !g.units.includes(u) ||
-    (enabled && !available(g, u.id).length)
+    (enabled && !interceptors(g, u.id).length)
   )
     return false;
   if (enabled) {
@@ -566,7 +714,9 @@ export function canLaunch(g: State, u: Unit) {
     available(g, u.id).length > 0 &&
     u.stance === "auto" &&
     !guarding(g, u) &&
-    !g.air.flights.has(u.id)
+    (g.op?.contest?.options.trials
+      ? !flightsAt(g, u.id).some((f) => f.role === "strike")
+      : !g.air.flights.has(u.id))
   );
 }
 export function launch(g: State, u: Unit, target: Unit) {
@@ -580,17 +730,27 @@ export function launch(g: State, u: Unit, target: Unit) {
   startStrike(g, u.id, target);
 }
 export function reserved(g: State, f: Fighter) {
-  return !!g.op?.contest?.cityOrders.get(f.home)?.air?.ids.includes(f.id);
+  const orders = g.op?.contest?.cityOrders.get(f.home);
+  return !!(
+    orders?.air?.ids.includes(f.id) || orders?.bomber?.ids.includes(f.id)
+  );
 }
-export const cityRange = (g: State, kind: CityStrike) =>
-  kind === "air" ? strikeHexes(g) : 10;
+export function cityRange(g: State, kind: CityStrike, _base?: Base) {
+  return kind === "battery"
+    ? 10
+    : kind === "bomber"
+      ? bomberRange
+      : strikeHexes(g);
+}
 export function cityReady(g: State, c: City, kind: CityStrike) {
   if (!g.op?.contest || g.winner !== null || c.team === -1 || !supplied(g, c))
     return false;
   if (kind === "battery") return c.buildings.includes("battery");
   const base = cityBase(c.tile);
   return (
-    c.level >= 2 && !g.air.flights.has(base) && available(g, base).length > 0
+    c.level >= 2 &&
+    (g.op.contest.options.trials || !g.air.flights.has(base)) &&
+    available(g, base, kind).length > 0
   );
 }
 export function cityTarget(g: State, c: City, kind: CityStrike, u: Unit) {
@@ -606,7 +766,7 @@ export function cityTarget(g: State, c: City, kind: CityStrike, u: Unit) {
     Math.hypot(u.x - p.x, u.z - p.z) <=
       (kind === "battery" && g.op?.contest
         ? ridgeRange(g.grid, p, u, cityRange(g, kind))
-        : cityRange(g, kind)) *
+        : cityRange(g, kind, cityBase(c.tile))) *
         Math.sqrt(3) +
         1e-6 && visible(g, u, c.team)
   );
@@ -625,12 +785,13 @@ export function orderCityStrike(
     orders = d.cityOrders.get(base) ?? {};
   if (target === null) {
     delete orders[kind];
-    if (!orders.air && !orders.battery) d.cityOrders.delete(base);
+    if (!orders.air && !orders.bomber && !orders.battery)
+      d.cityOrders.delete(base);
     return true;
   }
   const u = g.units.find((v) => v.id === target);
   if (!u || !cityReady(g, c, kind) || !cityTarget(g, c, kind, u)) return false;
-  if (kind === "air") orders.air = { target, ids: wing(g, base) };
+  if (kind !== "battery") orders[kind] = { target, ids: wing(g, base, kind) };
   else orders.battery = { target };
   d.cityOrders.set(base, orders);
   return true;
@@ -646,7 +807,7 @@ export function autoCities(g: State) {
     const orders = d.cityOrders.get(base);
     d.cityOrders.delete(base);
     if (team === -1) continue;
-    if (c.buildings.includes("walls") && supplied(g, c)) {
+    if (wallHP(c) > 0 && supplied(g, c)) {
       let ship: Unit | undefined,
         nearest = coastalGuns.range * Math.sqrt(3) + 1e-6;
       for (const u of g.units) {
@@ -670,9 +831,15 @@ export function autoCities(g: State) {
           arrival: g.time + coastalGuns.duration,
         });
     }
-    for (const kind of ["air", "battery"] as const) {
+    for (const kind of ["air", "bomber", "battery"] as const) {
       const order = orders?.[kind];
-      if (kind === "air" && !order && d.guardOnly.has(base)) continue;
+      if (kind === "bomber" && !d.options.trials) continue;
+      if (
+        kind !== "battery" &&
+        !order &&
+        (d.guardOnly.has(base) || orders?.air || orders?.bomber)
+      )
+        continue;
       let target: Unit | undefined,
         distance = Infinity;
       if (cityReady(g, c, kind)) {
@@ -685,10 +852,18 @@ export function autoCities(g: State) {
           }
         }
       }
+      const queued = kind === "battery" ? undefined : orders?.[kind];
+      const ready =
+        kind !== "battery" && target
+          ? wing(g, base, kind).filter(
+              (id) => !queued || queued.ids.includes(id),
+            )
+          : [];
+      if (kind !== "battery" && !ready.length) target = undefined;
       if (order)
         d.strikeReports.push({ tile: c.tile, kind, launched: !!target });
       if (!target) continue;
-      if (kind === "air") startStrike(g, base, target, orders?.air?.ids);
+      if (kind !== "battery") startStrike(g, base, target, ready, kind);
       else
         g.air.rounds.push({
           from: base,
@@ -703,28 +878,86 @@ export function autoCities(g: State) {
     }
   }
 }
-function startStrike(g: State, base: Base, target: Unit, ids = wing(g, base)) {
+export const bomberLeg = (hexes: number) => Math.max(5.2, hexes * 0.27);
+function startStrike(
+  g: State,
+  base: Base,
+  target: Unit,
+  ids = wing(g, base),
+  kind: "air" | "bomber" = "air",
+) {
+  const home = basePosition(g, base);
+  const escorts =
+    g.op?.contest?.options.trials &&
+    home &&
+    Math.hypot(home.x - target.x, home.z - target.z) <=
+      interceptorRange * Math.sqrt(3) + 1e-6
+      ? interceptors(g, base)
+          .filter((f) => f.model === "interceptor" && f.escort === kind)
+          .map((f) => f.id)
+      : [];
+  if (escorts.length) ids = [...ids, ...escorts];
   for (const f of g.air.fighters) if (ids.includes(f.id)) f.attacked = true;
-  const leg = g.op ? 3.2 : duration;
+  const origin = kind === "bomber" ? home : undefined;
+  const leg = origin
+    ? bomberLeg(
+        Math.hypot(origin.x - target.x, origin.z - target.z) / Math.sqrt(3),
+      )
+    : g.op
+      ? 3.2
+      : duration;
   const aim = { x: target.x, z: target.z };
-  g.air.flights.set(base, {
+  const key = dispatch(g, base, {
     ids,
+    ...(escorts.length ? { escorts } : {}),
     role: "strike",
     leg,
     start: g.time,
     aim,
     target: target.id,
   });
-  g.strikes.push({ from: base, to: target.id, arrival: g.time + leg });
-  if (!g.op) scramble(g, base, target.team, aim, leg);
+  g.strikes.push({ from: key, to: target.id, arrival: g.time + leg });
+  if (!g.op) scramble(g, key, target.team, aim, leg);
 }
-function interceptors(g: State, base: Base) {
-  return available(g, base)
-    .filter((f) => !g.op?.contest || !f.attacked)
-    .sort((a, b) => b.hp - a.hp);
+export function interceptors(g: State, base: Base) {
+  return stationed(g, base)
+    .filter(
+      (f) =>
+        (f.model === "interceptor" || f.model === "multirole") &&
+        !f.grounded &&
+        !f.scout &&
+        (!g.op?.contest || !f.attacked) &&
+        (!g.op?.contest?.options.trials ||
+          (!flightFor(g, f) && !reserved(g, f))),
+    )
+    .sort(
+      (a, b) =>
+        aircraft[b.model].interception - aircraft[a.model].interception ||
+        b.hp - a.hp,
+    );
+}
+// An earlier incoming flight must not steal aircraft from a queued sortie.
+function committedToStrike(g: State, f: Fighter) {
+  if (!g.op?.contest?.options.trials) return false;
+  const kind = f.model === "multirole" ? "air" : f.escort;
+  if (!kind) return false;
+  const base = f.home;
+  const targetId =
+    base < 0
+      ? g.op.contest.cityOrders.get(base)?.[kind]?.target
+      : shipAt(g, base)?.target;
+  if (targetId == null) return false;
+  const target = g.units.find((u) => u.id === targetId && u.hp > 0);
+  const p = basePosition(g, base);
+  if (!p || !target) return false;
+  const limit = Math.min(interceptorRange, cityRange(g, kind));
+  return (
+    Math.hypot(target.x - p.x, target.z - p.z) <= limit * Math.sqrt(3) + 1e-6 &&
+    available(g, base, kind).length > 0
+  );
 }
 function defendingBase(g: State, team: Team, aim: Point) {
-  // One defending wing can contest one incoming wing at a time.
+  // In trials each available aircraft can cover a separate incoming wing.
   const candidates = [
     ...g.units
       .filter(
@@ -732,29 +965,73 @@ function defendingBase(g: State, team: Team, aim: Point) {
           v.team === team &&
           v.kind === "carrier" &&
           v.stance === "auto" &&
-          (guarding(g, v) || (g.op?.contest && v.target === null)),
+          (guarding(g, v) ||
+            (g.op?.contest &&
+              (v.target === null || g.op.contest.options.trials))),
       )
       .map((v) => v.id),
     ...g.cities
       .filter((c) => c.team === team && c.level >= 2)
       .map((c) => cityBase(c.tile)),
   ];
-  return candidates.find((base) => {
+  for (const base of candidates) {
     const p = basePosition(g, base);
+    if (
+      !p ||
+      (!g.op?.contest?.options.trials &&
+        (g.op?.contest?.cityOrders.get(base)?.air || g.air.flights.has(base)))
+    )
+      continue;
+    const distance = Math.hypot(p.x - aim.x, p.z - aim.z);
+    if (
+      distance >
+      (g.op?.contest?.options.trials ? interceptorRange : coverHexes(g)) *
+        Math.sqrt(3) +
+        1e-7
+    )
+      continue;
+    // Return only aircraft that can reach this contact. Dispatching the
+    // entire base would let one interceptor extend every multirole's range.
+    const wing = interceptors(g, base).filter(
+      (f) =>
+        !committedToStrike(g, f) &&
+        distance <=
+          (f.model === "interceptor" ? interceptorRange : coverHexes(g)) *
+            Math.sqrt(3) +
+            1e-7,
+    );
+    if (wing.length) return { base, wing };
+  }
+}
+function awacsCovers(g: State, target: Unit) {
+  return g.air.fighters.some((f) => {
+    if (
+      f.team !== target.team ||
+      !f.orbit ||
+      f.model !== "awacs" ||
+      f.hp <= 0 ||
+      f.transit
+    )
+      return false;
+    const p = scoutPosition(g, f);
     return (
       p &&
-      !g.op?.contest?.cityOrders.get(base)?.air &&
-      !g.air.flights.has(base) &&
-      interceptors(g, base).length > 0 &&
-      Math.hypot(p.x - aim.x, p.z - aim.z) <=
-        coverHexes(g) * Math.sqrt(3) + 1e-7
+      Math.hypot(target.x - p.x, target.z - p.z) <=
+        awacsSight * Math.sqrt(3) + 1e-6
     );
   });
 }
-function intercept(g: State, fighter: Fighter, interceptor: Fighter) {
+function intercept(
+  g: State,
+  fighter: Fighter,
+  interceptor: Fighter,
+  target?: Unit,
+) {
   const defender = aircraft[interceptor.model],
     attacker = aircraft[fighter.model];
-  const stopped = !g.op || g.air.roll() < defender.interception;
+  const evasion =
+    fighter.model === "bomber" && target && !awacsCovers(g, target) ? 0.15 : 0;
+  const stopped = !g.op || g.air.roll() < defender.interception - evasion;
   interceptor.hp = Math.max(
     0,
     interceptor.hp - (g.op ? attacker.returnDamage + (stopped ? -2 : 4) : 8),
@@ -774,12 +1051,13 @@ function challengeScouts(g: State) {
       continue;
     const aim = scoutPosition(g, f);
     if (!aim) continue;
-    const base = defendingBase(g, f.team ? 0 : 1, aim);
-    if (base === undefined) continue;
-    const id = interceptors(g, base)[0].id;
+    const escort = defendingBase(g, f.team ? 0 : 1, aim);
+    if (!escort) continue;
+    const { base, wing } = escort;
+    const id = wing[0].id;
     if (f.orbit) f.orbit.challenged = turn;
     else if (f.scout) f.scout.challenged = true;
-    g.air.flights.set(base, {
+    dispatch(g, base, {
       ids: [id],
       role: "scoutIntercept",
       leg: f.scout ? Math.min(1, f.scout.start + 10 - g.time) : 1,
@@ -806,8 +1084,8 @@ function scramble(
     return;
   const escort = defendingBase(g, team, aim);
   if (escort === undefined) return;
-  g.air.flights.set(escort, {
-    ids: interceptors(g, escort)
+  dispatch(g, escort.base, {
+    ids: escort.wing
       .slice(0, g.air.flights.get(base)?.ids.length)
       .map((f) => f.id),
     role: "intercept",
@@ -842,7 +1120,13 @@ export function launchSurface(g: State, u: Unit, target: Unit) {
   if (torpedo) u.warningUntil = g.time + 10;
   if (torpedo || close) u.reloadAt = g.time + (close ? 4 : 8);
   const missile = u.kind === "cruiser" ? { x: u.x, z: u.z } : null;
-  if (missile) u.reloadAt = g.time + missileCooldown;
+  if (u.kind === "battleship") u.reloadAt = g.time + 4;
+  if (missile)
+    u.reloadAt = g.time + (u.trial && u.xp >= 200 ? 6 : missileCooldown);
+  if (u.jammedUntil && (missile || torpedo) && g.air.roll() >= 0.5) {
+    u.disruptedAt = g.time;
+    return;
+  }
   g.air.rounds.push({
     to: target.id,
     team: u.team,
@@ -884,6 +1168,7 @@ export function advanceAir(g: State) {
       (target.submerged && s.source !== "submarine" && !s.deepContact) ||
       (targetClass(target) === "submarine" &&
         s.source !== "submarine" &&
+        s.source !== "battleship" &&
         s.source !== "destroyer") ||
       (s.source === "walls" && targetClass(target) !== "surface") ||
       (s.source === "submarine" && targetClass(target) === "land") ||
@@ -923,6 +1208,7 @@ export function advanceAir(g: State) {
   });
   if (g.op && !g.settling) challengeScouts(g);
   for (const [id, f] of air.flights) {
+    const homeId = f.home ?? id;
     if (f.role === "scoutIntercept") {
       const scout = air.fighters.find((v) => v.id === f.target);
       const defender = air.fighters.find((v) => v.id === f.ids[0]);
@@ -939,7 +1225,7 @@ export function advanceAir(g: State) {
             scoutTeam: scout.team,
             surveillance: !!scout.orbit,
             blocked: Number(stopped),
-            defender: id,
+            defender: homeId,
             attacker: scout.home,
           });
           f.role = "returning";
@@ -952,8 +1238,8 @@ export function advanceAir(g: State) {
     }
     if (f.role === "strike" && now - f.start <= f.leg + 1e-6) {
       const target = g.units.find((v) => v.id === f.target);
-      const home = basePosition(g, id),
-        team = owner(g, id);
+      const home = basePosition(g, homeId),
+        team = owner(g, homeId);
       if (
         !target ||
         !home ||
@@ -971,7 +1257,7 @@ export function advanceAir(g: State) {
       }
       if (g.op && g.strikes.some((s) => s.from === id)) {
         for (const i of f.ids.keys()) {
-          const p = fighterPosition(f, home, id, i, now);
+          const p = fighterPosition(f, home, homeId, i, now);
           scramble(
             g,
             id,
@@ -1004,46 +1290,70 @@ export function advanceAir(g: State) {
     // making a crowded harbor immune to attack.
     const near = (p: Point) =>
       Math.hypot(p.x - target.x, p.z - target.z) <= 1.85;
-    let damage = airDefense[target.kind];
+    let damage = target.jammedUntil
+      ? Math.floor(airDefense[target.kind] / 2)
+      : airDefense[target.kind];
     for (const unit of g.units)
       if (unit.team === target.team && near(unit))
-        damage = Math.max(damage, airDefense[unit.kind]);
+        damage = Math.max(
+          damage,
+          unit.jammedUntil
+            ? Math.floor(airDefense[unit.kind] / 2)
+            : airDefense[unit.kind],
+        );
     if (
       g.cities.some((c) => c.team === target.team && near(g.grid.tiles[c.tile]))
     )
       damage = airDefense.city;
     if (g.op) damage = Math.max(damage, protection(g, target).aa);
     const defense = guard?.[1].ids ?? [];
-    let through = 0,
+    let inflicted = 0,
       blocked = 0;
-    strike.ids.forEach((id, i) => {
-      const fighter = air.fighters.find((f) => f.id === id);
-      if (!fighter) return;
-      const interceptor = air.fighters.find((f) => f.id === defense[i]);
-      let stopped = false;
-      if (interceptor) {
-        stopped = intercept(g, fighter, interceptor);
-        if (stopped) blocked++;
-      }
-      if (!stopped || !g.op) fighter.hp = Math.max(0, fighter.hp - damage);
-      if (!stopped && fighter.hp > 0) through++;
-    });
+    // Escorts occupy the first defenders. They fly with the strike but
+    // never contribute to surface damage or absorb a second interception.
+    const escorts =
+      strike.escorts?.filter((id) => strike.ids.includes(id)) ?? [];
+    for (const [i, id] of escorts.entries()) {
+      const screen = air.fighters.find((f) => f.id === id);
+      const defender = air.fighters.find((f) => f.id === defense[i]);
+      if (screen && defender) intercept(g, screen, defender);
+    }
+    strike.ids
+      .filter((id) => !escorts.includes(id))
+      .forEach((id, i) => {
+        const fighter = air.fighters.find((f) => f.id === id);
+        if (!fighter) return;
+        const interceptor = air.fighters.find(
+          (f) => f.id === defense[i + escorts.length],
+        );
+        let stopped = false;
+        if (interceptor) {
+          stopped = intercept(g, fighter, interceptor, target);
+          if (stopped) blocked++;
+        }
+        if (!stopped || !g.op) fighter.hp = Math.max(0, fighter.hp - damage);
+        if (!stopped && fighter.hp > 0) {
+          const profile =
+            fighter.model === "bomber" ? bomberDamage : matchups.carrier;
+          if (fighter.model === "bomber" && target.kind === "battleship")
+            inflicted += bomberHeavyBonus;
+          inflicted += g.op
+            ? profile[targetClass(target)]
+            : legacyFighterDamage;
+        }
+      });
     if (guard)
       air.events.push({
-        defender: guard[0],
-        attacker: s.from,
+        ...(escorts.length
+          ? { screened: Math.min(escorts.length, defense.length) }
+          : {}),
+        defender: guard[1].home ?? guard[0],
+        attacker: strike.home ?? s.from,
         x: guard[1].aim.x,
         z: guard[1].aim.z,
         blocked,
       });
-    if (through)
-      impact(
-        g,
-        target,
-        (g.op ? matchups.carrier[targetClass(target)] : legacyFighterDamage) *
-          through,
-        s.from,
-      );
+    if (inflicted) impact(g, target, inflicted, strike.home ?? s.from);
     return false;
   });
 }

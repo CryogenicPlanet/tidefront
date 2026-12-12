@@ -25,7 +25,11 @@ function production(
     !rushed &&
     previous.every((job, i) => same(job, next[i]))
   )
-    return { kind: "buy", id, job: next[previous.length].kind };
+  {
+    const job = next[previous.length].kind;
+    if(job==="landing"||job==="supply"||job==="interceptor" || job==="bomber" || job === "frigate" || job === "battleship") throw Error("Solo ship in duel");
+    return { kind: "buy", id, job };
+  }
   if (previous.length === next.length + 1) {
     const index = previous.findIndex((_, removed) =>
       next.every((job, i) => same(job, previous[i < removed ? i : i + 1])),

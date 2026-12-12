@@ -10,15 +10,22 @@ import {
 import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows } from "./matchups";
-import type { City, State, Team, Unit, Kind } from "./isles";
+import type { City, State, Team, Tile, Unit, Kind } from "./isles";
 import { supplied, nearLane, updateSupply } from "./supply";
 import {
+  flightFor,
   combatTime,
   patrolCenter,
+  moveAwacs,
+  patrolRange,
+  patrolIssue,
   awacsSight,
   fighterPosition,
   strikeHexes,
   available,
+  setEscort,
+  interceptorRange,
+  interceptors,
   reserved,
   basePosition,
   type Fighter,
@@ -50,6 +57,7 @@ type Point = { x: number; z: number };
 export type Operation = {
   // Present only when a second human replaces patrol and production AI.
   eastIntel?: Intelligence;
+  computerIntel?: Intelligence;
   visionVersion: number;
   mode: Mission;
   contest: Contest | null;
@@ -64,6 +72,8 @@ export type Operation = {
 export { sight } from "./emissions";
 const hex = Math.sqrt(3);
 export const scoutRange = 14;
+export const scoutHexes = (f?: Fighter) =>
+  f?.model === "interceptor" ? interceptorRange : scoutRange;
 export function scoutPosition(g: State, f: Fighter) {
   const s = f.scout;
   const home = basePosition(g, f.home) ?? f.orbit?.origin;
@@ -89,8 +99,8 @@ export function scout(g: State, id: number, tile: number, team: Team = 0) {
     !f ||
     g.winner !== null ||
     reserved(g, f) ||
-    !available(g, f.home).includes(f) ||
-    g.air.flights.get(f.home)?.ids.includes(id)
+    !interceptors(g, f.home).includes(f) ||
+    flightFor(g, f)
   )
     return false;
   const p = g.grid.tiles[tile],
@@ -98,7 +108,7 @@ export function scout(g: State, id: number, tile: number, team: Team = 0) {
   if (
     !p ||
     !home ||
-    Math.hypot(p.x - home.x, p.z - home.z) > scoutRange * hex + 1e-6
+    Math.hypot(p.x - home.x, p.z - home.z) > scoutHexes(f) * hex + 1e-6
   )
     return false;
   f.scout = {
@@ -115,25 +125,41 @@ export const cityVision = (c: City, domination: boolean) =>
   domination
     ? 3 + c.level + (c.buildings.includes("tower") ? towerBonus : 0)
     : 4;
+export type Source = Point & {
+  radius: number;
+  airborne?: boolean;
+  ship?: boolean;
+  tile?: Tile;
+};
 export function sources(g: State, team: Team) {
-  const list: Array<
-    Point & { radius: number; airborne?: boolean; ship?: boolean }
-  > = [];
-  for (const c of g.cities)
-    if (c.team === team)
+  const list: Source[] = [];
+  const contest = !!g.op?.contest;
+  const tiles = g.grid.tiles;
+  for (let i = 0; i < g.cities.length; i++) {
+    const c = g.cities[i];
+    if (c.team === team) {
+      const t = tiles[c.tile];
       list.push({
-        ...g.grid.tiles[c.tile],
-        radius: hex * cityVision(c, !!g.op?.contest),
+        x: t.x,
+        z: t.z,
+        tile: t,
+        radius: hex * cityVision(c, contest),
       });
-  for (const u of g.units)
+    }
+  }
+  for (let i = 0; i < g.units.length; i++) {
+    const u = g.units[i];
     if (u.team === team)
       list.push({
         x: u.x,
         z: u.z,
         radius: hex * unitVision(u),
-        ship: u.kind !== "armor",
+        ship: !u.jammedUntil && u.kind !== "armor",
       });
-  for (const f of g.air.fighters)
+  }
+  const fighters = g.air.fighters;
+  for (let i = 0; i < fighters.length; i++) {
+    const f = fighters[i];
     if (
       f.team === team &&
       ((f.scout && !f.scout.returning) ||
@@ -142,54 +168,88 @@ export function sources(g: State, team: Team) {
       const p = scoutPosition(g, f);
       if (p)
         list.push({
-          ...p,
+          x: p.x,
+          z: p.z,
           airborne: true,
           radius: hex * (f.orbit ? awacsSight : 5),
         });
     }
-  for (const [base, flight] of g.air.flights) {
-    const home = basePosition(g, base);
-    if (!home) continue;
-    for (const [slot, id] of flight.ids.entries()) {
-      if (
-        !g.air.fighters.some((f) => f.id === id && f.team === team && f.hp > 0)
-      )
-        continue;
-      const p = fighterPosition(flight, home, base, slot, combatTime(g));
-      list.push({ x: p.x, z: p.z, airborne: true, radius: hex * 3 });
+  }
+  if (g.air.flights.size) {
+    const tCombat = combatTime(g);
+    for (const [key, flight] of g.air.flights) {
+      const base = flight.home ?? key;
+      const home = basePosition(g, base);
+      if (!home) continue;
+      for (let slot = 0; slot < flight.ids.length; slot++) {
+        const id = flight.ids[slot];
+        if (!fighters.some((f) => f.id === id && f.team === team && f.hp > 0))
+          continue;
+        const p = fighterPosition(flight, home, base, slot, tCombat);
+        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * 3 });
+      }
     }
   }
   return list;
 }
-export function inSight(
+function inSightRaw(
   g: State,
-  s: Point & { radius: number; airborne?: boolean },
+  sx: number,
+  sz: number,
+  sTile: Tile | undefined,
+  rSq: number,
+  airborne: boolean,
   p: Point,
 ) {
+  const dx = sx - p.x,
+    dz = sz - p.z;
   return (
-    (s.x - p.x) ** 2 + (s.z - p.z) ** 2 <= s.radius ** 2 + 1e-6 &&
-    (!g.op?.contest || !!s.airborne || !acrossRidge(g.grid, s, p))
+    dx * dx + dz * dz <= rSq &&
+    (!g.op?.contest ||
+      airborne ||
+      !acrossRidge(g.grid, sTile ?? { x: sx, z: sz }, p))
+  );
+}
+export function inSight(
+  g: State,
+  s: Point & { radius: number; airborne?: boolean; tile?: Tile },
+  p: Point,
+) {
+  const dx = s.x - p.x,
+    dz = s.z - p.z;
+  return (
+    dx * dx + dz * dz <= s.radius * s.radius + 1e-6 &&
+    (!g.op?.contest || !!s.airborne || !acrossRidge(g.grid, s.tile ?? s, p))
   );
 }
 export function liveChart(g: State, team: Team) {
   if (g.remote && !team) return g.remote.lit;
   const live = new Set<number>();
-  survey(g, team, live);
+  surveySources(g, sources(g, team), live, false);
   return live;
+}
+function seenWithSources(g: State, srcs: Source[], p: Point) {
+  for (let i = 0; i < srcs.length; i++) {
+    if (inSight(g, srcs[i], p)) return true;
+  }
+  return false;
 }
 export function seen(g: State, p: Point, team: Team = 0) {
   if (g.remote && !team) return g.remote.lit.has(g.grid.nearest(p.x, p.z).id);
-  return !g.op || sources(g, team).some((s) => inSight(g, s, p));
+  return !g.op || seenWithSources(g, sources(g, team), p);
 }
 export const sonarRadius = 4;
 export const launchWarningRadius = 6;
 export const signalRadius = 12;
-function inRange(a: Unit, b: Unit, radius: number) {
-  return Math.hypot(a.x - b.x, a.z - b.z) <= hex * radius + 1e-6;
+function inRange(a: Point, b: Point, radius: number) {
+  const dx = a.x - b.x,
+    dz = a.z - b.z,
+    lim = hex * radius + 1e-6;
+  return dx * dx + dz * dz <= lim * lim;
 }
 // A boolean hint only. Passive contacts never enter the map or targeting log.
 export function passiveContact(g: State, listener: Unit) {
-  if (listener.sonar) return false;
+  if (listener.jammedUntil || listener.sonar) return false;
   if (g.remote && !listener.team) return g.remote.warnings.has(listener.id);
   return (
     !!g.op &&
@@ -303,7 +363,12 @@ export function setEmcon(
     ships.every(hasRadar) && setSensors(g, ships, on ? "quiet" : "radar", team)
   );
 }
-export function visible(g: State, u: Unit, team: Team = 0) {
+export function visible(
+  g: State,
+  u: Unit,
+  team: Team = 0,
+  precomputed?: Source[],
+) {
   if (g.remote && team && !u.team && u.kind === "submarine")
     return g.remote.detected.has(u.id);
   if (!g.op || u.team === team || (g.remote && !team)) return true;
@@ -314,11 +379,18 @@ export function visible(g: State, u: Unit, team: Team = 0) {
     return true;
   if (g.op.contest && hasRadar(u)) {
     const range = contactRange(g, u) * hex;
-    return sources(g, team).some((s) =>
-      s.ship
-        ? inSight(g, { x: s.x, z: s.z, radius: range }, u)
-        : inSight(g, s, u),
-    );
+    const rangeSq = range * range + 1e-6;
+    const srcs = precomputed ?? sources(g, team);
+    for (let i = 0; i < srcs.length; i++) {
+      const s = srcs[i];
+      if (
+        s.ship
+          ? inSightRaw(g, s.x, s.z, s.tile, rangeSq, false, u)
+          : inSight(g, s, u)
+      )
+        return true;
+    }
+    return false;
   }
   // Adjacent destroyers share a deep contact for as long as they stay alongside.
   if (u.submerged)
@@ -356,17 +428,30 @@ export function visible(g: State, u: Unit, team: Team = 0) {
             inRange(v, u, 2),
         )) ||
       u.revealedUntil > g.time ||
-      (u.sonar && seen(g, u, team)) ||
+      (u.sonar &&
+        (precomputed
+          ? seenWithSources(g, precomputed, u)
+          : seen(g, u, team))) ||
       g.units.some(
         (v) => v.team === team && v.sonar && inRange(v, u, sonarRadius),
       )
     );
-  return seen(g, u, team);
+  return precomputed ? seenWithSources(g, precomputed, u) : seen(g, u, team);
 }
 type Intelligence = Pick<Operation, "chart" | "ports" | "contacts">;
+type SurveyCache = {
+  grid: State["grid"];
+  contest: boolean;
+  size: number;
+  bits: Uint8Array;
+  maxGroundR: Float64Array;
+  maxAirR: Float64Array;
+};
+const surveyCaches = new WeakMap<Set<number>, SurveyCache>();
 export function intel(g: State) {
   if (!g.op || g.remote) return;
   recordIntel(g, 0, g.op);
+  if (g.op.computerIntel) recordIntel(g, 1, g.op.computerIntel);
   if (g.op.eastIntel) recordIntel(g, 1, g.op.eastIntel);
 }
 function recordIntel(
@@ -374,61 +459,145 @@ function recordIntel(
   team: Team,
   { chart, ports, contacts: log }: Intelligence,
 ) {
-  survey(g, team, chart);
+  const srcs = sources(g, team);
+  surveySources(g, srcs, chart, true);
   const { tiles } = g.grid;
-  recordContacts(g, team, ports, log, tiles);
+  recordContacts(g, team, srcs, ports, log, tiles);
 }
-function survey(g: State, team: Team, chart: Set<number>) {
-  const { width, height, tiles, id } = g.grid;
-  for (const s of sources(g, team)) {
-    const x = Math.round(s.x / hex + (width - 1) / 2),
-      y = Math.round(s.z / 1.5 + (height - 1) / 2);
-    const half = Math.ceil(s.radius / 1.5) + 1;
-    for (
-      let r = Math.max(0, y - half);
-      r <= Math.min(height - 1, y + half);
-      r++
+function surveySources(
+  g: State,
+  srcs: Source[],
+  chart: Set<number>,
+  persistent: boolean,
+) {
+  const grid = g.grid;
+  const { width, height, tiles } = grid;
+  const contest = !!g.op?.contest;
+  let cache: SurveyCache | undefined;
+  if (persistent) {
+    cache = surveyCaches.get(chart);
+    if (
+      !cache ||
+      cache.grid !== grid ||
+      cache.contest !== contest ||
+      cache.size !== chart.size
     ) {
-      for (
-        let col = Math.max(0, x - half);
-        col <= Math.min(width - 1, x + half);
-        col++
-      ) {
-        const t = tiles[id(col, r)];
-        if (!chart.has(t.id) && inSight(g, s, t)) chart.add(t.id);
+      const n = tiles.length;
+      if (!cache || cache.bits.length !== n) {
+        cache = {
+          grid,
+          contest,
+          size: chart.size,
+          bits: new Uint8Array(n),
+          maxGroundR: new Float64Array(n),
+          maxAirR: new Float64Array(n),
+        };
+        surveyCaches.set(chart, cache);
+      } else {
+        cache.grid = grid;
+        cache.contest = contest;
+        cache.bits.fill(0);
+        cache.maxGroundR.fill(0);
+        cache.maxAirR.fill(0);
+      }
+      for (const tid of chart) cache.bits[tid] = 1;
+      cache.size = chart.size;
+    }
+  }
+  const bits = cache?.bits;
+  const halfW = (width - 1) / 2;
+  const halfH = (height - 1) / 2;
+  for (let i = 0; i < srcs.length; i++) {
+    const s = srcs[i];
+    const sx = s.x,
+      sz = s.z,
+      sr = s.radius;
+    const airborne = !!s.airborne;
+    const needRidge = contest && !airborne;
+    let originTile = s.tile;
+    if (cache) {
+      if (!originTile) originTile = grid.nearest(sx, sz);
+      if (sx === originTile.x && sz === originTile.z) {
+        const maxR = airborne ? cache.maxAirR : cache.maxGroundR;
+        if (maxR[originTile.id] >= sr) continue;
+        maxR[originTile.id] = sr;
+      }
+    } else if (needRidge && !originTile) {
+      originTile = grid.nearest(sx, sz);
+    }
+    const rSq = sr * sr + 1e-6;
+    const cx = Math.round(sx / hex + halfW),
+      cy = Math.round(sz / 1.5 + halfH);
+    const half = Math.ceil(sr / 1.5) + 1;
+    const rMin = cy - half > 0 ? cy - half : 0;
+    const rMax = cy + half < height - 1 ? cy + half : height - 1;
+    const cMin = cx - half > 0 ? cx - half : 0;
+    const cMax = cx + half < width - 1 ? cx + half : width - 1;
+    for (let r = rMin; r <= rMax; r++) {
+      const rowBase = r * width;
+      for (let col = cMin; col <= cMax; col++) {
+        const tid = rowBase + col;
+        if (bits ? bits[tid] : chart.has(tid)) continue;
+        const t = tiles[tid];
+        const ddx = sx - t.x,
+          ddz = sz - t.z;
+        if (ddx * ddx + ddz * ddz > rSq) continue;
+        if (needRidge && acrossRidge(grid, originTile!, t)) continue;
+        if (bits) bits[tid] = 1;
+        chart.add(tid);
       }
     }
   }
+  if (cache) cache.size = chart.size;
 }
 function recordContacts(
   g: State,
   team: Team,
+  srcs: Source[],
   ports: Operation["ports"],
   log: Operation["contacts"],
   tiles: State["grid"]["tiles"],
 ) {
-  for (const c of g.cities)
+  for (let i = 0; i < g.cities.length; i++) {
+    const c = g.cities[i];
+    const prev = ports.get(c.tile);
     if (
       c.team === team ||
-      seen(g, tiles[c.tile], team) ||
-      ports.get(c.tile)?.team === team
-    )
-      ports.set(c.tile, { team: c.team, level: c.level });
-  for (const [id, p] of log)
-    if (
-      g.time - p.seen > 30 ||
-      (g.time - p.seen > 0.1 &&
-        p.kind !== "submarine" &&
-        sources(g, team).some(
-          (s) =>
-            Math.hypot(p.x - s.x, p.z - s.z) < s.radius - hex &&
-            inSight(g, s, p),
-        ))
-    )
-      log.delete(id);
-  for (const u of g.units)
-    if (u.team !== team && visible(g, u, team))
+      prev?.team === team ||
+      seenWithSources(g, srcs, tiles[c.tile])
+    ) {
+      if (!prev || prev.team !== c.team || prev.level !== c.level)
+        ports.set(c.tile, { team: c.team, level: c.level });
+    }
+  }
+  if (log.size) {
+    for (const [id, p] of log) {
+      if (g.time - p.seen > 30) {
+        log.delete(id);
+        continue;
+      }
+      if (g.time - p.seen > 0.1 && p.kind !== "submarine") {
+        let cleared = false;
+        for (let i = 0; i < srcs.length; i++) {
+          const s = srcs[i];
+          const lim = s.radius - hex;
+          if (lim <= 0) continue;
+          const ddx = p.x - s.x,
+            ddz = p.z - s.z;
+          if (ddx * ddx + ddz * ddz < lim * lim && inSight(g, s, p)) {
+            cleared = true;
+            break;
+          }
+        }
+        if (cleared) log.delete(id);
+      }
+    }
+  }
+  for (let i = 0; i < g.units.length; i++) {
+    const u = g.units[i];
+    if (u.team !== team && visible(g, u, team, srcs))
       log.set(u.id, { x: u.x, z: u.z, kind: u.kind, seen: g.time });
+  }
 }
 export function outcome(g: State, dt: number) {
   const op = g.op!;
@@ -452,7 +621,46 @@ export function outcome(g: State, dt: number) {
   }
   if (g.time >= 300 && g.winner === null) g.winner = 1;
 }
-export function patrol(g: State, move: (u: Unit, tile: number) => void) {
+// Compare legal patrol circles by how much uncharted water or land they cover.
+// Sample the chart on a coarse lattice, without consulting hidden terrain.
+function surveyFront(g: State, memory: Intelligence) {
+  for (const plane of g.air.fighters) {
+    if (plane.team !== 1 || plane.model !== "awacs") continue;
+    const home = basePosition(g, plane.home);
+    if (!home) continue;
+    const from = plane.orbit ? patrolCenter(plane.orbit, home, g.time) : home;
+    let best = 0,
+      destination = -1;
+    for (let k = 0; k < 16; k++) {
+      const angle = (k * Math.PI) / 8;
+      const leg = (patrolRange - 1) * hex;
+      const to = g.grid.nearest(
+        from.x + Math.cos(angle) * leg,
+        from.z + Math.sin(angle) * leg,
+      );
+      if (patrolIssue(from, home, to)) continue;
+      let value = 0;
+      const samples = new Set<number>();
+      for (let x = -12; x <= 12; x += 4)
+        for (let z = -12; z <= 12; z += 4) {
+          if (Math.hypot(x, z) > awacsSight) continue;
+          const tile = g.grid.nearest(to.x + x * hex, to.z + z * hex);
+          if (memory.chart.has(tile.id) || samples.has(tile.id)) continue;
+          samples.add(tile.id);
+          value += Math.abs(tile.x) < Math.abs(home.x) ? 2 : 1;
+        }
+      if (value > best) {
+        best = value;
+        destination = to.id;
+      }
+    }
+    if (destination >= 0) moveAwacs(g, plane, destination, 1);
+  }
+}
+export function patrol(
+  g: State,
+  move: (u: Unit, tile: number) => boolean | void,
+) {
   const op = g.op!,
     id = g.grid.id;
 
@@ -465,10 +673,15 @@ export function patrol(g: State, move: (u: Unit, tile: number) => void) {
     (l) => l.team === 1 && l.blockedAt !== null,
   );
   for (const ship of red)
-    if (ship.kind === "destroyer")
+    if (!ship.jammedUntil && ship.kind === "destroyer")
       ship.sonar = !ship.radarOff && (alarm || (phase + ship.id) % 3 === 0);
   for (const ship of red) {
-    if (ship.kind !== "submarine" || ship.sonarUntil > g.time) continue;
+    if (
+      ship.jammedUntil ||
+      ship.kind !== "submarine" ||
+      ship.sonarUntil > g.time
+    )
+      continue;
     const warning = passiveContact(g, ship);
     const hunting =
       warning ||
@@ -483,7 +696,39 @@ export function patrol(g: State, move: (u: Unit, tile: number) => void) {
     ship.sonar = warning || (ship.submerged && hunting);
     if (ship.sonar) ship.sonarUntil = g.time + 10;
   }
-  const foes = g.units.filter((u) => !u.team && visible(g, u, 1));
+  const eastSources = sources(g, 1);
+  const foes = g.units.filter((u) => !u.team && visible(g, u, 1, eastSources));
+  if (op.contest?.options.trials) {
+    // Commit one specialist against known air cover. Keep spares at home.
+    const assigned = new Set<number>();
+    for (const jet of g.air.fighters) {
+      if (
+        jet.team !== 1 ||
+        jet.model !== "interceptor" ||
+        jet.transit ||
+        jet.grounded ||
+        flightFor(g, jet)
+      )
+        continue;
+      const base = basePosition(g, jet.home);
+      const target =
+        base &&
+        foes.find(
+          (u) => u.kind === "carrier" && inRange(base, u, interceptorRange),
+        );
+      const role =
+        target && !assigned.has(jet.home)
+          ? available(g, jet.home, "bomber").length
+            ? "bomber"
+            : available(g, jet.home).length &&
+                inRange(base!, target, strikeHexes(g))
+              ? "air"
+              : undefined
+          : undefined;
+      if (setEscort(g, jet.id, role, 1) && role) assigned.add(jet.home);
+    }
+  }
+  if (op.computerIntel) surveyFront(g, op.computerIntel);
   if (op.contest) expand(g, op.contest, red, move);
   for (const [i, u] of red.entries()) {
     if (!op.contest && u.kind === "submarine" && nearLane(g, u)) {
@@ -503,10 +748,14 @@ export function patrol(g: State, move: (u: Unit, tile: number) => void) {
     if (u.kind === "carrier") {
       if (!close && phase % 3 === 1) g.air.defense.add(u.id);
       else g.air.defense.delete(u.id);
-      const f = available(g, u.id).find(
-        (f) => !g.air.flights.get(u.id)?.ids.includes(f.id),
-      );
-      if (f && !close) scout(g, f.id, g.grid.nearest(u.x - 18, u.z).id, 1);
+      const f = (
+        op.contest?.options.trials ? interceptors(g, u.id) : available(g, u.id)
+      ).find((f) => !flightFor(g, f));
+      if (f && !close) {
+        const distance =
+          f.model === "interceptor" ? (scoutHexes(f) - 1) * hex : 18;
+        scout(g, f.id, g.grid.nearest(u.x - distance, u.z).id, 1);
+      }
     }
     if (op.contest) continue;
     if (close) {

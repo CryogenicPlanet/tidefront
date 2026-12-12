@@ -158,7 +158,7 @@ export function createPelagicOcean(opts: {
     slope+=.046*vec2(sin(dot(p,vec2(1.51,4.88))-t*1.8+groundswell.a*6.),cos(dot(p,vec2(-2.41,9.12))+t*2.25+swell.a*4.));
     float d=(texture2D(uBathymetry,(p+.0625)/256.+.5).r*255.-32.)/55.;
     float pressure=0.;
-    for(int i=0;i<4;i++){
+    if(t-uPulse[3].z<=1.97)for(int i=0;i<4;i++){
       float age=t-uPulse[i].z;
       if(age<0.||age>1.97)continue;
       vec2 delta=p-uPulse[i].xy;
@@ -179,7 +179,7 @@ export function createPelagicOcean(opts: {
     vec3 lagoon=mix(vec3(.081,.224,.283),vec3(.23,.399,.418),geology.a);
     water=mix(water,lagoon,shallows*.9);
     float bed=smoothstep(.51,.72,geology.b*.61+geology.a*.72)*smoothstep(.35,1.21,reef)*shallows;
-    if(bed>.01){
+    if(bed>.01 && uScale>19.){
       vec3 reefColor=reefBed(refracted*3.12,water*.58,wind.a);
       reefColor=reefBed(refracted*5.74+3.1,reefColor,wind.b);
       water=mix(water,reefColor,bed*.66*farDetail*smoothstep(19.,69.,uScale));
@@ -204,9 +204,11 @@ export function createPelagicOcean(opts: {
     float shadow=getShadowMask();
     water*=mix(vec3(.42,.58,.675),vec3(1.),shadow);
     #ifdef MIRROR
+    if(uScale>15.){
       vec2 shift=slope*vec2(.009,.032)*clamp(uScale/37.,.3,2.7);
       vec4 reflection=texture2D(uMirror,vec2(screen.x,1.-screen.y)+shift);
       water=mix(water,pow(max(vec3(0.),reflection.rgb),vec3(.4545))*.46,reflection.a*(.68+.73*slope.y)*smoothstep(15.,22.,uScale));
+    }
     #endif
     float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
     water+=vec3(.98,.875,.654)*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
@@ -228,6 +230,8 @@ export function createPelagicOcean(opts: {
   const mesh = new T.Mesh(new T.PlaneGeometry(1024, 1024), material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = -0.045;
+  // Let opaque terrain write depth before the expensive sea shader.
+  mesh.renderOrder = 1;
   mesh.receiveShadow = true;
   return { mesh, uniforms };
 }

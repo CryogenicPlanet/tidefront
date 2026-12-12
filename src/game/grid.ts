@@ -1,4 +1,6 @@
-import type { Tile } from "./isles";
+import type { Team, Tile } from "./isles";
+export const gateClosed = (tile: Tile, team: Team) =>
+  !!tile.lock && tile.lock.team !== -1 && tile.lock.team !== team;
 const dx = Math.sqrt(3);
 export function grid(
   width: number,
@@ -47,7 +49,9 @@ export function grid(
         Math.max(0, Math.round(x / dx + midX - 0.5 * (r % 2))),
       );
       const p = tiles[id(col, r)],
-        d = Math.hypot(x - p.x, z - p.z);
+        ddx = x - p.x,
+        ddz = z - p.z,
+        d = ddx * ddx + ddz * ddz;
       if (d < best) {
         tile = p;
         best = d;
@@ -98,45 +102,88 @@ export const straits = grid(65, 39, (x, y) =>
 );
 
 // Clip the segment against the three pairs of parallel sides of each land hex.
-const axes = [
-  [1, 0],
-  [0.5, dx / 2],
-  [-0.5, dx / 2],
-];
+const halfDx = dx / 2;
 type Point = Pick<Tile, "x" | "z">;
 export function openWater(map: Grid, a: Point, b: Point) {
   return clearSegment(map.islands, a, b);
 }
 function clearSegment(obstacles: Tile[], a: Point, b: Point, skipEnds = false) {
-  const vx = b.x - a.x,
-    vz = b.z - a.z;
-  const lowX = Math.min(a.x, b.x) - 1,
-    highX = Math.max(a.x, b.x) + 1;
-  const lowZ = Math.min(a.z, b.z) - 1,
-    highZ = Math.max(a.z, b.z) + 1;
-  for (const tile of obstacles) {
+  const ax = a.x,
+    az = a.z;
+  const vx = b.x - ax,
+    vz = b.z - az;
+  const lowX = (ax < b.x ? ax : b.x) - 1,
+    highX = (ax > b.x ? ax : b.x) + 1;
+  const lowZ = (az < b.z ? az : b.z) - 1,
+    highZ = (az > b.z ? az : b.z) + 1;
+  const s0 = vx;
+  const s1 = 0.5 * vx + halfDx * vz;
+  const s2 = -0.5 * vx + halfDx * vz;
+  const absS0 = Math.abs(s0),
+    absS1 = Math.abs(s1),
+    absS2 = Math.abs(s2);
+  const invS0 = absS0 >= 1e-8 ? 1 / s0 : 0;
+  const invS1 = absS1 >= 1e-8 ? 1 / s1 : 0;
+  const invS2 = absS2 >= 1e-8 ? 1 / s2 : 0;
+  const epsLimit = halfDx + 1e-8;
+  for (let k = 0; k < obstacles.length; k++) {
+    const tile = obstacles[k];
     if (skipEnds && (tile === a || tile === b)) continue;
-    if (tile.x < lowX || tile.x > highX || tile.z < lowZ || tile.z > highZ)
-      continue;
+    const tx = tile.x,
+      tz = tile.z;
+    if (tx < lowX || tx > highX || tz < lowZ || tz > highZ) continue;
+    const ox = tx - ax,
+      oz = tz - az;
     let start = 0,
       end = 1;
-    for (const [x, z] of axes) {
-      const d = x * (tile.x - a.x) + z * (tile.z - a.z),
-        speed = x * vx + z * vz;
-      if (Math.abs(speed) < 1e-8) {
-        if (Math.abs(d) > dx / 2 + 1e-8) {
-          end = -1;
-          break;
-        }
-        continue;
+    // Axis 0: (1, 0)
+    if (absS0 < 1e-8) {
+      if (Math.abs(ox) > epsLimit) continue;
+    } else {
+      const l = (ox - halfDx) * invS0,
+        r = (ox + halfDx) * invS0;
+      if (l < r) {
+        if (l > start) start = l;
+        if (r < end) end = r;
+      } else {
+        if (r > start) start = r;
+        if (l < end) end = l;
       }
-      const l = (d - dx / 2) / speed,
-        r = (d + dx / 2) / speed;
-      start = Math.max(start, Math.min(l, r));
-      end = Math.min(end, Math.max(l, r));
-      if (start > end + 1e-8) break;
+      if (start > end + 1e-8) continue;
     }
-    if (start <= end + 1e-8) return false;
+    // Axis 1: (0.5, halfDx)
+    const d1 = 0.5 * ox + halfDx * oz;
+    if (absS1 < 1e-8) {
+      if (Math.abs(d1) > epsLimit) continue;
+    } else {
+      const l = (d1 - halfDx) * invS1,
+        r = (d1 + halfDx) * invS1;
+      if (l < r) {
+        if (l > start) start = l;
+        if (r < end) end = r;
+      } else {
+        if (r > start) start = r;
+        if (l < end) end = l;
+      }
+      if (start > end + 1e-8) continue;
+    }
+    // Axis 2: (-0.5, halfDx)
+    const d2 = -0.5 * ox + halfDx * oz;
+    if (absS2 < 1e-8) {
+      if (Math.abs(d2) > epsLimit) continue;
+    } else {
+      const l = (d2 - halfDx) * invS2,
+        r = (d2 + halfDx) * invS2;
+      if (l < r) {
+        if (l > start) start = l;
+        if (r < end) end = r;
+      } else {
+        if (r > start) start = r;
+        if (l < end) end = l;
+      }
+      if (start > end + 1e-8) continue;
+    }
+    return false;
   }
   return true;
 }
@@ -146,15 +193,20 @@ function clearSegment(obstacles: Tile[], a: Point, b: Point, skipEnds = false) {
 const ridges = new WeakMap<Grid, Tile[]>();
 const ridgeCache = new WeakMap<Tile, Map<number, boolean>>();
 export function acrossRidge(map: Grid, from: Point, to: Point) {
-  const a =
+  let a =
     "id" in from && typeof from.id === "number" && map.tiles[from.id] === from
       ? map.tiles[from.id]
       : map.nearest(from.x, from.z);
-  const b =
+  let b =
     "id" in to && typeof to.id === "number" && map.tiles[to.id] === to
       ? map.tiles[to.id]
       : map.nearest(to.x, to.z);
   if (a === b) return false;
+  if (a.id > b.id) {
+    const tmp = a;
+    a = b;
+    b = tmp;
+  }
   let cache = ridgeCache.get(a);
   if (!cache) {
     cache = new Map();

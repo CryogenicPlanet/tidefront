@@ -13,6 +13,7 @@ export function pass(
   progress: number,
   scout: boolean,
   side: number,
+  heavy = false,
 ) {
   const t = clamp01(progress),
     dx = goal.x - home.x,
@@ -29,7 +30,11 @@ export function pass(
     };
   }
   const leg = scout ? 1 / 3 : 0.39;
-  const r = Math.min(scout ? 1.65 : 1.1, d * 0.21);
+  // Give distant bombers room to carry cruise speed through the turn.
+  const r = Math.min(
+    scout ? 1.65 : heavy ? Math.max(1.1, d * 0.14) : 1.1,
+    d * 0.21,
+  );
   const u = Math.min(t, 1 - t) / leg;
   let forward: number, lateral: number;
   if (u < 1) {

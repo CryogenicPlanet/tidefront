@@ -2,10 +2,12 @@ import { arc, pass, clamp01, smooth, type Point } from "../game/motion";
 import {
   basePosition,
   fighterPosition,
+  flightFor,
   orbitPoint,
   patrolCenter,
   wingOffset,
   type Fighter,
+  type Flight,
 } from "../game/air";
 import { seen } from "../game/missions";
 import type { State, Team } from "../game/isles";
@@ -18,6 +20,164 @@ export type PlaneSample = RestingPose & {
   team: Team;
   lift: number;
 };
+
+// Casualties prune simulation ids at impact. Keep the original wing slots,
+// turn direction and landing order through the rest of this sortie.
+const wings = new WeakMap<Flight, number[]>();
+export function wingIds(flight: Flight) {
+  if (flight.role !== "strike") return flight.ids;
+  let wing = wings.get(flight);
+  if (!wing) {
+    wing = flight.ids.slice();
+    wings.set(flight, wing);
+  }
+  return wing;
+}
+
+// Split the escort off the flank, then cross the defending flight beside
+// its assigned opponent. The simulation keeps the original detection point.
+export function encounterPoint(
+  home: Point,
+  flight: Flight,
+  id: number,
+  defending = false,
+) {
+  const escorts = flight.escorts ?? [];
+  const rank = escorts.indexOf(id);
+  const attackers = flight.ids.filter((id) => !escorts.includes(id));
+  const dx = flight.aim.x - home.x,
+    dz = flight.aim.z - home.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const side = rank < 0 ? 1 : rank % 2 === 0 ? 1 : -1;
+  const lateral =
+    rank < 0
+      ? wingOffset(attackers.indexOf(id), attackers.length)
+      : side *
+        (1.16 + 0.52 * (attackers.length - 1) + Math.floor(rank / 2) * 0.95);
+  const back = (rank < 0 ? 0 : 0.64) + (defending ? 0.92 : 0);
+  const offset = lateral + (defending ? 0.52 * side : 0);
+  return {
+    x: flight.aim.x + (dz * offset - dx * back) / d,
+    z: flight.aim.z - (dx * offset + dz * back) / d,
+  };
+}
+
+export function airPair(strike: Flight, index: number) {
+  const screen = strike.escorts ?? [];
+  const attackers = strike.ids.filter((id) => !screen.includes(id));
+  return {
+    primary: screen[index] ?? attackers[index - screen.length],
+    second: !screen.length && index === 0 ? attackers[1] : undefined,
+  };
+}
+
+// Keep the visual formation stable when resolution removes a plane or
+// the entire attacking flight mid-turn. Never write into simulation state.
+const encounters = new WeakMap<
+  Flight,
+  { strike: Flight; source: Point; ids: number[] }
+>();
+export function formation(g: State, flight: Flight) {
+  const saved = encounters.get(flight);
+  if (saved) return saved;
+  const strike = g.air.flights.get(flight.target);
+  if (!strike || strike.role !== "strike") return;
+  const source = basePosition(g, strike.home ?? flight.target);
+  if (!source) return;
+  const snapshot = {
+    ids: [...flight.ids],
+    source: { x: source.x, z: source.z },
+    strike: {
+      ...strike,
+      ids: [...strike.ids],
+      escorts: strike.escorts?.slice(),
+      aim: { x: strike.aim.x, z: strike.aim.z },
+    },
+  };
+  encounters.set(flight, snapshot);
+  return snapshot;
+}
+
+// Offsets along/across the incoming wing's course, in world units. Round
+// the crossing into a tail chase, follow the turn, then climb clear.
+const circuit = [
+  [-2, 0, 3, 0.32],
+  [-1.5, -0.45, 2.9, 0.35],
+  [-1, -2.08, 2.45, 0.22],
+  [-0.5, -2.26, 1.04, 0.05],
+  [0, -0.75, 0.55, 0.06],
+  [0.5, 0.14, -1.05, 0.16],
+  [1, -3.42, -2.38, 0.31],
+  [1.5, -8.2, -6.8, 0.74],
+  [2, 0.55, -2.74, 0.94],
+  [2.5, 2, -1, 0.68],
+  [3, 3, 0, 0.45],
+];
+export function bankedPass(
+  g: State,
+  f: Fighter,
+  time: number,
+  p: RestingPose & { lift: number },
+) {
+  if (f.model !== "interceptor" || !g.op?.contest?.options.trials) return p;
+  const flight = flightFor(g, f);
+  if (flight?.role !== "intercept" || flight.leg < 1.6) return p;
+  const t = (time - flight.start - flight.leg) / Math.min(1, flight.leg / 3.2);
+  if (t <= -1.45 || t >= 1.48) return p;
+  const group = formation(g, flight);
+  if (!group) return p;
+  const { strike, source, ids } = group;
+  const { primary, second } = airPair(strike, ids.indexOf(f.id));
+  if (primary === undefined) return p;
+  const goal = encounterPoint(source, strike, primary);
+  const dx = strike.aim.x - source.x,
+    dz = strike.aim.z - source.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 4) return p;
+  const k = 4 + t * 2,
+    i = Math.floor(k),
+    u = k - i;
+  const sample = (column: number) => {
+    const a = circuit[i - 1][column],
+      b = circuit[i][column],
+      c = circuit[i + 1][column],
+      e = circuit[i + 2][column];
+    return (
+      b +
+      0.5 *
+        u *
+        (c - a + u * (2 * a - 5 * b + 4 * c - e + u * (3 * (b - c) + e - a)))
+    );
+  };
+  const blend = smooth((t + 1.45) / 0.6) * smooth((1.48 - t) / 0.48);
+  const chase =
+    ids.length === 1 && second !== undefined ? smooth((t - 0.32) / 0.78) : 0;
+  const forward = sample(1) - 0.38 * chase,
+    side = sample(2) - 0.22 * chase;
+  const shift =
+    ids.length !== 1 || second === undefined ? 0 : smooth((t + 0.45) / 0.94);
+  const next = shift ? encounterPoint(source, strike, second!) : goal;
+  return {
+    ...p,
+    x:
+      p.x +
+      blend *
+        (goal.x +
+          (next.x - goal.x) * shift +
+          (dx * forward + dz * side) / d -
+          p.x),
+    z:
+      p.z +
+      blend *
+        (goal.z +
+          (next.z - goal.z) * shift +
+          (dz * forward - dx * side) / d -
+          p.z),
+    y:
+      p.y +
+      blend * (sample(3) + (strike.escorts?.includes(primary) ? 0.46 : 0)),
+  };
+}
 
 // Keep the presentation curve identical for live rendering and server replay.
 // Only the client has a smoothed hull pose; the server uses its current position.
@@ -34,8 +194,12 @@ export function flightPoint(
     base = travel?.to ?? f.home;
   const home = pose?.(base) ?? basePosition(g, base) ?? f.orbit?.origin;
   if (!home) return;
-  const assigned = g.air.flights.get(base);
-  const mission = assigned?.ids.includes(f.id) ? assigned : undefined;
+  const active = flightFor(g, f);
+  const ids = active && wingIds(active);
+  const mission =
+    active && ids && ids.length !== active.ids.length
+      ? { ...active, ids }
+      : active;
 
   const resting = berth(base, slot, time, home);
   if (f.model === "awacs" && !travel && !f.orbit)
@@ -60,6 +224,25 @@ export function flightPoint(
         ? (time - s.start) / 10
         : (time - mission!.start) / (2 * mission!.leg),
   );
+  if (travel?.orbitAge !== undefined) {
+    // Server replay has no local deck animation. Leave the moving orbit
+    // along its tangent and settle onto the destination only on approach.
+    const elapsed = travel.orbitAge + 10 * t;
+    const origin = orbitPoint({ x: 0, z: 0 }, travel.orbitAge);
+    const p = orbitPoint(
+      { x: travel.from.x - origin.x, z: travel.from.z - origin.z },
+      elapsed,
+    );
+    const w = smooth(t);
+    const lift = smooth(elapsed / 1.5) * smooth((1 - t) / 0.28);
+    return {
+      x: p.x + (resting.x - p.x) * w,
+      z: p.z + (resting.z - p.z) * w,
+      lift,
+      y: resting.y + (3.6 - resting.y) * lift,
+      size: 0.34 + lift * 0.8,
+    };
+  }
   const side = f.id % 2 ? 1 : -1;
   const lift = smooth(Math.min(t, 1 - t) / 0.15);
   const anchor =
@@ -76,10 +259,53 @@ export function flightPoint(
       side * 1.7,
     );
   } else {
-    const goal = s ?? mission!.aim;
-    const pair = mission && mission.ids.length > 1;
-    path = pass(home, goal, t, !!s, pair ? 1 : side);
-    if (pair) {
+    let goal = s ?? mission!.aim;
+    const screen = mission?.escorts?.includes(f.id);
+    if (mission?.role === "intercept" && g.op?.contest?.options.trials) {
+      const group = formation(g, mission);
+      if (group) {
+        const { strike, source, ids } = group;
+        const i = ids.indexOf(f.id);
+        const { primary: assigned } = airPair(strike, i);
+        if (assigned !== undefined)
+          goal = encounterPoint(source, strike, assigned, true);
+      }
+    }
+    const pair =
+      mission && (mission.ids.length > 1 || !!mission.escorts?.length);
+    path = pass(home, goal, t, !!s, pair ? 1 : side, f.model === "bomber");
+    if (mission?.escorts?.length) {
+      const dest = encounterPoint(home, mission, f.id);
+      const split = smooth(Math.min(t, 1 - t) / 0.38);
+      path.x += (dest.x - goal.x) * split;
+      path.z += (dest.z - goal.z) * split;
+      if (screen) {
+        // Hold the outer flank through the strike's withdrawal. Fly a wide
+        // climbing turn and roll out on the inbound heading, behind the wing.
+        const dx = goal.x - home.x,
+          dz = goal.z - home.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 4 && t >= 0.29 && t < 0.9) {
+          const radius = Math.min(
+            f.escort === "bomber" ? Math.max(1.56, d * 0.16) : 1.56,
+            d * 0.22,
+          );
+          const phase = clamp01((t - 0.39) / 0.26);
+          const angle = phase * Math.PI;
+          const forward =
+            (Math.min(0, t - 0.39) * radius * Math.PI) / 0.26 +
+            radius * (Math.sin(angle) - 1) -
+            (Math.max(0, t - 0.65) * radius * Math.PI) / 0.26;
+          const lateral = radius * Math.cos(angle) + 0.55;
+          const mix = smooth((t - 0.29) / 0.09) * smooth((0.9 - t) / 0.2);
+          path.x += mix * (dest.x + (dx * forward + dz * lateral) / d - path.x);
+          path.z += mix * (dest.z + (dz * forward - dx * lateral) / d - path.z);
+        }
+      }
+    } else if (
+      pair &&
+      !(mission.role === "intercept" && g.op?.contest?.options.trials)
+    ) {
       const dx = goal.x - home.x,
         dz = goal.z - home.z;
       const offset =
@@ -94,7 +320,8 @@ export function flightPoint(
   const altitude =
     (travel ? 3.7 : s ? 2.85 : 2.55) +
     Math.sin(Math.PI * t * 2) * 0.32 +
-    slot * 0.16;
+    slot * 0.16 +
+    (mission?.escorts?.includes(f.id) ? 0.44 : 0);
   return {
     x: anchor.x + (path.x - anchor.x) * blend,
     z: anchor.z + (path.z - anchor.z) * blend,
@@ -120,6 +347,9 @@ function launchPose(
   return { x: home.x, z: home.z, y: 0.33, size: 0.37 };
 }
 
+// Replay rebuilds the base roster each frame. Retain a survivor's original
+// altitude and berth even when a lower-numbered plane leaves that roster.
+const replaySlots = new WeakMap<Flight, Map<number, number>>();
 export function sampleFlights(
   g: State,
   team: Team,
@@ -130,22 +360,30 @@ export function sampleFlights(
   const slots = new Map<number, number>();
   for (const f of g.air.fighters) {
     const base = f.transit?.to ?? f.home;
-    const slot = slots.get(base) ?? 0;
+    let slot = slots.get(base) ?? 0;
     slots.set(base, slot + 1);
+    const flight = flightFor(g, f);
     if (
       f.hp <= 0 ||
       f.grounded ||
-      (!f.transit &&
-        !f.orbit &&
-        !f.scout &&
-        !g.air.flights.get(base)?.ids.includes(f.id))
+      (!f.transit && !f.orbit && !f.scout && !flight)
     )
       continue;
+    if (flight) {
+      let berths = replaySlots.get(flight);
+      if (!berths) {
+        berths = new Map();
+        replaySlots.set(flight, berths);
+      }
+      slot = berths.get(f.id) ?? slot;
+      berths.set(f.id, slot);
+    }
     const point = flightPoint(g, f, time, { slot, origin: slot }, launchPose);
     if (!point || !point.size) continue;
-    if (f.team !== team && (!point.lift || !seen(g, point, team))) continue;
+    const shown = bankedPass(g, f, time, point);
+    if (f.team !== team && (!shown.lift || !seen(g, shown, team))) continue;
     // Explicitly allowlist presentation fields. Home can be an entire Unit.
-    const { x, y, z, size, lift } = point;
+    const { x, y, z, size, lift } = shown;
     samples.push({
       id: id(f.id),
       model: f.model,

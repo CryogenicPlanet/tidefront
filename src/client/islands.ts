@@ -1,3 +1,20 @@
+import {
+  railDamage,
+  railBaseRange,
+  footprint,
+  queueRail,
+  railCooldown,
+  railReach,
+} from "../game/rail";
+import {
+  capturePreview,
+  captureResistance,
+  captureStrength,
+  isolationTurns,
+  wallHP,
+  productionRate,
+} from "../game/capture";
+import { logisticsAt, supportRadius } from "../game/logistics";
 import { lessonIndex, trainingGame } from "../game/tutorial";
 import { coach } from "./Tutorial";
 import { showReport as showMatchReport } from "./MatchReport";
@@ -33,7 +50,8 @@ import {
   escortRadius,
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
-import { controlled, payout } from "../game/domination";
+import { experiment, formats } from "../game/experiments";
+import { controlled, payout, turnIncome } from "../game/domination";
 import { openWater } from "../game/grid";
 import {
   missions,
@@ -50,7 +68,7 @@ import {
   towerBonus,
   inSight,
   scout,
-  scoutRange,
+  scoutHexes,
   scoutPosition,
 } from "../game/missions";
 import {
@@ -74,9 +92,13 @@ import {
   cityReady,
   basePosition,
   coverHexes,
+  bomberRange,
+  interceptorRange,
   missileTime,
   combatTime,
   fighterPosition,
+  flightsAt,
+  flightFor,
   strikeHexes,
   guarding,
   setDefense,
@@ -92,6 +114,8 @@ import {
   patrolIssue,
   boundedPatrol,
   strikePreview,
+  bomberDamage,
+  interceptors,
   stationed,
   available,
 } from "../game/air";
@@ -142,6 +166,7 @@ import {
   income,
   type Unit,
   type Tile,
+  type City,
 } from "../game/isles";
 import { board } from "./render/archipelago";
 import {
@@ -149,6 +174,7 @@ import {
   inShallows,
   matchups,
   closeHit,
+  targetClass,
   type TargetClass,
 } from "../game/matchups";
 import type { Session } from "../multiplayer/session";
@@ -165,18 +191,30 @@ export function mountGame(
   const g =
       training?.g ??
       match?.state ??
-      create(
-        mode,
-        undefined,
-        optionsFrom(new URLSearchParams(location.search)),
-      ),
+      create(mode, undefined, {
+        ...optionsFrom(new URLSearchParams(location.search)),
+        ...experiment(new URLSearchParams(location.search)),
+      }),
     view = board(g);
   const { tiles, nearest } = g.grid;
   const contest = g.op?.contest;
+  const expandedFleet = !!contest?.options.trials && !match && !training;
+  const railRule = contest?.options.rail;
+  const shotValues = railDamage(railRule);
+  const effectLabel =
+    railRule === "friendly"
+      ? "Friendly fire"
+      : railRule === "pulse"
+        ? "Sensor pulse"
+        : "Enemies only";
+  const canal = g.cities.find((c) => c.canal);
   const featured = (tile: number) =>
-    contest?.options.markers &&
-    (contest?.objectives.some((c) => c.tile === tile) ||
-      contest?.capitals.some((c) => c.tile === tile));
+    canal?.tile === tile ||
+    (contest?.options.format === "crown" &&
+      contest.objectives[0]?.tile === tile) ||
+    (contest?.options.markers &&
+      (contest?.objectives.some((c) => c.tile === tile) ||
+        contest?.capitals.some((c) => c.tile === tile)));
 
   const el = (id: string) => document.getElementById(id)!;
   const menu = el("missions") as HTMLSelectElement;
@@ -203,6 +241,21 @@ export function mountGame(
       ["Per fighter", matchups.carrier, 0],
       ["Tank", matchups.armor, 2],
     ];
+    if (expandedFleet)
+      rows.push(
+        ["Frigate", matchups.frigate, 2],
+        [
+          "Battleship",
+          {
+            ...matchups.battleship,
+            surface: shotValues.direct,
+            land: shotValues.direct,
+          },
+          12,
+        ],
+      );
+    if (expandedFleet) rows.push(["Stealth bomber", bomberDamage, 0]);
+    if (expandedFleet) rows.push(["Assault ship", matchups.landing, 2]);
     const hit = (n: number) =>
       n ? `<td>${n}</td>` : '<td class="none">—</td>';
     el("damageGuide").innerHTML =
@@ -210,9 +263,14 @@ export function mountGame(
   <h3>Damage per hit</h3>
   <table><thead><tr><th>Attacker</th><th>Ship</th><th>Land</th><th>Sub</th><th>Reload</th></tr></thead>
   <tbody>${rows.map(([name, d, delay]) => `<tr><th scope="row">${name}</th>${hit(d.surface)}${hit(d.land)}${hit(d.submarine)}<td class="none">${delay ? delay + "s" : "Flight"}</td></tr>`).join("")}</tbody></table>
-  <p class="text-[12px] text-haze">— means it can't attack that target. Embarked tanks count as ships. Every ready fighter joins a strike, and damage scales with the fighters that get through.</p>
+  <p class="text-[12px] text-haze">— means it can't attack that target. Embarked tanks count as ships. ${expandedFleet ? "Order fighter and bomber strikes separately. Interceptors defend by default or escort one wing within " + interceptorRange + " hexes. Escorts engage defending aircraft and cannot attack the target." : "Every ready strike aircraft in range joins the attack."} Damage scales with the aircraft that get through.</p>
   <h3>Fleet cover</h3><table><thead><tr><th>Ship</th><th>AA</th><th>Missile</th><th>Torpedo</th></tr></thead><tbody>${(
-    ["destroyer", "carrier", "cruiser"] as const
+    [
+      "destroyer",
+      "carrier",
+      "cruiser",
+      ...(expandedFleet ? (["frigate", "battleship"] as const) : []),
+    ] as const
   )
     .map((k) => {
       const p = profiles[k]!;
@@ -221,14 +279,19 @@ export function mountGame(
     .join("")}</tbody></table>
   <h3>How cover works</h3>
   <p>Destroyers and carriers share protection with surface units within 3 hexes. AA damages attacking fighters. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
-  <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted. Surface to attack ships or blockade.</p><p>Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra.</p>`;
+  <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted. Surface to attack ships or blockade.</p><p>${expandedFleet ? "Capturing a port earns participating crews 20 XP. Veteran crews at 40 XP gain 1 move. At 100 XP, cruisers and battleships gain 2 range, frigates gain 2 vision and carriers repair aircraft faster. Legendary carriers at 200 XP have 4 fighter slots." : "Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra."}</p>`;
     el("objective").textContent = missions[g.op.mode].goal;
     el("logo").querySelector("span")!.textContent = "Far Straits";
     if (contest) {
       el("damageGuide").insertAdjacentHTML(
         "beforeend",
-        `<p>Walls extend capture to three turns. Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
+        `<p>${expandedFleet ? "Neutral ports require 150 capture strength, supplied enemy ports 300, plus up to 200 from intact walls. Wounded units contribute less. Isolation weakens resistance and after five turns the city becomes neutral." : "Walls extend capture to three turns."} Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
       );
+      if (expandedFleet)
+        el("damageGuide").insertAdjacentHTML(
+          "beforeend",
+          `<h3>Railgun · ${effectLabel}</h3><p>Aim at a visible hex within ${railBaseRange} hexes. Ridges block the shot. Damage is ${shotValues.path} along the line, ${shotValues.splash} beside the target and ${shotValues.direct} at the center. A direct hit removes 60 wall HP. ${railRule === "friendly" ? "Manual fire can also hit friendly units and walls." : railRule === "pulse" ? "Ships on both sides within two hexes are jammed for 6 seconds. Vision drops to 2, cover is halved and rail, missile and torpedo attacks have a 50% chance to fail. Close attacks still work." : "Friendly units and walls are safe."}</p>`,
+        );
       document.body.classList.add("domination");
       el("rulesButton").hidden = false;
       el("briefingButton").hidden = !!training;
@@ -236,8 +299,22 @@ export function mountGame(
       el("briefingFog").textContent = contest.options.markers
         ? "Gold tags mark all five star cities on the map and minimap, even in fog."
         : "Scout to find the five star cities hidden in the fog. Look for gold tags.";
+      if (contest.options.format === "trade")
+        el("briefingFog").textContent =
+          "Scout for any port. Every connected city can score, including ordinary ports.";
+      if (contest.options.format === "crown")
+        el("briefingFog").textContent =
+          "Sail to the map center. The only scoring city lies on the central island.";
+      if (canal)
+        el("briefingFog").textContent =
+          "Twin Locks controls the central shortcut. Neutral locks are open. Capture the port to divert rival ships and trade around the north or south cape.";
       if (!training && contest.round === 0) {
-        const key = "tidefront.briefed";
+        const key =
+          "tidefront.briefed" +
+          (canal ? ".canal" : "") +
+          (contest.options.format && contest.options.format !== "domination"
+            ? "." + contest.options.format
+            : "");
         let seen = false;
         try {
           seen = localStorage.getItem(key) === "1";
@@ -260,7 +337,7 @@ export function mountGame(
   }
   const benefits = {
     tower: `+${towerBonus} vision · 1 turn`,
-    walls: `3-turn capture · Auto vs ships · ${coastalGuns.range} hexes`,
+    walls: `${expandedFleet ? "100 HP" : "3-turn capture"} · Auto vs ships · ${coastalGuns.range} hexes`,
     battery: "Auto fire · 10 hexes · 2 turns",
     depot: "3 turns of reserves",
     market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
@@ -286,12 +363,18 @@ export function mountGame(
     aviation: "Airfield works",
     factory: "Factory",
     submarine: "Submarine",
+    supply: "Supply ship",
+    landing: "Assault ship",
+    frigate: "Frigate",
+    battleship: "Battleship",
     cruiser: "Cruiser",
     armor: "Tank",
     carrier: "Carrier",
     destroyer: "Destroyer",
     upgrade: "Upgrade",
     awacs: "AWACS",
+    interceptor: "Interceptor",
+    bomber: "Stealth bomber",
     fighter: g.op ? "Multirole fighter" : "Fighter",
   };
   let until: number | null = null;
@@ -366,7 +449,11 @@ export function mountGame(
         : [
             part(
               "ml-1 font-sans text-[12px] font-medium text-brass",
-              stars + "★" + (payout(stars) ? " +" + payout(stars) : ""),
+              contest &&
+                (contest.options.format === "trade" ||
+                  contest.options.format === "crown")
+                ? "+" + turnIncome(g, contest, team) + "/turn"
+                : stars + "★" + (payout(stars) ? " +" + payout(stars) : ""),
             ),
           ]),
     );
@@ -381,20 +468,26 @@ export function mountGame(
   let lastEchoTurn = -1;
   let sound = true,
     ctx: AudioContext | undefined;
-  function tone(f = 540, d = 0.11, vol = 0.05, end = f * 1.48) {
+  try {
+    ctx = new AudioContext();
+    if (ctx.state === "running") void ctx.suspend().catch(() => {});
+  } catch {
+    // Retry on the first user gesture if the browser requires one.
+  }
+  function tone(f = 540, d = 0.11, vol = 0.05, end = f * 1.48, delay = 0) {
     if (!sound || !ctx) return;
     const a = ctx,
       o = a.createOscillator(),
       v = a.createGain(),
-      now = a.currentTime;
+      now = a.currentTime + delay;
     o.type = f < 200 ? "triangle" : "sine";
-    o.frequency.value = f;
+    o.frequency.setValueAtTime(f, now);
     o.frequency.exponentialRampToValueAtTime(end, now + d);
-    v.gain.value = vol;
+    v.gain.setValueAtTime(vol, now);
     v.gain.exponentialRampToValueAtTime(0.0001, now + d);
     o.connect(v);
     v.connect(a.destination);
-    o.start();
+    o.start(now);
     o.stop(now + d);
   }
   document.addEventListener(
@@ -428,7 +521,13 @@ export function mountGame(
   // Keep this cursor after targeting so the same city's production still gets a stop.
   let strikeVisit: CityStrike | null = null;
   const strikeLabel = (kind: CityStrike) =>
-    kind === "air" ? "Air strike" : "Missile strike";
+    kind === "battery"
+      ? "Missile strike"
+      : kind === "bomber"
+        ? "Bomber strike"
+        : expandedFleet
+          ? "Fighter strike"
+          : "Air strike";
   function stopAiming() {
     aiming = null;
     expires = 0;
@@ -456,7 +555,7 @@ export function mountGame(
       refresh();
     },
   );
-  let intent: "move" | "attack" | "fleet" = "move";
+  let intent: "move" | "attack" | "fleet" | "rail" = "move";
   function atSea(u: Unit) {
     return u.kind === "armor" && embarked(u);
   }
@@ -490,7 +589,35 @@ export function mountGame(
   function receipt(p = selected) {
     return p.tag === "ordered" ? g.units.find((a) => a.id === p.id) : undefined;
   }
+  function rankLabel(u: Unit) {
+    const level = rank(u);
+    if (!u.trial) return ["Crew", "Veteran +1 move", "Elite +2 moves"][level];
+    if (!level) return "Crew";
+    if (level === 1)
+      return u.kind === "carrier"
+        ? "Veteran · 3 fighters"
+        : "Veteran · +1 move";
+    const prefix = level === 2 ? "Elite" : "Legendary";
+    switch (u.kind) {
+      case "carrier":
+        return (
+          prefix + (level === 2 ? " · Faster deck repairs" : " · 4 fighters")
+        );
+      case "frigate":
+        return prefix + " · +2 vision";
+      case "battleship":
+        return prefix + (level === 2 ? " · +2 range" : " · 10s reload");
+      case "cruiser":
+        return prefix + (level === 2 ? " · +2 range" : " · 6s reload");
+      default:
+        return (
+          prefix +
+          (canCapture(u) ? " · +" + level * 10 + "% capture" : " · +1 move")
+        );
+    }
+  }
   function progress(a: Unit) {
+    if (a.railTarget !== undefined) return "Railgun queued";
     if (a.blocked) return "Blocked";
     if (transfer(a)) return transfer(a) === "boarding" ? "Boarding" : "Landing";
     if (a.path.length || a.target !== null) {
@@ -545,7 +672,9 @@ export function mountGame(
     | { tag: "strike"; id: number; kind: CityStrike };
   const strikeKey = (tile: number, kind: CityStrike) =>
     "strike:" + tile + ":" + kind;
-  const strikeKinds = ["air", "battery"] as const;
+  const strikeKinds: readonly CityStrike[] = expandedFleet
+    ? ["air", "bomber", "battery"]
+    : ["air", "battery"];
   const openings = new Map<number, Record<CityStrike, Unit[]>>();
 
   // Scan once per HUD refresh, sharing the same targets across the map,
@@ -555,11 +684,15 @@ export function mountGame(
     if (!contest || locked() || g.winner !== null) return;
     for (const c of g.cities) {
       if (c.team !== 0) continue;
-      const targets: Record<CityStrike, Unit[]> = { air: [], battery: [] };
+      const targets: Record<CityStrike, Unit[]> = {
+        air: [],
+        bomber: [],
+        battery: [],
+      };
       for (const kind of strikeKinds)
         if (cityReady(g, c, kind))
           targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
-      if (targets.air.length || targets.battery.length)
+      if (strikeKinds.some((kind) => targets[kind].length))
         openings.set(c.tile, targets);
     }
   }
@@ -587,11 +720,18 @@ export function mountGame(
         u.crossing ||
         u.blockading ||
         guarding(g, u) ||
-        g.air.flights.has(u.id) ||
+        (expandedFleet
+          ? u.kind === "carrier" &&
+            flightsAt(g, u.id).some((f) => f.role === "strike")
+          : g.air.flights.has(u.id)) ||
         u.remaining <= 0
       )
         continue;
-      if (!u.blocked && (u.path.length || u.target !== null)) continue;
+      if (
+        !u.blocked &&
+        (u.path.length || u.target !== null || u.railTarget !== undefined)
+      )
+        continue;
       if (
         canCapture(u) &&
         g.cities.some(
@@ -726,6 +866,7 @@ export function mountGame(
     if (e.key === "Escape") {
       if (document.querySelector(":popover-open,dialog[open]")) return;
       if (aiming) return stopAiming();
+      if (intent === "rail") return choose(selected);
       if (selected.tag === "none") {
         // Without preventDefault the same Escape press light-dismisses it.
         e.preventDefault();
@@ -993,6 +1134,21 @@ export function mountGame(
     let b = marker.get(id);
     if (!b) {
       b = document.createElement("button");
+      b.onpointerenter = () => {
+        if (intent !== "rail") return;
+        const key = Number(id.slice(1));
+        const hull = id.startsWith("u")
+          ? g.units.find((v) => v.id === key)
+          : undefined;
+        hover = hull
+          ? nearest(hull.x, hull.z)
+          : id.startsWith("c")
+            ? tiles[key]
+            : null;
+      };
+      b.onpointerleave = () => {
+        if (intent === "rail") hover = null;
+      };
       marker.set(id, b);
       el("markers").append(b);
     }
@@ -1026,7 +1182,15 @@ export function mountGame(
           ? "S"
           : label.startsWith("Cruiser")
             ? "CR"
-            : "D";
+            : label.startsWith("Battleship")
+              ? "BB"
+              : label.startsWith("Frigate")
+                ? "F"
+                : label.startsWith("Supply")
+                  ? "SUP"
+                  : label.startsWith("Assault")
+                    ? "AS"
+                    : "D";
     const str =
       label +
       (level !== undefined ? "<strong>LV " + level + "</strong>" : "") +
@@ -1121,6 +1285,17 @@ export function mountGame(
     choose({ tag: "none" });
     notify("Scout dispatched · Run time to reveal the route.");
   }
+  function holdTime(c: City, u: Unit) {
+    if (!expandedFleet) return "Hold for " + captureDuration(c) / 10 + " turns";
+    if (!seen(g, tiles[c.tile])) return "Scout to see resistance";
+    const strength = captureStrength(u);
+    return (
+      Math.ceil(strength) +
+      " strength · " +
+      captureResistance(c).toFixed(0) +
+      " needed"
+    );
+  }
   function target(tile: number) {
     if (aiming)
       return notify("Choose a highlighted enemy unit or press Esc.", true);
@@ -1132,6 +1307,17 @@ export function mountGame(
       choose({ tag: "none" });
       return;
     }
+    if (intent === "rail") {
+      if (!queueRail(g, u, tiles[tile]))
+        return notify(
+          "Choose a visible hex in range. Mountains block the shot.",
+          true,
+        );
+      return finishOrder(
+        u,
+        "Railgun queued · " + effectLabel + " · End turn to fire",
+      );
+    }
     if (intent !== "move")
       return notify("Choose a red unit to attack, or click Move.", true);
     const dest = g.cities.find(
@@ -1139,7 +1325,7 @@ export function mountGame(
         c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
     );
     if (!order(g, u.id, tile)) {
-      if (dest && u.kind === "destroyer") {
+      if (dest && (u.kind === "destroyer" || u.kind === "frigate")) {
         const p = tiles[dest.tile];
         if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
           if (u.leader !== null) setLeader(g, u, null);
@@ -1147,11 +1333,7 @@ export function mountGame(
           u.target = null;
           return finishOrder(
             u,
-            "Holding " +
-              dest.name +
-              " · Stay uncontested for " +
-              captureDuration(dest) / 10 +
-              " turns.",
+            "Holding " + dest.name + " · " + holdTime(dest, u),
           );
         }
         return notify(
@@ -1176,14 +1358,10 @@ export function mountGame(
         : undefined;
     const action = lane
       ? (u.kind === "submarine" ? "Move to " : lane.team ? "Raid " : "Guard ") +
-        g.cities.find((c) => c.tile === lane.port)!.name +
+        (g.cities.find((c) => c.tile === lane.port)?.name ?? "mobile") +
         " supply route"
       : dest && canCapture(u)
-        ? "Capture " +
-          dest.name +
-          " · Hold for " +
-          captureDuration(dest) / 10 +
-          " turns"
+        ? "Capture " + dest.name + " · " + holdTime(dest, u)
         : dest
           ? "Sail to " +
             dest.name +
@@ -1201,6 +1379,7 @@ export function mountGame(
     );
   }
   function cityClick(id: number) {
+    if (intent === "rail") return target(id);
     if (aiming)
       return notify(
         "Choose a highlighted unit. Cities cannot be targeted.",
@@ -1212,7 +1391,9 @@ export function mountGame(
     else if (c.team === 0) choose({ tag: "city", id });
     else if (!receipt())
       notify(
-        "Select a blue Tank or Destroyer, then click " +
+        (expandedFleet
+          ? "Select a tank, frigate or destroyer, then click "
+          : "Select a blue Tank or Destroyer, then click ") +
           c.name +
           " to capture it.",
         true,
@@ -1244,7 +1425,7 @@ export function mountGame(
     if (
       !c ||
       !t ||
-      (kind !== "air" && kind !== "battery") ||
+      (kind !== "air" && kind !== "bomber" && kind !== "battery") ||
       !cityReady(g, c, kind) ||
       !cityTarget(g, c, kind, t)
     )
@@ -1253,7 +1434,24 @@ export function mountGame(
     aiming = kind;
     unitClick(t);
   });
+  function escortNote(c: City, kind: CityStrike, target: Unit) {
+    if (!expandedFleet || kind === "battery") return "";
+    const escorts = interceptors(g, cityBase(c.tile)).filter(
+      (f) => f.model === "interceptor" && f.escort === kind,
+    );
+    if (!escorts.length) return "";
+    const origin = tiles[c.tile];
+    if (
+      Math.hypot(origin.x - target.x, origin.z - target.z) >
+      interceptorRange * Math.sqrt(3) + 1e-6
+    )
+      return " · Beyond escort range";
+    return (
+      " · " + escorts.length + (escorts.length === 1 ? " escort" : " escorts")
+    );
+  }
   function unitClick(u: Unit) {
+    if (intent === "rail") return target(nearest(u.x, u.z).id);
     const c = city();
     if (aiming && c) {
       if (locked() || !orderCityStrike(g, c, aiming, u.id))
@@ -1266,8 +1464,11 @@ export function mountGame(
       // The order itself suppresses this stop. Cancelling it should restore the stop.
       skipped.delete(strikeKey(c.tile, aiming));
       const label = strikeLabel(aiming);
+      const escort = escortNote(c, aiming, u);
       aiming = null;
-      notify(c.name + " · " + label + " queued → " + title(u) + " #" + u.id);
+      notify(
+        c.name + " · " + label + " queued → " + title(u) + " #" + u.id + escort,
+      );
       refresh();
       return;
     }
@@ -1299,6 +1500,11 @@ export function mountGame(
             " · Formation held",
         );
       }
+      if (source.kind === "supply")
+        return notify(
+          "Supply ships support the fleet and cannot attack.",
+          true,
+        );
       if (!canHit(source, u))
         return notify(
           source.submerged
@@ -1317,14 +1523,18 @@ export function mountGame(
         );
       if (source.kind === "carrier" && !available(g, source.id).length)
         return notify(
-          stationed(g, source.id).some((f) => f.model === "multirole")
-            ? "No ready fighters · Check flight deck."
-            : "No fighters · Transfer fighters from an airfield first.",
+          interceptors(g, source.id).length
+            ? "Interceptors defend, escort and scout · Transfer multiroles here to strike."
+            : stationed(g, source.id).some((f) => f.model === "multirole")
+              ? "No ready fighters · Check flight deck."
+              : "No fighters · Transfer fighters from an airfield first.",
           true,
         );
       if (guarding(g, source) && intent !== "attack")
         return notify(
-          "Air defense active. Choose Air strike first to change missions.",
+          "Air defense active. Choose " +
+            strikeLabel("air") +
+            " first to change missions.",
           true,
         );
       if (source.stance === "hold" && intent !== "attack")
@@ -1356,7 +1566,7 @@ export function mountGame(
   function special(u: Unit) {
     if (u.submerged) return "Attack sub";
     return u.kind === "carrier"
-      ? "Air strike"
+      ? strikeLabel("air")
       : u.kind === "cruiser"
         ? "Missile strike"
         : "Attack";
@@ -1401,7 +1611,7 @@ export function mountGame(
       c && tradePartners(g, c),
       c && recoveryTurns(g, c),
       aiming,
-      targets.map((t) => [t.id, t.hp]),
+      targets.map((t) => [t.id, t.hp, c && aiming && escortNote(c, aiming, t)]),
       scouting,
       empty,
       c && slotCount(g, cityBase(c.tile)),
@@ -1435,6 +1645,10 @@ export function mountGame(
       u && atSea(u),
       u && transfer(u),
       u?.target,
+      u?.railTarget,
+      u?.jammedUntil,
+      u?.kind === "battleship" && railReach(u),
+      u?.kind === "battleship" && Math.ceil(Math.max(0, u.reloadAt - g.time)),
       !!u?.path.length,
       locked(),
       intent,
@@ -1461,7 +1675,14 @@ export function mountGame(
       add("Cancel targeting", stopAiming);
       for (const t of targets.slice(0, 4))
         add(
-          title(t) + " #" + t.id + "<small>" + Math.ceil(t.hp) + " HP</small>",
+          title(t) +
+            " #" +
+            t.id +
+            "<small>" +
+            Math.ceil(t.hp) +
+            " HP" +
+            escortNote(c, aiming, t) +
+            "</small>",
           () => unitClick(t),
           false,
           "attacking",
@@ -1646,11 +1867,18 @@ export function mountGame(
         for (const kind of [
           "armor",
           "destroyer",
+          ...(expandedFleet ? (["frigate"] as const) : []),
+          ...(expandedFleet && c.level >= 4 ? (["battleship"] as const) : []),
           "carrier",
           "submarine",
           "cruiser",
           "fighter",
+          ...(expandedFleet && c.level >= 3 ? (["interceptor"] as const) : []),
+          ...(expandedFleet && c.level >= 4 ? (["bomber"] as const) : []),
           "awacs",
+          ...(expandedFleet && c.level >= 2
+            ? (["supply", "landing"] as const)
+            : []),
           "upgrade",
         ] as const) {
           if (buildings && kind !== "upgrade") continue;
@@ -1695,30 +1923,91 @@ export function mountGame(
             changed || !canBuy(g, 0, c, kind),
             kind === "upgrade" ? "cityUpgrade" : "",
           );
+          if (kind === "frigate")
+            choice.title = roles[kind] + " · 75 base capture strength";
+          if (kind === "battleship")
+            choice.title = roles[kind] + " · Cannot capture ports";
+          if (kind === "interceptor")
+            choice.title =
+              "Automatic air defense · " +
+              interceptorRange +
+              " hexes · 90% base intercept · Can escort strikes from cities and carriers";
+          if (kind === "bomber")
+            choice.title =
+              "City only · " +
+              bomberRange +
+              " hex strike · Reduces interception by 15 percentage points";
+          if (kind === "supply" || kind === "landing")
+            choice.title = roles[kind];
           if (contest && kind === "upgrade")
             choice.title = [
               "",
-              "Lv 2 · Submarines, cruisers, airfield and supply hub",
-              "Lv 3 · Carriers, 5% unit discount, two build slots, veteran ships with shipyard, 60 HP repair with airfield works",
-              "Lv 4 · 10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
+              "Lv 2 · Submarines, cruisers, airfield and supply hub" +
+                (expandedFleet ? ", supply ships and assault ships" : ""),
+              (expandedFleet
+                ? "Lv 3 · Carriers and interceptors, "
+                : "Lv 3 · Carriers, ") +
+                "5% unit discount, two build slots, veteran ships with shipyard, 60 HP repair with airfield works",
+              (expandedFleet
+                ? "Lv 4 unlocks battleships and stealth bombers · "
+                : "Lv 4 · ") +
+                "10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
               "Maximum level",
             ][c.level];
         }
       return;
+    }
+    function clearShot(ship: Unit) {
+      if (ship.railTarget === undefined) return;
+      delete ship.railTarget;
+      skipped.delete("unit" + ship.id);
+    }
+    function cancelShot(ship: Unit) {
+      clearShot(ship);
+      choose({ tag: "unit", id: ship.id });
+      notify(
+        "Shot cancelled · " +
+          (ship.stance === "auto" ? "Auto fire remains on" : "Holding fire"),
+      );
     }
     if (u) {
       add(
         "Move",
         () => {
           intent = "move";
+          clearShot(u);
           if (u.target !== null && u.targetMode === "pursue")
             setStance(g, u.id, u.stance);
           expires = 0;
           refresh();
         },
         false,
-        intent === "move" && u.target === null ? "active" : "",
+        intent === "move" && u.target === null && u.railTarget === undefined
+          ? "active"
+          : "",
       );
+      if (expandedFleet && u.kind === "battleship") {
+        const wait = Math.ceil(u.reloadAt - g.time);
+        add(
+          "Railgun<small>" +
+            (wait > 0 ? "Ready in " + wait + "s" : railReach(u) + " hexes") +
+            "</small>",
+          () => {
+            intent = intent === "rail" ? "move" : "rail";
+            hover = null;
+            expires = 0;
+            refresh();
+          },
+          u.reloadAt > (Math.floor(g.time / 10) + 1) * 10,
+          intent === "rail" ? "attacking" : "",
+        ).title =
+          "Target a fixed hex · " +
+          effectLabel +
+          " · " +
+          railCooldown(u) +
+          "s reload";
+        if (u.railTarget !== undefined) add("Cancel shot", () => cancelShot(u));
+      }
       if (contest && (hasRadar(u) || u.kind === "submarine")) {
         const ships = u.kind === "carrier" ? [u, ...members] : [u];
         row.append(sensorPicker(g, ships, locked(), refresh));
@@ -1915,31 +2204,33 @@ export function mountGame(
             notify(
               activate
                 ? "Air defense · " +
-                    coverHexes(g) +
+                    coverHexes(g, u.id) +
                     " hex radius · No air strikes"
                 : "Strike patrol resumed · " + strikeHexes(g) + " hex range",
             );
             refresh();
           },
-          empty,
+          !interceptors(g, u.id).length,
           guarding(g, u) ? "defending" : "",
         );
-      add(
-        special(u),
-        () => {
-          intent = "attack";
-          hover = null;
-          expires = 0;
-          refresh();
-        },
-        empty || (u.kind === "armor" && (atSea(u) || !!transfer(u))),
-        intent === "attack" || (intent === "move" && u.target !== null)
-          ? "attacking"
-          : "",
-      );
-      if (!u.blockading)
+      if (u.kind !== "supply")
+        add(
+          special(u),
+          () => {
+            intent = "attack";
+            hover = null;
+            expires = 0;
+            refresh();
+          },
+          empty || (u.kind === "armor" && (atSea(u) || !!transfer(u))),
+          intent === "attack" || (intent === "move" && u.target !== null)
+            ? "attacking"
+            : "",
+        );
+      if (!u.blockading && u.kind !== "supply")
         add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
           setDefense(g, u, false);
+          clearShot(u);
           setStance(g, u.id, u.stance === "hold" ? "auto" : "hold");
           intent = "move";
           notify(
@@ -1966,6 +2257,7 @@ export function mountGame(
         add("Stop & repair<small>Hold fire</small>", () => {
           if (u.leader !== null) setLeader(g, u, null);
           setDefense(g, u, false);
+          clearShot(u);
           setStance(g, u.id, "hold");
           u.path = [];
           u.blocked = false;
@@ -1990,6 +2282,7 @@ export function mountGame(
       )
         add("Stop", () => {
           setDefense(g, u, false);
+          clearShot(u);
           setStance(g, u.id, "hold");
           u.path = [];
           intent = "move";
@@ -1998,6 +2291,8 @@ export function mountGame(
         });
     }
     const ordered = receipt();
+    if (ordered?.railTarget !== undefined)
+      add("Cancel shot", () => cancelShot(ordered));
     if (ordered)
       add("Edit order", () => choose({ tag: "unit", id: ordered.id }));
   }
@@ -2018,6 +2313,49 @@ export function mountGame(
       c = city();
     if (performance.now() < expires) return note;
     if (locked()) return "Both sides are moving · Orders reopen next turn.";
+    if (intent === "rail" && u)
+      return (
+        `Pick a visible hex · ${shotValues.direct} center / ${shotValues.splash} adjacent / ${shotValues.path} along line · ` +
+        (railRule === "pulse" ? "Pulse jams both sides for 6s" : effectLabel) +
+        " · Esc cancels"
+      );
+    if (receipt()?.railTarget !== undefined)
+      return "Fixed hex selected · End turn to fire, or edit this order.";
+    if (u?.railTarget !== undefined && intent === "move")
+      return "Shot queued · Click Railgun to retarget, or Cancel shot to clear it.";
+    if (
+      expandedFleet &&
+      u &&
+      canCapture(u) &&
+      !atSea(u) &&
+      !transfer(u) &&
+      intent === "move" &&
+      !u.path.length
+    ) {
+      const port = g.cities.find(
+        (c) =>
+          c.team !== 0 &&
+          Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85 &&
+          seen(g, tiles[c.tile]),
+      );
+      if (port) {
+        const preview = capturePreview(g, port);
+        return (
+          port.name +
+          " · " +
+          Math.round(preview.strength) +
+          " net strength / " +
+          Math.round(preview.resistance) +
+          " resistance · " +
+          (preview.turns === null
+            ? "Contested"
+            : preview.turns +
+              " turn" +
+              (preview.turns === 1 ? "" : "s") +
+              " left at this rate")
+        );
+      }
+    }
     if (intent === "fleet" && u)
       return g.units.some((v) => v.team && fleetAttackers(g, u, v).length)
         ? "Fleet attack · Pick a marked enemy. Missile times show when each cruiser can fire this turn. Ships stay in formation."
@@ -2028,9 +2366,11 @@ export function mountGame(
       const any = g.units.some((t) => cityTarget(g, c, aiming!, t));
       return (
         strikeLabel(aiming) +
-        (aiming === "air" ? " · " + strikePreview(g, cityBase(c.tile)) : "") +
+        (aiming !== "battery"
+          ? " · " + strikePreview(g, cityBase(c.tile), aiming)
+          : "") +
         " · " +
-        cityRange(g, aiming) +
+        cityRange(g, aiming, cityBase(c.tile)) +
         (aiming === "battery"
           ? " hexes · 6 across mountains · "
           : " hexes · ") +
@@ -2052,7 +2392,9 @@ export function mountGame(
             " from base · Teal previews " +
             awacsSight +
             " hex vision · Esc cancels"
-        : "Click within 14 hexes · Scout reveals 5 hexes around its flight for one turn · Esc cancels";
+        : "Click within " +
+            scoutHexes(g.air.fighters.find((f) => f.id === scouting)) +
+            " hexes · Scout reveals 5 hexes around its flight for one turn · Esc cancels";
     if (
       contest &&
       !u &&
@@ -2060,9 +2402,17 @@ export function mountGame(
       !receipt() &&
       contest.objectives.some((c) => g.op!.ports.has(c.tile))
     )
-      return "Take the gold ★ star cities to score VP: send a destroyer or landed tank and hold for 2 turns.";
+      return contest.options.format === "trade"
+        ? formats.trade.rule
+        : contest.options.format === "crown"
+          ? formats.crown.rule
+          : expandedFleet
+            ? "Capture gold ★ cities with frigates, destroyers or landed tanks. Keep them supplied to score."
+            : "Take the gold ★ star cities to score VP: send a destroyer or landed tank and hold for 2 turns.";
     if (c && hasStrike(c.tile))
-      return "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
+      return openings.get(c.tile)?.bomber.length
+        ? "Click an arrowhead to queue a strike · Blue for fighters · Violet for bombers · Orange for missiles"
+        : "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
     if (g.op && !u && !c && !receipt()) return missions[g.op.mode].hint;
     if (
       g.op &&
@@ -2082,6 +2432,12 @@ export function mountGame(
       u.kind !== "armor"
     )
       return "Idle repairs · +5 HP at sea · +25 within 2 hexes of supply · +40 within 3 of a supplied shipyard";
+    if (u?.kind === "supply")
+      return "Routes relay automatically · Within 3 hexes, idle ships repair 20 HP and idle carrier aircraft repair 40 HP.";
+    if (u?.kind === "landing")
+      return "Tanks moving to hexes inside the ring spend 1 point to board, sail or land and can keep moving.";
+    if (u?.kind === "armor" && logisticsAt(g, u, "landing"))
+      return "Assault transport nearby · Move inside the ring for 1 point per hex, including boarding and landing.";
     if (u?.submerged) {
       if (intent === "attack")
         return "Choose an enemy submarine across clear water. Surface to attack ships.";
@@ -2127,8 +2483,24 @@ export function mountGame(
             : nearLane(g, u)
               ? "Blockade alerts the route owner. Passing through leaves supply open."
               : "Raid with Blockade near a route · Passive warns of nearby subs · Active reveals both sides.";
+      if (u.kind === "frigate")
+        return (
+          roles.frigate +
+          " · " +
+          Math.round(captureStrength(u)) +
+          " capture strength"
+        );
+      if (u.kind === "battleship")
+        return (
+          "Railgun targets a hex · Attack tracks a unit · " +
+          effectLabel +
+          " · Mountains block the shot"
+        );
       if (u.kind === "cruiser")
-        return "18 hex range · 10.8 across mountains · Keep target visible · Cannot capture";
+        return (
+          Math.round(attackRange(g, u) / Math.sqrt(3)) +
+          " hex range · Mountains cut range by 40% · Keep target visible · Cannot capture"
+        );
       if (u.kind === "destroyer") {
         if (contest) return "";
         return u.sonar
@@ -2142,7 +2514,9 @@ export function mountGame(
         return "Choose Scout beside a fighter, then click the map. Keep other fighters ready for strikes.";
     }
     if (c && !supplied(g, c))
-      return "Cut off · Clear the yellow X to resume production, income and scoring.";
+      return expandedFleet
+        ? "Restore supply before five turns of isolation or the city becomes neutral. Supply ships can relay a route."
+        : "Cut off · Clear the yellow X to resume production, income and scoring.";
     if (c && recoveryTurns(g, c) && production === "units")
       return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
     if (c && production !== "units") {
@@ -2173,7 +2547,9 @@ export function mountGame(
         " trade per turn · Select Buildings to expand."
       );
     if (c?.buildings.includes("walls") && !c.jobs.length)
-      return `Coastal guns · Auto-fire at one surface ship within ${coastalGuns.range} hexes · ${coastalGuns.damage} damage per turn · Capture takes 3 turns`;
+      return expandedFleet
+        ? `Walls · ${Math.ceil(wallHP(c))} / 100 HP · ${Math.round(captureResistance(c))} capture resistance · Repairs while supplied`
+        : `Coastal guns · Auto-fire at one surface ship within ${coastalGuns.range} hexes · ${coastalGuns.damage} damage per turn · Capture takes 3 turns`;
     if (c?.jobs.some((j) => !j.remaining))
       return "Ready · Free a space next to " + c.name;
     if (c && g.op && !contest && !c.jobs.length)
@@ -2217,9 +2593,11 @@ export function mountGame(
       return "Select a blue unit, then click its destination. Click a blue city to build.";
     }
     if (u.kind === "carrier" && !available(g, u.id).length)
-      return stationed(g, u.id).some((f) => f.model === "multirole")
-        ? "All fighters grounded · Choose Resume to return one to duty."
-        : "No fighters · Select an airfield and transfer a fighter here.";
+      return interceptors(g, u.id).length
+        ? "Interceptors defend, escort and scout · Transfer multiroles here to strike."
+        : stationed(g, u.id).some((f) => f.model === "multirole")
+          ? "All fighters grounded · Choose Resume to return one to duty."
+          : "No fighters · Select an airfield and transfer a fighter here.";
     if (u.blocked)
       return "Route blocked by another unit. Choose a different hex or wait for it to clear.";
     if (u.kind === "armor" && transfer(u))
@@ -2235,7 +2613,11 @@ export function mountGame(
       );
     if (guarding(g, u))
       return g.op
-        ? "Air defense · Fighters challenge scouts and strikes within 9 hexes · 75% chance to repel each."
+        ? "Air defense · Multiroles cover 9 hexes at 75%." +
+            (coverHexes(g, u.id) > 9
+              ? " Interceptors cover " + interceptorRange + " at 90%."
+              : "") +
+            ""
         : "Air defense · Fighters cover allies within 3 hexes.";
     if (
       u.kind === "destroyer" &&
@@ -2245,7 +2627,9 @@ export function mountGame(
           Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85,
       )
     )
-      return "Holding harbor · Landed tanks or enemy destroyers contest capture.";
+      return expandedFleet
+        ? "Holding harbor · Frigates, destroyers and landed tanks contest capture."
+        : "Holding harbor · Landed tanks or enemy destroyers contest capture.";
     if (u.remaining === 0)
       return u.path.length
         ? "Movement spent · Route continues next turn."
@@ -2287,7 +2671,11 @@ export function mountGame(
         (running() ? "Click a red unit to attack." : "Press End turn to move.")
       );
     if (u.stance === "hold")
-      return "Holding fire. Choose Attack or Air strike to override, or enable Auto fire.";
+      return (
+        "Holding fire. Choose Attack or " +
+        strikeLabel("air") +
+        " to override, or enable Auto fire."
+      );
     if (g.lanes && u.kind === "destroyer")
       return "Click a red route to raid it. Hold within 1 hex for a turn. An escort within 2 hexes of the raider stops it.";
     return u.kind === "armor"
@@ -2296,9 +2684,11 @@ export function mountGame(
         ? "Strike within " +
           strikeHexes(g) +
           " hexes or defend within " +
-          coverHexes(g) +
+          coverHexes(g, u.id) +
           " hexes."
-        : "Click a coastal city to capture it. Hold the harbor uncontested for 2 turns.";
+        : expandedFleet
+          ? "Click a coastal city to capture it. Friendly units nearby add capture strength."
+          : "Click a coastal city to capture it. Hold the harbor uncontested for 2 turns.";
   }
   let lastSelection = "";
   function refresh() {
@@ -2311,6 +2701,7 @@ export function mountGame(
       (selected.tag === "city" && city()?.team !== 0)
     )
       selected = { tag: "none" };
+    if (intent === "rail" && (!unit() || locked())) intent = "move";
     const selectedUnit = unit(),
       c = city();
     if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
@@ -2376,6 +2767,20 @@ export function mountGame(
           : contest.capitals[attacker ? 0 : 1].name +
             " falls in " +
             durationLabel(30 - contest.occupation[attacker]);
+      const format = contest.options.format;
+      if (format && format !== "domination") {
+        el("objective").title = formats[format].rule;
+        if (attacker < 0)
+          el("objective").textContent = formats[format].title + " · 100 VP";
+      }
+    }
+    if (canal && contest && !contest.occupation.some(Boolean)) {
+      el("objective").textContent =
+        "Twin Locks · " +
+        (canal.team === -1 ? "Open" : canal.team === 0 ? "Yours" : "Closed");
+      el("objective").title =
+        "Capture Twin Locks to control passage. Rivals must sail around the capes. " +
+        formats[contest.options.format ?? "domination"].rule;
     }
     el("cash").innerHTML =
       '<span class="font-display text-[15px] text-brass/70">◆</span>' +
@@ -2401,71 +2806,113 @@ export function mountGame(
     const away = empty && u && stationed(g, u.id).some((f) => f.scout);
     const grounded =
       empty && u && stationed(g, u.id).some((f) => f.model === "multirole");
-    const firing = away
-      ? "Scouting"
-      : grounded
-        ? "Grounded"
-        : empty
-          ? "Empty deck"
-          : u && guarding(g, u)
-            ? "Air defense"
-            : u?.kind === "armor" && (atSea(u) || transfer(u))
-              ? "Cannot fire"
-              : u?.target != null
-                ? "Target locked"
-                : u?.stance === "hold"
-                  ? "Holding fire"
-                  : "Auto fire";
-    const status = away
-      ? "No ready fighters"
-      : grounded
-        ? "Under repair"
-        : empty
-          ? "Transfer fighters"
-          : u?.kind === "carrier"
-            ? g.air.flights.has(u.id) &&
-              g.air.flights.get(u.id)?.role !== "strike"
-              ? "Intercepting"
-              : g.air.flights.has(u.id)
-                ? g.air.flights.get(u.id)!.ids.length + " attacking"
-                : guarding(g, u)
-                  ? coverHexes(g) + " hex cover"
+    const fightersOnly = empty && u && interceptors(g, u.id).length > 0;
+    const airborne = u?.kind === "carrier" ? flightsAt(g, u.id) : [];
+    const airStatus = airborne
+      .map((flight) =>
+        flight.role === "strike"
+          ? flight.escorts?.length
+            ? flight.ids.length -
+              flight.escorts.length +
+              " attacking · " +
+              flight.escorts.length +
+              " escorting"
+            : flight.ids.length + " on strike"
+          : flight.role === "returning"
+            ? "Returning"
+            : "Intercepting",
+      )
+      .join(" · ");
+    const firing =
+      u?.railTarget !== undefined
+        ? "Railgun queued"
+        : u?.jammedUntil
+          ? "EMP · " +
+            Math.ceil(u.jammedUntil - g.time) +
+            "s · Half cover · Ranged 50%"
+          : airStatus
+            ? "Airborne"
+            : fightersOnly
+              ? u.stance === "hold"
+                ? "Holding fire"
+                : "Air defense"
+              : away
+                ? "Scouting"
+                : grounded
+                  ? "Grounded"
+                  : empty
+                    ? "Empty deck"
+                    : u && guarding(g, u)
+                      ? "Air defense"
+                      : u?.kind === "armor" && (atSea(u) || transfer(u))
+                        ? "Cannot fire"
+                        : u?.target != null
+                          ? "Target locked"
+                          : u?.stance === "hold"
+                            ? "Holding fire"
+                            : "Auto fire";
+    const status = airStatus
+      ? airStatus
+      : fightersOnly
+        ? "Interceptors · " + interceptorRange + " hex cover"
+        : away
+          ? "No ready fighters"
+          : grounded
+            ? "Under repair"
+            : empty
+              ? "Transfer fighters"
+              : u?.kind === "carrier"
+                ? guarding(g, u)
+                  ? coverHexes(g, u.id) + " hex cover"
                   : strikeHexes(g) + " hex strike · " + strikePreview(g, u.id)
-            : u?.kind === "armor"
-              ? atSea(u)
-                ? "Landing craft"
-                : "Captures cities"
-              : u?.kind === "cruiser"
-                ? `18 hex missiles · ${matchups.cruiser.surface} vs ships · ` +
-                  (u.reloadAt > g.time
-                    ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
-                    : "Ready")
-                : u?.kind === "submarine"
-                  ? (u.reloadAt > g.time
-                      ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
-                      : `3 close · 15 torpedo · ${matchups.submarine.surface} vs ships`) +
-                    " · " +
-                    (u.warningUntil > g.time
-                      ? "Warning " +
-                        durationLabel(u.warningUntil - g.time) +
-                        " · "
-                      : "") +
-                    (u.blockading
-                      ? contested(g, u)
-                        ? "Contested"
-                        : u.blockading === "area"
-                          ? "Public blockade"
-                          : "Blockading"
-                      : u.submerged
-                        ? visible(g, u, 1)
-                          ? "Detected by sub"
-                          : "Hidden · Subs only"
-                        : u.revealedUntil > g.time
-                          ? "Exposed " + durationLabel(u.revealedUntil - g.time)
-                          : visible(g, u, 1)
-                            ? "Detected"
-                            : "Hidden")
-                  : "3 hex range · Captures ports";
+                : u?.kind === "armor"
+                  ? atSea(u)
+                    ? "Landing craft"
+                    : "Captures cities"
+                  : u?.kind === "cruiser"
+                    ? `${Math.round(attackRange(g, u) / Math.sqrt(3))} hex missiles · ${matchups.cruiser.surface} vs ships · ` +
+                      (u.reloadAt > g.time
+                        ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
+                        : "Ready")
+                    : u?.kind === "submarine"
+                      ? (u.reloadAt > g.time
+                          ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
+                          : `3 close · 15 torpedo · ${matchups.submarine.surface} vs ships`) +
+                        " · " +
+                        (u.warningUntil > g.time
+                          ? "Warning " +
+                            durationLabel(u.warningUntil - g.time) +
+                            " · "
+                          : "") +
+                        (u.blockading
+                          ? contested(g, u)
+                            ? "Contested"
+                            : u.blockading === "area"
+                              ? "Public blockade"
+                              : "Blockading"
+                          : u.submerged
+                            ? visible(g, u, 1)
+                              ? "Detected by sub"
+                              : "Hidden · Subs only"
+                            : u.revealedUntil > g.time
+                              ? "Exposed " +
+                                durationLabel(u.revealedUntil - g.time)
+                              : visible(g, u, 1)
+                                ? "Detected"
+                                : "Hidden")
+                      : u?.kind === "supply"
+                        ? (contest?.network.connected.has(nearest(u.x, u.z).id)
+                            ? "Supply hub online"
+                            : "Hub disconnected") + " · Repairs 3 hexes"
+                        : u?.kind === "landing"
+                          ? "Tank transport · 3 hexes"
+                          : u?.kind === "frigate"
+                            ? "3 hex range · " +
+                              Math.round(captureStrength(u)) +
+                              " capture"
+                            : u?.kind === "battleship"
+                              ? `${railReach(u)} hexes · ${u.reloadAt > g.time ? "Ready in " + Math.ceil(u.reloadAt - g.time) + "s" : railCooldown(u) + "s reload"} · ${effectLabel}`
+                              : "3 hex range · Captures ports";
     const cover = u && g.op ? protection(g, u) : null;
     const repair = u && repairForecast(g, u);
     const fleet = u && formation(g, u);
@@ -2497,7 +2944,12 @@ export function mountGame(
         " / " +
         moveLimit(u) +
         (u.kind === "armor"
-          ? " points · " + (atSea(u) ? "2 per sea hex" : "1 per land hex")
+          ? " points · " +
+            (atSea(u)
+              ? logisticsAt(g, u, "landing")
+                ? "1 per assisted hex"
+                : "2 per sea hex"
+              : "1 per land hex")
           : contest
             ? " move points left</small>" +
               '<small class="text-haze!">Faster offshore: 0.8 a hex vs 1.5 on the coast'
@@ -2516,7 +2968,11 @@ export function mountGame(
         "<small>" +
         (queued
           ? progress(queued) +
-            (queued.target !== null ? " · Attack order" : " · Move order")
+            (queued.railTarget !== undefined
+              ? ""
+              : queued.target !== null
+                ? " · Attack order"
+                : " · Move order")
           : firing) +
         " · " +
         status +
@@ -2525,10 +2981,12 @@ export function mountGame(
           : "") +
         (g.op && u.kind !== "armor"
           ? "</small><small class=experience>" +
-            ["Crew", "Veteran +1 move", "Elite +2 moves"][rank(u)] +
+            rankLabel(u) +
             " · " +
-            u.xp +
-            (rank(u) === 2 ? "" : " / " + (rank(u) === 1 ? 100 : 40)) +
+            Math.floor(u.xp) +
+            (rank(u) >= (u.trial ? 3 : 2)
+              ? ""
+              : " / " + [40, 100, 200][rank(u)]) +
             " XP" +
             (trainingYard(g, u) && unitRepair(g, u)
               ? " · Training +" + Math.min(20, 40 - u.xp)
@@ -2559,13 +3017,28 @@ export function mountGame(
               "</small>" +
               (c.buildings.length
                 ? "<small class=facilities>" +
-                  c.buildings.map((k) => names[k]).join(" · ") +
+                  c.buildings
+                    .map((k) =>
+                      expandedFleet && k === "walls"
+                        ? "Walls " + Math.ceil(wallHP(c)) + " HP"
+                        : names[k],
+                    )
+                    .join(" · ") +
                   "</small>"
                 : "")
             : "") +
           "<small>" +
           (!supplied(g, c)
-            ? "Cut off · No income or production"
+            ? expandedFleet
+              ? "Isolated " +
+                isolationTurns(c) +
+                "/5 · " +
+                (productionRate(c) === 1
+                  ? "Reserves"
+                  : productionRate(c) > 0
+                    ? "Half output"
+                    : "No output")
+              : "Cut off · No income or production"
             : g.op && c.jobs.length
               ? c.jobs.length +
                 " / " +
@@ -2592,7 +3065,11 @@ export function mountGame(
             " · " +
             progress(ordered) +
             "<small>" +
-            (ordered.target !== null ? "Attack order" : "Move order") +
+            (ordered.railTarget !== undefined
+              ? effectLabel
+              : ordered.target !== null
+                ? "Attack order"
+                : "Move order") +
             "</small>"
           : "";
     if (lastSelection !== selectionHtml) {
@@ -2608,7 +3085,13 @@ export function mountGame(
     alertButton.setAttribute("aria-pressed", String(watching));
     alertButton.textContent = watching ? "Alert on · A" : "Alert · A";
     el("selection").title = c
-      ? c.buildings.map((k) => names[k]).join(" · ")
+      ? c.buildings
+          .map((k) =>
+            expandedFleet && k === "walls"
+              ? "Walls " + Math.ceil(wallHP(c)) + " HP"
+              : names[k],
+          )
+          .join(" · ")
       : "";
     const left = Math.ceil(300 - g.time);
     el("phase").innerHTML =
@@ -2705,6 +3188,7 @@ export function mountGame(
       view.scale * 1.3
     )
       return notify("Choose a hex inside the map.", true);
+    if (intent === "rail") return target(p.id);
     const near =
       view.pickHull(e.clientX, e.clientY) ??
       g.units
@@ -2796,15 +3280,21 @@ export function mountGame(
       dy = v.y - start.y;
     const distance = Math.hypot(dx, dy);
     if (distance < 1) return "";
-    const bend = (kind === "air" ? -1 : 1) * Math.min(0.47, 54 / distance);
+    const bend =
+      (kind === "air" ? -1 : kind === "bomber" ? 0 : 1) *
+      Math.min(0.47, 54 / distance);
     const cx = start.x + dx / 2 - dy * bend,
       cy = start.y + dy / 2 + dx * bend;
     const angle = Math.atan2(v.y - cy, v.x - cx);
-    const gap = Math.min(distance * 0.32, aiming ? 22 : 16);
+    const gap =
+      kind === "bomber"
+        ? Math.min(distance * 0.55, 42)
+        : Math.min(distance * 0.32, aiming ? 22 : 16);
     const x = v.x - Math.cos(angle) * gap,
       y = v.y - Math.sin(angle) * gap;
     const path = `M${start.x} ${start.y} Q${cx} ${cy} ${x} ${y}`;
-    const color = kind === "air" ? "#92f6ff" : "#ffba68";
+    const color =
+      kind === "air" ? "#92f6ff" : kind === "bomber" ? "#d3beff" : "#ffba68";
     const width = queued || aiming ? 3 : 2;
     return `<g ${queued ? "data-city-order" : "data-city-preview"}="${kind}" data-target-id="${target.id}" fill="none">
     <path d="${path}" stroke="#071b2e" opacity=".72" stroke-width="${width + 2}"/>
@@ -2816,21 +3306,85 @@ export function mountGame(
     ${queued ? `<circle cx="${v.x}" cy="${v.y}" r="14" stroke="${color}" stroke-width="2"/>` : ""}
   </g>`;
   }
+  function railPreview(ship: Unit, aim: Tile | undefined | null) {
+    const origin = view.project(ship.x, ship.z);
+    const r = railReach(ship) * Math.sqrt(3) * view.scale;
+    let svg =
+      intent === "rail"
+        ? `<ellipse data-rail-range="" cx="${origin.x}" cy="${origin.y}" rx="${r}" ry="${r * 0.8}" stroke="#88def8" stroke-width="1.5" stroke-dasharray="7 4" fill="#47bdff0b"/>`
+        : "";
+    if (!aim) return svg;
+    const point = view.project(aim.x, aim.z);
+    const lit = seen(g, aim);
+    const mark = lit ? footprint(g, ship, aim.id) : null;
+    if (!mark)
+      return (
+        svg +
+        svgChip(
+          point.x,
+          point.y - 30,
+          !lit ? "Needs vision" : "Out of range or blocked",
+        )
+      );
+    const warning = new Set<number>();
+    if (railRule === "friendly") {
+      for (const v of g.units) {
+        if (
+          v === ship ||
+          v.team !== ship.team ||
+          targetClass(v) === "submarine"
+        )
+          continue;
+        const cell = nearest(v.x, v.z).id;
+        if (mark.cells.includes(cell)) warning.add(cell);
+      }
+      for (const c of g.cities)
+        if (c.team === ship.team && wallHP(c) && mark.cells.includes(c.tile))
+          warning.add(c.tile);
+    }
+    const color = warning.size ? "#ff886f" : "#90e8ff";
+    svg += `<g data-rail-preview="${aim.id}" data-friendly-risk="${warning.size}" stroke-linejoin="round">`;
+    if (railRule === "pulse") {
+      const radius = 2 * Math.sqrt(3) * view.scale;
+      svg += `<ellipse cx="${point.x}" cy="${point.y}" rx="${radius}" ry="${radius * 0.8}" fill="#9c84ff24" stroke="#ccc3ff" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    }
+    for (const id of mark.cells) {
+      const cell = tiles[id],
+        p = view.project(cell.x, cell.z);
+      const ink = warning.has(id)
+        ? "#ff583c"
+        : id === aim.id
+          ? "#ffdb85"
+          : mark.splash.includes(id)
+            ? "#ffab71"
+            : "#82defd";
+      svg += `<path d="M0 -1 L.866 -.5 V.5 L0 1 L-.866 .5 V-.5 Z" transform="translate(${p.x} ${p.y}) scale(${view.scale * 0.96} ${view.scale * 0.768})" stroke="${ink}" vector-effect="non-scaling-stroke" stroke-width="1.5" fill="${ink}" fill-opacity="${warning.has(id) ? 0.68 : 0.25}"/>`;
+    }
+    svg += `<path d="M${origin.x} ${origin.y} L${point.x} ${point.y}" stroke="${color}" stroke-width="2" stroke-dasharray="7 4" />
+      <circle cx="${point.x}" cy="${point.y}" r="5" fill="#ffdb85" stroke="#071d2e" stroke-width="1.5"/></g>`;
+    if (warning.size)
+      svg += svgChip(
+        point.x,
+        point.y - Math.max(45, view.scale * 2.4),
+        "Friendly fire · " + warning.size + " at risk",
+      );
+    return svg;
+  }
   function overlay(renderTime: number) {
     const u = unit(),
       focused = u ?? receipt();
     let svg = "";
+    const ellipse = (
+      pos: { x: number; z: number },
+      radius: number,
+      style: string,
+    ) => {
+      const p = view.project(pos.x, pos.z),
+        r = radius * view.scale;
+      return `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * 0.8}" ${style}/>`;
+    };
     if (g.op) {
       drawChart();
-      const ellipse = (
-        pos: { x: number; z: number },
-        radius: number,
-        style: string,
-      ) => {
-        const p = view.project(pos.x, pos.z),
-          r = radius * view.scale;
-        return `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * 0.8}" ${style}/>`;
-      };
       for (const e of echoes(g, 0)) {
         const tile = tiles[e.tile],
           p = view.project(tile.x, tile.z),
@@ -2870,17 +3424,30 @@ export function mountGame(
             cityVision(port, true) * Math.sqrt(3),
             'data-city-vision="" stroke="#a2e5ff" stroke-width="1.5" stroke-dasharray="2 5" fill="none"',
           );
-        if (port.buildings.includes("walls") && !aiming && supplied(g, port)) {
+        if (wallHP(port) > 0 && !aiming && supplied(g, port)) {
           svg += ellipse(
             p,
             coastalGuns.range * Math.sqrt(3),
             'data-coastal="" stroke="#ffcc74" stroke-width="1.8" stroke-dasharray="4 5" fill="#ffd7630d"',
           );
         }
+        if (
+          expandedFleet &&
+          supplied(g, port) &&
+          scouting === null &&
+          coverHexes(g, cityBase(port.tile)) === interceptorRange &&
+          (!aiming || aiming === "bomber")
+        ) {
+          svg += ellipse(
+            p,
+            interceptorRange * Math.sqrt(3),
+            'data-interceptor-range="" stroke="#64ffda" stroke-width="1.5" stroke-dasharray="6 5" fill="none"',
+          );
+        }
         if (aiming) {
           svg += ellipse(
             p,
-            cityRange(g, aiming) * Math.sqrt(3),
+            cityRange(g, aiming, cityBase(port.tile)) * Math.sqrt(3),
             'data-city-range="' +
               aiming +
               '" stroke="#ffcb67" stroke-width="2" stroke-dasharray="7 5" fill="#ffc25411"',
@@ -2907,6 +3474,24 @@ export function mountGame(
           for (const t of openings.get(port.tile)?.[kind] ?? [])
             if (t.id !== order?.target && visible(g, t))
               svg += strikeArrow(start, t, kind, false);
+        }
+      }
+      if (u && contest?.options.trials && scouting === null) {
+        for (const ship of g.units) {
+          if (ship.team || (ship.kind !== "supply" && ship.kind !== "landing"))
+            continue;
+          if (
+            ship !== u &&
+            !(ship.kind === "landing"
+              ? u.kind === "armor"
+              : u.hp < u.max || u.kind === "carrier")
+          )
+            continue;
+          svg += ellipse(
+            ship,
+            supportRadius * Math.sqrt(3),
+            'data-logistics="" stroke="#86edb4" stroke-width="2" stroke-dasharray="5 4" fill="#74eca914"',
+          );
         }
       }
       if (u && u.hp < u.max && scouting === null) {
@@ -3134,7 +3719,8 @@ export function mountGame(
             : '<circle r="7" fill="#ffbd56" opacity=".32"/><path d="M-10 0L-2 -3L6 0L-2 3Z" fill="#fff9cf" stroke="#f6b342"/>') +
           "</g></g>";
       }
-      for (const [base, flight] of g.air.flights) {
+      for (const [key, flight] of g.air.flights) {
+        const base = flight.home ?? key;
         const home = basePosition(g, base);
         if (!home) continue;
         const friendly = g.air.fighters.some(
@@ -3148,7 +3734,7 @@ export function mountGame(
             ![...g.air.flights.values()].some(
               (v) =>
                 v.role === "intercept" &&
-                v.target === base &&
+                v.target === key &&
                 Math.hypot(v.aim.x - p.x, v.aim.z - p.z) < 4,
             )
           )
@@ -3232,7 +3818,7 @@ export function mountGame(
       if (origin)
         svg += ellipse(
           origin,
-          (patrol ? patrolRange : scoutRange) * Math.sqrt(3),
+          (patrol ? patrolRange : scoutHexes(f)) * Math.sqrt(3),
           (home ? 'clip-path="url(#patrolArea)" ' : "") +
             'data-scout="" stroke="#ffdb6b" stroke-dasharray="6 4" stroke-width="2" fill="#ffe06014"',
         );
@@ -3278,12 +3864,16 @@ export function mountGame(
         '" fill="#7bf9ec" fill-opacity=".17" stroke="#b0fff8" stroke-opacity=".5"/>';
     }
     const selectedPort = city();
+    const selectedHub = u?.kind === "supply" ? nearest(u.x, u.z).id : undefined;
     for (const lane of tradeRoutes(g)) {
       const port = lane.port;
       if (contest && (lane.team || lane.blockedAt === null)) {
         const direct = g.lanes?.get(port)?.source === lane.source;
         const relevant =
-          selectedPort?.tile === lane.source || selectedPort?.tile === port;
+          selectedPort?.tile === lane.source ||
+          selectedPort?.tile === port ||
+          selectedHub === lane.source ||
+          selectedHub === port;
         if (
           lane.team === 1 &&
           (!g.op?.ports.has(port) || (!direct && !g.op.ports.has(lane.source)))
@@ -3362,28 +3952,23 @@ export function mountGame(
       const keyPort = contest?.objectives.includes(c);
       const capital = contest?.capitals.some((v) => v === c);
       const known = g.op ? g.op.ports.get(c.tile) : c;
-      if (
-        contest &&
-        (keyPort || capital) &&
-        (known || contest.options.markers)
-      ) {
+      if (contest && (keyPort || capital) && (known || featured(c.tile))) {
         const p = tiles[c.tile],
           v = view.project(p.x, p.z, known ? 2.6 : 0);
         const r = Math.max(13, view.scale * 1.35);
         const ground = view.project(p.x, p.z, 0.35);
         const label = (capital ? "♛ " : "★ ") + c.name;
+        const owner = c.canal
+          ? c.team
+          : (known?.team ?? (contest.options.markers ? c.team : -1));
         const tint =
-          (known?.team ?? c.team) === 0
-            ? "#67dfff"
-            : (known?.team ?? c.team) === 1
-              ? "#ff9174"
-              : "#ffd369";
+          owner === 0 ? "#67dfff" : owner === 1 ? "#ff9174" : "#ffd369";
         svg += `<g data-objective="${c.name}"><ellipse cx="${ground.x}" cy="${ground.y}" rx="${r}" ry="${r * 0.8}" stroke="${tint}" stroke-dasharray="4 4" stroke-width="2" fill="none"/></g>`;
         if (!known) {
           pin(
             "c" + c.tile,
             label,
-            c.team,
+            owner,
             v.x,
             v.y,
             false,
@@ -3412,7 +3997,14 @@ export function mountGame(
           (c !== city() &&
           (c.team === 0 || seen(g, p)) &&
           c.buildings.includes("walls")
-            ? " · Walls"
+            ? expandedFleet
+              ? " · Walls " + Math.ceil(wallHP(c)) + " HP"
+              : " · Walls"
+            : "") +
+          (expandedFleet &&
+          (c.team === 0 || seen(g, p)) &&
+          isolationTurns(c) > 0
+            ? " · Isolated " + isolationTurns(c) + "/5"
             : "") +
           (g.op && c.team === 0 && tradeBonus(g, c)
             ? " · ◆+" + tradeBonus(g, c)
@@ -3438,7 +4030,7 @@ export function mountGame(
                 )
                 .join(" / ")
             : ""),
-        known.team,
+        c.canal ? c.team : known.team,
         v.x,
         v.y,
         c === city(),
@@ -3473,6 +4065,7 @@ export function mountGame(
       const marked =
         canTarget ||
         orders?.air?.target === a.id ||
+        orders?.bomber?.target === a.id ||
         orders?.battery?.target === a.id;
 
       svg += pin(
@@ -3483,10 +4076,17 @@ export function mountGame(
             ? " " +
               (g.op?.flagships[a.team] === a.id ? "" : a.id) +
               " ✈ " +
-              available(g, a.id).length +
+              (expandedFleet
+                ? stationed(g, a.id).filter((f) => f.model !== "awacs").length
+                : available(g, a.id).length) +
               (guarding(g, a) ? " · Guard" : "")
             : "") +
-          (a.kind === "cruiser" && !a.team && a.reloadAt > g.time
+          (a.jammedUntil !== undefined
+            ? " · EMP " + Math.ceil(a.jammedUntil - g.time) + "s"
+            : "") +
+          ((a.kind === "cruiser" || a.kind === "battleship") &&
+          !a.team &&
+          a.reloadAt > g.time
             ? " · " + Math.ceil(a.reloadAt - g.time) + "s"
             : "") +
           (!a.team && a.radarOff && u !== a ? " · EMCON" : "") +
@@ -3555,9 +4155,14 @@ export function mountGame(
       if (a.team || scouting !== null) continue;
       if (
         a === u &&
+        intent !== "rail" &&
+        a.railTarget === undefined &&
+        a.kind !== "supply" &&
         !atSea(a) &&
         !transfer(a) &&
-        (a.kind !== "carrier" || available(g, a.id).length)
+        (a.kind !== "carrier" ||
+          available(g, a.id).length ||
+          interceptors(g, a.id).length)
       ) {
         if (
           g.op &&
@@ -3566,10 +4171,27 @@ export function mountGame(
           const radius = sonarRadius * Math.sqrt(3) * view.scale;
           svg += `<ellipse data-sonar="${a.sonar ? "active" : "passive"}" ${a.sonar ? "" : 'stroke-dasharray="4 6"'} cx="${v.x}" cy="${v.y}" rx="${radius}" ry="${radius * 0.8}" stroke="#76ffda" stroke-width="2" fill="#76ffda14"/>`;
         }
-        const protecting = guarding(g, a) && intent !== "attack";
+        const protecting =
+          (guarding(g, a) ||
+            (a.kind === "carrier" && !available(g, a.id).length)) &&
+          intent !== "attack";
+        if (
+          expandedFleet &&
+          a.kind === "carrier" &&
+          !protecting &&
+          a.stance === "auto" &&
+          coverHexes(g, a.id) === interceptorRange
+        ) {
+          svg += ellipse(
+            a,
+            interceptorRange * Math.sqrt(3),
+            'data-interceptor-range="" stroke="#64ffda" stroke-width="1.5" stroke-dasharray="6 5" fill="none"',
+          );
+        }
         const r =
-          (protecting ? coverHexes(g) * Math.sqrt(3) : attackRange(g, a)) *
-          view.scale;
+          (protecting
+            ? coverHexes(g, a.id) * Math.sqrt(3)
+            : attackRange(g, a)) * view.scale;
         const stroke = protecting
           ? "#64ffda"
           : a.stance === "hold"
@@ -3625,20 +4247,29 @@ export function mountGame(
       if (
         contest &&
         hover &&
+        intent === "move" &&
         a === u &&
         g.op?.chart.has(hover.id) &&
         !locked()
       ) {
         const q = view.project(hover.x, hover.z);
-        const tip = hover.mountain
-          ? "Mountain · Blocks surface sight"
-          : hover.land
-            ? "Land"
-            : hover.littoral
-              ? "Coast · 1.5 a hex · slow"
-              : "Open sea · 0.8 a hex · fast";
+        const tip = hover.lock
+          ? hover.lock.team === 1
+            ? "Twin Locks · Closed to your fleet"
+            : "Twin Locks · Passage open"
+          : hover.mountain
+            ? "Mountain · Blocks surface sight"
+            : hover.land
+              ? "Land"
+              : hover.littoral
+                ? "Coast · 1.5 a hex · slow"
+                : "Open sea · 0.8 a hex · fast";
         const hint =
-          a.kind === "armor" && !hover.land ? "Embarked · 2 a hex" : tip;
+          a.kind === "armor" && logisticsAt(g, a, "landing", hover)
+            ? "Assisted · 1 a hex"
+            : a.kind === "armor" && !hover.land
+              ? "Embarked · 2 a hex"
+              : tip;
         terrainTip = { ...q, hint };
       }
       const preview =
@@ -3745,6 +4376,17 @@ export function mountGame(
           );
       }
     }
+    if (expandedFleet) {
+      if (
+        !locked() &&
+        focused?.kind === "battleship" &&
+        (intent === "rail" || focused.railTarget !== undefined)
+      )
+        svg += railPreview(
+          focused,
+          intent === "rail" ? hover : tiles[focused.railTarget!],
+        );
+    }
     layoutBadges();
     if (lastSvg !== svg) {
       el("routes").innerHTML = svg;
@@ -3793,7 +4435,7 @@ export function mountGame(
           f.transit ||
           (f.orbit?.patrol &&
             g.time < f.orbit.patrol.start + f.orbit.patrol.duration) ||
-          g.air.flights.get(f.home)?.ids.includes(f.id)),
+          flightFor(g, f)),
     );
     const pace = returningOnly()
       ? 6
@@ -3870,7 +4512,9 @@ export function mountGame(
       for (const event of g.air.events) {
         const friendly = owner(g, event.attacker) === 0;
         if (!g.op && !seen(g, event)) continue;
-        view.burst(event.x, event.z, true);
+        // Trial strike exchanges flash on the aircraft, not at first detection.
+        if (!expandedFleet || event.scoutTeam !== undefined)
+          view.burst(event.x, event.z, true);
         notify(
           event.surveillance
             ? "AWACS intercepted · −50 HP"
@@ -3879,13 +4523,19 @@ export function mountGame(
                 (event.blocked
                   ? " turned back by air defense"
                   : " damaged but broke through")
-              : event.blocked
-                ? (friendly ? "Enemy air defense" : "Air defense") +
-                  " stopped " +
+              : event.screened
+                ? (friendly ? "Our" : "Enemy") +
+                  " escorts engaged " +
+                  event.screened +
+                  " · " +
                   event.blocked +
-                  " fighter" +
-                  (event.blocked === 1 ? "" : "s")
-                : "Fighters broke through air defense",
+                  " stopped"
+                : event.blocked
+                  ? (friendly ? "Enemy air defense" : "Air defense") +
+                    " stopped " +
+                    event.blocked +
+                    " aircraft"
+                  : "Strike broke through air defense",
         );
         tone(830, 0.32, 0.07, 380);
       }
@@ -3931,12 +4581,7 @@ export function mountGame(
           if (ship.team || !rank(ship) || ranks.get(ship.id) === rank(ship))
             continue;
           ranks.set(ship.id, rank(ship));
-          notify(
-            names[ship.kind] +
-              (rank(ship) === 1
-                ? " · Veteran · +1 move per turn"
-                : " · Elite · +2 moves per turn"),
-          );
+          notify(names[ship.kind] + " · " + rankLabel(ship));
         }
         for (const port of g.cities) {
           if (port.team) continue;
@@ -3951,6 +4596,22 @@ export function mountGame(
               benefit(port.tile, latest),
           );
         }
+      }
+      if (railRule === "pulse")
+        for (const a of g.units) {
+          if (a.disruptedAt === g.time && visible(g, a))
+            deflections.push({
+              x: a.x,
+              z: a.z,
+              until: ms + 1400,
+              text: "EMP · Shot lost",
+            });
+        }
+      if (g.flashes?.some((f) => f.time === g.time)) {
+        tone(165, 0.34, 0.047, 1240);
+        tone(1500, 0.18, 0.06, 125, 0.32);
+        tone(142, 0.69, 0.145, 35, 0.32);
+        tone(86, 0.82, 0.1, 28, 0.44);
       }
       for (const shot of g.shots) {
         const a = prev.find((v) => v.id === shot.from),

@@ -80,6 +80,7 @@ export function beaconLights(noise: T.Texture, scale: { value: number }) {
       }`,
   });
   const mesh = new T.Mesh(new T.InstancedBufferGeometry(), material);
+  mesh.geometry.instanceCount = 0;
   mesh.visible = false;
   mesh.frustumCulled = false;
   mesh.layers.set(1);
@@ -100,8 +101,10 @@ export function beaconLights(noise: T.Texture, scale: { value: number }) {
         yaw,
       );
     }
-    mesh.visible = !!stations.length;
-    if (!mesh.visible) return;
+    if (!stations.length) {
+      mesh.geometry.instanceCount = 0;
+      return;
+    }
     let attr = mesh.geometry.getAttribute("station");
     const count = stations.length / 4;
     if (!attr || attr.count < count) {

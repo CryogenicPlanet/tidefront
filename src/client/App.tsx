@@ -1,3 +1,4 @@
+import { experiment } from "../game/experiments";
 import { useLayoutEffect, useState } from "react";
 import { missions, type Mission } from "../game/missions";
 import { Lobby } from "../multiplayer/lobby";
@@ -54,7 +55,17 @@ export function App() {
       });
     }
   }, [screen]);
-  if (screen.kind === "game") return <GameHud />;
+  if (screen.kind === "game") {
+    const options = experiment(new URLSearchParams(location.search));
+    return (
+      <GameHud
+        format={screen.connection ? "domination" : options.format}
+        trials={
+          !screen.connection && screen.mode === "domination" && options.trials
+        }
+      />
+    );
+  }
   return (
     <Lobby
       code={location.hash.slice(1)}

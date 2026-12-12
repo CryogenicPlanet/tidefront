@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { create, tiles, income, tick, buy, order } from "../../src/game/isles";
-import { score } from "../../src/game/supply";
+import { score, updateSupply } from "../../src/game/supply";
 
 test("a blockade costs income and victory credit, then the same job resumes", () => {
   const g = create("navy"),
@@ -67,4 +67,26 @@ test("both fleets can cut a route in the opening turns", () => {
     for (const lane of g.lanes!.values()) if (!lane.reserve) cut.add(lane.team);
   }
   expect(cut.size).toBe(2);
+});
+
+test("overlapping closures keep each side's lane status independent", () => {
+  const g = create("navy");
+  const lane = g.lanes!.get(g.cities[1].tile)!;
+  g.units = ([0, 1] as const).map((team) => {
+    const ship = g.units.find(
+      (u) => u.team === team && u.kind === "destroyer",
+    )!;
+    const tile = g.grid.tiles[lane.path[team === 0 ? 2 : 0]];
+    Object.assign(ship, {
+      kind: "submarine",
+      blockading: "area",
+      x: tile.x,
+      z: tile.z,
+    });
+    return ship;
+  });
+  const reserve = lane.reserve;
+  updateSupply(g, 1, g.grid.tiles, g.grid.neighbors);
+  expect(lane.blockedAt).toBe(lane.path[0]);
+  expect(lane.reserve).toBe(reserve - 1);
 });

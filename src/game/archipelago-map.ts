@@ -2,6 +2,11 @@ import { grid, type Grid } from "./grid";
 import type { City } from "./isles";
 
 export type MapOptions = {
+  layout?: "fjords" | "atolls" | "canal";
+  grand?: boolean;
+  trials?: boolean;
+  rail?:import("./rail").RailRule;
+  format?: import("./experiments").Format;
   seed: number;
   size: "large" | "vast";
   ports: number;
@@ -73,8 +78,8 @@ const extra =
   );
 type Island = { x: number; y: number; w: number; h: number; side: number };
 export function generateMap(opts: MapOptions) {
-  const X = opts.size === "vast" ? 60 : 48,
-    Y = opts.size === "vast" ? 36 : 28,
+  const X = opts.grand ? 80 : opts.size === "vast" ? 60 : 48,
+    Y = opts.grand ? 48 : opts.size === "vast" ? 36 : 28,
     W = 2 * X + 1;
   let state = opts.seed;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
@@ -86,7 +91,11 @@ export function generateMap(opts: MapOptions) {
   const count = (opts.ports - 1) / 2;
   const spread = { low: 0.45, medium: 0.78, high: 1 }[opts.variation];
   const preset =
-    opts.seed === 178 && opts.variation === "medium" && opts.sea === "random";
+    !opts.grand &&
+    !opts.layout &&
+    opts.seed === 178 &&
+    opts.variation === "medium" &&
+    opts.sea === "random";
   const roll = pick(3);
   const coast =
     opts.sea === "ocean"
@@ -120,7 +129,7 @@ export function generateMap(opts: MapOptions) {
       Math.hypot(x - a, y - b) > r;
     const free = (x: number, y: number, r: number) =>
       x >= 4 &&
-      x <= X &&
+      x <= X - (opts.layout === "canal" ? 9 : 0) &&
       y >= 4 &&
       y <= 2 * Y - 4 &&
       far(x, y, X, Y, 6) &&
@@ -146,7 +155,10 @@ export function generateMap(opts: MapOptions) {
       add(25 + pick(8), sy, 3, 2, sign);
       const flankY = pick(2) ? 5 + pick(Y - 13) : Y + 9 + pick(Y - 13);
       for (let k = 0; k < 80 && islands.length < 4; k++) {
-        const x = X - pick(1 + Math.round(15 * spread)),
+        const x =
+            X -
+            (opts.layout === "canal" ? 9 : 0) -
+            pick(1 + Math.round(15 * spread)),
           y = k < 20 ? flankY : 5 + pick(2 * Y - 10);
         if (free(x, y, 9)) add(x, y, 3, 2, y > Y ? -1 : 1);
       }
@@ -176,7 +188,7 @@ export function generateMap(opts: MapOptions) {
       }
     };
     // A curved spine can span several islands. Leave wide ocean basins between chains.
-    const chains = coast === 1 ? 5 : coast === 2 ? 3 : 2;
+    const chains = opts.layout ? 0 : coast === 1 ? 5 : coast === 2 ? 3 : 2;
     for (let k = 0; k < chains; k++) {
       const origin = islands[2 + pick(islands.length - 2)];
       const angle = random() * Math.PI * 2,
@@ -200,6 +212,54 @@ export function generateMap(opts: MapOptions) {
         }
         x += Math.cos(angle + bend * j);
         y += Math.sin(angle + bend * j);
+      }
+    }
+    // Break up the water on a regional scale, before cutting out port
+    // approaches. Each shape is mirrored by put() for equal sailing distances.
+    const clearOfPorts = (x: number, y: number) =>
+      islands.every(
+        (p) => far(x, y, p.x, p.y, 3.4) && far(x, y, ...flip(p.x, p.y), 3.4),
+      );
+    if (opts.layout === "fjords") {
+      const phase = random() * Math.PI * 2;
+      for (let i = 0; i < 4; i++) {
+        const root = 16 + (i * (X - 18)) / 4 + pick(4);
+        const length = Math.round(
+          Y * (0.44 + spread * (0.25 + random() * 0.52)),
+        );
+        for (let j = 1; j <= length; j++) {
+          const center = root + Math.sin(phase + j * 0.15) * 3 + j * 0.15;
+          const width =
+            1.1 + 2.6 * (1 - j / length) + (opts.rough ? random() : 0);
+          for (let x = Math.ceil(center - width); x <= center + width; x++) {
+            if (
+              clearOfPorts(x, j) &&
+              far(x, j, X, Y, 6) &&
+              ships.every(([a, b]) => far(x, j, a, b, 5))
+            )
+              put(x, j, Math.abs(center - x) < 0.75 && j < length - 1);
+          }
+        }
+      }
+    }
+    if (opts.layout === "atolls") {
+      // Broken elliptical rims around sheltered water with a broad entrance.
+      for (const island of islands.slice(2, 5 + Math.floor(4 * spread))) {
+        const radius = 5 + pick(4),
+          opening = random() * Math.PI * 2;
+        for (let a = 0.5; a < 5.8; a += 0.075) {
+          if (Math.cos(3 * a) < -0.88) continue;
+          const r =
+            radius + Math.sin(4 * a) * 0.65 + (opts.rough ? random() : 0);
+          const x = Math.round(island.x + r * Math.cos(opening + a));
+          const y = Math.round(island.y + 0.8 * r * Math.sin(opening + a));
+          if (
+            clearOfPorts(x, y) &&
+            far(x, y, X, Y, 5) &&
+            ships.every(([u, v]) => far(x, y, u, v, 5))
+          )
+            put(x, y);
+        }
       }
     }
     for (const [n, { x, y, w, h, side }] of islands.entries()) {
@@ -251,6 +311,25 @@ export function generateMap(opts: MapOptions) {
           ridges.delete(b * W + a);
         }
     }
+    if (opts.layout === "canal") {
+      // A mirrored isthmus with open cape routes and two parallel locks.
+      // Leave both ends of each lock accessible for recapture.
+      const phase = random() * Math.PI * 2;
+      for (let y = 4; y <= Y; y++) {
+        const center = X + Math.round(2 * Math.sin((Y - y) * 0.25));
+        const radius = 2 + Math.round(1 + Math.sin(y * 0.51 + phase));
+        for (let x = center - radius; x <= center + radius; x++)
+          put(x, y, y < Y - 3 && x === center);
+      }
+      for (let x = X - 7; x <= X + 7; x++) {
+        clear(x, Y - 1);
+        if (Math.abs(x - X) <= 3) {
+          put(x, Y);
+          put(x, Y - 2);
+        }
+        for (let y = 0; y < 4; y++) clear(x, y);
+      }
+    }
     put(5, start + 1);
     const map = grid(W, Y * 2 + 1, (x, y) => land.has(y * W + x));
     const port = (
@@ -274,7 +353,7 @@ export function generateMap(opts: MapOptions) {
           preset ? pairs[i][team] : names[2 * i + team],
           team ? map.id(...flip(x, y)) : map.id(x, y),
           i === 0 ? team : -1,
-          i === 2 || i === 3,
+          opts.format !== "crown" && (i === 2 || i === 3),
         ),
       );
     const cities = [
@@ -282,6 +361,30 @@ export function generateMap(opts: MapOptions) {
       port(preset ? "Meridian" : names[2 * count], map.id(X, Y), -1, true),
       ...side(1).reverse(),
     ];
+    if (opts.layout === "canal") {
+      const port = cities[count];
+      port.name = "Twin Locks";
+      port.canal = true;
+      for (const [x, y] of [[X, Y - 1], flip(X, Y - 1)])
+        map.tiles[map.id(x, y)].lock = port;
+      // Even when both locks close, each harbor must still reach the ocean.
+      const outside = new Set([0]);
+      for (const i of outside)
+        for (const j of map.neighbors[i]) {
+          const tile = map.tiles[j];
+          if (!tile.land && !tile.lock) outside.add(j);
+        }
+      if (
+        !cities.every((c) =>
+          map.neighbors[c.tile].some((i) => outside.has(i)),
+        ) ||
+        !ships.every(
+          ([x, y]) =>
+            outside.has(map.id(x, y)) && outside.has(map.id(...flip(x, y))),
+        )
+      )
+        continue;
+    }
     const water = new Set([0]);
     for (const t of water)
       for (const n of map.neighbors[t]) if (!map.tiles[n].land) water.add(n);

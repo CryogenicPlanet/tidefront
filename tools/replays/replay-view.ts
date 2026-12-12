@@ -32,6 +32,9 @@ function watch(recording: Replay) {
   const paint = (side: number) =>
     side === 0 ? aqua : side === 1 ? red : paper;
   const codes = {
+    supply:"SU", landing:"LA",
+    frigate: "F",
+    battleship: "B",
     destroyer: "D",
     carrier: "CV",
     cruiser: "CR",
