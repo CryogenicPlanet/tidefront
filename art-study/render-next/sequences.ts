@@ -3,11 +3,15 @@ import type { State } from "./src/game/isles";
 import { intel } from "./src/game/missions";
 import {
   advanceAir,
+  commission,
+  moveAwacs,
+  setOrbit,
   launchSurface,
   rebase,
   refreshBases,
 } from "./src/game/air";
 export const scenes = [
+  "patrol",
   "outbound",
   "inbound",
   "defend",
@@ -32,7 +36,12 @@ export function prepare(g: State, b: ReturnType<typeof board>, name: string) {
   const at = (i: number, x: number, z: number) =>
     Object.assign(g.units[i], { x, z, revealedUntil: 30 });
   for (let j = 0; j < g.units.length; j++) at(j, -75 + j, 9);
-  if (name === "outbound" || name === "inbound") {
+  if (name === "patrol") {
+    at(0, -85.68, 1.27);
+    commission(g, 0, 0, "awacs");
+    b.magnify(2.59);
+    b.recenter(-82.7, -1.24);
+  } else if (name === "outbound" || name === "inbound") {
     at(0, -84.39, -1.74);
     g.cities[0].buildings = ["aviation", "walls"];
     g.cities[0].level = 3;
@@ -117,7 +126,13 @@ export function sceneFrame(
             ? 3.94 + index / 60
             : index / 30 + (name === "recovery" ? 7.5 : 0);
   g.time = t;
-  if (name === "outbound" || name === "inbound") {
+  if (name === "patrol") {
+    const f = g.air.fighters.at(-1)!;
+    if (index === 18 && !moveAwacs(g, f, g.grid.nearest(-79, 2).id))
+      throw Error("Patrol declined");
+    if (index === 216 && !setOrbit(g, f, false)) throw Error("Recall declined");
+    refreshBases(g);
+  } else if (name === "outbound" || name === "inbound") {
     const outbound = name === "outbound";
     if (
       index === 14 &&

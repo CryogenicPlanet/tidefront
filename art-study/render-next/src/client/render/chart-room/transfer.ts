@@ -56,7 +56,7 @@ function route(a: Pose, b: Pose) {
     }
   return { sample, length: best };
 }
-type Trip = ReturnType<typeof route> & { a: Pose; b: Pose };
+type Trip = ReturnType<typeof route> & { a: Pose; b: Pose; altitude?: number };
 const trips = new WeakMap<object, Trip>();
 export function transfer(
   travel: { arrival: number },
@@ -65,22 +65,28 @@ export function transfer(
   destination: End,
   size: number,
   cruise: number,
+  airborne?: Pose & { y: number },
+  support = false,
 ) {
-  const a = offset(origin, origin.edge, origin.runway),
-    b = offset(destination, destination.edge, destination.runway);
+  // An off-station patrol is recalled to the same base. Start at its
+  // last displayed point and tangent, never back at the launch end.
   let plan = trips.get(travel);
+  const a =
+      (plan ? (plan.altitude !== undefined ? plan.a : undefined) : airborne) ??
+      offset(origin, origin.edge, origin.runway),
+    b = offset(destination, destination.edge, destination.runway);
   if (!plan) {
-    plan = { ...route(a, b), a, b };
+    plan = { ...route(a, b), a, b, altitude: airborne?.y };
     trips.set(travel, plan);
   }
-  const roll = (p: End) => Math.hypot(p.park - p.edge, p.lane - p.runway);
-  const takeoff = roll(origin),
+  const roll = (p: End) => Math.abs(p.park - p.edge);
+  const takeoff = plan.altitude !== undefined ? 0 : roll(origin),
     landing = roll(destination);
   const speed = (plan.length + 2 * (takeoff + landing)) / 10;
   const elapsed = clamp01(1 - (travel.arrival - time) / 10) * 10;
   const t0 = (2 * takeoff) / speed,
     t1 = (2 * landing) / speed;
-  if (elapsed <= t0 || elapsed >= 10 - t1) {
+  if ((t0 > 0 && elapsed <= t0) || elapsed >= 10 - t1) {
     const leaving = elapsed <= t0,
       end = leaving ? origin : destination;
     const u = leaving ? elapsed / t0 : (10 - elapsed) / t1;
@@ -88,11 +94,25 @@ export function transfer(
     const p = offset(
       end,
       mix(end.park, end.edge, t),
-      mix(end.lane, end.runway, smooth(t)),
+      mix(
+        end.lane,
+        end.runway,
+        smooth(
+          t /
+            (end.runway === 0
+              ? 0.41
+              : leaving && end.park < -0.5
+                ? 0.19
+                : 0.47),
+        ),
+      ),
     );
     return {
       ...p,
-      y: end.height + 0.025 * smooth((u - 0.8) * 5),
+      y:
+        end.height +
+        0.025 * smooth((u - 0.8) * 5) -
+        (support && end.runway !== 0 ? 0.13 * (1 - smooth(u / 0.31)) : 0),
       lift: 0,
       size,
     };
@@ -102,11 +122,17 @@ export function transfer(
   const f = d / plan.length;
   // Keep a moving carrier attached without switching to a different turn.
   const u = smooth(f);
-  const lift = smooth(Math.min(f, 1 - f) / 0.381);
+  const clearance = plan.altitude === undefined ? Math.min(f, 1 - f) : 1 - f;
+  const lift = smooth(clearance / 0.381);
+  const runway = (f < 0.5 ? origin : destination).runway === 0;
+  const height = runway ? 0.32 * smooth(clearance / 0.12) + 0.68 * lift : lift;
   return {
     x: p.x + mix(a.x - plan.a.x, b.x - plan.b.x, u),
     z: p.z + mix(a.z - plan.a.z, b.z - plan.b.z, u),
-    y: mix(origin.height, destination.height, u) + 0.025 + 2.33 * lift,
+    y:
+      plan.altitude === undefined
+        ? mix(origin.height, destination.height, u) + 0.025 + 2.33 * height
+        : mix(destination.height + 0.025, plan.altitude, height),
     lift,
     size: mix(size, cruise, lift),
   };

@@ -2,7 +2,14 @@ import { fogOrder } from "./chart-room/fog";
 import { sailing, motionClock } from "./chart-room/sailing";
 import { rig, animateRig } from "./chart-room/rig";
 import { action } from "./chart-room/action";
-import { deckRun, parking, apron, parkedSize, stand } from "./chart-room/deck";
+import {
+  deckRun,
+  parking,
+  apron,
+  parkedSize,
+  stand,
+  taxiway,
+} from "./chart-room/deck";
 import { effects as createEffects } from "./chart-room/effects";
 import { patrolAircraft } from "./chart-room/rotors";
 import { flightPoint, type PlaneSample } from "../../multiplayer/flight-replay";
@@ -376,7 +383,7 @@ function vessel(
       material.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader.replace(
           "#include <project_vertex>",
-          "#include <project_vertex>\ngl_Position.z -= 0.055 * gl_Position.w;",
+          "#include <project_vertex>\ngl_Position.z -= 0.008 * gl_Position.w;",
         );
       };
       mesh.material = material;
@@ -674,8 +681,8 @@ export function board(
       const s = Math.sin(strip.yaw),
         c = Math.cos(strip.yaw);
       return {
-        x: strip.x + s * stand(slot) + 0.324 * c,
-        z: strip.z + c * stand(slot) - 0.324 * s,
+        x: strip.x + s * stand(slot) + taxiway(slot) * c,
+        z: strip.z + c * stand(slot) - taxiway(slot) * s,
         y: 0.359,
         size: parkedSize,
       };
@@ -728,7 +735,7 @@ export function board(
         old = berths.get(f);
       if (old?.base === base) continue;
       if (f.model === "awacs") {
-        berths.set(f, { base, slot: 0, origin: 0 });
+        berths.set(f, { base, slot: 4, origin: 4 });
         continue;
       }
       const used = occupied.get(base) ?? 0;
@@ -744,6 +751,8 @@ export function board(
     const spot = berths.get(f)!;
     const raw = (t: number) => flightPoint(g, f, t, spot, berth, deckPose);
     const p = raw(time);
+    const returning =
+      f.model === "awacs" && f.transit?.to === f.home && planes.get(f.id);
     return chart && p
       ? deckRun(
           g,
@@ -756,6 +765,14 @@ export function board(
           raw,
           spot.origin,
           spot.slot,
+          returning
+            ? {
+                x: returning.position.x,
+                y: returning.position.y,
+                z: returning.position.z,
+                yaw: returning.rotation.y,
+              }
+            : undefined,
         )
       : p;
   }
@@ -778,6 +795,9 @@ export function board(
                 : surveillancePlane(f.team),
             )
           : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+      // Aerial silhouettes already cast a sun shadow. Keep the entire
+      // aircraft, including its propellers, out of the planar sea mirror.
+      if (chart) mesh.traverse((part) => part.layers.set(1));
       if (chart && f.team === 0) {
         mesh.traverse((part) => {
           if (!(part instanceof T.Mesh)) return;
@@ -1067,6 +1087,7 @@ export function board(
               u.leader === null || u.team
                 ? undefined
                 : g.units.find((v) => v.id === u.leader),
+              planning,
             )
           : undefined;
       if (!seaPose) {
@@ -1150,7 +1171,7 @@ export function board(
         pose.z,
       );
       obj.scale.setScalar(
-        kind === "armor" ? (chart ? 0.81 : 0.68) : chart ? 1 : fleetScale,
+        kind === "armor" ? (chart ? 0.64 : 0.68) : chart ? 1 : fleetScale,
       );
       const roll = land
         ? 0
@@ -1162,6 +1183,24 @@ export function board(
         obj.rotation.z + ((seaPose?.roll ?? roll) - obj.rotation.z) * blend,
         "YXZ",
       );
+      // A visible change in hull health excites a short, damped motion.
+      // Newly seen units start at their current health with no inferred hit.
+      if (chart && !land) {
+        const lost = (obj.userData.health ?? u.hp) - u.hp;
+        obj.userData.health = u.hp;
+        if (lost > 0) {
+          obj.userData.struck = time;
+          obj.userData.force = Math.min(1, 0.38 + (lost / u.max) * 2.8);
+        }
+        const age = time - obj.userData.struck;
+        if (age >= 0 && age < 1.55) {
+          const kick = obj.userData.force * Math.exp(-age * 3.2);
+          obj.position.y += kick * 0.097 * Math.sin(11 * age);
+          obj.rotation.x += kick * 0.145 * Math.sin(9 * age);
+          obj.rotation.z +=
+            kick * 0.19 * Math.sin(13 * age) * (u.id % 2 ? 1 : -1);
+        }
+      }
       if (chart && (kind === "cruiser" || kind === "destroyer")) {
         const round =
           kind === "cruiser" &&
@@ -1239,6 +1278,16 @@ export function board(
             (u.kind === "armor" && nearest(pose.x, pose.z).land)
           )
             continue;
+          if (!u.submerged && u.hp < u.max * 0.8 && scale > 19) {
+            particles.damage(
+              pose.x,
+              pose.z,
+              pose.yaw,
+              time,
+              1 - u.hp / u.max,
+              u.id,
+            );
+          }
           particles.wash(
             pose.x,
             pose.z,

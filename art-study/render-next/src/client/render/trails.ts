@@ -47,12 +47,12 @@ export function trails(scene: T.Scene) {
       float side=v.x,alpha=v.z;
       float mist=1.-smoothstep(.0,1.,abs(side));
       if(v.w<.5){gl_FragColor=vec4(.92,.96,1.,alpha*mist);return;}
-      float u=abs(side+(n.b-.5)*.47);
-      float rim=1.-smoothstep(.02,.52,u);
+      float u=abs(side+(n.b-.5)*.71);
+      float rim=1.-smoothstep(.0,.79,u);
       float fizz=smoothstep(.21,.79,n.b*.66+n.r*.34);
-      float foam=rim*(.33+fizz)+mist*.4;
+      float foam=rim*(.12+.84*fizz)+mist*.34;
       vec3 c=mix(vec3(.28,.68,.72),vec3(.97,.996,1.),min(1.,rim+.5*fizz));
-      if(v.w>1.5)foam=mist*(.17+.76*fizz)*(.64+.64*n.a);
+      if(v.w>1.5)foam=mist*(.18+.93*fizz)*(.54+.77*n.a);
       gl_FragColor=vec4(c,alpha*foam);
     }`,
     }),
@@ -140,11 +140,11 @@ export function trails(scene: T.Scene) {
             else
               section(
                 p,
-                0.16 * power,
-                side * (power * 0.163 + 0.76 * age),
-                0.068 + 0.21 * age,
+                0,
+                side * (power * 0.161 + 0.61 * age),
+                0.118 * power + 0.29 * age,
                 age,
-                speed * (1 - age) ** 1.73 * 0.66,
+                speed * (1 - age) ** 1.73 * 0.71,
                 1,
               );
           }
@@ -154,26 +154,31 @@ export function trails(scene: T.Scene) {
             const age = (time - p.time) / life;
             section(
               p,
-              0.585 * power,
+              0.501 * power,
               0,
-              0.194 * power + 0.38 * age,
+              0.232 * power + 0.45 * age,
               age,
-              speed * (1 - age) ** 1.81 * 0.84,
+              speed * (1 - age) ** 1.81 * 0.96,
               2,
             );
           }
-          if (i === samples.length - 1 && n + 32 <= limit) {
+          if (i === samples.length - 1 && n + 48 <= limit) {
+            // The wave leaves the hull at the center of the sampled path.
+            // A stern offset would swing it across the path on tight bends.
+            // Match both edges and opacity of the youngest trailing section.
             const bow = power < 0.9 ? 0.72 : 0.66;
             for (const side of [-1, 1])
-              for (let j = 0; j < 4; j++)
-                for (const f of [j / 4, (j + 1) / 4]) {
+              for (let j = 0; j < 6; j++)
+                for (const f of [j / 6, (j + 1) / 6]) {
                   section(
                     b,
-                    power * (-bow + 0.83 * f),
-                    side * power * (0.02 + 0.154 * Math.sqrt(f)),
-                    0.045 + 0.048 * f,
-                    f,
-                    speed * (0.52 + 0.44 * Math.sin(f * 3.14)),
+                    power * bow * (f - 1),
+                    side * power * (0.015 + 0.146 * Math.sqrt(f)),
+                    power * (0.027 + 0.091 * Math.sqrt(f)),
+                    0,
+                    speed *
+                      (0.71 + 0.23 * Math.sin(f * Math.PI)) *
+                      Math.min(1, f * 6),
                     1,
                   );
                 }

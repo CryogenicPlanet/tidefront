@@ -17,7 +17,8 @@ const alloy = "#96a1a6",
 // One continuous strip of cloth per port. Keep the mast fixed and
 // weight the wind response toward the free edge.
 export const portTime = { value: 0 };
-const flagMaterial = new T.MeshBasicMaterial({
+const flagMaterial = new T.MeshStandardMaterial({
+  roughness: 0.88,
   vertexColors: true,
   side: T.DoubleSide,
 });
@@ -112,15 +113,16 @@ export function buildSettlement(
         -side * 0.39,
       );
       for (let i = 0; i < Math.round(h / 0.142); i++)
-        rect(
-          ink,
-          x,
-          y + 0.085 + i * 0.13,
-          z + side * d * 0.501,
-          w * 0.72,
-          0.052,
-          0.008,
-        );
+        for (const pane of [-1, 1])
+          rect(
+            ink,
+            x + pane * w * 0.19,
+            y + 0.085 + i * 0.13,
+            z + side * d * 0.501,
+            w * 0.235,
+            0.05,
+            0.008,
+          );
       rect(ink, x + side * w * 0.502, y + 0.095, z, 0.009, 0.062, d * 0.55);
     }
     rect(stone, x + w * 0.24, peak + 0.056, z + d * 0.19, 0.04, 0.123, 0.047);

@@ -28,14 +28,23 @@ for (const pace of [1, 4])
       beforeStep() {
         previous = { x: u.x, z: u.z };
       },
-      draw(time: number, dt: number, simTime: number) {
+      draw(time: number, dt: number, simTime: number, planning: boolean) {
         const alpha = clamp01(1 - (g.time - simTime) / 0.05);
         const p = {
           x: previous.x + (u.x - previous.x) * alpha,
           z: previous.z + (u.z - previous.z) * alpha,
         };
         const old = { ...pose };
-        motion.move(u, pose, p, clock(simTime, dt).step, time);
+        motion.move(
+          u,
+          pose,
+          p,
+          clock(simTime, dt).step,
+          time,
+          undefined,
+          planning,
+        );
+        if (planning) assert.equal(pose.yaw, old.yaw);
         const dx = pose.x - old.x,
           dz = pose.z - old.z;
         const v = Math.hypot(dx, dz) / dt,
@@ -130,7 +139,7 @@ for (const pace of [1, 4])
     beforeStep() {
       for (const u of g.units) previous.set(u.id, { x: u.x, z: u.z });
     },
-    draw(time: number, dt: number, simTime: number) {
+    draw(time: number, dt: number, simTime: number, planning: boolean) {
       const alpha = clamp01(1 - (g.time - simTime) / 0.05);
       const carrier = g.units[0];
       const { step } = clock(simTime, dt);
@@ -149,7 +158,9 @@ for (const pace of [1, 4])
           step,
           time,
           u === carrier ? undefined : carrier,
+          planning,
         );
+        if (planning) assert.equal(pose.yaw, old);
         poses.set(u.id, pose);
         maxTurn = Math.max(
           maxTurn,

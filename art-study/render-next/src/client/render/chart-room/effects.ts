@@ -493,7 +493,7 @@ export function effects(scene: T.Scene) {
       );
     else {
       const foam = kind === "foam",
-        width = 0.057 + (1 - strength) * (foam ? 0.19 : 0.26);
+        width = (foam ? 0.093 : 0.069) + (1 - strength) * (foam ? 0.22 : 0.36);
       stamp(
         x,
         y,
@@ -518,7 +518,7 @@ export function effects(scene: T.Scene) {
         0.91,
         0.98,
         1,
-        strength * 0.65,
+        strength * (foam ? 0.21 : 0.48),
       );
     }
   }
@@ -543,10 +543,10 @@ export function effects(scene: T.Scene) {
       0.42,
       angle,
       Glow,
-      wet ? 0.26 : 1,
-      wet ? 0.98 : 0.55,
-      wet ? 1 : 0.1,
-      0.94,
+      wet ? 0.13 : 1,
+      wet ? 0.63 : 0.55,
+      wet ? 0.68 : 0.1,
+      wet ? 0.41 : 0.94,
     );
     stamp(x, y, z, 0.27, 0.064, angle, Streak, 1, 1, wet ? 1 : 0.83, 1);
     if (kind === "foam" || kind === "vapor") {
@@ -654,6 +654,34 @@ export function effects(scene: T.Scene) {
       0.12 + 0.87 * k,
     );
   }
+  function damage(
+    x: number,
+    z: number,
+    yaw: number,
+    time: number,
+    loss: number,
+    id: number,
+  ) {
+    const intensity = Math.min(1, (loss - 0.2) * 2.7);
+    for (let i = 0; i < 6; i++) {
+      const age = (time * 0.81 + i / 6 + id * 0.31) % 1;
+      const size = 0.19 + 0.43 * age;
+      const drift = 0.065 * Math.sin(4.78 * age + id);
+      stamp(
+        x - 0.17 * Math.sin(yaw) + 0.43 * age * age + drift,
+        0.19 + age * 0.88,
+        z - 0.17 * Math.cos(yaw) - 0.13 * age,
+        size,
+        size * 1.26,
+        id + age,
+        Smoke,
+        0,
+        0,
+        0,
+        0.69 * intensity * Math.sin(Math.PI * age),
+      );
+    }
+  }
   function vapor(x: number, z: number, time: number) {
     for (const side of [-1, 1])
       for (let i = 0; i < 11; i++) {
@@ -675,5 +703,17 @@ export function effects(scene: T.Scene) {
         );
       }
   }
-  return { emit, draw, line, head, plume, twinkle, beacon, vapor, wash, batch };
+  return {
+    emit,
+    draw,
+    line,
+    head,
+    plume,
+    twinkle,
+    beacon,
+    vapor,
+    wash,
+    damage,
+    batch,
+  };
 }

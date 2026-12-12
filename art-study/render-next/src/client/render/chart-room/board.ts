@@ -53,6 +53,9 @@ export function chartBoard(
   env.dispose();
   const sun = new T.DirectionalLight("#ffdfa9", 3.65);
   sun.castShadow = true;
+  // Ultra builds this shadow map during the mirror pass. It still
+  // needs the shadow casters which only appear in the main view.
+  sun.shadow.camera.layers.enable(1);
   sun.shadow.mapSize.set(
     quality === "low" ? 1024 : 2048,
     quality === "low" ? 1024 : 2048,

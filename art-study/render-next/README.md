@@ -22,7 +22,7 @@ MOVIE=1 bun capture.ts spring harbor orbit dive
 MOVIE=1 bun capture.ts approach trio land3 defend
 MOVIE=1 bun capture.ts linked convoy-fleet convoy-fleet-close
 MOVIE=1 bun capture.ts sea-trials underway convoy convoy-play
-MOVIE=1 bun capture.ts air pair defend scout inbound outbound
+MOVIE=1 bun capture.ts air pair defend scout inbound outbound patrol
 MOVIE=1 bun capture.ts effects combat screen mount hatch
 bun capture.ts fog hidden removed revealed lost erased tracked
 shasum -a 256 images/fog/*.png
