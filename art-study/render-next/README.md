@@ -13,34 +13,50 @@ bun check-flight.ts
 ../../node_modules/.bin/tsc -p tsconfig.json --noEmit
 ```
 
-Open `play.html` locally to play or `ports.html` to compare city levels and combinations. The standalone build uses the committed HUD, defaults to Domination and Ultra, and allows closer zoom. Only the study build changes those defaults. The smoke test uses Chrome via Playwright.
+Open `play.html` locally to play or `ports.html` to compare city levels and combinations. The standalone build uses committed HUD markup and script plus the working tree’s Tailwind stylesheet. It defaults to Domination and Ultra. The smoke test uses Chrome via Playwright.
 
 ## Reproduce the captures
 
 ```sh
+MOVIE=1 bun capture.ts spring harbor orbit dive
+MOVIE=1 bun capture.ts approach trio land3 defend
 MOVIE=1 bun capture.ts linked convoy-fleet convoy-fleet-close
 MOVIE=1 bun capture.ts sea-trials underway convoy convoy-play
 MOVIE=1 bun capture.ts air pair defend scout inbound outbound
 MOVIE=1 bun capture.ts effects combat screen mount hatch
-bun capture.ts fog hidden removed revealed
+bun capture.ts fog hidden removed revealed lost erased tracked
 shasum -a 256 images/fog/*.png
 BENCH=1 bun capture.ts final normal close vast full strait
 QUALITY=low BENCH=1 bun capture.ts low normal full
 QUALITY=high BENCH=1 bun capture.ts high normal full
 ```
 
-Results go to `images/<tag>/`. Movies require ffmpeg. Ship clips use 60 fps and game ticks at 20 Hz. The linked scene sets up a carrier, two destroyers and a cruiser with the game's fleet API and issues one real carrier order. The other convoy clips use independent routes. Aircraft and combat studies stage events on game state. The hidden and removed frames should match byte for byte, while the revealed frame should differ.
+Results go to `images/<tag>/`. Movies require ffmpeg. Ship clips use 60 fps and game ticks at 20 Hz. The linked scene sets up a carrier, two destroyers and a cruiser with the game's fleet API and issues one real carrier order. The other convoy clips use independent routes. Aircraft and combat studies stage events on game state. The hidden and removed frames should match byte for byte, while the revealed frame should differ. The lost and erased frames should also match after losing a submerged contact, while the tracked frame should differ.
+
+## Measure the full game
+
+Run each command separately. These build the actual Domination entry with Vite in memory and load the full game in a fresh Chrome context. No server is needed.
+
+```sh
+node game-perf.mjs main
+DPR=2 node game-perf.mjs main-2x
+PROFILE=1 node game-perf.mjs main-profile
+DEPTH=1 node game-perf.mjs main-dive
+STUDY=1 node game-perf.mjs candidate
+```
+
+By default the harness verifies that the production renderer was bundled. Only `STUDY=1` substitutes this study’s renderer. Both versions exercise the actual HUD, choose a destroyer, order a move, confirm the game enters turn resolution and zoom out. Set `QUALITY=low`, `high` or `ultra` (default). See `images/<tag>/game.json` for the renderer path, bundle digest, resolution, frame intervals, first animation callback times and asynchronous WebGL query results. An empty GPU sample count means the extension was unavailable or disjoint. Use profiling runs for function attribution only, since profiling also turns off minification. Compare warmed runs serially on the same machine. These measurements cover solo play and exclude multiplayer traffic.
 
 ## Integration
 
-Run `bun pack.ts` here. It compares the tracked renderer files with the original tree at `ac2c897`, includes the CSS rule that suppresses duplicate SVG projectiles, writes `render-next.patch` and checks it against the working tree. For integration from the repository root, review the patch and run the following commands.
+The initial renderer landed in `1c0319b`. This study includes the subsequent fog and border changes from `ee2edc1`. Run `bun pack.ts` here to generate `polish.patch` with only the incremental renderer changes since that revision. It checks applicability to the working tree without applying the patch. To integrate, review the diff and run these commands from the repository root.
 
 ```sh
-git apply --check art-study/render-next/render-next.patch
-git apply art-study/render-next/render-next.patch
+git apply --check art-study/render-next/polish.patch
+git apply art-study/render-next/polish.patch
 ```
 
-The patch contains renderer TypeScript files and one CSS addition. Keep the existing game, networking, HUD behavior and public board API. The optional second argument of `board(g, quality)` defaults to `"high"`. Generated media, HTML and the patch are local build products.
+Keep the existing game, networking, HUD behavior and public board API. Generated media, HTML and the patch are local build products.
 
 ## Lighting and performance
 

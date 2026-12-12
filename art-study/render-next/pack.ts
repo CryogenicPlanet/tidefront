@@ -3,7 +3,7 @@ import { relative, join } from "node:path";
 
 // Emit a reviewable patch without writing to the runtime or the index.
 // Compare only tracked, regular renderer sources against the original tree.
-const base = "ac2c897";
+const base = "ee2edc1";
 const cwd = import.meta.dir;
 const scratch = relative(cwd, await mkdtemp(join(cwd, ".package-")));
 function git(args: string[], diff = false) {
@@ -28,30 +28,22 @@ try {
       .split("\n"),
   );
   const paths = git(["ls-files", "--", "src/client/render"]).trim().split("\n");
-  const css = "src/client/islands.css";
   let patch = "";
-  for (const path of [...paths, css]) {
-    if (path !== css && !(await lstat(join(cwd, path))).isFile()) continue;
+  for (const path of paths) {
+    if (!(await lstat(join(cwd, path))).isFile()) continue;
     const before = originals.has(path) ? scratch + "/old/" + path : "/dev/null";
-    const after = path === css ? scratch + "/new/" + path : path;
+    const after = path;
     if (before !== "/dev/null") {
       const source = git(["show", base + ":" + path]);
       await Bun.write(join(cwd, before), source);
-      if (path === css)
-        await Bun.write(
-          join(cwd, after),
-          (await Bun.file(join(cwd, "overlay.css")).text()) + "\n" + source,
-        );
     }
     patch += git(
       ["diff", "--no-index", "--no-ext-diff", "--", before, after],
       true,
-    )
-      .replaceAll("a/" + scratch + "/old/", "a/")
-      .replaceAll("b/" + scratch + "/new/", "b/");
+    ).replaceAll("a/" + scratch + "/old/", "a/");
   }
   if (!patch) throw Error("No renderer changes found");
-  const file = join(cwd, "render-next.patch");
+  const file = join(cwd, "polish.patch");
   await Bun.write(file, patch);
   git(["-C", "../..", "apply", "--check", file]);
   console.log("Patch validated", file);

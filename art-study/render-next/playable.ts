@@ -20,16 +20,6 @@ const build = await Bun.build({
     {
       name: "study",
       setup(b) {
-        b.onLoad(
-          { filter: /\/render\/archipelago\.ts$/ },
-          async ({ path }) => ({
-            loader: "ts",
-            contents: (await Bun.file(path).text()).replace(
-              "wide ? 8 : 4",
-              "wide ? 32 : 4",
-            ),
-          }),
-        );
         b.onResolve({ filter: /^\.\/render\/archipelago$/ }, () => ({
           path: join(dir, "src/client/render/archipelago.ts"),
         }));
@@ -50,19 +40,16 @@ const build = await Bun.build({
   ],
 });
 if (!build.success) throw Error(String(build.logs));
-let css = await hud("src/client/islands.css");
-for (const [url, path] of css.matchAll(/url\((@fontsource[^)]+)\)/g)) {
-  const bytes = await Bun.file(join(repo, "node_modules", path)).arrayBuffer();
-  css = css.replace(
-    url,
-    "url(data:font/woff2;base64," + Buffer.from(bytes).toString("base64") + ")",
-  );
-}
-const styles = await Bun.file(join(dir, "overlay.css")).text();
+const stylesheet = Bun.spawnSync(
+  ["node", join(dir, "game-build.mjs"), "--offline-css"],
+  { cwd: dir },
+);
+if (!stylesheet.success) throw Error(stylesheet.stderr.toString());
+const css = stylesheet.stdout.toString();
 const page = (await hud("islands.html"))
   .replace(
     '<link rel="stylesheet" href="/src/client/islands.css" />',
-    () => "<style>" + css + "\n" + styles + "</style>",
+    () => "<style>" + css + "</style>",
   )
   .replace('<link rel="stylesheet" href="/src/multiplayer/duel.css" />', "")
   .replace("./islands.html?mission=domination&amp;duel", "./play.html");

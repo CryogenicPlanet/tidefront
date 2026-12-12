@@ -16,6 +16,8 @@ try {
   await page.goto("file://" + import.meta.dir + "/play.html");
   await page.locator("canvas[data-chart-room]").waitFor({ timeout: 5000 });
   await page.waitForTimeout(600);
+  if (await page.locator("#briefing:popover-open").count())
+    await page.keyboard.press("Escape");
   console.log("HUD", (await page.locator("body").innerText()).slice(0, 340));
   console.log("button", await page.locator("#go").innerText());
   await page.screenshot({ path: import.meta.dir + "/images/play.png" });

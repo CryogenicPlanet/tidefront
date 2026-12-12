@@ -11,8 +11,8 @@ const build = await Bun.build({
         b.onLoad({ filter: /archipelago.ts$/ }, async ({ path }) => ({
           loader: "ts",
           contents: (await Bun.file(path).text()).replace(
-            "wide ? 8 : 4",
-            "wide ? 200 : 4",
+            "chart ? 32 :",
+            "chart ? 200 :",
           ),
         }));
       },
