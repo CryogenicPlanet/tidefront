@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { build } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { join, resolve } from "node:path";
@@ -70,6 +71,23 @@ export async function buildGame({
     },
     publicDir: false,
   });
+}
+// Rebuild and hash the same bytes both for a trial and when summarizing
+// saved trials. A source edit must invalidate stale results.
+export async function benchmarkBundle(options) {
+  const assets = new Map();
+  const result = await buildGame(options);
+  const modules = new Set();
+  const hash = createHash("sha256");
+  for (const output of [result].flat())
+    for (const item of output.output) {
+      const body = Buffer.from(item.type === "asset" ? item.source : item.code);
+      hash.update(body);
+      assets.set("/" + item.fileName, body);
+      if (item.type === "chunk")
+        for (const key of Object.keys(item.modules)) modules.add(key);
+    }
+  return { assets, modules, hash: hash.digest("hex") };
 }
 // Package the same React entry as a single file for local visual checks.
 if (process.argv[2] === "--offline") {

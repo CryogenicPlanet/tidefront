@@ -59,32 +59,55 @@ By default the harness verifies that the production renderer was bundled. Only `
 ```sh
 node compare-fps.mjs --run
 node compare-fps.mjs --audio --run
+node compare-fps.mjs --8k --run
 ```
 
-Run serially on an idle machine with Chrome installed. Omit `--run` to summarize the saved trials. Each pair uses three fresh Chrome processes per build, alternating order. The normal suite exercises planning, first selection, hover, camera pan, an actual order, turn resolution and the zoomed-out map. Stress repeats the turn with Chrome’s 6× CPU throttle, which leaves GPU speed unchanged. Only `STUDY=1` substitutes the renderer. The audio suite uses the main renderer in both arms.
+Run serially on an idle machine with Chrome installed. Each test alternates which build runs first across three pairs of fresh Chrome processes. Omit `--run` to check the saved trials. The comparison rebuilds both bundles and rejects stale hashes. Each trial stores `game.json` and `display.json` under `images/cadence-<test>-<build>-<trial>/`. Summaries under `images/` are named `fps-summary.json`, `audio-summary.json` and `fill-summary.json`.
 
-`FPS=1` counts Chrome’s `Display::FrameDisplayed` trace events and separately times callbacks that clear the board. Presented FPS is intervals divided by elapsed seconds. The turn starts at Shift+Enter and covers about 2.5 seconds. The first-selection trace starts at pointerdown and runs through two seconds of selected play. Both include the presentation gap spanning the input. The WebGL callback window for selection only begins when the overlay is attached. The 1% low is the reciprocal of the mean of the slowest 1% of presentation intervals, rounded up to a whole number of intervals. Short windows often give only two such intervals. Each run stores `game.json` and `display.json` under `images/<tag>/`. The summaries in `images/fps-summary.json` and `images/audio-summary.json` record bundle hashes and individual trial FPS and peaks.
+`FPS=1` counts Chrome’s `Display::FrameDisplayed` trace events. Presented FPS divides intervals by elapsed seconds. Separately, the harness times callbacks that clear the WebGL board. Both measurements use the same scenario triggers. The first second from pointerdown is `firstInput`, which includes sound startup. The subsequent two seconds of steady selection are `selected`. Turn resolution starts at Shift+Enter and covers about 2.5 seconds. The harness includes the frame spanning each input to preserve startup hitches. The 1% low is the reciprocal of the mean of the slowest 1% of intervals, rounded up to a whole number of intervals. Short windows often give only two such intervals.
 
-#### Renderer comparison at 7877bc6
+#### Renderer comparison
 
-Chrome 159 headless, Apple M4 Max via Metal, 1440 × 900 CSS pixels, Ultra, DPR 2, verified 2880 × 1800 drawing buffer. Values are medians of three runs, except gap counts which sum all three. The headless compositor ran at approximately 60 Hz. These results cover the solo opening turn. Refresh rates above 60 Hz, physical display timing, late-game fleets and multiplayer remain unmeasured.
+Main renderer at `7877bc6` and study renderer at `c89c9b5`. The game entry, HUD and rules are identical. Both use on-demand audio. All renderer suites exercise planning, first input, steady selection, hover, pan, an actual order, turn playback and overview. Tested on an Apple M4 Max with Chrome 159 headless via Metal on Ultra at DPR 2. The normal canvas is 2880 × 1800. CPU stress uses Chrome’s 6× main-thread slowdown at the same resolution. The 5K and 8K trials use 5120 × 2880 and 7680 × 4320 drawing buffers without throttling. Changing viewport size can also change the visible scene. The 8K trial is a synthetic stress test.
 
-| Metric                      |  Main | Study |
-| --------------------------- | ----: | ----: |
-| Planning FPS                | 59.98 | 60.02 |
-| Panning FPS                 | 59.99 | 59.95 |
-| Turn FPS                    | 59.99 | 60.01 |
-| Turn p95 gap, ms            | 17.80 | 17.54 |
-| Turn 1% low, FPS            | 44.66 | 43.99 |
-| Turn worst gap, ms          | 26.29 | 27.38 |
-| 6× CPU turn FPS             | 56.33 | 56.94 |
-| 6× CPU turn p95 gap, ms     | 25.15 | 22.98 |
-| 6× CPU turn 1% low, FPS     | 12.44 | 13.47 |
-| 6× CPU turn gaps over 25 ms |    23 |    18 |
-| 6× CPU turn gaps over 50 ms |     7 |     4 |
-| 6× CPU turn worst gap, ms   | 97.27 | 99.20 |
+The compositor ran at about 60 Hz. Values are medians of three runs, except gap counts which sum all three. These results cover the solo opening turn. Higher refresh rates, physical display timing, late-game fleets and multiplayer remain unmeasured.
 
-At normal speed both builds reached the same ceiling. The stress result suggests modest extra headroom with substantial variation in the worst frames. The turn-start stall remains. Two separate unminified CPU profiles sampled the first 120 ms from Shift+Enter using the key mark on the Chrome trace clock. In main, 104 of 197 samples included AI patrol planning, 90 included route search, and 20 included drawing. In the study the corresponding counts were 104, 92 and 31 out of 202. The counts are inclusive and overlap. These profiles identify likely sources of work and are excluded from the FPS medians. Reproduce with the following commands.
+| Test   | Scenario | Main FPS | Study FPS | Main p95 gap, ms | Study p95 gap, ms |
+| ------ | -------- | -------: | --------: | ---------------: | ----------------: |
+| Normal | Planning |    59.98 |     59.97 |            18.38 |             18.23 |
+| Normal | Selected |    59.98 |     59.97 |            18.31 |             18.47 |
+| Normal | Hover    |    59.95 |     60.02 |            18.42 |             18.53 |
+| Normal | Pan      |    60.05 |     59.92 |            18.49 |             18.45 |
+| Normal | Turn     |    60.02 |     59.99 |            18.40 |             18.10 |
+| Normal | Overview |    60.03 |     60.00 |            18.25 |             18.47 |
+| 6× CPU | Pan      |    60.02 |     60.00 |            18.02 |             17.39 |
+| 6× CPU | Turn     |    57.44 |     57.50 |            22.91 |             21.13 |
+| 6× CPU | Overview |    59.98 |     59.99 |            18.05 |             17.45 |
+| 5K     | Pan      |    60.08 |     60.00 |            18.50 |             17.52 |
+| 5K     | Turn     |    60.02 |     60.00 |            18.24 |             17.44 |
+| 5K     | Overview |    60.00 |     60.01 |            18.28 |             18.12 |
+| 8K     | Pan      |    59.95 |     60.00 |            18.14 |             18.04 |
+| 8K     | Turn     |    60.01 |     60.02 |            18.32 |             18.36 |
+| 8K     | Overview |    59.99 |     59.99 |            17.98 |             18.30 |
+
+| Turn metric            |  Main | Study |
+| ---------------------- | ----: | ----: |
+| Normal 1% low, FPS     | 44.33 | 42.83 |
+| Normal gaps over 25 ms |     3 |     3 |
+| Normal worst gap, ms   | 26.39 | 27.44 |
+| 6× CPU 1% low, FPS     | 13.48 | 13.94 |
+| 6× CPU gaps over 25 ms |    16 |    13 |
+| 6× CPU worst gap, ms   | 89.49 | 90.42 |
+| 5K 1% low, FPS         | 41.47 | 40.96 |
+| 5K gaps over 25 ms     |     3 |     2 |
+| 5K worst gap, ms       | 28.34 | 27.58 |
+| 8K 1% low, FPS         | 43.27 | 41.80 |
+| 8K gaps over 25 ms     |     3 |     3 |
+| 8K worst gap, ms       | 27.50 | 27.67 |
+
+The tested renderer bundles have SHA-256 prefixes `50762b40ac99` (main) and `5727195c351c` (study). The normal and high-resolution runs reached the compositor ceiling in both builds. There is no measurable average FPS gain here. Under 6× CPU slowdown the study's p95 turn gap was 1.78 ms shorter while the median worst gap was 0.93 ms longer. These three trials per build provide limited evidence about tail latency.
+
+Two separate unminified CPU profiles sampled the first 120 ms from Shift+Enter using the key mark on the Chrome trace clock. In main, 104 of 197 samples included AI patrol planning, 90 included route search, and 20 included drawing. In the study the corresponding counts were 104, 92 and 31 out of 202. The counts are inclusive and overlap. These profiles identify likely sources of work and are excluded from the FPS medians. Reproduce with the following commands.
 
 ```sh
 PROFILE=1 FPS=1 CPU=6 DPR=2 TURN_ONLY=1 node game-perf.mjs fps-profile-main
@@ -93,18 +116,20 @@ PROFILE=1 FPS=1 CPU=6 DPR=2 TURN_ONLY=1 STUDY=1 node game-perf.mjs fps-profile-s
 
 The next target is the repeated pathfinding in `src/game/isles.ts` called by solo expansion. A separate simulation change would need to preserve route ordering, fog constraints and replay determinism.
 
-A separate 1440 × 900 DPR 1 GL trace of 150 turn frames measured median draw calls falling from 202 to 119 and peak per-frame `bufferData` allocation from 1,015,808 to 216,912 bytes. The study batches visible foliage by species, reuses terrain scratch storage, draws opaque terrain ahead of the ocean and skips work in uniformly visible or unknown fog neighborhoods. It uploads the wake buffers during initial loading. Neither the FPS cap nor resolution changed. Across 11 fixed views, the maximum normalized pixel RMSE was below 0.00007. Hidden and removed contacts, lost and erased contacts, incremental and full reveals, and replaced and fresh shelf maps matched byte for byte in their paired checks.
+A separate 1440 × 900 DPR 1 GL trace of 150 turn frames measured median draw calls falling from 202 to 119 and peak per-frame `bufferData` allocation from 1,015,808 to 216,912 bytes. The same trace measured median GPU time of 2.28 ms on main and 1.98 ms on the study. These timings come from one instrumented run each. The study batches visible foliage by species, reuses terrain scratch storage, draws opaque terrain ahead of the ocean and skips work in uniformly visible or unknown fog neighborhoods. It uploads the wake buffers during initial loading. Neither the FPS cap nor resolution changed. Across 11 fixed views, the maximum normalized pixel RMSE was below 0.00007. Hidden and removed contacts, lost and erased contacts, incremental and full reveals, and replaced and fresh shelf maps matched byte for byte in their paired checks.
 
 #### Separate first-input experiment
 
-`--audio` uses `AUDIO_PROBE=1` to timestamp the real Web Audio constructor, pointerdown, click and context state. The experimental arm sets `AUDIO_PREPARE=1`, creating the context during setup in the in-memory Vite build and suspending it until the existing gesture handler resumes it. It leaves the original on-demand fallback intact. The three baseline runs spent a median 132 ms constructing the context inside pointerdown. Preparing it earlier moved that cost to loading.
+`--audio` uses `AUDIO_PROBE=1` to timestamp the real Web Audio constructor, pointerdown, click and context state. The experimental arm sets `AUDIO_PREPARE=1`, creating the context during setup in the in-memory Vite build and suspending it until the existing gesture handler resumes it. It leaves the original on-demand fallback intact. The constructor cost moves into initial loading.
 
-| Metric                                      | On demand | Prepared |
-| ------------------------------------------- | --------: | -------: |
-| Time to HUD, ms                             |     359.7 |    478.2 |
-| Pointerdown to click, ms                    |     132.7 |      0.4 |
-| Worst presentation gap during selection, ms |     157.3 |     28.6 |
-| Selection FPS                               |     56.67 |    59.97 |
+| Metric                     | On demand | Prepared |
+| -------------------------- | --------: | -------: |
+| Time to HUD, ms            |     346.2 |    463.8 |
+| Pointerdown to click, ms   |     127.6 |      0.5 |
+| Audio constructor, ms      |     126.9 |    117.0 |
+| First-second worst gap, ms |    150.77 |    33.42 |
+| First-second FPS           |     53.06 |    60.04 |
+| Steady selected FPS        |     60.00 |    59.98 |
 
 The context reached running state after the gesture in all six runs. Audible output, browser autoplay restrictions on other devices and battery impact still need device checks. The experiment is excluded from the renderer patch. A combined smoke run used `AUDIO_PREPARE=1 AUDIO_PROBE=1 STUDY=1 INPUT=1 DPR=2 FPS=1 node game-perf.mjs fps-combined`.
 

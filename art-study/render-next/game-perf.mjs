@@ -1,11 +1,10 @@
 // Build the React entry, UI, shaders and rules in memory. All resource
 // requests are fulfilled by Playwright. No test server or gameplay hooks.
-import { buildGame } from "./game-build.mjs";
+import { benchmarkBundle } from "./game-build.mjs";
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 const cwd = import.meta.dirname,
   root = resolve(cwd, "../..");
 const [tag = "main"] = process.argv.slice(2);
@@ -13,19 +12,12 @@ const out = join(cwd, "images", tag);
 await mkdir(out, { recursive: true });
 const profile = process.env.PROFILE === "1";
 const candidate = process.env.STUDY === "1";
-const assets = new Map();
 const prepareAudio = process.env.AUDIO_PREPARE === "1";
-const result = await buildGame({ candidate, profile, prepareAudio });
-const modules = new Set();
-const hash = createHash("sha256");
-for (const output of [result].flat())
-  for (const item of output.output) {
-    const body = Buffer.from(item.type === "asset" ? item.source : item.code);
-    hash.update(body);
-    assets.set("/" + item.fileName, body);
-    if (item.type === "chunk")
-      for (const key of Object.keys(item.modules)) modules.add(key);
-  }
+const { assets, modules, hash } = await benchmarkBundle({
+  candidate,
+  profile,
+  prepareAudio,
+});
 const renderer = [...modules].find((k) => k.endsWith("/render/archipelago.ts"));
 assert.equal(
   renderer,
@@ -42,7 +34,7 @@ const browser = await chromium.launch({
 });
 const report = {
   renderer,
-  hash: hash.digest("hex"),
+  hash,
   dpr: Number(process.env.DPR ?? 1),
   scenarios: {},
   fps,
@@ -198,27 +190,33 @@ try {
               last = stamp;
             }
           });
-        let turnAt;
-        window.addEventListener(
-          "pointerdown",
-          () => performance.mark("start-input"),
-          { capture: true, once: true },
-        );
+        // Capture the first interaction on the page clock, before the game's
+        // audio handler runs. Consume it separately from steady selection.
+        let trigger;
+        function begin(name) {
+          trigger = { name, offset: rows.length };
+          performance.mark("start-" + name);
+        }
+        window.addEventListener("pointerdown", () => begin("firstInput"), {
+          capture: true,
+          once: true,
+        });
         window.addEventListener(
           "keydown",
           (e) => {
             if (e.shiftKey && e.key === "Enter") {
-              turnAt = rows.length;
-              performance.mark("start-turn");
+              begin("turn");
             }
           },
           true,
         );
         window.sample = async (n, name) => {
-          const offset = turnAt ?? rows.length;
+          if (trigger && trigger.name !== name)
+            throw Error("Unexpected trigger for " + name);
+          const offset = trigger?.offset ?? rows.length;
           const timeout = performance.now() + 12000;
-          if (turnAt === undefined) performance.mark("start-" + name);
-          turnAt = undefined;
+          if (!trigger) performance.mark("start-" + name);
+          trigger = undefined;
           const base = rows[offset - 1]?.at ?? performance.now();
           while (
             rows.length <= offset ||
@@ -389,7 +387,10 @@ try {
   await page.locator("[data-movement]").first().waitFor({ state: "attached" });
 
   if (turnOnly) await page.waitForTimeout(450);
-  else await measure("selected");
+  else {
+    if (fps) await measure("firstInput", 60);
+    await measure("selected");
+  }
   if (process.env.AUDIO_PROBE === "1") {
     report.firstInput = await page.evaluate(() => window.firstInput);
     report.audioState = await page.evaluate(() => window.probeAudio?.state);
@@ -563,12 +564,10 @@ try {
       .sort((a, b) => a - b);
     assert(shown.length > 1, "Chrome did not emit presentation feedback");
     for (const [name, scenario] of Object.entries(report.scenarios)) {
-      const from = timeline.find(
-        (e) => e.name === "start-" + (name === "selected" ? "input" : name),
-      )?.ts;
+      const from = timeline.find((e) => e.name === "start-" + name)?.ts;
       const to = timeline.find((e) => e.name === "end-" + name)?.ts;
       assert(to > from, name);
-      // Include the presentation interval spanning the key press so a
+      // Include the presentation interval spanning the input so a
       // slow first frame cannot disappear before the first pair of events.
       const first = shown.findIndex((t) => t >= from);
       assert(first > 0, "Missing presentation before " + name);
