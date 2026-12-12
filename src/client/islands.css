@@ -1,6 +1,6 @@
 /* Three draws projectile bodies. Keep warning text and the dashed HUD vectors. */
 canvas[data-chart-room]
-  ~ #routes
+  ~ #root #routes
   :is([data-missile], [data-torpedo], [data-shell-shot], [data-coastal-shot]) {
   display: none;
 }
@@ -30,6 +30,10 @@ svg,
   position: absolute;
   inset: 0;
   touch-action: none;
+}
+/* Off-screen labels must never scroll the document away from the WebGL board. */
+#markers {
+  overflow: clip;
 }
 svg,
 #markers {

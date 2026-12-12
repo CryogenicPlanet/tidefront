@@ -13,6 +13,14 @@ export async function checkBoard(page: Page, opponent: string) {
   );
   assert.equal(await page.locator(".city.red").count(), 0);
   assert.equal(await page.locator("#chart").count(), 0);
+  assert(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth === innerWidth &&
+        document.documentElement.scrollHeight === innerHeight,
+    ),
+    "Off-screen labels must not push the page beyond the board",
+  );
   // A connected socket and a populated HUD alone did not catch the blank
   // multiplayer chart. Sample actual pixels from the solo WebGL board.
   await page.waitForFunction(() => {

@@ -151,22 +151,16 @@ import {
 } from "../game/matchups";
 import type { Session } from "../multiplayer/session";
 
-export function mountGame(match?: Session) {
-  const params = new URLSearchParams(location.search);
-  const mission = params.get("mission");
+export function mountGame(
+  mode: NonNullable<Parameters<typeof create>[0]>,
+  match?: Session,
+) {
   const g =
       match?.state ??
       create(
-        mission === "domination" ||
-          mission === "hunt" ||
-          mission === "invasion" ||
-          mission === "blockade"
-          ? mission
-          : params.has("navy")
-            ? "navy"
-            : "classic",
+        mode,
         undefined,
-        optionsFrom(params),
+        optionsFrom(new URLSearchParams(location.search)),
       ),
     view = board(g);
   const { tiles, nearest } = g.grid;
@@ -184,7 +178,7 @@ export function mountGame(match?: Session) {
       location.href =
         location.pathname +
         (menu.value === "classic"
-          ? ""
+          ? "?mission=classic"
           : menu.value === "navy"
             ? "?navy"
             : "?mission=" + menu.value);
@@ -252,7 +246,7 @@ export function mountGame(match?: Session) {
     document.title = "Tidefront · " + missions[g.op.mode].title;
   } else if (g.lanes) {
     el("scenario").textContent = "Play Classic ↗";
-    el("scenario").setAttribute("href", location.pathname);
+    el("scenario").setAttribute("href", "?mission=classic");
     el("objective").textContent = "Supply 3 ports for 30s";
     el("logo").querySelector("span")!.textContent = "Sea Lanes";
   }

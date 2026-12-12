@@ -6,7 +6,6 @@
 @import "tailwindcss/utilities.css" source("./");
 @source "../components";
 @source "../client";
-@source "../../islands.html";
 
 @font-face {
   font-family: "Barlow Condensed";
@@ -79,14 +78,8 @@
   --color-destructive: var(--color-coral);
 }
 
-/* Lobby loads: hold the page dark and empty until the lobby mounts, so the
-   game HUD in islands.html never flashes. Cleared when a match starts. */
-html.lobby-boot,
-html.lobby-boot body {
+html, body:has(#root:empty) {
   background: var(--color-abyss);
-}
-html.lobby-boot body:not(.duel) > * {
-  visibility: hidden;
 }
 
 /* Tailwind's preflight is off (it would restyle the game), so restore its

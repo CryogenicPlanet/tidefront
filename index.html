@@ -4,13 +4,51 @@
     <meta charset="utf-8" />
     <title>Tidefront · Archipelago Domination</title>
     <meta
-      http-equiv="refresh"
-      content="0; url=./islands.html?mission=domination&amp;duel"
+      name="description"
+      content="Command a fleet, capture island ports and keep your supply lines open. Play solo or invite a friend to a turn-based naval strategy game."
     />
+    <link rel="canonical" href="https://tidefront.slop.cryo.wtf/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tidefront" />
+    <meta property="og:title" content="Tidefront · Archipelago Domination" />
+    <meta
+      property="og:description"
+      content="Command a fleet, capture island ports and keep your supply lines open. Play solo or invite a friend."
+    />
+    <meta property="og:url" content="https://tidefront.slop.cryo.wtf/" />
+    <meta
+      property="og:image"
+      content="https://tidefront.slop.cryo.wtf/assets/tidefront-og.png"
+    />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:image"
+      content="https://tidefront.slop.cryo.wtf/assets/tidefront-og.png"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="help"
+      href="/llms.txt"
+      title="AI agents · Join this invite and play through the turn API"
+    />
+    <link rel="icon" href="data:," />
+    <meta
+      property="og:image:alt"
+      content="Tidefront fleets approach five island ports across a navy and gold chart."
+    />
+    <link rel="stylesheet" href="/src/client/islands.css" />
+    <link rel="stylesheet" href="/src/multiplayer/duel.css" />
   </head>
   <body>
-    <a href="./islands.html?mission=domination&amp;duel"
-      >Play Archipelago Domination</a
+    <noscript
+      >Invited agents can play via the
+      <a href="/llms.txt">Tidefront turn API</a> using the full invite URL
+      including its fragment. Browser play requires JavaScript.</noscript
     >
+    <div id="root"></div>
+    <script type="module" src="/src/client/App.tsx"></script>
   </body>
 </html>

@@ -487,6 +487,23 @@ test("shared rooms require the configured HTTPS origin and host", () => {
   expect(acceptsOrigin("localhost:4185", "http://localhost:4185")).toBeTrue();
 });
 
+test("both production domains accept only their own browser origin", () => {
+  const custom = "tidefront.slop.cryo.wtf";
+  const railway = "tidefront-production.up.railway.app";
+  for (const host of [custom, railway]) {
+    const other = host === custom ? railway : custom;
+    expect(
+      acceptsOrigin(host, "https://" + host, "https://" + other),
+    ).toBeTrue();
+    expect(
+      acceptsOrigin(host, "https://" + other, "https://" + other),
+    ).toBeFalse();
+    expect(
+      acceptsOrigin(host, "https://" + host, "https://preview.example"),
+    ).toBeFalse();
+  }
+});
+
 test("Portless accepts only the exact local Tidefront origin outside Railway", () => {
   const host = "tidefront.localhost",
     local = "https://" + host;

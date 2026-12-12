@@ -1,4 +1,3 @@
-import { mountGame } from "../client/islands";
 import { connectRoom, savedSeat } from "./connection";
 import { playbackFrame, type ShowEffect } from "./playback";
 import type { Reply } from "./duel";
@@ -9,7 +8,7 @@ type Snapshot = Extract<Reply, { type: "state" }>;
 type Phase =
   "reconnecting" | "resolving" | "planning" | "waiting" | "closed" | "finished";
 
-function session(socket: WebSocket, first: Snapshot) {
+export function createSession(socket: WebSocket, first: Snapshot) {
   const state = seatState(first.view);
   let snapshot = first;
   let phase: Phase =
@@ -219,10 +218,4 @@ function session(socket: WebSocket, first: Snapshot) {
     },
   };
 }
-export type Session = ReturnType<typeof session>;
-
-export async function beginMatch(socket: WebSocket, first: Snapshot) {
-  const match = session(socket, first);
-
-  mountGame(match);
-}
+export type Session = ReturnType<typeof createSession>;

@@ -1,0 +1,670 @@
+function MapLayers() {
+  return (
+    <>
+      <svg
+        id="uncharted"
+        width="100%"
+        height="100%"
+        style={{ display: "none" }}
+      >
+        <defs>
+          <linearGradient id="deep" x2="0.3" y2="1">
+            <stop stopColor="#143b54" />
+            <stop offset="1" stopColor="#0a233b" />
+          </linearGradient>
+          <pattern
+            id="sector"
+            width="68"
+            height="54.4"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M68 0H0V54.4"
+              fill="none"
+              stroke="#86cde4"
+              strokeOpacity=".13"
+            />
+            <path
+              d="M0 4V0H4M64 0H68V4M0 50V54H4M64 54H68V50"
+              fill="none"
+              stroke="#86cde4"
+              strokeOpacity=".2"
+            />
+          </pattern>
+          <mask id="charted">
+            <rect width="100%" height="100%" fill="white" />
+            <path id="explored" fill="black" />
+          </mask>
+        </defs>
+        <g mask="url(#charted)">
+          <rect width="100%" height="100%" fill="url(#deep)" />
+          <rect width="100%" height="100%" fill="url(#sector)" />
+        </g>
+      </svg>
+      <svg id="routes" width="100%" height="100%"></svg>
+      <div id="markers"></div>
+    </>
+  );
+}
+
+function Scoreboard() {
+  return (
+    <>
+      <header className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between">
+        <button
+          id="logo"
+          popoverTarget="gameMenu"
+          aria-label="Game menu"
+          aria-keyshortcuts="Escape"
+          title="Menu · Esc"
+          className="hud-btn hud-panel pointer-events-auto flex h-11 items-center gap-2.5 rounded-xl pr-2 pl-3 font-sans text-[14px] font-medium text-foam hover:bg-deck"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            className="static size-4 fill-none stroke-mist stroke-[1.6]"
+            strokeLinecap="round"
+          >
+            <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+          </svg>
+          Menu
+          <kbd className="rounded-md border border-rule px-1.5 py-0.5 font-sans text-[11px] text-mist">
+            Esc
+          </kbd>
+          <span hidden></span>
+        </button>
+        <div className="goal hud-panel pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden rounded-xl">
+          <b
+            id="blue"
+            className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
+          ></b>
+          <div
+            id="objective"
+            className="flex items-center border-x border-rule px-4 font-sans text-[12.5px] whitespace-nowrap text-mist"
+          >
+            Hold 3 cities for 30s
+          </div>
+          <b
+            id="red"
+            className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
+          ></b>
+        </div>
+        <div
+          id="cash"
+          title="Credits"
+          className="hud-panel pointer-events-auto flex h-11 items-center gap-2 rounded-xl px-4 font-display text-[21px] font-semibold text-brass tabular-nums"
+        ></div>
+      </header>
+      <div
+        id="peerStatus"
+        role="status"
+        className="hud-panel absolute top-[72px] left-1/2 z-[9] max-w-[55vw] -translate-x-1/2 rounded-full px-4 py-2 text-center font-sans text-[13px] text-brass empty:hidden"
+      ></div>
+    </>
+  );
+}
+
+function GameMenu() {
+  return (
+    <>
+      <nav
+        id="gameMenu"
+        aria-label="Game menu"
+        popover="auto"
+        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden w-60 flex-col gap-0.5 rounded-xl bg-hull p-1.5 [&:popover-open]:flex"
+      >
+        <button
+          id="briefingButton"
+          popoverTarget="briefing"
+          hidden
+          className="hud-item"
+        >
+          How to win
+        </button>
+        <button
+          id="rulesButton"
+          popoverTarget="rules"
+          hidden
+          className="hud-item"
+        >
+          Full rules
+        </button>
+        <button
+          id="damageToggle"
+          popoverTarget="damageGuide"
+          className="hud-item"
+        >
+          Damage guide
+        </button>
+        <button id="audio" title="Toggle sound" className="hud-item">
+          Sound on
+        </button>
+        <button id="reset" className="hud-item">
+          Restart
+        </button>
+        <a id="scenario" href="?navy" className="hud-item">
+          Play Sea Lanes ↗
+        </a>
+        <select
+          id="missions"
+          aria-label="Choose mission"
+          className="hud-item appearance-auto [color-scheme:dark]"
+        >
+          <option value="">Missions</option>
+          <option value="domination">Archipelago Domination</option>
+          <option value="hunt">Carrier Hunt</option>
+          <option value="invasion">Island Invasion</option>
+          <option value="blockade">Blockade</option>
+          <option value="navy">Sea Lanes</option>
+          <option value="classic">Classic</option>
+        </select>
+        <div className="mx-2 my-1 h-px bg-rule"></div>
+        <a id="backToMenu" href="/" className="hud-item text-brass">
+          Main menu
+        </a>
+      </nav>
+      <div id="cycle" hidden>
+        <button
+          id="recap"
+          hidden
+          aria-expanded="false"
+          aria-controls="events"
+        ></button>
+        <div id="events" hidden></div>
+      </div>
+      <section
+        id="damageGuide"
+        popover="auto"
+        aria-label="Damage guide"
+        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden max-h-[calc(100vh-84px)] w-[min(400px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto rounded-xl bg-hull p-4 font-sans text-[13px] leading-relaxed text-mist [&:popover-open]:flex [&_h3]:m-0 [&_h3]:mt-1 [&_h3]:font-sans [&_h3]:text-[11.5px] [&_h3]:font-medium [&_h3]:tracking-[0.12em] [&_h3]:text-brass [&_h3]:uppercase [&_p]:m-0 [&_table]:w-full [&_table]:border-collapse [&_table]:tabular-nums [&_tbody_th]:text-[13px] [&_tbody_th]:text-foam [&_tbody_tr]:border-t [&_tbody_tr]:border-rule [&_td]:py-1.5 [&_td]:pl-2 [&_td]:text-right [&_td]:text-foam [&_td.guideRole]:pt-0 [&_td.guideRole]:pl-0 [&_td.guideRole]:text-left [&_td.guideRole]:text-[12px] [&_td.guideRole]:text-mist [&_td.none]:text-haze [&_th]:py-1.5 [&_th]:text-right [&_th]:font-medium [&_th:first-child]:text-left [&_thead_th]:text-[11.5px] [&_thead_th]:text-haze [&_tr:has(.guideRole)]:border-t-0"
+      ></section>
+    </>
+  );
+}
+
+function Briefing() {
+  return (
+    <>
+      <section
+        id="briefing"
+        popover="auto"
+        aria-labelledby="briefingTitle"
+        className="hud-panel fixed inset-0 m-auto hidden h-fit w-[min(460px,calc(100vw-2rem))] gap-5 rounded-2xl bg-hull p-6 backdrop:bg-abyss/55 [&:popover-open]:grid"
+      >
+        <header className="static grid gap-1.5">
+          <span className="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+            Archipelago Domination
+          </span>
+          <h2
+            id="briefingTitle"
+            className="m-0 font-display text-[30px] leading-none font-semibold text-foam"
+          >
+            Hold the star cities
+          </h2>
+        </header>
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-2.5 rounded-xl border border-rule bg-abyss/60 px-4 py-3.5"
+        >
+          <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap border border-brass bg-brass/15 px-2.5 font-sans text-[14px] font-semibold text-brass-soft shadow-[0_0_0_3px_#ffd27a1f]">
+            <span className="size-[7px] rounded-full bg-haze"></span>★ Atlas
+          </span>
+          <span
+            id="briefingFog"
+            className="font-sans text-[12.5px] leading-snug text-mist"
+          >
+            Star cities start hidden in the fog. Once scouted they get a gold
+            tag.
+          </span>
+        </div>
+        <ol className="m-0 grid list-none gap-4 p-0">
+          <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
+            <b className="row-span-2 grid size-7 place-items-center rounded-full border border-rule-strong font-display text-[15px] font-semibold text-mist">
+              1
+            </b>
+            <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
+              Find and capture them
+            </strong>
+            <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
+              Scout with ships and your carrier's AWACS, then move a destroyer
+              or landed tank in. Stay uncontested for 2 turns (3 with walls).
+            </p>
+          </li>
+          <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
+            <b className="row-span-2 grid size-7 place-items-center rounded-full border border-rule-strong font-display text-[15px] font-semibold text-mist">
+              2
+            </b>
+            <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
+              Keep them supplied
+            </strong>
+            <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
+              Only supplied stars score. Each turn, 2★ earn 2 VP, 3★ earn 5 VP,
+              4★ earn 8 VP and 5★ earn 11 VP.
+            </p>
+          </li>
+          <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
+            <b className="row-span-2 grid size-7 place-items-center rounded-full border border-rule-strong font-display text-[15px] font-semibold text-mist">
+              3
+            </b>
+            <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
+              First to 100 VP wins
+            </strong>
+            <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
+              Score and stars sit at the top of the screen. Holding the enemy ♛
+              capital for 3 turns also wins.
+            </p>
+          </li>
+        </ol>
+        <footer className="static flex items-center justify-between gap-3">
+          <button
+            popoverTarget="rules"
+            className="hud-btn font-sans text-[13px] text-mist underline-offset-4 hover:text-foam hover:underline"
+          >
+            Full rules
+          </button>
+          <button
+            popoverTarget="briefing"
+            popoverTargetAction="hide"
+            autoFocus
+            className="hud-btn h-11 rounded-xl bg-brass px-5 font-display text-[18px] font-semibold text-abyss hover:bg-brass-soft"
+          >
+            Start planning
+          </button>
+        </footer>
+      </section>
+    </>
+  );
+}
+
+function Rules() {
+  return (
+    <>
+      <section
+        id="rules"
+        popover="auto"
+        aria-labelledby="rulesTitle"
+        className="hud-panel fixed inset-0 m-auto hidden max-h-[86vh] w-[min(880px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl bg-hull p-0 backdrop:bg-abyss/60 [&:popover-open]:grid"
+      >
+        <header className="static flex items-center justify-between border-b border-rule px-6 py-4">
+          <div className="grid gap-1">
+            <span className="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+              Full rules
+            </span>
+            <h2
+              id="rulesTitle"
+              className="m-0 font-display text-[28px] leading-none font-semibold text-foam"
+            >
+              Archipelago Domination
+            </h2>
+          </div>
+          <button
+            popoverTarget="rules"
+            popoverTargetAction="hide"
+            aria-label="Close"
+            className="hud-btn grid size-8 place-items-center rounded-lg text-[15px] text-mist hover:bg-deck hover:text-foam"
+          >
+            ✕
+          </button>
+        </header>
+        <div className="overflow-y-auto px-6 pt-5 pb-1 font-sans text-[13.5px] leading-relaxed text-mist [&_b]:font-medium [&_b]:text-foam [&_h3]:m-0 [&_h3]:font-sans [&_h3]:text-[11.5px] [&_h3]:font-medium [&_h3]:tracking-[0.12em] [&_h3]:text-brass [&_h3]:uppercase [&_li]:relative [&_li]:pl-3.5 [&_li]:before:absolute [&_li]:before:top-[0.7em] [&_li]:before:left-0 [&_li]:before:size-1 [&_li]:before:rounded-full [&_li]:before:bg-rule-strong [&_ul]:m-0 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-1.5 [&_ul]:p-0">
+          <div className="columns-2 gap-x-8">
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Winning</h3>
+              <div className="flex flex-wrap gap-1.5" aria-label="VP per turn">
+                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                  2★ +2 VP
+                </span>
+                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                  3★ +5 VP
+                </span>
+                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                  4★ +8 VP
+                </span>
+                <span className="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">
+                  5★ +11 VP
+                </span>
+              </div>
+              <ul>
+                <li>
+                  Every turn, <b>supplied star cities</b> pay VP.{" "}
+                  <b>First to 100 VP</b> wins.
+                </li>
+                <li>
+                  Or capture the enemy capital ♛ and{" "}
+                  <b>keep it for three more turns</b>.
+                </li>
+                <li>Losing a flagship alone never ends this match.</li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Capturing ports</h3>
+              <ul>
+                <li>
+                  Send a <b>destroyer or landed tank</b> to a port. Stay
+                  uncontested for <b>two turns</b> to capture it, or three with
+                  walls.
+                </li>
+                <li>
+                  Aircraft evacuate to the nearest friendly airfield or carrier
+                  with space. Transfers take one turn.
+                </li>
+                <li>
+                  Newly captured ports <b>recover for two turns</b>: unit orders
+                  take one extra turn and cannot be rushed. Buildings and
+                  upgrades run normally.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Supply and trade</h3>
+              <ul>
+                <li>
+                  <b>Level 2 cities relay supplies</b> from your capital. Select
+                  a city to see its routes. One open path keeps it supplied.
+                </li>
+                <li>
+                  When all paths close, trade stops first, then scoring and
+                  production stop as reserves run out.
+                </li>
+                <li>
+                  Trade ports earn full partner bonuses through four
+                  connections, then one more credit per two additional
+                  connections.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Cities and production</h3>
+              <ul>
+                <li>
+                  <b>Level 2</b> unlocks submarines, cruisers and aircraft.
+                </li>
+                <li>
+                  <b>Level 3</b> unlocks carriers after recovery, gives 5% off
+                  units and adds a second build slot.
+                </li>
+                <li>
+                  <b>Level 4</b> gives 10% off units and cuts ship production by
+                  one more turn, down to a minimum of one.
+                </li>
+                <li>
+                  Shipyards launch veteran ships (+1 move). Level 4 shipyards
+                  train visiting idle ships within three hexes (+20 XP per turn
+                  up to Veteran).
+                </li>
+                <li>
+                  Airfield works repair idle aircraft by 60 HP per turn; at
+                  level 4 they fully restore them.
+                </li>
+                <li>
+                  Rush completes one job per city each turn for extra credits.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Movement and terrain</h3>
+              <ul>
+                <li>
+                  <b>Open sea is fast</b>: deep blue water costs ships 0.8 a
+                  hex. <b>Teal coastal water is slow</b>: 1.5 a hex.
+                </li>
+                <li>
+                  Ships launch up to 4 connected water hexes from a crowded
+                  port. Amber routes are blocked.
+                </li>
+                <li>
+                  Snowy ridges block surface vision; aircraft see over them.
+                  Crossing a ridge reduces cruiser and city missile range by
+                  40%.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Sensors and vision</h3>
+              <ul>
+                <li>
+                  <b>EMCON</b> switches ship radar off. Quiet ships see 3 hexes.
+                </li>
+                <li>
+                  Blue shows vision, amber shows ship contact range. Base
+                  contact range is 3; <b>radar adds 3</b>, active sonar adds 4
+                  and a defense boost adds 2.
+                </li>
+                <li>
+                  Restored radar stays on for one turn. Cities and aircraft keep
+                  their own sight.
+                </li>
+                <li>
+                  Cities see 4 hexes at level 1 and gain one hex per level. An
+                  Observation tower adds 4 more. Ridges still block city vision.
+                </li>
+                <li>
+                  AWACS patrols can move 14 hexes from their current position
+                  and stay within 28 of home.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Submarines and blockades</h3>
+              <ul>
+                <li>
+                  <b>Covert blockade</b> covers 1 hex. <b>Area blockade</b>{" "}
+                  makes your sub public and closes routes within 3 hexes until
+                  an enemy surface ship enters.
+                </li>
+                <li>
+                  Destroyers and subs within 2 hexes can spot a blockading
+                  submarine.
+                </li>
+                <li>
+                  A dashed noise ring marks a possible contact; only confirmed
+                  contacts can be targeted. Moving several turns in a row,
+                  firing and active sonar raise noise. Coastal water adds
+                  stealth.
+                </li>
+                <li>
+                  The <b>coral ring</b> marks a fleet blockade: a carrier with
+                  one linked escort within 3 hexes closes enemy routes within 4
+                  hexes. Each extra escort in formation adds 1. The carrier is
+                  visible to ships at least that far. Silence the whole group to
+                  lift it.
+                </li>
+              </ul>
+            </section>
+            <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
+              <h3>Controls</h3>
+              <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 [&_dd]:m-0 [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-rule-strong [&_kbd]:bg-deck [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-sans [&_kbd]:text-[11.5px] [&_kbd]:whitespace-nowrap [&_kbd]:text-foam">
+                <div className="contents">
+                  <dt>
+                    <kbd>← ↑ → ↓</kbd>
+                  </dt>
+                  <dd>Pan the map</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>+ / −</kbd>
+                  </dt>
+                  <dd>Zoom</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>Home</kbd>
+                  </dt>
+                  <dd>Jump to your capital</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>Enter</kbd>
+                  </dt>
+                  <dd>Visit the next ready unit or city, then end the turn</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>Shift + Enter</kbd>
+                  </dt>
+                  <dd>End the turn early</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>A</kbd>
+                  </dt>
+                  <dd>Toggle Alert on the selected unit</dd>
+                </div>
+                <div className="contents">
+                  <dt>
+                    <kbd>Esc</kbd>
+                  </dt>
+                  <dd>Cancel, deselect, or open the menu</dd>
+                </div>
+              </dl>
+              <p className="m-0 text-[12.5px] text-haze">
+                Alerted units leave the ready queue until they spot a new enemy
+                or come under attack. Passing a unit with Enter leaves its
+                orders unchanged.
+              </p>
+            </section>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function MapControls() {
+  return (
+    <>
+      <aside className="hud-panel absolute top-[68px] right-3 z-10 flex flex-col gap-0.5 rounded-xl p-1">
+        <button
+          id="home"
+          title="Center on home port (Home)"
+          aria-keyshortcuts="Home"
+          hidden
+          className="hud-btn grid size-9 place-items-center rounded-lg text-[17px] text-foam hover:bg-deck"
+        >
+          ⌂
+        </button>
+        <button
+          id="plus"
+          title="Zoom in (+)"
+          className="hud-btn grid size-9 place-items-center rounded-lg text-[19px] text-foam hover:bg-deck"
+        >
+          +
+        </button>
+        <button
+          id="minus"
+          title="Zoom out (−)"
+          className="hud-btn grid size-9 place-items-center rounded-lg text-[19px] text-foam hover:bg-deck"
+        >
+          −
+        </button>
+      </aside>
+      <section id="hangar" hidden></section>
+      <section
+        id="minimap"
+        hidden
+        aria-label="Minimap"
+        className="pointer-events-none absolute right-3 bottom-[148px] z-[8] grid w-[clamp(168px,14vw,224px)] justify-items-end gap-1.5"
+      >
+        <button
+          aria-expanded="true"
+          aria-controls="overview"
+          className="hud-btn hud-panel pointer-events-auto h-7 rounded-lg px-2.5 font-sans text-[12px] text-mist hover:text-foam"
+        >
+          Map −
+        </button>
+        <div className="hud-panel pointer-events-auto relative w-full overflow-hidden rounded-xl has-[canvas[hidden]]:hidden">
+          <canvas
+            id="overview"
+            aria-label="Click or drag to move the camera"
+            title="Click or drag to pan · Scroll to zoom"
+            className="static block w-full cursor-crosshair"
+          ></canvas>
+          <i className="absolute rounded-[2px] border border-brass shadow-[0_0_0_500px_#03111e30]"></i>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function CommandDock() {
+  return (
+    <>
+      <div
+        id="message"
+        className="hud-panel absolute bottom-[92px] left-1/2 z-[9] max-w-[min(720px,calc(100vw-2rem))] -translate-x-1/2 rounded-full px-4 py-2 text-center font-sans text-[13px] leading-snug text-foam empty:hidden"
+      ></div>
+      <footer className="pointer-events-none absolute inset-x-3 bottom-3 z-10 grid grid-cols-[minmax(250px,300px)_minmax(0,1fr)_minmax(196px,216px)] items-end gap-3">
+        <div
+          id="selection"
+          className="hud-panel pointer-events-auto col-start-1 grid max-h-[48vh] gap-3 overflow-y-auto rounded-2xl p-4 font-display text-[20px] leading-tight font-semibold empty:hidden [&_.unitOverview]:grid [&_.unitOverview]:gap-1.5 [&_.unitReadout]:grid [&_.unitReadout]:gap-1 [&_.unitReadout]:border-t [&_.unitReadout]:border-rule [&_.unitReadout]:pt-3 [&_small]:block [&_small]:font-sans [&_small]:text-[12.5px] [&_small]:leading-snug [&_small]:font-normal [&_small]:text-mist [&_small.economy]:text-brass [&_small.experience]:text-brass [&_small.healing]:text-[#9fe3c0] [&_small.protection]:text-ally"
+        ></div>
+        <div
+          id="actionBar"
+          className="hud-panel pointer-events-auto relative col-start-2 flex min-w-0 items-center gap-1.5 justify-self-center rounded-2xl p-1.5 has-[#actions:empty]:hidden [.cityDock_&]:justify-self-stretch"
+        >
+          <div
+            id="actions"
+            className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:thin]"
+          ></div>
+          <button
+            id="unitAlert"
+            aria-keyshortcuts="A"
+            hidden
+            aria-pressed="false"
+            title="Skip this unit until it spots a new enemy or comes under attack"
+            className="hud-action border-dashed text-mist aria-pressed:border-solid aria-pressed:border-brass/60 aria-pressed:bg-brass/10 aria-pressed:text-brass"
+          >
+            Alert
+          </button>
+        </div>
+        <div className="hud-panel pointer-events-auto col-start-3 grid gap-2.5 rounded-2xl p-3">
+          <div
+            id="phase"
+            className="flex items-baseline justify-between px-1 font-display text-[17px] font-semibold text-foam [&_small]:font-sans [&_small]:text-[12px] [&_small]:font-normal [&_small]:text-mist"
+          ></div>
+          <div id="turnControls" className="grid gap-1">
+            <button
+              id="go"
+              className="hud-btn h-12 rounded-xl bg-brass px-3 font-display text-[20px] font-semibold tracking-[0.01em] text-abyss shadow-[inset_0_1px_0_#fff6] transition-colors hover:bg-brass-soft disabled:opacity-50"
+            ></button>
+            <button
+              id="endEarly"
+              hidden
+              aria-keyshortcuts="Shift+Enter"
+              className="hud-btn h-6 font-sans text-[12px] text-mist hover:text-foam hover:underline hover:underline-offset-4"
+            >
+              End turn · Shift ↵
+            </button>
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+function ResultsDialog() {
+  return (
+    <>
+      <dialog>
+        <h1></h1>
+        <p></p>
+        <button id="replay">Play again</button>
+      </dialog>
+    </>
+  );
+}
+
+export function GameHud() {
+  return (
+    <>
+      <MapLayers />
+      <Scoreboard />
+      <GameMenu />
+      <Briefing />
+      <Rules />
+      <MapControls />
+      <CommandDock />
+      <ResultsDialog />
+    </>
+  );
+}

@@ -1,53 +1,68 @@
 # Tidefront
 
-[Play Archipelago Domination](https://tidefront-production.up.railway.app/) · [Play solo](https://tidefront-production.up.railway.app/islands.html?mission=domination)
+**[Play Tidefront](https://tidefront.slop.cryo.wtf/) · [Start a solo game](https://tidefront.slop.cryo.wtf/?mission=domination) · [Invite an agent](docs/AGENTS.md)**
 
-Capture ports, maintain supply routes and contest five star cities across a procedurally generated archipelago. Two supplied stars earn points each turn. Reach 100 points or occupy the rival capital for three turns.
+Tidefront is a simultaneous-turn naval strategy game. Explore a procedurally generated archipelago, capture ports and keep them supplied. Play against the computer, a friend or an AI agent in your browser.
 
-## Play with a friend
+![The carrier flight deck, scout controls and fleet off Haven](docs/images/carrier.jpg)
 
-1. Open the lobby on a desktop browser and choose **Play a friend**. Enter a display name, choose optional map settings, then choose **Host private match**.
-2. Choose **Copy invite** and send the private URL to one friend. Have them open it and choose **Join private match**.
-3. Select a unit on the map and click a destination. Choose an owned port for production.
-4. Both players end their turn. A blank plan passes. Orders lock until the other player submits.
+## Your first match
 
-You can also send that same link to an [AI agent](docs/AGENTS.md). The first guest to join claims the seat. Keep the invitation private.
+Choose **Play solo** to roll a map or **Play a friend** to host a private match. Send the full invite link to one human or [an agent that can make HTTP requests](docs/AGENTS.md). The first guest to join takes the second seat.
 
-After a connection drop or deploy, the browser automatically reconnects. After closing a tab, reopen the match link in the same browser profile. Submitted orders survive a reload. Unsubmitted edits live only in the tab. Leaving via Main menu ends a live match for both players. Rooms expire 24 hours after creation, joining or the last accepted submission.
+1. **Find the stars.** Select your carrier and deploy the AWACS. The map starts under fog, and only five ports score victory points.
+2. **Take a port.** Send a destroyer or a landed tank and hold it there for two full turns. Build up your cities and keep trade routes open.
+3. **Commit your orders.** Press **Enter** to cycle through available actions, then press it again to end the turn. Both players plan privately. The server resolves their orders together.
 
-Solo and multiplayer share the 3D board and controls. Each player in a private match receives a separate fog-limited snapshot after both players submit their orders. See [multiplayer scope](docs/MULTIPLAYER.md) and [agent play](docs/ARENA.md).
+![Turn 24 with supply routes linking island ports and rival fleets contesting the central channel](docs/images/archipelago.jpg)
 
-## Repository layout
+Only **supplied** star ports count. Two earn 2 VP per turn, three earn 5, four earn 8 and all five earn 11. Win by reaching **100 VP** or occupying the enemy capital for **three turns**.
 
-- `src/game/` contains the shared simulation, map generation, movement, supply and turn rules.
-- `src/client/` contains the shared controls, HUD and 3D renderer.
-- `src/multiplayer/` contains the WebSocket server, private match rules and browser lobby.
-- `tests/unit/` and `tests/browser/` contain Bun tests and Playwright checks.
-- `tools/` contains the agent arena, balance experiments and replay generators.
+The postgame report lets you scrub through each turn and compare income, territory, fleet size and losses. In this 37-turn agent match, Jade finished 102–40.
 
-Run commands from the repository root. Vite serves the game through the root HTML entry points.
+![Victory report with Jade and Opal’s scores over 37 turns](docs/images/victory.jpg)
 
-## Local development
+## Private games
 
-Use Bun 1.4.4 and install development dependencies.
+Keep your match URL. If you lose connection, the game reconnects automatically. Reopen the URL in the same browser profile to reclaim your seat. Submitted orders survive a restart or deploy. Unsent edits only live in the current tab.
+
+**Main menu** ends an active match for both players after confirmation. Rooms expire after 24 hours without a join or accepted turn. See [multiplayer and recovery](docs/MULTIPLAYER.md) for details.
+
+## Run locally
+
+Use Bun 1.4.4. With Portless installed, run the following and open [tidefront.localhost](https://tidefront.localhost).
 
 ```sh
 bun install --frozen-lockfile
 bun run dev
 ```
 
-With Portless installed, open [tidefront.localhost](https://tidefront.localhost). Choose **Play solo** to set up a map against the AI or **Play a friend** to host. Without Portless, run `bun run start` and open the printed loopback URL. Use a separate browser profile for the other seat. The local server builds in a temporary directory. `bun run duel` is an alias for `bun run start`.
+Without Portless, use `bun run start` and open the printed loopback URL. Use separate browser profiles to play both seats. Restart the server after editing client code to rebuild the frontend.
+
+### Checks
 
 ```sh
 bun run check
 bun test
 bun tests/browser/duel.smoke.ts
+bun run build:duel
+bun tests/browser/recovery.smoke.ts
 ```
 
-The browser check needs Google Chrome. To test a live deployment, run `bun tests/browser/shared.smoke.ts https://tidefront-production.up.railway.app`. It opens a temporary room, copies its invite, submits three rounds in two browser contexts and closes the match.
+The browser checks need Google Chrome. The recovery check restarts a temporary server with a browser host and an HTTP guest. For an end-to-end check on a deployed instance, run `bun tests/browser/shared.smoke.ts https://tidefront.slop.cryo.wtf`.
 
-## Railway
+### Where to work
 
-Deploy this directory with the Dockerfile to a single Railway replica with a generated public domain. The server uses PORT and RAILWAY_PUBLIC_DOMAIN. For another HTTPS proxy, set PUBLIC_ORIGIN to its exact origin without a trailing slash and preserve the Host and Origin headers. Health checks use /healthz. The image includes the server bundle and game assets only.
+| Area | Entry point |
+| --- | --- |
+| Lobby and game selection | [App.tsx](src/client/App.tsx) and [Lobby](src/multiplayer/lobby.tsx) |
+| HUD and Three.js board | [GameHud.tsx](src/client/GameHud.tsx), [game controller](src/client/islands.ts) and [renderer](src/client/render/archipelago.ts) |
+| Rules and mission definitions | [Simulation](src/game/isles.ts) and [missions](src/game/missions.ts) |
+| Private matches | [Server](src/multiplayer/duel-server.ts), [turn validation](src/multiplayer/duel.ts) and [SQLite checkpoints](src/multiplayer/room-store.ts) |
+| Automated matches | [Agent arena, MCP and replays](docs/ARENA.md) |
 
-Deploy manually with `railway up -s tidefront` from the linked project. Attach a persistent Railway volume at `/data` before deploying. SQLite stores one checkpoint per room. Keep one replica and one writer. Back up the volume before changing the snapshot format or Bun runtime.
+Vite uses `index.html` as the single app entry. Run `bun tools/analysis/balance.ts` to generate a local `balance.html` report. Generated builds, reports and replay exports stay out of Git.
+
+### Railway
+
+Deploy the Dockerfile as a single replica with a persistent volume mounted at `/data`. The service reads `PORT` and `RAILWAY_PUBLIC_DOMAIN` and serves `/healthz`. From the linked project, run `railway up -s tidefront`. Back up the volume before changing the checkpoint format or Bun runtime.

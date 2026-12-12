@@ -37,14 +37,24 @@ function generate(map?: string) {
     markers: false,
   });
 }
+const productionOrigins = new Set([
+  "https://tidefront.slop.cryo.wtf",
+  "https://tidefront-production.up.railway.app",
+]);
+
 export function acceptsOrigin(
   host: string | undefined,
   origin: string | undefined,
   publicOrigin?: string,
 ) {
   if (!host || !origin) return false;
-  if (publicOrigin)
-    return origin === publicOrigin && origin === "https://" + host;
+  if (publicOrigin) {
+    if (origin !== "https://" + host) return false;
+    return (
+      origin === publicOrigin ||
+      (productionOrigins.has(publicOrigin) && productionOrigins.has(origin))
+    );
+  }
   if (host === "tidefront.localhost")
     return origin === "https://tidefront.localhost";
   return (
@@ -71,7 +81,10 @@ export function openDuel({
   store.expire(now() - ttl);
   const rooms = new Map<string, Room>();
   const http = createServer(async (req, res) => {
-    const name = req.url?.split("?")[0];
+    const path = req.url?.split("?")[0];
+    // Older invitations and saved games keep their query and room fragment.
+    const name =
+      path === "/" || path === "/islands.html" ? "/index.html" : path;
     if (name === "/llms.txt" || name?.startsWith("/api/agent")) {
       try {
         await agentApi(req, res, interact);
@@ -85,14 +98,7 @@ export function openDuel({
       return res.writeHead(405).end();
     if (name === "/healthz")
       return res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
-    if (name === "/")
-      return res
-        .writeHead(302, {
-          Location: "/islands.html?mission=domination&duel",
-          "Cache-Control": "no-store",
-        })
-        .end();
-    if (!name || !/^\/(islands\.html|assets\/[\w.-]+)$/.test(name))
+    if (!name || !/^\/(index\.html|assets\/[\w.-]+)$/.test(name))
       return res.writeHead(404).end();
     const file = await Effect.runPromise(
       Effect.promise(() => readFile(root + name)).pipe(
@@ -105,12 +111,13 @@ export function openDuel({
       js: "text/javascript",
       css: "text/css",
       woff2: "font/woff2",
+      png: "image/png",
     };
     res
       .writeHead(200, {
         "Content-Type":
           mime[name.split(".").at(-1)!] ?? "application/octet-stream",
-        ...(name === "/islands.html"
+        ...(name === "/index.html"
           ? {
               Link: '</llms.txt>; rel="help", </api/agent>; rel="service-desc"',
             }
@@ -418,11 +425,7 @@ if (import.meta.main) {
         );
       const address = app.http.address();
       if (address && typeof address !== "string")
-        console.log(
-          "http://127.0.0.1:" +
-            address.port +
-            "/islands.html?mission=domination&duel",
-        );
+        console.log("http://127.0.0.1:" + address.port + "/");
     },
   );
 }

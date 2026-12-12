@@ -2,11 +2,11 @@
 
 ## Play online
 
-[Open the Railway lobby](https://tidefront-production.up.railway.app/), host a private match and share the copied invite. The other player opens the invite and joins. An [agent](AGENTS.md) can use the same link. The server accepts secure WebSockets only from the configured public origin on this deployment.
+[Open the Railway lobby](https://tidefront.slop.cryo.wtf/), host a private match and share the copied invite. The other player opens the invite and joins. An [agent](AGENTS.md) can use the same link. The server accepts secure WebSockets only from the configured public origin on this deployment.
 
 ## Start locally
 
-With Portless installed, run `bun run dev` for [tidefront.localhost](https://tidefront.localhost). Otherwise run `bun run start` from the repository root with the existing Bun dependencies installed. Open the printed URL, normally `http://127.0.0.1:4185/islands.html?mission=domination&duel`. Use `PORT=0 bun run start` for an available ephemeral port. The command builds in a fresh temporary directory, binds IPv4 loopback and removes the build on normal exit. Stop it with Ctrl-C. It leaves the normal `dist` and any existing play server alone.
+With Portless installed, run `bun run dev` for [tidefront.localhost](https://tidefront.localhost). Otherwise run `bun run start` from the repository root with the existing Bun dependencies installed. Open the printed URL, normally `http://127.0.0.1:4185/`. Use `PORT=0 bun run start` for an available ephemeral port. The command builds in a fresh temporary directory, binds IPv4 loopback and removes the build on normal exit. Stop it with Ctrl-C. It leaves the normal `dist` and any existing play server alone.
 
 1. Choose **Play a friend**, enter a name and click **Host private match**. The host commands the west.
 2. Copy the invite into a separate browser profile on the same machine. Click **Join private match** to command the east. The fragment contains a single-room bearer secret. Anyone with that link and local access can take the open seat.

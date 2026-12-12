@@ -18,3 +18,5 @@ solo-audit.json
 /service/
 
 *.sqlite*
+
+/balance.html

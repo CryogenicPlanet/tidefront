@@ -13,6 +13,7 @@ try {
   );
   const ui = (q: string) => page.locator(q);
   await ui("#overview").waitFor();
+  await page.getByText("Start planning", { exact: true }).click();
   await ui('.unit.blue[data-name="Cruiser"]').first().click();
   await page.keyboard.down("a");
   await page.keyboard.down("a");

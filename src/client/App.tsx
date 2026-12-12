@@ -1,0 +1,70 @@
+import { useLayoutEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { missions, type Mission } from "../game/missions";
+import { Lobby } from "../multiplayer/lobby";
+import { createSession } from "../multiplayer/session";
+import { GameHud } from "./GameHud";
+import { mountGame } from "./islands";
+
+type Mode = Mission | "navy" | "classic";
+type Connection = Parameters<typeof createSession>;
+type Screen =
+  | { kind: "lobby"; failure?: string }
+  | { kind: "game"; mode: Mode; connection?: Connection };
+
+function initialScreen(): Screen {
+  const query = new URLSearchParams(location.search);
+  if (query.has("duel")) return { kind: "lobby" };
+  const mode = query.get("mission");
+  if (mode && isMission(mode)) return { kind: "game", mode };
+  if (query.has("navy")) return { kind: "game", mode: "navy" };
+  if (mode === "classic" || location.pathname === "/islands.html")
+    return { kind: "game", mode: "classic" };
+  return { kind: "lobby" };
+}
+
+function isMission(value: string): value is Mission {
+  return Object.hasOwn(missions, value);
+}
+
+function App() {
+  const [screen, setScreen] = useState(initialScreen);
+  // React mounts the chosen screen first. Only the game controller writes
+  // live HUD values and runs the Three.js frame loop after this handoff.
+  useLayoutEffect(() => {
+    document.body.classList.toggle("duel", screen.kind === "lobby");
+    if (screen.kind !== "game") return;
+    const { mode, connection } = screen;
+    try {
+      mountGame(mode, connection && createSession(...connection));
+    } catch (error) {
+      console.error(error);
+      // Disconnect without forfeiting the room if WebGL fails to start.
+      if (connection) {
+        const [socket] = connection;
+        socket.onclose = null;
+        socket.onmessage = null;
+        socket.close();
+      }
+      document.body.classList.remove("operation", "domination");
+      document.querySelector("body > canvas")?.remove();
+      setScreen({
+        kind: "lobby",
+        failure:
+          "The board could not start. Check WebGL support and reload to try again.",
+      });
+    }
+  }, [screen]);
+  if (screen.kind === "game") return <GameHud />;
+  return (
+    <Lobby
+      code={location.hash.slice(1)}
+      failure={screen.failure}
+      onStart={(...connection) =>
+        setScreen({ kind: "game", mode: "domination", connection })
+      }
+    />
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<App />);

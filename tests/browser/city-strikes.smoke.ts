@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const bundle = await Bun.build({
-  entrypoints: ["./src/client/islands.ts"],
+  entrypoints: ["./src/client/App.tsx"],
   target: "browser",
   plugins: [
     {
@@ -10,10 +10,9 @@ const bundle = await Bun.build({
       setup(build) {
         build.onLoad({ filter: /\/islands\.ts$/ }, async ({ path }) => ({
           loader: "ts",
-          contents:
-            (await Bun.file(path).text()).replace(
-              "view = board(g);",
-              `view = board(g);
+          contents: (await Bun.file(path).text()).replace(
+            "view = board(g);",
+            `view = board(g);
  if (location.hash === "#boundary") {
    const ship=g.units.find(v=>!v.team&&v.kind==="cruiser");
    const target=g.units.find(v=>v.team&&v.kind==="destroyer");
@@ -29,7 +28,7 @@ const bundle = await Bun.build({
  capital.buildings.push("battery","walls");
  const testShips=g.units.filter(v=>v.team===1&&v.kind==="destroyer");
  testShips.slice(0,2).forEach((v,i)=>{v.x=origin.x+5;v.z=origin.z+(i?3:-3);}); }`,
-            ) + "\nmountGame();",
+          ),
         }));
       },
     },
@@ -45,7 +44,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(9000);
-  await page.route("**/assets/islands-*.js", (r) =>
+  await page.route("**/assets/index-*.js", (r) =>
     r.fulfill({
       contentType: "application/javascript",
       body: code,
