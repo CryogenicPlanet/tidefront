@@ -12,7 +12,9 @@ try {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(6500);
-  await page.goto("http://localhost:4174/islands.html?mission=domination");
+  await page.goto(
+    "https://tidefront.localhost/islands.html?mission=domination",
+  );
   const ui = (q: string) => page.locator(q);
   const action = (text: string) =>
     ui("#actions button").filter({ hasText: text }).first();
@@ -64,12 +66,14 @@ try {
     document.querySelector("#go")?.textContent?.includes("Next unit"),
   );
   assert.match(await ui("#phase").innerText(), /Turn 3/);
-  await ui("#newMap").click();
+  await page.goto("https://tidefront.localhost");
+  await page.getByText("Local", { exact: true }).click();
   await ui("#mapSetup [name=seed]").fill("178");
   await ui("#mapSetup [name=markers]").check();
   await ui("#mapSetup button[type=submit]").click();
   await port("Atlas").waitFor();
   assert.equal(await ui('.city[data-text^="★"]').count(), 5);
+  await ui("#logo").click();
   await ui("#rulesButton").click();
   await ui("#rules").waitFor();
   await page.keyboard.press("Escape");

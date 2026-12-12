@@ -6,7 +6,7 @@ try {
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
   p.setDefaultTimeout(4000);
-  await p.goto("http://localhost:4174/islands.html?mission=blockade");
+  await p.goto("https://tidefront.localhost/islands.html?mission=blockade");
   const sub = p.locator(".blue.unit").filter({ hasText: "Submarine" });
   const action = (text: string) =>
     p.locator("#actions").getByText(text, { exact: true });

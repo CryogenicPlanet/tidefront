@@ -633,52 +633,6 @@ body:not(.operation) #damageToggle {
     padding: 5px;
   }
 }
-#mapSetup {
-  margin: auto;
-  width: min(375px, 94vw);
-  border: 1px solid #6c91a6;
-  background: #102535;
-  color: #fffbec;
-  padding: 22px;
-  border-radius: 16px;
-  font-size: 14px;
-}
-#mapSetup::backdrop {
-  background: #00152690;
-}
-#mapSetup strong {
-  font: 26px B;
-  color: #ffda65;
-}
-#mapSetup label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 13px 0;
-}
-#mapSetup select,
-#mapSetup input[type="number"] {
-  border-radius: 6px;
-  padding: 7px;
-  background: #244456;
-  color: white;
-  border: 1px solid #46667b;
-  width: 160px;
-  margin-left: auto;
-}
-#mapSetup input[type="checkbox"] {
-  accent-color: #ffcb56;
-}
-#mapSetup button[type="submit"] {
-  background: #ffda65;
-  color: #0e273a;
-  font-weight: bold;
-  width: 100%;
-  margin: 8px 0;
-}
-#mapSetup small {
-  white-space: normal;
-}
 nav button[hidden],
 aside button[hidden] {
   display: none;
@@ -691,10 +645,6 @@ aside button[hidden] {
 #selection .protection {
   color: #92dcff;
 }
-#mapSetup label select {
-  min-width: 0;
-}
-
 #cycle {
   position: absolute;
   top: 126px;
@@ -776,24 +726,6 @@ aside button[hidden] {
   box-shadow: none;
   text-shadow: 0 1px 4px #041320;
 }
-.domination #logo {
-  font:
-    bold 17px Georgia,
-    serif;
-  letter-spacing: 2px;
-}
-.domination #logo i {
-  font-size: 0;
-}
-.domination #logo i:before {
-  content: "✥";
-  font: 26px Georgia;
-  vertical-align: -2px;
-  margin-right: 5px;
-}
-.domination #logo span {
-  display: none;
-}
 .domination .goal {
   font:
     14px Georgia,
@@ -811,17 +743,6 @@ aside button[hidden] {
 .domination .goal #red {
   color: #ffab93;
   border-color: #ff826b;
-}
-.domination nav {
-  top: 52px;
-  background: #061726ad;
-  border-radius: 3px;
-  padding: 2px;
-}
-.domination nav button,
-.domination nav select {
-  font-size: 11px;
-  padding: 6px 8px;
 }
 .domination aside {
   top: 52px;
@@ -1365,4 +1286,101 @@ aside button[hidden] {
 }
 .signalReadout meter::-webkit-meter-optimum-value {
   background: #ffc36e;
+}
+
+#logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font:
+    29px/1 BL,
+    B,
+    sans-serif;
+  letter-spacing: 0.01em;
+  padding: 5px 7px;
+  margin-left: -7px;
+  background: transparent;
+  border: 0;
+  color: #fff4da;
+}
+#logo svg {
+  position: static;
+  width: 28px;
+  height: 28px;
+  color: #ffda83;
+}
+#logo::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid #c4dce8;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin: 0 4px 4px 5px;
+}
+#logo:hover,
+#logo:has(+ :popover-open),
+body:has(#gameMenu:popover-open) #logo {
+  background: #ffffff16;
+}
+#gameMenu:not(:popover-open),
+#gameMenu [hidden],
+#logo span,
+#peerStatus:empty {
+  display: none;
+}
+#gameMenu {
+  position: fixed;
+  inset: 54px auto auto 18px;
+  margin: 0;
+  width: 206px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  background: #0a2133fa;
+  color: #e1f1fa;
+  border: 1px solid #9acee333;
+  border-radius: 8px;
+  box-shadow: 0 14px 38px #02091166;
+  padding: 6px;
+}
+#gameMenu :is(button, a, select) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 38px;
+  text-decoration: none;
+  color: inherit;
+  font: 14px I;
+  text-align: left;
+  padding: 0 12px;
+  border-radius: 4px;
+}
+#gameMenu :is(button, a):is(:hover, :focus-visible) {
+  background: #bddff018;
+  color: #ffda83;
+}
+#gameMenu #backToMenu {
+  border-top: 1px solid #9acee333;
+  border-radius: 0;
+  margin-top: 4px;
+  color: #ffda83;
+}
+#peerStatus {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  color: #ffda83;
+  max-width: 55vw;
+  padding: 8px 13px;
+  background: #071e31ed;
+  border-radius: 5px;
+  text-align: center;
+}
+.goal b {
+  max-width: 20vw;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }

@@ -80,6 +80,7 @@ export function contested(g: State, u: Unit) {
   );
 }
 export function nearLane(g: State, u: Unit) {
+  if (g.remote && !u.team) return g.remote.canBlock.has(u.id);
   return (
     u.kind === "submarine" &&
     !u.submerged &&
@@ -133,7 +134,7 @@ export function updateSupply(
   neighbors: number[][],
 ) {
   const lanes = g.lanes;
-  if (!lanes) return;
+  if (!lanes || g.remote) return;
   const network = g.op?.contest?.network;
   const key = network
     ? g.cities

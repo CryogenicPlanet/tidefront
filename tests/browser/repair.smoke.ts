@@ -6,7 +6,7 @@ try {
   p.setDefaultTimeout(4000);
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4174/islands.html?navy");
+  await p.goto("https://tidefront.localhost/islands.html?navy");
   const carrier = p.locator(".unit.blue").filter({ hasText: "Carrier" });
   await carrier.click();
   await p.locator(".city").filter({ hasText: "Solana" }).click();

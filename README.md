@@ -1,26 +1,25 @@
 # Tidefront
 
-[Play Archipelago Domination](https://tidefront-production.up.railway.app/) · [Solo 3D game](https://tidefront-production.up.railway.app/islands.html?mission=domination)
+[Play Archipelago Domination](https://tidefront-production.up.railway.app/) · [Play solo](https://tidefront-production.up.railway.app/islands.html?mission=domination)
 
 Capture ports, maintain supply routes and contest five star cities across a procedurally generated archipelago. Two supplied stars earn points each turn. Reach 100 points or occupy the rival capital for three turns.
 
 ## Play with a friend
 
-1. Open the lobby on a desktop browser and choose **Host private match**.
+1. Open the lobby on a desktop browser and choose **Play a friend**. Enter a display name, choose optional map settings, then choose **Host private match**.
 2. Choose **Copy invite** and send the private URL to one friend. Have them open it and choose **Join private match**.
-3. Select a unit on the chart or roster and click a destination. Choose an owned port for production. Select a pending order to remove it.
-4. Both players press **Submit turn**. A blank plan passes. Orders lock until the other player submits.
+3. Select a unit on the map and click a destination. Choose an owned port for production.
+4. Both players end their turn. A blank plan passes. Orders lock until the other player submits.
 
 Keep both tabs connected. Reloading, disconnecting or deploying ends the session. Rooms expire after 30 minutes of inactivity. Anyone with an unused invite can take the second seat. No accounts or database are required.
 
-Multiplayer uses a 2D chart with private fog and simultaneous turns. Solo has the 3D view and additional controls. See [multiplayer scope](docs/MULTIPLAYER.md) and [agent play](docs/ARENA.md).
+Solo and multiplayer share the 3D board and controls. Each player in a private match receives a separate fog-limited snapshot after both players submit their orders. See [multiplayer scope](docs/MULTIPLAYER.md) and [agent play](docs/ARENA.md).
 
 ## Repository layout
 
 - `src/game/` contains the shared simulation, map generation, movement, supply and turn rules.
-- `src/client/` contains the solo game, controls, HUD and 3D renderer.
-- `src/multiplayer/` contains the WebSocket server, private match rules and browser chart.
-- `src/legacy/` contains the original real-time prototype.
+- `src/client/` contains the shared controls, HUD and 3D renderer.
+- `src/multiplayer/` contains the WebSocket server, private match rules and browser lobby.
 - `tests/unit/` and `tests/browser/` contain Bun tests and Playwright checks.
 - `tools/` contains the agent arena, balance experiments and replay generators.
 
@@ -32,10 +31,10 @@ Use Bun 1.4.4 and install development dependencies.
 
 ```sh
 bun install --frozen-lockfile
-bun run duel
+bun run dev
 ```
 
-Open the printed loopback URL. Use a separate browser profile for the other seat. The local server builds in a temporary directory. The older real-time prototype runs separately with `bun run start`.
+With Portless installed, open [tidefront.localhost](https://tidefront.localhost). Choose **Play solo** to set up a map against the AI or **Play a friend** to host. Without Portless, run `bun run start` and open the printed loopback URL. Use a separate browser profile for the other seat. The local server builds in a temporary directory. `bun run duel` is an alias for `bun run start`.
 
 ```sh
 bun run check

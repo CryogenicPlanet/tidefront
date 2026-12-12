@@ -8,7 +8,9 @@ try {
     page.locator("#actions button").filter({ hasText: text }).first();
   for (const width of [1440, 1280, 1024, 1920]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("http://localhost:4174/islands.html?mission=domination");
+    await page.goto(
+      "https://tidefront.localhost/islands.html?mission=domination",
+    );
     const layout = async (state: string) => {
       const boxes = await page.evaluate(() => {
         const box = (q: string) => {

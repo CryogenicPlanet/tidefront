@@ -8,10 +8,11 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(5000);
-  await page.goto("http://localhost:4174/islands.html?mission=hunt");
+  await page.goto("https://tidefront.localhost/islands.html?mission=hunt");
   const ui = (name: string) => page.locator(name);
   const ship = (name: string) => ui(".unit.blue").filter({ hasText: name });
   assert.equal(await ui(".city").count(), 1);
+  await ui("#logo").click();
   await ui("#damageToggle").click();
   assert.match(await ui("#damageGuide").innerText(), /Sub · close/);
   await page.keyboard.press("Escape");
@@ -42,6 +43,7 @@ try {
   await ship("Cruiser").click();
   assert.match(await ui("#selection").innerText(), /18 hex missiles/);
   await page.getByText("Missile strike", { exact: true }).click();
+  await ui("#logo").click();
   await ui("#missions").selectOption("blockade");
   await ui("[data-objective]").waitFor();
   assert.equal(await ui(".city.red").count(), 1);
@@ -56,6 +58,7 @@ try {
       .isDisabled(),
   );
   await page.screenshot({ path: "/tmp/straits-blockade.jpg" });
+  await ui("#logo").click();
   await ui("#missions").selectOption("invasion");
   await ship("Tank").waitFor({ state: "attached" });
   await ui(".city.blue").first().click();

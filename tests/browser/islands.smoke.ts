@@ -6,7 +6,7 @@ try {
   p.setDefaultTimeout(4500);
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4174/islands.html");
+  await p.goto("https://tidefront.localhost/islands.html");
   const ui = (id: string) => p.locator(id);
   const click = (name: string) =>
     p.getByRole("button", { name, exact: true }).click();

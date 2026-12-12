@@ -9,9 +9,10 @@ const bundle = await Bun.build({
       setup(build) {
         build.onLoad({ filter: /\/islands\.ts$/ }, async ({ path }) => ({
           loader: "ts",
-          contents: (await Bun.file(path).text()).replace(
-            "view = board(g);",
-            `view = board(g);
+          contents:
+            (await Bun.file(path).text()).replace(
+              "view = board(g);",
+              `view = board(g);
  g.cash[0]=150;
  g.units[1].hp=55;
  g.cities[0].buildings.push("shipyard");
@@ -35,7 +36,7 @@ const bundle = await Bun.build({
    setLeader(g,cruiser,leader);
  }
  `,
-          ),
+            ) + "\nmountGame();",
         }));
       },
     },
@@ -54,7 +55,9 @@ try {
   await page.route("**/assets/islands-*.js", (r) =>
     r.fulfill({ contentType: "application/javascript", body: code }),
   );
-  await page.goto("http://localhost:4174/islands.html?mission=domination");
+  await page.goto(
+    "https://tidefront.localhost/islands.html?mission=domination",
+  );
   const ui = (s: string) => page.locator(s);
   const action = (text: string) =>
     ui("#actions button").filter({ hasText: text }).first();
@@ -115,7 +118,7 @@ try {
   await action("Release fleet").click();
   await ui("[data-fleet-link]").first().waitFor({ state: "detached" });
   await page.goto(
-    "http://localhost:4174/islands.html?mission=domination&scenario=linked#fleet",
+    "https://tidefront.localhost/islands.html?mission=domination&scenario=linked#fleet",
   );
   const enemy = ui(".unit.red").first();
   await ship("Cruiser").click();

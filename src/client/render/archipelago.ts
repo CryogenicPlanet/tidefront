@@ -1,19 +1,12 @@
+import { flightPoint, type PlaneSample } from "../../multiplayer/flight-replay";
 import { chartBoard, harbor } from "./chart-room/board";
 import { buildVesselGeometry as chartVessel } from "./chart-room/vessels";
 import { buildVesselGeometry, type UnitKind } from "./fleet-models";
 import { closeAttack } from "../../game/matchups";
 import { trails } from "./trails";
-import { arc, pass, angleDelta, clamp01, smooth, type Point } from "../../game/motion";
+import { angleDelta, clamp01, smooth, type Point } from "../../game/motion";
 import { visible, seen } from "../../game/missions";
-import {
-  surfaceTime,
-  orbitPoint,
-  patrolCenter,
-  wingOffset,
-  fighterPosition,
-  basePosition,
-  type Fighter,
-} from "../../game/air";
+import { surfaceTime, fighterPosition, type Fighter } from "../../game/air";
 import * as T from "three";
 import { type State, type Unit } from "../../game/isles";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -455,10 +448,14 @@ export function board(g: State) {
     obj.position.set(x, y, z);
     return obj;
   }
-  const start = g.op?.contest
-    ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x
+  const start = g.remote
+    ? (g.units.find((u) => !u.team)?.x ?? 0)
+    : g.op?.contest
+      ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x
+      : 0;
+  const homeZ = g.op?.contest
+    ? (tiles[g.op.contest.capitals[0].tile]?.z ?? 0)
     : 0;
-  const homeZ = g.op?.contest ? tiles[g.cities[0].tile].z : 0;
   let cx = start,
     cz = homeZ,
     zoom = g.op?.contest ? width / 25 : 1,
@@ -608,100 +605,85 @@ export function board(g: State) {
       berths.set(f, { base, slot, origin: old?.slot ?? 0 });
     }
   }
-  function flightPoint(f: Fighter, time: number) {
-    if (g.settling && (f.scout || f.transit || f.orbit)) time = g.time;
-    const travel = f.transit,
-      base = travel?.to ?? f.home;
-    const home = poses.get(base) ?? basePosition(g, base) ?? f.orbit?.origin;
-    if (!home) return;
-    const assigned = g.air.flights.get(base);
-    const mission = assigned?.ids.includes(f.id) ? assigned : undefined;
-    const { slot, origin } = berths.get(f)!;
-    const resting = berth(base, slot, time, home);
-    if (f.model === "awacs" && !travel && !f.orbit)
-      return { ...resting, size: 0, lift: 0 };
-    if (f.orbit) {
-      const elapsed = Math.max(0, time - f.orbit.start);
-      const point = orbitPoint(patrolCenter(f.orbit, home, time), elapsed);
-      const lift = smooth(Math.min(1, elapsed / 1.5));
-      return {
-        ...point,
-        lift,
-        y: resting.y + (3.6 - resting.y) * lift,
-        size: 0.34 + lift * 0.8,
-      };
-    }
-    const s = f.scout;
-    if (!travel && !mission && !s) return { ...resting, lift: 0 };
-    const t = clamp01(
-      travel
-        ? 1 - (travel.arrival - time) / 10
-        : s
-          ? (time - s.start) / 10
-          : (time - mission!.start) / (2 * mission!.leg),
-    );
-    const side = f.id % 2 ? 1 : -1;
-    const lift = smooth(Math.min(t, 1 - t) / 0.15);
-    const anchor =
-      travel && t < 0.5 ? berth(f.home, origin, time, travel.from) : resting;
-    let path: Point;
-    if (travel) path = arc(travel.from, home, t, side * 1.4);
-    else if (s?.returning && time >= s.returning.start) {
-      const r = s.returning;
-      const start = pass(home, s, (r.start - s.start) / 10, true, side);
-      path = arc(
-        start,
-        home,
-        clamp01((time - r.start) / Math.max(0.001, s.start + 10 - r.start)),
-        side * 1.7,
-      );
-    } else {
-      const goal = s ?? mission!.aim;
-      const pair = mission && mission.ids.length > 1;
-      path = pass(home, goal, t, !!s, pair ? 1 : side);
-      if (pair) {
-        const dx = goal.x - home.x,
-          dz = goal.z - home.z;
-        const offset =
-          (wingOffset(mission.ids.indexOf(f.id), mission.ids.length) * lift) /
-          Math.max(1, Math.hypot(dx, dz));
-        path.x += dz * offset;
-        path.z -= dx * offset;
-      }
-    }
-    // Blend out of the assigned deck spot, then return to the moving base.
-    const blend = smooth(Math.min(t, 1 - t) / 0.095);
-    const altitude =
-      (travel ? 3.7 : s ? 2.85 : 2.55) +
-      Math.sin(Math.PI * t * 2) * 0.32 +
-      slot * 0.16;
-    return {
-      x: anchor.x + (path.x - anchor.x) * blend,
-      z: anchor.z + (path.z - anchor.z) * blend,
-      y: anchor.y + (altitude - anchor.y) * lift,
-      size: anchor.size + (1.08 - anchor.size) * lift,
-      lift,
-    };
+  const deckPose = (base: number) => poses.get(base);
+  function localPoint(f: Fighter, time: number) {
+    return flightPoint(g, f, time, berths.get(f)!, berth, deckPose);
   }
+  function drawPlane(
+    f: Pick<Fighter, "model" | "id" | "team">,
+    p: Omit<PlaneSample, "id" | "model" | "team">,
+    yaw: number,
+    pitchDelta: number,
+    speed: number,
+    dt: number,
+    clock: number,
+  ) {
+    let mesh = planes.get(f.id);
+    if (!mesh) {
+      mesh =
+        f.model === "awacs"
+          ? asset("awacs" + f.team, () => surveillancePlane(f.team))
+          : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.rotation.set(0, yaw, 0, "YXZ");
+      planes.set(f.id, mesh);
+      scene.add(mesh);
+    }
+    const error = angleDelta(mesh.rotation.y, yaw);
+    const bank = T.MathUtils.clamp(-error * 1.45, -0.98, 0.98) * p.lift;
+    const pitch =
+      T.MathUtils.clamp(-Math.atan2(pitchDelta, speed), -0.42, 0.37) * p.lift;
+    const ease = 1 - Math.exp(-dt * 26);
+    mesh.scale.setScalar(p.size * fleetScale);
+    mesh.position.x += (p.x - mesh.position.x) * ease;
+    mesh.position.y += (p.y - mesh.position.y) * ease;
+    mesh.position.z += (p.z - mesh.position.z) * ease;
+    mesh.rotation.set(
+      mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
+      mesh.rotation.y + error * (1 - Math.exp(-dt * 18)),
+      mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
+      "YXZ",
+    );
+    if (p.lift > 0.15)
+      ribbons.sample(
+        -1 - f.id,
+        {
+          x: mesh.position.x,
+          y: mesh.position.y,
+          z: mesh.position.z,
+          yaw: mesh.rotation.y,
+          time: clock,
+        },
+        true,
+        1,
+      );
+  }
+  const presented = new Set<number>();
   function fighters(time: number, dt: number, clock: number) {
     reserveBerths();
-    for (const [id, m] of planes)
-      if (!g.air.fighters.some((f) => f.id === id)) {
-        scene.remove(m);
-        planes.delete(id);
+    const replay = g.remote?.planes;
+    presented.clear();
+    if (replay) {
+      for (const p of replay) {
+        presented.add(p.id);
+        const mesh = planes.get(p.id);
+        const last = mesh?.position ?? p;
+        const dx = p.x - last.x,
+          dz = p.z - last.z;
+        const speed = Math.hypot(dx, dz);
+        const yaw =
+          speed > 0.0001 ? Math.atan2(dx, dz) : (mesh?.rotation.y ?? 0);
+        drawPlane(p, p, yaw, p.y - last.y, speed, dt, clock);
       }
+    }
     for (const f of g.air.fighters) {
-      const p = flightPoint(f, time);
-      if (!p || f.grounded || (f.team === 1 && !seen(g, p))) {
-        const old = planes.get(f.id);
-        if (old) {
-          scene.remove(old);
-          planes.delete(f.id);
-        }
-        continue;
-      }
-      const prev = flightPoint(f, time - 0.045)!,
-        next = flightPoint(f, time + 0.045)!;
+      if (f.grounded || presented.has(f.id)) continue;
+      if (replay && (f.team || f.scout || f.orbit || f.transit)) continue;
+      const p = localPoint(f, time);
+      if (!p || !p.size || (f.team === 1 && !seen(g, p))) continue;
+      presented.add(f.id);
+      const prev = localPoint(f, time - 0.045)!,
+        next = localPoint(f, time + 0.045)!;
       const dx = next.x - prev.x,
         dz = next.z - prev.z;
       const speed = Math.hypot(dx, dz);
@@ -713,46 +695,12 @@ export function board(g: State) {
         deck < 0
           ? tangent
           : heading + angleDelta(heading, tangent) * smooth(p.lift * 3);
-      let mesh = planes.get(f.id);
-      if (!mesh) {
-        mesh =
-          f.model === "awacs"
-            ? asset("awacs" + f.team, () => surveillancePlane(f.team))
-            : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
-        mesh.position.set(p.x, p.y, p.z);
-        mesh.rotation.set(0, yaw, 0, "YXZ");
-        planes.set(f.id, mesh);
-        scene.add(mesh);
-      }
-      const error = angleDelta(mesh.rotation.y, yaw);
-      const bank = T.MathUtils.clamp(-error * 1.45, -0.98, 0.98) * p.lift;
-      const pitch =
-        T.MathUtils.clamp(-Math.atan2(next.y - prev.y, speed), -0.42, 0.37) *
-        p.lift;
-      const ease = 1 - Math.exp(-dt * 26);
-      mesh.scale.setScalar(p.size * fleetScale);
-      mesh.position.x += (p.x - mesh.position.x) * ease;
-      mesh.position.y += (p.y - mesh.position.y) * ease;
-      mesh.position.z += (p.z - mesh.position.z) * ease;
-      mesh.rotation.set(
-        mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
-        mesh.rotation.y + error * (1 - Math.exp(-dt * 18)),
-        mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
-        "YXZ",
-      );
-      if (p.lift > 0.15)
-        ribbons.sample(
-          -1 - f.id,
-          {
-            x: mesh.position.x,
-            y: mesh.position.y,
-            z: mesh.position.z,
-            yaw: mesh.rotation.y,
-            time: clock,
-          },
-          true,
-          1,
-        );
+      drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
+    }
+    for (const [id, m] of planes) {
+      if (presented.has(id)) continue;
+      scene.remove(m);
+      planes.delete(id);
     }
   }
   const focus = new Map<number, { target: Unit; until: number }>();

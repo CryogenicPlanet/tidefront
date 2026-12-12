@@ -99,6 +99,7 @@ export function resolveSearch(g: State) {
   }
 }
 export function echoes(g: State, team: Team): Echo[] {
+  if (g.remote && !team) return g.remote.echoes;
   const out: Echo[] = [];
   for (const u of g.units) {
     const r = u.search?.result;

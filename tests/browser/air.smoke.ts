@@ -6,7 +6,7 @@ try {
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
   p.setDefaultTimeout(5000);
-  await p.goto("http://localhost:4174/islands.html");
+  await p.goto("https://tidefront.localhost/islands.html");
   const hangar = p.locator("#hangar"),
     port = p.locator(".city.blue").filter({ hasText: "Port Azure" }),
     carrier = p.locator(".unit.blue").filter({ hasText: "Carrier" });

@@ -8,7 +8,9 @@ try {
   page.setDefaultTimeout(8000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("http://localhost:4174/islands.html?mission=domination");
+  await page.goto(
+    "https://tidefront.localhost/islands.html?mission=domination",
+  );
   const ui = (q: string) => page.locator(q);
   await ui("#overview").waitFor();
   await ui('.unit.blue[data-name="Cruiser"]').first().click();

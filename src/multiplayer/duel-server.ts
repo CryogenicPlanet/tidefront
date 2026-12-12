@@ -1,3 +1,4 @@
+import { optionsFrom } from "../game/archipelago-map";
 import { randomBytes, randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -9,7 +10,21 @@ import { Effect, Option } from "effect";
 import { decodeDuel, match, world, type Reply } from "./duel";
 import type { Team, State } from "../game/isles";
 
+function playerName(value: string | undefined, fallback: string) {
+  return (
+    Array.from(
+      (value ?? "")
+        .replace(/[\p{Cc}\p{Cf}]/gu, "")
+        .trim()
+        .replace(/\s+/g, " "),
+    )
+      .slice(0, 18)
+      .join("") || fallback
+  );
+}
 type Room = {
+  map?: string;
+  names: [string, string];
   code: string;
   players: WebSocket[];
   game?: ReturnType<typeof match>;
@@ -20,9 +35,12 @@ const send = (p: WebSocket, data: Reply) => {
   if (p.bufferedAmount > 1024 * 1024) return p.terminate();
   p.send(JSON.stringify(data));
 };
-function generate() {
+function generate(map?: string) {
   const random = () => randomInt(1, 2147483647);
-  return world(random(), random());
+  return world(random(), random(), "human", {
+    ...optionsFrom(new URLSearchParams(map)),
+    markers: false,
+  });
 }
 export function acceptsOrigin(
   host: string | undefined,
@@ -32,6 +50,8 @@ export function acceptsOrigin(
   if (!host || !origin) return false;
   if (publicOrigin)
     return origin === publicOrigin && origin === "https://" + host;
+  if (host === "tidefront.localhost")
+    return origin === "https://tidefront.localhost";
   return (
     /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) &&
     origin === "http://" + host
@@ -46,7 +66,7 @@ export function openDuel({
 }: {
   root?: string;
   publicOrigin?: string;
-  create?: () => State;
+  create?: (map?: string) => State;
   ttl?: number;
   now?: () => number;
 } = {}) {
@@ -141,7 +161,13 @@ export function openDuel({
       if (m.type === "host") {
         if (room || rooms.size >= 24) return error("Room unavailable");
         const code = randomBytes(16).toString("hex");
-        room = { players: [p], active: now(), code };
+        room = {
+          map: m.map,
+          names: [playerName(m.name, "West"), "East"],
+          players: [p],
+          active: now(),
+          code,
+        };
         rooms.set(code, room);
         return send(p, { type: "invite", code });
       }
@@ -152,11 +178,17 @@ export function openDuel({
         room = found;
         team = 1;
         room.players.push(p);
-        room.game = match(create());
+        room.names[1] = playerName(m.name, "East");
+        room.game = match(create(room.map), true);
         room.active = now();
         const game = room.game;
         room.players.forEach((peer, i) =>
-          send(peer, { type: "state", view: game.view(i ? 1 : 0), failed: [] }),
+          send(peer, {
+            type: "state",
+            names: found.names,
+            view: game.view(i ? 1 : 0),
+            failed: [],
+          }),
         );
         return;
       }
@@ -178,7 +210,14 @@ export function openDuel({
       }
       const views = [game.view(0), game.view(1)];
       room.players.forEach((peer, i) =>
-        send(peer, { type: "state", view: views[i], failed: result[i] }),
+        send(peer, {
+          type: "state",
+          names: room!.names,
+          view: views[i],
+          tracks: game.tracks[i],
+          replay: game.replays[i],
+          failed: result[i],
+        }),
       );
       if (views[0].winner !== null) finish(room);
     }
@@ -226,8 +265,12 @@ if (import.meta.main) {
     const root = mkdtempSync(resolve(tmpdir(), "tide-duel-"));
     process.once("exit", () => rmSync(root, { recursive: true, force: true }));
     const build = Bun.spawnSync(
-      ["bun", "run", "vite", "build", "--outDir", root],
-      { cwd: resolve(import.meta.dir, "../.."), stdout: "ignore", stderr: "inherit" },
+      ["bun", "run", "vite", "build", "--mode", "duel", "--outDir", root],
+      {
+        cwd: resolve(import.meta.dir, "../.."),
+        stdout: "ignore",
+        stderr: "inherit",
+      },
     );
     if (!build.success) process.exit(1);
     return root;
@@ -244,6 +287,10 @@ if (import.meta.main) {
     () => {
       if (publicOrigin)
         return console.log("Tidefront listening at " + publicOrigin);
+      if (process.env.PORTLESS_URL)
+        return console.log(
+          "Tidefront listening at " + process.env.PORTLESS_URL,
+        );
       const address = app.http.address();
       if (address && typeof address !== "string")
         console.log(

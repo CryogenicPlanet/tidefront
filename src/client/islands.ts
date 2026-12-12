@@ -1,3 +1,4 @@
+import { projectileOverlay } from "../multiplayer/projectile-replay";
 import {
   blockadeRadius,
   contactRange,
@@ -141,28 +142,6 @@ import {
   type Tile,
 } from "../game/isles";
 import { board } from "./render/archipelago";
-const params = new URLSearchParams(location.search);
-const mission = params.get("mission");
-const g = create(
-    mission === "domination" ||
-      mission === "hunt" ||
-      mission === "invasion" ||
-      mission === "blockade"
-      ? mission
-      : params.has("navy")
-        ? "navy"
-        : "classic",
-    undefined,
-    optionsFrom(params),
-  ),
-  view = board(g);
-const { tiles, nearest } = g.grid;
-const contest = g.op?.contest;
-const featured = (tile: number) =>
-  contest?.options.markers &&
-  (contest?.objectives.some((c) => c.tile === tile) ||
-    contest?.capitals.some((c) => c.tile === tile));
-
 import {
   canHit,
   inShallows,
@@ -170,31 +149,59 @@ import {
   closeHit,
   type TargetClass,
 } from "../game/matchups";
-const el = (id: string) => document.getElementById(id)!;
-const menu = el("missions") as HTMLSelectElement;
-menu.onchange = () => {
-  if (menu.value)
-    location.href =
-      location.pathname +
-      (menu.value === "classic"
-        ? ""
-        : menu.value === "navy"
-          ? "?navy"
-          : "?mission=" + menu.value);
-};
-if (g.op) {
-  document.body.classList.add("operation");
-  el("scenario").hidden = true;
-  menu.value = g.op.mode;
-  const rows: [string, Record<TargetClass, number>, number][] = [
-    ["Cruiser", matchups.cruiser, 8],
-    ["Destroyer", matchups.destroyer, 2],
-    ["Sub · close", closeHit, 4],
-    ["Sub · torpedo", matchups.submarine, 8],
-    ["Per fighter", matchups.carrier, 0],
-    ["Tank", matchups.armor, 2],
-  ];
-  el("damageGuide").innerHTML = `<strong>Damage per hit</strong>
+import type { Session } from "../multiplayer/session";
+
+export function mountGame(match?: Session) {
+  const params = new URLSearchParams(location.search);
+  const mission = params.get("mission");
+  const g =
+      match?.state ??
+      create(
+        mission === "domination" ||
+          mission === "hunt" ||
+          mission === "invasion" ||
+          mission === "blockade"
+          ? mission
+          : params.has("navy")
+            ? "navy"
+            : "classic",
+        undefined,
+        optionsFrom(params),
+      ),
+    view = board(g);
+  const { tiles, nearest } = g.grid;
+  const contest = g.op?.contest;
+  const featured = (tile: number) =>
+    contest?.options.markers &&
+    (contest?.objectives.some((c) => c.tile === tile) ||
+      contest?.capitals.some((c) => c.tile === tile));
+
+  const el = (id: string) => document.getElementById(id)!;
+  const menu = el("missions") as HTMLSelectElement;
+  menu.hidden = !!contest;
+  menu.onchange = () => {
+    if (menu.value)
+      location.href =
+        location.pathname +
+        (menu.value === "classic"
+          ? ""
+          : menu.value === "navy"
+            ? "?navy"
+            : "?mission=" + menu.value);
+  };
+  if (g.op) {
+    document.body.classList.add("operation");
+    el("scenario").hidden = true;
+    menu.value = g.op.mode;
+    const rows: [string, Record<TargetClass, number>, number][] = [
+      ["Cruiser", matchups.cruiser, 8],
+      ["Destroyer", matchups.destroyer, 2],
+      ["Sub · close", closeHit, 4],
+      ["Sub · torpedo", matchups.submarine, 8],
+      ["Per fighter", matchups.carrier, 0],
+      ["Tank", matchups.armor, 2],
+    ];
+    el("damageGuide").innerHTML = `<strong>Damage per hit</strong>
   <table><thead><tr><th>Attacker</th><th>Ship</th><th>Land</th><th>Sub</th><th>Reload</th></tr></thead>
   <tbody>${rows.map(([name, d, delay]) => `<tr><th scope="row">${name}</th><td>${d.surface}</td><td>${d.land || "—"}</td><td>${d.submarine || "—"}</td><td>${delay ? delay + "s" : "Flight"}</td></tr>`).join("")}</tbody></table>
   <p>— Can't attack. Embarked tanks count as ships. Every ready fighter joins the strike. Damage scales with the number of fighters that get through.</p>
@@ -208,2555 +215,2505 @@ if (g.op) {
     .join("")}</tbody></table>
   <p>Destroyers and carriers share protection with surface units within 3 hexes. AA damages attacking fighters. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
   <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted. Surface to attack ships or blockade.</p><p>Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra.</p>`;
-  el("objective").textContent = missions[g.op.mode].goal;
-  el("logo").querySelector("span")!.textContent = "Far Straits";
-  if (contest) {
-    el("damageGuide").insertAdjacentHTML(
-      "beforeend",
-      `<p>Walls extend capture to three turns. Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
-    );
-    document.body.classList.add("domination");
-    el("rulesButton").hidden = false;
-    el("newMap").hidden = false;
-    el("home").hidden = false;
-    el("home").onclick = () => view.home();
-    const form = el("mapSetup") as HTMLFormElement;
-    for (const [key, value] of Object.entries(contest.options)) {
-      const input = form.elements.namedItem(key) as HTMLInputElement;
-      if (typeof value === "boolean") input.checked = value;
-      else input.value = String(value);
-    }
-    const roll = () => {
-      (form.elements.namedItem("seed") as HTMLInputElement).value = String(
-        1 + Math.floor(Math.random() * 2147483646),
+    el("objective").textContent = missions[g.op.mode].goal;
+    el("logo").querySelector("span")!.textContent = "Far Straits";
+    if (contest) {
+      el("damageGuide").insertAdjacentHTML(
+        "beforeend",
+        `<p>Walls extend capture to three turns. Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
       );
-    };
-    el("roll").onclick = roll;
-    el("newMap").onclick = () => {
-      roll();
-      if (phase.mode === "live") phase.playing = false;
-      form.showPopover();
-    };
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      const q = new URLSearchParams({ mission: "domination" });
-      const data = new FormData(form);
-      for (const k of Object.keys(contest.options))
-        q.set(k, String(data.get(k) ?? "0"));
-      location.search = q.toString();
-    };
-    el("currentSeed").textContent = "Current seed " + contest.options.seed;
-
-    el("logo").querySelector("span")!.textContent = "Archipelago";
-  }
-  document.title = "Tidefront · " + missions[g.op.mode].title;
-} else if (g.lanes) {
-  el("scenario").textContent = "Play Classic ↗";
-  el("scenario").setAttribute("href", location.pathname);
-  el("objective").textContent = "Supply 3 ports for 30s";
-  el("logo").querySelector("span")!.textContent = "Sea Lanes";
-}
-const benefits = {
-  tower: `+${towerBonus} vision · 1 turn`,
-  walls: `3-turn capture · Auto vs ships · ${coastalGuns.range} hexes`,
-  battery: "Auto fire · 10 hexes · 2 turns",
-  depot: "3 turns of reserves",
-  market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
-  shipyard: "Ships −1 turn · +40 HP",
-  aviation: contest ? "Fighters ◆10 · ½ turn" : "Fighters ◆5 · ½ turn",
-  factory: contest ? "+2 credits / turn" : "+3 credits / turn",
-};
-const benefit = (tile: number, k: keyof typeof benefits) =>
-  k === "market" && contest && g.lanes?.has(tile)
-    ? "+2 trade · Lv 2+ partner bonus"
-    : !g.lanes?.has(tile) && k === "market"
-      ? "Trade · full bonus to 4 routes"
-      : !g.lanes?.has(tile) && k === "depot"
-        ? "+1 reserve turn per route"
-        : benefits[k];
-const names = {
-  tower: "Observation tower",
-  walls: "Walls + coastal guns",
-  battery: "Missile battery",
-  depot: "Supply depot",
-  market: "Trade port",
-  shipyard: "Shipyard",
-  aviation: "Airfield works",
-  factory: "Factory",
-  submarine: "Submarine",
-  cruiser: "Cruiser",
-  armor: "Tank",
-  carrier: "Carrier",
-  destroyer: "Destroyer",
-  upgrade: "Upgrade",
-  awacs: "AWACS",
-  fighter: g.op ? "Multirole fighter" : "Fighter",
-};
-type Phase =
-  { mode: "turn"; until: number | null } | { mode: "live"; playing: boolean };
-let phase: Phase = { mode: "turn", until: null };
-function durationLabel(seconds: number) {
-  if (phase.mode === "live") return Math.ceil(seconds) + "s";
-  if (seconds === 5) return "½ turn";
-  if (seconds === 15) return "1½ turns";
-  const turns = Math.ceil(seconds / 10 - 1e-7);
-  return turns + (turns === 1 ? " turn" : " turns");
-}
-type Pick =
-  | { tag: "unit"; id: number }
-  | { tag: "city"; id: number }
-  | { tag: "none" }
-  | { tag: "ordered"; id: number };
-type Production = "units" | "industry" | "defense";
-let production: Production = "units";
-let selected: Pick = { tag: "none" };
-let selectionRound = -1;
-const unit = (p = selected) =>
-  p.tag === "unit" ? g.units.find((u) => u.id === p.id) : undefined;
-const city = (p = selected) =>
-  p.tag === "city" ? g.cities.find((c) => c.tile === p.id) : undefined;
-const running = () =>
-  phase.mode === "turn" ? phase.until !== null : phase.playing;
-const locked = () => phase.mode === "turn" && running();
-let lastEchoTurn = -1;
-let sound = true,
-  ctx: AudioContext | undefined;
-function tone(f = 540, d = 0.11, vol = 0.05, end = f * 1.48) {
-  if (!sound || !ctx) return;
-  const a = ctx,
-    o = a.createOscillator(),
-    v = a.createGain(),
-    now = a.currentTime;
-  o.type = f < 200 ? "triangle" : "sine";
-  o.frequency.value = f;
-  o.frequency.exponentialRampToValueAtTime(end, now + d);
-  v.gain.value = vol;
-  v.gain.exponentialRampToValueAtTime(0.0001, now + d);
-  o.connect(v);
-  v.connect(a.destination);
-  o.start();
-  o.stop(now + d);
-}
-document.addEventListener(
-  "pointerdown",
-  () => {
-    if (sound) {
-      ctx ??= new AudioContext();
-      void ctx.resume();
+      document.body.classList.add("domination");
+      el("rulesButton").hidden = false;
+      el("home").hidden = false;
+      el("home").onclick = () => view.home();
+      el("logo").querySelector("span")!.textContent = "Archipelago";
     }
-  },
-  { capture: true },
-);
-el("audio").onclick = () => {
-  sound = !sound;
-  el("audio").textContent = sound ? "Sound on" : "Muted";
-  tone();
-};
-el("reset").onclick = el("replay").onclick = () => location.reload();
-el("plus").onclick = () => view.magnify(1.3);
-el("minus").onclick = () => view.magnify(1 / 1.3);
-let note = "",
-  expires = 0;
-function notify(text: string, error = false) {
-  if (contest && locked() && !error) return;
-  note = text;
-  expires = performance.now() + 2700;
-  tone(error ? 180 : 620, 0.16, 0.06, error ? 90 : 900);
-}
-let scouting: number | null = null;
-let aiming: CityStrike | null = null;
-// Keep this cursor after targeting so the same city's production still gets a stop.
-let strikeVisit: CityStrike | null = null;
-const strikeLabel = (kind: CityStrike) =>
-  kind === "air" ? "Air strike" : "Missile strike";
-function stopAiming() {
-  aiming = null;
-  expires = 0;
-  refresh();
-}
-const renderHangar = hangar(
-  g,
-  el("hangar"),
-  (message) => {
-    notify(message);
-    refresh();
-  },
-  (id) => {
-    if (phase.mode === "live") phase.playing = false;
-    scouting = id;
-    intent = "move";
+    document.title = "Tidefront · " + missions[g.op.mode].title;
+  } else if (g.lanes) {
+    el("scenario").textContent = "Play Classic ↗";
+    el("scenario").setAttribute("href", location.pathname);
+    el("objective").textContent = "Supply 3 ports for 30s";
+    el("logo").querySelector("span")!.textContent = "Sea Lanes";
+  }
+  const benefits = {
+    tower: `+${towerBonus} vision · 1 turn`,
+    walls: `3-turn capture · Auto vs ships · ${coastalGuns.range} hexes`,
+    battery: "Auto fire · 10 hexes · 2 turns",
+    depot: "3 turns of reserves",
+    market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
+    shipyard: "Ships −1 turn · +40 HP",
+    aviation: contest ? "Fighters ◆10 · ½ turn" : "Fighters ◆5 · ½ turn",
+    factory: contest ? "+2 credits / turn" : "+3 credits / turn",
+  };
+  const benefit = (tile: number, k: keyof typeof benefits) =>
+    k === "market" && contest && g.lanes?.has(tile)
+      ? "+2 trade · Lv 2+ partner bonus"
+      : !g.lanes?.has(tile) && k === "market"
+        ? "Trade · full bonus to 4 routes"
+        : !g.lanes?.has(tile) && k === "depot"
+          ? "+1 reserve turn per route"
+          : benefits[k];
+  const names = {
+    tower: "Observation tower",
+    walls: "Walls + coastal guns",
+    battery: "Missile battery",
+    depot: "Supply depot",
+    market: "Trade port",
+    shipyard: "Shipyard",
+    aviation: "Airfield works",
+    factory: "Factory",
+    submarine: "Submarine",
+    cruiser: "Cruiser",
+    armor: "Tank",
+    carrier: "Carrier",
+    destroyer: "Destroyer",
+    upgrade: "Upgrade",
+    awacs: "AWACS",
+    fighter: g.op ? "Multirole fighter" : "Fighter",
+  };
+  let until: number | null = null;
+  function durationLabel(seconds: number) {
+    if (seconds === 5) return "½ turn";
+    if (seconds === 15) return "1½ turns";
+    const turns = Math.ceil(seconds / 10 - 1e-7);
+    return turns + (turns === 1 ? " turn" : " turns");
+  }
+  type Pick =
+    | { tag: "unit"; id: number }
+    | { tag: "city"; id: number }
+    | { tag: "none" }
+    | { tag: "ordered"; id: number };
+  type Production = "units" | "industry" | "defense";
+  let production: Production = "units";
+  let selected: Pick = { tag: "none" };
+  let selectionRound = -1;
+  const unit = (p = selected) =>
+    p.tag === "unit" ? g.units.find((u) => u.id === p.id) : undefined;
+  const city = (p = selected) =>
+    p.tag === "city" ? g.cities.find((c) => c.tile === p.id) : undefined;
+  const running = () => until !== null;
+  const locked = () => match?.locked ?? running();
+  let lastEchoTurn = -1;
+  let sound = true,
+    ctx: AudioContext | undefined;
+  function tone(f = 540, d = 0.11, vol = 0.05, end = f * 1.48) {
+    if (!sound || !ctx) return;
+    const a = ctx,
+      o = a.createOscillator(),
+      v = a.createGain(),
+      now = a.currentTime;
+    o.type = f < 200 ? "triangle" : "sine";
+    o.frequency.value = f;
+    o.frequency.exponentialRampToValueAtTime(end, now + d);
+    v.gain.value = vol;
+    v.gain.exponentialRampToValueAtTime(0.0001, now + d);
+    o.connect(v);
+    v.connect(a.destination);
+    o.start();
+    o.stop(now + d);
+  }
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      if (sound) {
+        ctx ??= new AudioContext();
+        void ctx.resume();
+      }
+    },
+    { capture: true },
+  );
+  el("audio").onclick = () => {
+    sound = !sound;
+    el("audio").textContent = sound ? "Sound on" : "Muted";
+    tone();
+  };
+  el("reset").onclick = el("replay").onclick = () => location.reload();
+  el("plus").onclick = () => view.magnify(1.3);
+  el("minus").onclick = () => view.magnify(1 / 1.3);
+  let note = "",
+    expires = 0;
+  function notify(text: string, error = false) {
+    if (contest && locked() && !error) return;
+    note = text;
+    expires = performance.now() + 2700;
+    tone(error ? 180 : 620, 0.16, 0.06, error ? 90 : 900);
+  }
+  let scouting: number | null = null;
+  let aiming: CityStrike | null = null;
+  // Keep this cursor after targeting so the same city's production still gets a stop.
+  let strikeVisit: CityStrike | null = null;
+  const strikeLabel = (kind: CityStrike) =>
+    kind === "air" ? "Air strike" : "Missile strike";
+  function stopAiming() {
+    aiming = null;
     expires = 0;
     refresh();
-  },
-  (kind) => {
-    if (phase.mode === "live") phase.playing = false;
-    strikeVisit = null;
-    aiming = kind;
-    production = "units";
-    expires = 0;
+  }
+  const renderHangar = hangar(
+    g,
+    el("hangar"),
+    (message) => {
+      notify(message);
+      refresh();
+    },
+    (id) => {
+      scouting = id;
+      intent = "move";
+      expires = 0;
+      refresh();
+    },
+    (kind) => {
+      strikeVisit = null;
+      aiming = kind;
+      production = "units";
+      expires = 0;
+      showReport(false);
+      refresh();
+    },
+  );
+  let intent: "move" | "attack" | "fleet" = "move";
+  function atSea(u: Unit) {
+    return u.kind === "armor" && embarked(u);
+  }
+  function title(u: Unit) {
+    return u.submerged
+      ? "Submarine · Deep"
+      : inShallows(u)
+        ? "Submarine · Shallow"
+        : atSea(u)
+          ? "Tank · Embarked"
+          : names[u.kind];
+  }
+  function choose(p: Pick, strike: CityStrike | null = null) {
     showReport(false);
-    refresh();
-  },
-);
-let intent: "move" | "attack" | "fleet" = "move";
-function atSea(u: Unit) {
-  return u.kind === "armor" && embarked(u);
-}
-function title(u: Unit) {
-  return u.submerged
-    ? "Submarine · Deep"
-    : inShallows(u)
-      ? "Submarine · Shallow"
-      : atSea(u)
-        ? "Tank · Embarked"
-        : names[u.kind];
-}
-function choose(p: Pick, strike: CityStrike | null = null) {
-  showReport(false);
-  strikeVisit = strike;
-  aiming = strike;
-  production = "units";
-  scouting = null;
-  intent = "move";
-  const reason = !locked() && p.tag === "unit" && alerts.pending.get(p.id);
-  if (p.tag === "unit" && reason) alerts.pending.delete(p.id);
-  selected = p;
-  selectionRound = contest?.round ?? -1;
-  tone();
-  expires = 0;
-  if (reason) notify(title(unit(p)!) + " · " + reason);
-  hover = null;
-  refresh();
-}
-// An order receipt can show a route, but can never issue another command.
-function receipt(p = selected) {
-  return p.tag === "ordered" ? g.units.find((a) => a.id === p.id) : undefined;
-}
-function progress(a: Unit) {
-  if (a.blocked) return "Blocked";
-  if (transfer(a)) return transfer(a) === "boarding" ? "Boarding" : "Landing";
-  if (a.path.length || a.target !== null) {
-    if (!running()) return "Queued";
-    if (a.path.length) return a.remaining <= 0 ? "Waiting" : "Moving";
-    return "Attacking";
-  }
-  return "";
-}
-function finishOrder(u: Unit, details: string) {
-  skipped.add("unit" + u.id);
-  selected = { tag: "ordered", id: u.id };
-  selectionRound = contest?.round ?? -1;
-  intent = "move";
-  hover = null;
-  notify(details);
-  refresh();
-}
-const skipped = new Set<string>();
-const alerts = new UnitAlerts();
-const drawMinimap = minimap(g, view, alerts);
-const alertButton = el("unitAlert") as HTMLButtonElement;
-alertButton.onclick = () => {
-  const ship = unit() ?? receipt();
-  if (!ship || !planning()) return;
-  alerts.toggle(g, ship);
-  const on = alerts.active(ship.id);
-  if (!on) skipped.delete("unit" + ship.id);
-  notify(
-    on
-      ? "Alert on · Skip until a new enemy appears nearby or this unit comes under attack."
-      : "Alert off · Back in the turn queue.",
-  );
-  refresh();
-};
-let readyRound = -1;
-type Ready =
-  | Extract<Pick, { tag: "unit" | "city" }>
-  | { tag: "strike"; id: number; kind: CityStrike };
-const strikeKey = (tile: number, kind: CityStrike) =>
-  "strike:" + tile + ":" + kind;
-const strikeKinds = ["air", "battery"] as const;
-const openings = new Map<number, Record<CityStrike, Unit[]>>();
-
-// Scan once per HUD refresh, sharing the same targets across the map,
-// hangar and Enter queue. Queued strikes stay available for retargeting.
-function refreshOpenings() {
-  openings.clear();
-  if (!contest || locked() || g.winner !== null) return;
-  for (const c of g.cities) {
-    if (c.team !== 0) continue;
-    const targets: Record<CityStrike, Unit[]> = { air: [], battery: [] };
-    for (const kind of strikeKinds)
-      if (cityReady(g, c, kind))
-        targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
-    if (targets.air.length || targets.battery.length)
-      openings.set(c.tile, targets);
-  }
-}
-function hasStrike(tile: number) {
-  const targets = openings.get(tile);
-  if (!targets) return false;
-  const orders = contest?.cityOrders.get(cityBase(tile));
-  return strikeKinds.some((kind) => targets[kind].length && !orders?.[kind]);
-}
-function readyList() {
-  if (readyRound !== contest?.round) {
-    skipped.clear();
-    readyRound = contest?.round ?? -1;
-  }
-  const list: Ready[] = [];
-  for (const u of g.units) {
-    if (u.team || alerts.active(u.id)) continue;
-    if (alerts.pending.has(u.id)) {
-      list.push({ tag: "unit", id: u.id });
-      continue;
-    }
-    if (
-      u.leader !== null ||
-      skipped.has("unit" + u.id) ||
-      u.crossing ||
-      u.blockading ||
-      guarding(g, u) ||
-      g.air.flights.has(u.id) ||
-      u.remaining <= 0
-    )
-      continue;
-    if (!u.blocked && (u.path.length || u.target !== null)) continue;
-    if (
-      canCapture(u) &&
-      g.cities.some(
-        (c, i) =>
-          c.progress &&
-          g.claimants[i] === 0 &&
-          Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85,
-      )
-    )
-      continue;
-    list.push({ tag: "unit", id: u.id });
-  }
-  for (const c of g.cities) {
-    if (c.team !== 0) continue;
-    const targets = openings.get(c.tile);
-    const orders = contest?.cityOrders.get(cityBase(c.tile));
-    for (const kind of strikeKinds) {
-      if (
-        targets?.[kind].length &&
-        !orders?.[kind] &&
-        !skipped.has(strikeKey(c.tile, kind))
-      )
-        list.push({ tag: "strike", id: c.tile, kind });
-    }
-    if (
-      !skipped.has("city" + c.tile) &&
-      c.jobs.length < buildSlots(c) &&
-      (["armor", "upgrade", "fighter"] as const).some((kind) =>
-        canBuy(g, 0, c, kind),
-      )
-    )
-      list.push({ tag: "city", id: c.tile });
-  }
-  return list;
-}
-const go = el("go") as HTMLButtonElement;
-const early = el("endEarly") as HTMLButtonElement;
-function planning() {
-  return (
-    !!contest &&
-    phase.mode === "turn" &&
-    !locked() &&
-    g.winner === null &&
-    scouting === null &&
-    (!aiming || strikeVisit === aiming)
-  );
-}
-function nextMove() {
-  const current: Pick =
-    selectionRound === contest?.round ? selected : { tag: "none" };
-  const list = readyList().filter(
-    (p) =>
-      (p.tag === "unit" && alerts.pending.has(p.id)) ||
-      (p.tag === "city" && strikeVisit !== null) ||
-      p.tag !== current.tag ||
-      p.id !== current.id,
-  );
-  // Keep the cursor in fleet/port order even after a purchase or move.
-  const position = (p: Pick) =>
-    p.tag === "none"
-      ? -1
-      : p.tag === "city"
-        ? g.units.length + g.cities.findIndex((c) => c.tile === p.id)
-        : g.units.findIndex((u) => u.id === p.id);
-  const cursor = position(current);
-  return {
-    next:
-      list.find((p) => p.tag === "unit" && alerts.pending.has(p.id)) ??
-      list.find((p) => p.tag === "strike") ??
-      list.find((p) => p.tag !== "strike" && position(p) > cursor) ??
-      list[0],
-    count: list.length,
-  };
-}
-function advance(endWhenDone: boolean) {
-  if (!planning()) return;
-  const { next } = nextMove();
-  if (!next) {
-    if (endWhenDone) resolveTurn();
-    return;
-  }
-  if (
-    selectionRound === contest?.round &&
-    ((selected.tag === "city" && !strikeVisit) || selected.tag === "unit")
-  )
-    skipped.add(selected.tag + selected.id);
-  const p = next.tag === "unit" ? unit(next)! : tiles[next.id];
-  view.center(p.x, p.z);
-  if (next.tag === "strike") {
-    skipped.add(strikeKey(next.id, next.kind));
-    choose({ tag: "city", id: next.id }, next.kind);
-  } else {
-    skipped.add(next.tag + next.id);
-    choose(next);
-  }
-}
-go.onclick = () => (planning() ? advance(true) : resolveTurn());
-early.onclick = resolveTurn;
-// Keyboard panning shares the drag camera and runs on render time, even while planning.
-const arrows = new Set<string>();
-function panKeys(pixels: number) {
-  const dx = Number(arrows.has("ArrowLeft")) - Number(arrows.has("ArrowRight"));
-  const dy = Number(arrows.has("ArrowUp")) - Number(arrows.has("ArrowDown"));
-  if (!dx && !dy) return;
-  const step = pixels / Math.hypot(dx, dy);
-  view.pan(dx * step, dy * step);
-  hover = null;
-}
-window.addEventListener("keyup", (e) => arrows.delete(e.key));
-window.addEventListener("blur", () => arrows.clear());
-document.addEventListener("visibilitychange", () => arrows.clear());
-document.addEventListener("focusin", () => arrows.clear());
-document.addEventListener("beforetoggle", () => arrows.clear(), true);
-let tabNavigation = false;
-window.addEventListener(
-  "pointerdown",
-  () => {
-    tabNavigation = false;
-  },
-  true,
-);
-window.addEventListener("keydown", (e) => {
-  if (e.key === "Tab") tabNavigation = true;
-  if (e.key === "Escape") {
-    if (aiming) return stopAiming();
-    choose({ tag: "none" });
-    return;
-  }
-  if (
-    !contest ||
-    e.defaultPrevented ||
-    e.isComposing ||
-    e.ctrlKey ||
-    e.metaKey ||
-    e.altKey ||
-    document.querySelector(":popover-open,dialog[open]") ||
-    (e.target instanceof HTMLElement &&
-      (e.target.isContentEditable ||
-        e.target.closest("input,textarea,select,a") ||
-        (tabNavigation && e.target.closest("button") && e.target !== go)))
-  )
-    return;
-  if (e.key.startsWith("Arrow")) {
-    e.preventDefault();
-    if (!e.repeat) {
-      arrows.add(e.key);
-      panKeys(22);
-    }
-    return;
-  }
-  if (e.key === "Home" || e.key === "+" || e.key === "=" || e.key === "-") {
-    e.preventDefault();
-    if (e.key === "Home") view.home();
-    else view.magnify(e.key === "-" ? 1 / 1.3 : 1.3);
+    strikeVisit = strike;
+    aiming = strike;
+    production = "units";
+    scouting = null;
+    intent = "move";
+    const reason = !locked() && p.tag === "unit" && alerts.pending.get(p.id);
+    if (p.tag === "unit" && reason) alerts.pending.delete(p.id);
+    selected = p;
+    selectionRound = contest?.round ?? -1;
+    tone();
+    expires = 0;
+    if (reason) notify(title(unit(p)!) + " · " + reason);
     hover = null;
-    return;
+    refresh();
   }
-  if (phase.mode !== "turn") return;
-  if (
-    e.key.toLowerCase() === "a" &&
-    !alertButton.hidden &&
-    !alertButton.disabled
-  ) {
-    e.preventDefault();
-    if (!e.repeat) alertButton.click();
-    return;
+  // An order receipt can show a route, but can never issue another command.
+  function receipt(p = selected) {
+    return p.tag === "ordered" ? g.units.find((a) => a.id === p.id) : undefined;
   }
-  if (e.key === "Enter") {
-    e.preventDefault();
-    if (e.repeat || !planning()) return;
-    if (e.shiftKey) resolveTurn();
-    else advance(true);
-  } else if (e.key.toLowerCase() === "n" && !e.repeat) advance(false);
-});
-function mode(live: boolean) {
-  if (locked()) return;
-  strikeVisit = null;
-  aiming = null;
-  phase = live
-    ? { mode: "live", playing: false }
-    : { mode: "turn", until: null };
-  notify(
-    live
-      ? "Press Play to start. Change orders at any time."
-      : "Plan your moves. End turn resolves both sides together.",
-  );
-  refresh();
-}
-el("turn").onclick = () => mode(false);
-el("live").onclick = () => mode(true);
-function showReport(open: boolean) {
-  el("events").hidden = !open;
-  el("recap").setAttribute("aria-expanded", String(open));
-}
-el("recap").onclick = () => showReport(!!el("events").hidden);
-function snapshot() {
-  return {
-    launches: [] as { tile: number; message: string }[],
-    ports: g.cities.map((c) => ({
-      owned: c.team === 0,
-      supplied: supplied(g, c),
-      level: c.level,
-      buildings: c.buildings.length,
-    })),
-    fleet: new Map(
-      g.units.filter((u) => !u.team).map((u) => [u.id, { u, hp: u.hp }]),
-    ),
-    planes: g.air.fighters
-      .filter((f) => !f.team)
-      .map((f) => ({
-        id: f.id,
-        model: f.model,
-        destination: f.transit?.to,
-        home: basePosition(g, f.home),
-      })),
+  function progress(a: Unit) {
+    if (a.blocked) return "Blocked";
+    if (transfer(a)) return transfer(a) === "boarding" ? "Boarding" : "Landing";
+    if (a.path.length || a.target !== null) {
+      if (!running()) return "Queued";
+      if (a.path.length) return a.remaining <= 0 ? "Waiting" : "Moving";
+      return "Attacking";
+    }
+    return "";
+  }
+  function finishOrder(u: Unit, details: string) {
+    skipped.add("unit" + u.id);
+    selected = { tag: "ordered", id: u.id };
+    selectionRound = contest?.round ?? -1;
+    intent = "move";
+    hover = null;
+    notify(details);
+    refresh();
+  }
+  const skipped = new Set<string>();
+  const alerts = new UnitAlerts();
+  const drawMinimap = minimap(g, view, alerts);
+  const alertButton = el("unitAlert") as HTMLButtonElement;
+  alertButton.onclick = () => {
+    const ship = unit() ?? receipt();
+    if (!ship || !planning()) return;
+    alerts.toggle(g, ship);
+    const on = alerts.active(ship.id);
+    if (!on) skipped.delete("unit" + ship.id);
+    notify(
+      on
+        ? "Alert on · Skip until a new enemy appears nearby or this unit comes under attack."
+        : "Alert off · Back in the turn queue.",
+    );
+    refresh();
   };
-}
-let previousTurn: ReturnType<typeof snapshot> | undefined;
-function recap() {
-  const before = previousTurn;
-  if (!before || !contest) return;
-  previousTurn = undefined;
-  const events = el("events");
-  events.replaceChildren();
-  function entry(
-    label: string,
-    p: { x: number; z: number },
-    pick: Pick = { tag: "none" },
-  ) {
-    const b = document.createElement("button");
-    b.textContent = label + "  ↗";
-    b.onclick = () => {
-      view.center(p.x, p.z);
-      choose(pick);
-    };
-    events.append(b);
+  let readyRound = -1;
+  type Ready =
+    | Extract<Pick, { tag: "unit" | "city" }>
+    | { tag: "strike"; id: number; kind: CityStrike };
+  const strikeKey = (tile: number, kind: CityStrike) =>
+    "strike:" + tile + ":" + kind;
+  const strikeKinds = ["air", "battery"] as const;
+  const openings = new Map<number, Record<CityStrike, Unit[]>>();
+
+  // Scan once per HUD refresh, sharing the same targets across the map,
+  // hangar and Enter queue. Queued strikes stay available for retargeting.
+  function refreshOpenings() {
+    openings.clear();
+    if (!contest || locked() || g.winner !== null) return;
+    for (const c of g.cities) {
+      if (c.team !== 0) continue;
+      const targets: Record<CityStrike, Unit[]> = { air: [], battery: [] };
+      for (const kind of strikeKinds)
+        if (cityReady(g, c, kind))
+          targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
+      if (targets.air.length || targets.battery.length)
+        openings.set(c.tile, targets);
+    }
   }
-  g.cities.forEach((c, i) => {
-    const old = before.ports[i],
-      p = tiles[c.tile];
-    if (c.team !== 0) {
-      if (old.owned) entry("Lost " + c.name, p);
+  function hasStrike(tile: number) {
+    const targets = openings.get(tile);
+    if (!targets) return false;
+    const orders = contest?.cityOrders.get(cityBase(tile));
+    return strikeKinds.some((kind) => targets[kind].length && !orders?.[kind]);
+  }
+  function readyList() {
+    if (readyRound !== contest?.round) {
+      skipped.clear();
+      readyRound = contest?.round ?? -1;
+    }
+    const list: Ready[] = [];
+    for (const u of g.units) {
+      if (u.team || alerts.active(u.id)) continue;
+      if (alerts.pending.has(u.id)) {
+        list.push({ tag: "unit", id: u.id });
+        continue;
+      }
+      if (
+        u.leader !== null ||
+        skipped.has("unit" + u.id) ||
+        u.crossing ||
+        u.blockading ||
+        guarding(g, u) ||
+        g.air.flights.has(u.id) ||
+        u.remaining <= 0
+      )
+        continue;
+      if (!u.blocked && (u.path.length || u.target !== null)) continue;
+      if (
+        canCapture(u) &&
+        g.cities.some(
+          (c, i) =>
+            c.progress &&
+            g.claimants[i] === 0 &&
+            Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85,
+        )
+      )
+        continue;
+      list.push({ tag: "unit", id: u.id });
+    }
+    for (const c of g.cities) {
+      if (c.team !== 0) continue;
+      const targets = openings.get(c.tile);
+      const orders = contest?.cityOrders.get(cityBase(c.tile));
+      for (const kind of strikeKinds) {
+        if (
+          targets?.[kind].length &&
+          !orders?.[kind] &&
+          !skipped.has(strikeKey(c.tile, kind))
+        )
+          list.push({ tag: "strike", id: c.tile, kind });
+      }
+      if (
+        !skipped.has("city" + c.tile) &&
+        c.jobs.length < buildSlots(c) &&
+        (["armor", "upgrade", "fighter"] as const).some((kind) =>
+          canBuy(g, 0, c, kind),
+        )
+      )
+        list.push({ tag: "city", id: c.tile });
+    }
+    return list;
+  }
+  const go = el("go") as HTMLButtonElement;
+  const early = el("endEarly") as HTMLButtonElement;
+  function planning() {
+    return (
+      !!contest &&
+      !locked() &&
+      g.winner === null &&
+      scouting === null &&
+      (!aiming || strikeVisit === aiming)
+    );
+  }
+  function nextMove() {
+    const current: Pick =
+      selectionRound === contest?.round ? selected : { tag: "none" };
+    const list = readyList().filter(
+      (p) =>
+        (p.tag === "unit" && alerts.pending.has(p.id)) ||
+        (p.tag === "city" && strikeVisit !== null) ||
+        p.tag !== current.tag ||
+        p.id !== current.id,
+    );
+    // Keep the cursor in fleet/port order even after a purchase or move.
+    const position = (p: Pick) =>
+      p.tag === "none"
+        ? -1
+        : p.tag === "city"
+          ? g.units.length + g.cities.findIndex((c) => c.tile === p.id)
+          : g.units.findIndex((u) => u.id === p.id);
+    const cursor = position(current);
+    return {
+      next:
+        list.find((p) => p.tag === "unit" && alerts.pending.has(p.id)) ??
+        list.find((p) => p.tag === "strike") ??
+        list.find((p) => p.tag !== "strike" && position(p) > cursor) ??
+        list[0],
+      count: list.length,
+    };
+  }
+  function advance(endWhenDone: boolean) {
+    if (!planning()) return;
+    const { next } = nextMove();
+    if (!next) {
+      if (endWhenDone) resolveTurn();
       return;
     }
-    const pick: Pick = { tag: "city", id: c.tile };
-    for (const report of before.launches)
-      if (report.tile === c.tile) entry(report.message, p, pick);
-    if (!old.owned) {
-      entry("Captured " + c.name, p, pick);
-      notify(
-        c.name + " is now yours · Select its blue banner to manage the city.",
-      );
-    } else if (c.progress) entry(c.name + " under attack", p, pick);
-    else if (old.supplied !== supplied(g, c))
-      entry(c.name + (supplied(g, c) ? " resupplied" : " cut off"), p, pick);
-    else if (c.level !== old.level || old.buildings !== c.buildings.length)
-      entry(c.name + " upgraded", p, pick);
-  });
-  for (const { u, hp } of before.fleet.values()) {
-    if (!g.units.includes(u)) entry(names[u.kind] + " lost", u);
-    else if (u.hp > hp)
-      entry(names[u.kind] + " repaired +" + Math.round(u.hp - hp) + " HP", u, {
-        tag: "unit",
-        id: u.id,
-      });
-    else if (u.hp < hp || u.blocked)
-      entry(
-        names[u.kind] +
-          (u.blocked ? " blocked" : " −" + Math.ceil(hp - u.hp) + " HP"),
-        u,
-        { tag: "unit", id: u.id },
-      );
-  }
-  for (const f of before.planes) {
-    const plane = g.air.fighters.find((v) => v.id === f.id);
-    if (plane?.transit && plane.transit.to !== f.destination) {
-      const to = plane.transit.to;
-      const point = basePosition(g, to);
-      const label =
-        to < 0
-          ? g.cities.find((c) => cityBase(c.tile) === to)?.name
-          : "Carrier #" + to;
-      if (point)
-        entry(
-          (plane.model === "awacs" ? "AWACS " : "Fighter ") +
-            f.id +
-            " diverted to " +
-            label,
-          point,
-        );
-    }
-    if (f.home && !g.air.fighters.some((v) => v.id === f.id))
-      entry(
-        (f.model === "awacs" ? "AWACS " : "Fighter ") + f.id + " lost · Base",
-        f.home,
-      );
-  }
-  for (const u of g.units)
-    if (!u.team && !before.fleet.has(u.id))
-      entry(names[u.kind] + " ready", u, { tag: "unit", id: u.id });
-  for (const u of g.units) {
-    const reason = alerts.pending.get(u.id);
-    if (reason)
-      entry(names[u.kind] + " · " + reason, u, { tag: "unit", id: u.id });
-  }
-  const count = events.childElementCount;
-  el("recap").hidden = !count;
-  el("recap").textContent = "Log";
-  el("recap").title = "Turn " + contest.round + " · " + count + " events";
-}
-function resolveTurn() {
-  if (locked() || g.winner !== null || (aiming && !strikeVisit)) return;
-  strikeVisit = null;
-  aiming = null;
-  scouting = null;
-  showReport(false);
-  el("recap").hidden = true;
-  previousTurn = contest && phase.mode === "turn" ? snapshot() : undefined;
-  phase =
-    phase.mode === "turn"
-      ? { mode: "turn", until: (Math.floor(g.time / 10) + 1) * 10 }
-      : { mode: "live", playing: !phase.playing };
-  tone(320, 0.38, 0.09, 800);
-  expires = 0;
-  refresh();
-}
-const marker = new Map<string, HTMLButtonElement>();
-type Reserved = { x: number; y: number; w: number; h: number };
-const reserved: Reserved[] = [];
-type Badge = Reserved & {
-  id: string;
-  button: HTMLButtonElement;
-  priority: number;
-};
-const badges: Badge[] = [];
-function fits(a: Reserved, b: Reserved, margin = 3) {
-  return (
-    Math.abs(a.x - b.x) >= a.w + b.w + margin ||
-    Math.abs(a.y - b.y) >= a.h + b.h + margin
-  );
-}
-function layoutBadges() {
-  // Keep anchor points fixed. Test full sizes for both labels before collapsing
-  // either, so drawing order cannot make neighboring badges oscillate.
-  const placed = reserved.filter((r) => r.h === 22);
-  badges.sort((a, b) => b.priority - a.priority);
-  for (const b of badges) {
-    const margin = compact.has(b.id) ? 9 : 3;
-    const crowded =
-      (!!contest && view.scale < 17 && b.priority !== 2) ||
-      reserved.some((r) => !fits(b, r, margin)) ||
-      badges.some((r) => r !== b && !fits(b, r, margin));
-    if (crowded) compact.add(b.id);
-    else compact.delete(b.id);
-    b.button.classList.toggle("compact", crowded);
-    const named = !!contest && !crowded && b.priority !== 2;
-    b.button.classList.toggle("named", named);
-    let size = crowded
-      ? { x: b.x, y: b.y - 4, w: contest ? 19 : 16, h: 11 }
-      : b;
-    // Stacked coastal units can have their normal badge obscured by a port.
-    // Use the nearest free edge on the same column, within 50px of the unit.
-    if (g.op && crowded && placed.some((r) => !fits(size, r, 1))) {
-      const obstacle = placed.find((r) => !fits(size, r, 1))!;
-      const above = { ...size, y: obstacle.y - obstacle.h - size.h - 3 };
-      const below = { ...size, y: obstacle.y + obstacle.h + size.h + 3 };
-      const anchor = b.y - 15 - view.scale * 0.85;
-      const closest = [above, below]
-        .sort((a, b) => Math.abs(a.y - anchor) - Math.abs(b.y - anchor))
-        .find(
-          (p) =>
-            Math.abs(p.y - anchor) < 50 && placed.every((r) => fits(p, r, 1)),
-        );
-      if (closest) {
-        size = closest;
-        b.button.style.top = size.y - size.h + "px";
-      }
-    }
-    b.button.hidden = placed.some((r) => !fits(size, r, 1));
-    if (!b.button.hidden) placed.push(size);
-  }
-}
-const compact = new Set<string>();
-function pin(
-  id: string,
-  label: string,
-  team: number,
-  x: number,
-  y: number,
-  active: boolean,
-  click: () => void,
-  pct: number,
-  level?: number,
-) {
-  let b = marker.get(id);
-  if (!b) {
-    b = document.createElement("button");
-    marker.set(id, b);
-    el("markers").append(b);
-    b.onclick = click;
-  }
-  const isUnit = id.startsWith("u");
-  const className = label.startsWith("Flagship")
-    ? "Carrier"
-    : label.split(" · ")[0].split(" ★")[0];
-  const w = isUnit
-    ? contest && !active
-      ? Math.max(29, 3.4 * className.length + 12)
-      : Math.max(29, 3.6 * label.length + 10)
-    : Math.max(69, 4.5 * label.length + 40);
-  const center = y + (isUnit ? 15 : -22);
-  if (isUnit)
-    badges.push({
-      x,
-      y: center,
-      w,
-      h: 15,
-      id,
-      button: b,
-      priority: active ? 2 : team === 0 ? 1 : 0,
-    });
-  else reserved.push({ x, y: center, w, h: 22 });
-  const short = label.startsWith("Tank")
-    ? "T"
-    : label.includes("Carrier")
-      ? "CV"
-      : label.startsWith("Sub")
-        ? "S"
-        : label.startsWith("Cruiser")
-          ? "CR"
-          : "D";
-  const str =
-    label +
-    (level !== undefined ? "<strong>LV " + level + "</strong>" : "") +
-    (pct >= 0 ? '<em style="width:' + Math.round(pct * 100) + '%"></em>' : "");
-  if (b.dataset.text !== str || b.dataset.team !== String(team)) {
     if (
-      contest &&
-      !isUnit &&
-      b.dataset.team !== undefined &&
-      b.dataset.team !== "0" &&
-      team === 0
-    ) {
-      b.animate(
-        [
-          { filter: "brightness(2.2)", boxShadow: "0 0 0 3px #ffdc83" },
-          { filter: "brightness(1)", boxShadow: "0 0 0 18px transparent" },
-        ],
-        { duration: 1200 },
-      );
-    }
-    b.dataset.team = String(team);
-    b.innerHTML = str;
-    b.dataset.text = str;
-    b.title = label;
-    const status =
-      label.includes("Blocked") ||
-      label.includes("Detected") ||
-      label.includes("Alert!")
-        ? "!"
-        : label.includes("Queued")
-          ? "✓"
-          : "";
-    const target = label.match(/#\d+$/)?.[0];
-    b.dataset.short =
-      target ?? (contest && short === "S" ? "Sub" : short) + status;
-    b.dataset.name = target ?? className + (status ? " " + status : "");
-    const owner =
-      contest && !isUnit
-        ? team === 0
-          ? "Your city"
-          : team === 1
-            ? "Enemy city"
-            : "Neutral city"
-        : "";
-    if (owner) b.title = owner + " · " + label;
-    b.setAttribute(
-      "aria-label",
-      label + (level ? " level " + level : "") + (owner ? " · " + owner : ""),
-    );
-  }
-  b.className =
-    "pin " +
-    (isUnit ? "unit " : "city ") +
-    (["blue", "red"][team] || "neutral") +
-    (active ? " sel" : "") +
-    (compact.has(id) ? " compact" : "");
-  b.style.width = 2 * w + "px";
-
-  b.style.left = x + "px";
-  b.style.top = y + "px";
-  return "";
-}
-function sendScout(tile: number) {
-  if (scouting === null || locked()) return;
-  const plane = g.air.fighters.find((f) => f.id === scouting);
-  if (plane?.model === "awacs") {
-    const home = basePosition(g, plane.home);
-    if (
-      home &&
-      patrolIssue(scoutPosition(g, plane) ?? home, home, tiles[tile]) === "base"
+      selectionRound === contest?.round &&
+      ((selected.tag === "city" && !strikeVisit) || selected.tag === "unit")
     )
-      return notify(
-        "Stay within " + patrolLimit + " hexes of the home base.",
-        true,
-      );
-    if (!moveAwacs(g, plane, tile))
-      return notify(
-        "Choose a patrol point within " +
-          patrolRange +
-          " hexes. Check airfield supply before launch.",
-        true,
-      );
-    choose(selected);
-    notify("AWACS patrol set · " + awacsSight + " hex vision on arrival");
-    return;
+      skipped.add(selected.tag + selected.id);
+    const p = next.tag === "unit" ? unit(next)! : tiles[next.id];
+    view.center(p.x, p.z);
+    if (next.tag === "strike") {
+      skipped.add(strikeKey(next.id, next.kind));
+      choose({ tag: "city", id: next.id }, next.kind);
+    } else {
+      skipped.add(next.tag + next.id);
+      choose(next);
+    }
   }
-  if (!scout(g, scouting, tile))
-    return notify("Choose a hex inside the gold circle.", true);
-  choose({ tag: "none" });
-  notify("Scout dispatched · Run time to reveal the route.");
-}
-function target(tile: number) {
-  if (aiming)
-    return notify("Choose a highlighted enemy unit or press Esc.", true);
-  if (scouting !== null) return sendScout(tile);
-  const u = unit();
-  if (locked()) return notify("Orders open at the end of this turn.", true);
-  if (!u) {
-    if (receipt()) return;
-    choose({ tag: "none" });
-    return;
+  go.onclick = () => (planning() ? advance(true) : resolveTurn());
+  early.onclick = resolveTurn;
+  // Keyboard panning shares the drag camera and runs on render time, even while planning.
+  const arrows = new Set<string>();
+  function panKeys(pixels: number) {
+    const dx =
+      Number(arrows.has("ArrowLeft")) - Number(arrows.has("ArrowRight"));
+    const dy = Number(arrows.has("ArrowUp")) - Number(arrows.has("ArrowDown"));
+    if (!dx && !dy) return;
+    const step = pixels / Math.hypot(dx, dy);
+    view.pan(dx * step, dy * step);
+    hover = null;
   }
-  if (intent !== "move")
-    return notify("Choose a red unit to attack, or click Move.", true);
-  const dest = g.cities.find(
-    (c) => c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
+  window.addEventListener("keyup", (e) => arrows.delete(e.key));
+  window.addEventListener("blur", () => arrows.clear());
+  document.addEventListener("visibilitychange", () => arrows.clear());
+  document.addEventListener("focusin", () => arrows.clear());
+  document.addEventListener("beforetoggle", () => arrows.clear(), true);
+  let tabNavigation = false;
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      tabNavigation = false;
+    },
+    true,
   );
-  if (!order(g, u.id, tile)) {
-    if (dest && u.kind === "destroyer") {
-      const p = tiles[dest.tile];
-      if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
-        if (u.leader !== null) setLeader(g, u, null);
-        u.path = [];
-        u.target = null;
-        return finishOrder(
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") tabNavigation = true;
+    if (e.key === "Escape") {
+      if (aiming) return stopAiming();
+      choose({ tag: "none" });
+      return;
+    }
+    if (
+      !contest ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      document.querySelector(":popover-open,dialog[open]") ||
+      (e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest("input,textarea,select,a") ||
+          (tabNavigation && e.target.closest("button") && e.target !== go)))
+    )
+      return;
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      if (!e.repeat) {
+        arrows.add(e.key);
+        panKeys(22);
+      }
+      return;
+    }
+    if (e.key === "Home" || e.key === "+" || e.key === "=" || e.key === "-") {
+      e.preventDefault();
+      if (e.key === "Home") view.home();
+      else view.magnify(e.key === "-" ? 1 / 1.3 : 1.3);
+      hover = null;
+      return;
+    }
+
+    if (
+      e.key.toLowerCase() === "a" &&
+      !alertButton.hidden &&
+      !alertButton.disabled
+    ) {
+      e.preventDefault();
+      if (!e.repeat) alertButton.click();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.repeat || !planning()) return;
+      if (e.shiftKey) resolveTurn();
+      else advance(true);
+    } else if (e.key.toLowerCase() === "n" && !e.repeat) advance(false);
+  });
+  function showReport(open: boolean) {
+    el("events").hidden = !open;
+    el("recap").setAttribute("aria-expanded", String(open));
+  }
+  el("recap").onclick = () => showReport(!!el("events").hidden);
+  function snapshot() {
+    return {
+      launches: [] as { tile: number; message: string }[],
+      ports: g.cities.map((c) => ({
+        owned: c.team === 0,
+        supplied: supplied(g, c),
+        level: c.level,
+        buildings: c.buildings.length,
+      })),
+      fleet: new Map(
+        g.units.filter((u) => !u.team).map((u) => [u.id, { u, hp: u.hp }]),
+      ),
+      planes: g.air.fighters
+        .filter((f) => !f.team)
+        .map((f) => ({
+          id: f.id,
+          model: f.model,
+          destination: f.transit?.to,
+          home: basePosition(g, f.home),
+        })),
+    };
+  }
+  let previousTurn: ReturnType<typeof snapshot> | undefined;
+  function recap() {
+    const before = previousTurn;
+    if (!before || !contest) return;
+    previousTurn = undefined;
+    const events = el("events");
+    events.replaceChildren();
+    function entry(
+      label: string,
+      p: { x: number; z: number },
+      pick: Pick = { tag: "none" },
+    ) {
+      const b = document.createElement("button");
+      b.textContent = label + "  ↗";
+      b.onclick = () => {
+        view.center(p.x, p.z);
+        choose(pick);
+      };
+      events.append(b);
+    }
+    g.cities.forEach((c, i) => {
+      const old = before.ports[i],
+        p = tiles[c.tile];
+      if (c.team !== 0) {
+        if (old.owned) entry("Lost " + c.name, p);
+        return;
+      }
+      const pick: Pick = { tag: "city", id: c.tile };
+      for (const report of before.launches)
+        if (report.tile === c.tile) entry(report.message, p, pick);
+      if (!old.owned) {
+        entry("Captured " + c.name, p, pick);
+        notify(
+          c.name + " is now yours · Select its blue banner to manage the city.",
+        );
+      } else if (c.progress) entry(c.name + " under attack", p, pick);
+      else if (old.supplied !== supplied(g, c))
+        entry(c.name + (supplied(g, c) ? " resupplied" : " cut off"), p, pick);
+      else if (c.level !== old.level || old.buildings !== c.buildings.length)
+        entry(c.name + " upgraded", p, pick);
+    });
+    for (const { u, hp } of before.fleet.values()) {
+      if (!g.units.includes(u)) entry(names[u.kind] + " lost", u);
+      else if (u.hp > hp)
+        entry(
+          names[u.kind] + " repaired +" + Math.round(u.hp - hp) + " HP",
           u,
-          "Holding " +
-            dest.name +
-            " · Stay uncontested for " +
-            captureDuration(dest) / 10 +
-            " turns.",
+          {
+            tag: "unit",
+            id: u.id,
+          },
+        );
+      else if (u.hp < hp || u.blocked)
+        entry(
+          names[u.kind] +
+            (u.blocked ? " blocked" : " −" + Math.ceil(hp - u.hp) + " HP"),
+          u,
+          { tag: "unit", id: u.id },
+        );
+    }
+    for (const f of before.planes) {
+      const plane = g.air.fighters.find((v) => v.id === f.id);
+      if (plane?.transit && plane.transit.to !== f.destination) {
+        const to = plane.transit.to;
+        const point = basePosition(g, to);
+        const label =
+          to < 0
+            ? g.cities.find((c) => cityBase(c.tile) === to)?.name
+            : "Carrier #" + to;
+        if (point)
+          entry(
+            (plane.model === "awacs" ? "AWACS " : "Fighter ") +
+              f.id +
+              " diverted to " +
+              label,
+            point,
+          );
+      }
+      if (f.home && !g.air.fighters.some((v) => v.id === f.id))
+        entry(
+          (f.model === "awacs" ? "AWACS " : "Fighter ") + f.id + " lost · Base",
+          f.home,
+        );
+    }
+    for (const u of g.units)
+      if (!u.team && !before.fleet.has(u.id))
+        entry(names[u.kind] + " ready", u, { tag: "unit", id: u.id });
+    for (const u of g.units) {
+      const reason = alerts.pending.get(u.id);
+      if (reason)
+        entry(names[u.kind] + " · " + reason, u, { tag: "unit", id: u.id });
+    }
+    const count = events.childElementCount;
+    el("recap").hidden = !count;
+    el("recap").textContent = "Log";
+    el("recap").title = "Turn " + contest.round + " · " + count + " events";
+  }
+  function resolveTurn() {
+    if (locked() || g.winner !== null || (aiming && !strikeVisit)) return;
+    strikeVisit = null;
+    aiming = null;
+    scouting = null;
+    showReport(false);
+    el("recap").hidden = true;
+    if (match) {
+      match.submit();
+      return;
+    }
+    previousTurn = contest ? snapshot() : undefined;
+    until = (Math.floor(g.time / 10) + 1) * 10;
+    tone(320, 0.38, 0.09, 800);
+    expires = 0;
+    refresh();
+  }
+  const marker = new Map<string, HTMLButtonElement>();
+  type Reserved = { x: number; y: number; w: number; h: number };
+  const reserved: Reserved[] = [];
+  type Badge = Reserved & {
+    id: string;
+    button: HTMLButtonElement;
+    priority: number;
+  };
+  const badges: Badge[] = [];
+  function fits(a: Reserved, b: Reserved, margin = 3) {
+    return (
+      Math.abs(a.x - b.x) >= a.w + b.w + margin ||
+      Math.abs(a.y - b.y) >= a.h + b.h + margin
+    );
+  }
+  function layoutBadges() {
+    // Keep anchor points fixed. Test full sizes for both labels before collapsing
+    // either, so drawing order cannot make neighboring badges oscillate.
+    const placed = reserved.filter((r) => r.h === 22);
+    badges.sort((a, b) => b.priority - a.priority);
+    for (const b of badges) {
+      const margin = compact.has(b.id) ? 9 : 3;
+      const crowded =
+        (!!contest && view.scale < 17 && b.priority !== 2) ||
+        reserved.some((r) => !fits(b, r, margin)) ||
+        badges.some((r) => r !== b && !fits(b, r, margin));
+      if (crowded) compact.add(b.id);
+      else compact.delete(b.id);
+      b.button.classList.toggle("compact", crowded);
+      const named = !!contest && !crowded && b.priority !== 2;
+      b.button.classList.toggle("named", named);
+      let size = crowded
+        ? { x: b.x, y: b.y - 4, w: contest ? 19 : 16, h: 11 }
+        : b;
+      // Stacked coastal units can have their normal badge obscured by a port.
+      // Use the nearest free edge on the same column, within 50px of the unit.
+      if (g.op && crowded && placed.some((r) => !fits(size, r, 1))) {
+        const obstacle = placed.find((r) => !fits(size, r, 1))!;
+        const above = { ...size, y: obstacle.y - obstacle.h - size.h - 3 };
+        const below = { ...size, y: obstacle.y + obstacle.h + size.h + 3 };
+        const anchor = b.y - 15 - view.scale * 0.85;
+        const closest = [above, below]
+          .sort((a, b) => Math.abs(a.y - anchor) - Math.abs(b.y - anchor))
+          .find(
+            (p) =>
+              Math.abs(p.y - anchor) < 50 && placed.every((r) => fits(p, r, 1)),
+          );
+        if (closest) {
+          size = closest;
+          b.button.style.top = size.y - size.h + "px";
+        }
+      }
+      b.button.hidden = placed.some((r) => !fits(size, r, 1));
+      if (!b.button.hidden) placed.push(size);
+    }
+  }
+  const compact = new Set<string>();
+  function pin(
+    id: string,
+    label: string,
+    team: number,
+    x: number,
+    y: number,
+    active: boolean,
+    click: () => void,
+    pct: number,
+    level?: number,
+  ) {
+    let b = marker.get(id);
+    if (!b) {
+      b = document.createElement("button");
+      marker.set(id, b);
+      el("markers").append(b);
+    }
+    b.onclick = click;
+    const isUnit = id.startsWith("u");
+    const className = label.startsWith("Flagship")
+      ? "Carrier"
+      : label.split(" · ")[0].split(" ★")[0];
+    const w = isUnit
+      ? contest && !active
+        ? Math.max(29, 3.4 * className.length + 12)
+        : Math.max(29, 3.6 * label.length + 10)
+      : Math.max(69, 4.5 * label.length + 40);
+    const center = y + (isUnit ? 15 : -22);
+    if (isUnit)
+      badges.push({
+        x,
+        y: center,
+        w,
+        h: 15,
+        id,
+        button: b,
+        priority: active ? 2 : team === 0 ? 1 : 0,
+      });
+    else reserved.push({ x, y: center, w, h: 22 });
+    const short = label.startsWith("Tank")
+      ? "T"
+      : label.includes("Carrier")
+        ? "CV"
+        : label.startsWith("Sub")
+          ? "S"
+          : label.startsWith("Cruiser")
+            ? "CR"
+            : "D";
+    const str =
+      label +
+      (level !== undefined ? "<strong>LV " + level + "</strong>" : "") +
+      (pct >= 0
+        ? '<em style="width:' + Math.round(pct * 100) + '%"></em>'
+        : "");
+    if (b.dataset.text !== str || b.dataset.team !== String(team)) {
+      if (
+        contest &&
+        !isUnit &&
+        b.dataset.team !== undefined &&
+        b.dataset.team !== "0" &&
+        team === 0
+      ) {
+        b.animate(
+          [
+            { filter: "brightness(2.2)", boxShadow: "0 0 0 3px #ffdc83" },
+            { filter: "brightness(1)", boxShadow: "0 0 0 18px transparent" },
+          ],
+          { duration: 1200 },
         );
       }
-      return notify("Harbor blocked · Clear an adjacent sea hex first.", true);
+      b.dataset.team = String(team);
+      b.innerHTML = str;
+      b.dataset.text = str;
+      b.title = label;
+      const status =
+        label.includes("Blocked") ||
+        label.includes("Detected") ||
+        label.includes("Alert!")
+          ? "!"
+          : label.includes("Queued")
+            ? "✓"
+            : "";
+      const target = label.match(/#\d+$/)?.[0];
+      b.dataset.short =
+        target ?? (contest && short === "S" ? "Sub" : short) + status;
+      b.dataset.name = target ?? className + (status ? " " + status : "");
+      const owner =
+        contest && !isUnit
+          ? team === 0
+            ? "Your city"
+            : team === 1
+              ? "Enemy city"
+              : "Neutral city"
+          : "";
+      if (owner) b.title = owner + " · " + label;
+      b.setAttribute(
+        "aria-label",
+        label + (level ? " level " + level : "") + (owner ? " · " + owner : ""),
+      );
     }
-    return notify("Already there or no free route.", true);
+    b.className =
+      "pin " +
+      (isUnit ? "unit " : "city ") +
+      (["blue", "red"][team] || "neutral") +
+      (active ? " sel" : "") +
+      (compact.has(id) ? " compact" : "");
+    b.style.width = 2 * w + "px";
+
+    b.style.left = x + "px";
+    b.style.top = y + "px";
+    return "";
   }
-  const destination =
-    g.op && !g.op.chart.has(tile)
-      ? "Explore uncharted waters"
-      : (dest?.name ?? u.path.length + " hexes");
-  const lane =
-    (u.kind === "destroyer" || u.kind === "submarine") && g.lanes
-      ? [...tradeRoutes(g)].find(
-          (l) =>
-            (!contest || !l.team || g.op?.ports.has(l.port)) &&
-            (!g.op || g.op.chart.has(tile)) &&
-            l.path.includes(tile),
-        )
-      : undefined;
-  const action = lane
-    ? (u.kind === "submarine" ? "Move to " : lane.team ? "Raid " : "Guard ") +
-      g.cities.find((c) => c.tile === lane.port)!.name +
-      " supply route"
-    : dest && canCapture(u)
-      ? "Capture " +
-        dest.name +
-        " · Hold for " +
-        captureDuration(dest) / 10 +
-        " turns"
-      : dest
-        ? "Sail to " +
-          dest.name +
-          " · " +
-          names[u.kind] +
-          " cannot capture ports"
-        : names[u.kind] + " → " + destination;
-  finishOrder(
-    u,
-    u.path.length
-      ? action +
-          " · " +
-          (running()
-            ? "Order accepted"
-            : phase.mode === "turn"
-              ? "Queued · End turn to move"
-              : "Queued · Press Play")
-      : "Holding position",
-  );
-}
-function cityClick(id: number) {
-  if (aiming)
-    return notify(
-      "Choose a highlighted unit. Cities cannot be targeted.",
-      true,
-    );
-  if (scouting !== null) return sendScout(id);
-  const c = g.cities.find((c) => c.tile === id)!;
-  if (unit() && c.team !== 0) target(id);
-  else if (c.team === 0) choose({ tag: "city", id });
-  else if (!receipt())
-    notify(
-      "Select a blue Tank or Destroyer, then click " +
-        c.name +
-        " to capture it.",
-      true,
-    );
-}
-el("routes").addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || locked() || !(event.target instanceof Element))
-    return;
-  const label = event.target.closest<SVGElement>("[data-awacs]");
-  if (label && !aiming && scouting === null) {
-    const plane = g.air.fighters.find(
-      (f) => f.id === Number(label.dataset.awacs),
-    );
-    if (!plane?.orbit || owner(g, plane.home) !== 0) return;
-    choose(
-      plane.home < 0
-        ? { tag: "city", id: -plane.home - 1 }
-        : { tag: "unit", id: plane.home },
-    );
-    if (phase.mode === "live") phase.playing = false;
-    scouting = plane.id;
-    refresh();
-    return;
-  }
-  const arrow = event.target.closest<SVGGElement>("[data-city-preview]");
-  const kind = arrow?.dataset.cityPreview;
-  const t = g.units.find((v) => v.id === Number(arrow?.dataset.targetId));
-  const c = city();
-  if (
-    !c ||
-    !t ||
-    (kind !== "air" && kind !== "battery") ||
-    !cityReady(g, c, kind) ||
-    !cityTarget(g, c, kind, t)
-  )
-    return;
-  if (phase.mode === "live") phase.playing = false;
-  aiming = kind;
-  unitClick(t);
-});
-function unitClick(u: Unit) {
-  const c = city();
-  if (aiming && c) {
-    if (locked() || !orderCityStrike(g, c, aiming, u.id))
-      return notify(
-        u.kind === "submarine" && !inShallows(u)
-          ? "City strikes can only hit a spotted submarine in littoral water."
-          : "Choose a highlighted enemy in range.",
-        true,
-      );
-    // The order itself suppresses this stop. Cancelling it should restore the stop.
-    skipped.delete(strikeKey(c.tile, aiming));
-    const label = strikeLabel(aiming);
-    aiming = null;
-    notify(
-      c.name +
-        " · " +
-        label +
-        " queued → " +
-        title(u) +
-        " #" +
-        u.id +
-        (phase.mode === "live" ? " · Press Play to resume" : ""),
-    );
-    refresh();
-    return;
-  }
-  if (scouting !== null) return sendScout(nearest(u.x, u.z).id);
-  if (u.team === 0) choose({ tag: "unit", id: u.id });
-  else {
-    if (c && contest && !locked())
-      return notify(
-        strikeKinds.some((k) => openings.get(c.tile)?.[k].includes(u))
-          ? "Click an arrowhead to queue a strike, or choose a strike in the city panel."
-          : "This city has no available strike against that target.",
-      );
-    const source = unit();
-    if (!source) return notify("Select a blue unit first.", true);
-    if (locked()) return notify("Orders open when this turn ends.", true);
-    if (intent === "fleet") {
-      const ships = fleetAttack(g, source, u);
-      if (!ships.length)
+  function sendScout(tile: number) {
+    if (scouting === null || locked()) return;
+    const plane = g.air.fighters.find((f) => f.id === scouting);
+    if (plane?.model === "awacs") {
+      const home = basePosition(g, plane.home);
+      if (
+        home &&
+        patrolIssue(scoutPosition(g, plane) ?? home, home, tiles[tile]) ===
+          "base"
+      )
         return notify(
-          "No ready fleet member can reach this target. Move the fleet closer or choose another target.",
+          "Stay within " + patrolLimit + " hexes of the home base.",
           true,
         );
-      for (const ship of ships) skipped.add("unit" + ship.id);
-      return finishOrder(
-        ships.includes(source) ? source : ships[0],
-        "Fleet attack · " +
-          ships.length +
-          " ships targeting " +
-          title(u) +
-          " · Formation held",
-      );
+      if (!moveAwacs(g, plane, tile))
+        return notify(
+          "Choose a patrol point within " +
+            patrolRange +
+            " hexes. Check airfield supply before launch.",
+          true,
+        );
+      choose(selected);
+      notify("AWACS patrol set · " + awacsSight + " hex vision on arrival");
+      return;
     }
-    if (!canHit(source, u))
-      return notify(
-        source.submerged
-          ? "Surface first to attack ships."
-          : u.submerged
-            ? "Deep sub · Requires a submarine or a destroyer within 1 hex."
-            : u.kind === "submarine"
-              ? "Only destroyers and submarines can attack submarines."
-              : "Submarines cannot attack units on land.",
-        true,
-      );
-    if (source.kind === "armor" && (embarked(source) || transfer(source)))
-      return notify(
-        "Land the tank and finish the transfer turn before attacking.",
-        true,
-      );
-    if (source.kind === "carrier" && !available(g, source.id).length)
-      return notify(
-        stationed(g, source.id).some((f) => f.model === "multirole")
-          ? "No ready fighters · Check flight deck."
-          : "No fighters · Transfer fighters from an airfield first.",
-        true,
-      );
-    if (guarding(g, source) && intent !== "attack")
-      return notify(
-        "Air defense active. Choose Air strike first to change missions.",
-        true,
-      );
-    if (source.stance === "hold" && intent !== "attack")
-      return notify(
-        "Holding fire. Choose " + special(source) + " first to override.",
-        true,
-      );
-    if (source.kind === "submarine" && !openWater(g.grid, source, u))
-      return notify("No clear water path · Choose another angle.", true);
-    if (!engage(g, source.id, u.id))
-      return notify("No route into range.", true);
-    setDefense(g, source, false);
-    finishOrder(
-      source,
-      source.targetMode !== "pursue"
-        ? "Holding formation · " + title(u) + " targeted · Fires when in range"
-        : (source.path.length ? "Closing on " : "Attacking ") +
+    if (!scout(g, scouting, tile))
+      return notify("Choose a hex inside the gold circle.", true);
+    choose({ tag: "none" });
+    notify("Scout dispatched · Run time to reveal the route.");
+  }
+  function target(tile: number) {
+    if (aiming)
+      return notify("Choose a highlighted enemy unit or press Esc.", true);
+    if (scouting !== null) return sendScout(tile);
+    const u = unit();
+    if (locked()) return notify("Orders open at the end of this turn.", true);
+    if (!u) {
+      if (receipt()) return;
+      choose({ tag: "none" });
+      return;
+    }
+    if (intent !== "move")
+      return notify("Choose a red unit to attack, or click Move.", true);
+    const dest = g.cities.find(
+      (c) =>
+        c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
+    );
+    if (!order(g, u.id, tile)) {
+      if (dest && u.kind === "destroyer") {
+        const p = tiles[dest.tile];
+        if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
+          if (u.leader !== null) setLeader(g, u, null);
+          u.path = [];
+          u.target = null;
+          return finishOrder(
+            u,
+            "Holding " +
+              dest.name +
+              " · Stay uncontested for " +
+              captureDuration(dest) / 10 +
+              " turns.",
+          );
+        }
+        return notify(
+          "Harbor blocked · Clear an adjacent sea hex first.",
+          true,
+        );
+      }
+      return notify("Already there or no free route.", true);
+    }
+    const destination =
+      g.op && !g.op.chart.has(tile)
+        ? "Explore uncharted waters"
+        : (dest?.name ?? u.path.length + " hexes");
+    const lane =
+      (u.kind === "destroyer" || u.kind === "submarine") && g.lanes
+        ? [...tradeRoutes(g)].find(
+            (l) =>
+              (!contest || !l.team || g.op?.ports.has(l.port)) &&
+              (!g.op || g.op.chart.has(tile)) &&
+              l.path.includes(tile),
+          )
+        : undefined;
+    const action = lane
+      ? (u.kind === "submarine" ? "Move to " : lane.team ? "Raid " : "Guard ") +
+        g.cities.find((c) => c.tile === lane.port)!.name +
+        " supply route"
+      : dest && canCapture(u)
+        ? "Capture " +
+          dest.name +
+          " · Hold for " +
+          captureDuration(dest) / 10 +
+          " turns"
+        : dest
+          ? "Sail to " +
+            dest.name +
+            " · " +
             names[u.kind] +
-            (running()
-              ? ""
-              : phase.mode === "turn"
-                ? " · End turn to attack"
-                : " · Press Play to attack"),
+            " cannot capture ports"
+          : names[u.kind] + " → " + destination;
+    finishOrder(
+      u,
+      u.path.length
+        ? action +
+            " · " +
+            (running() ? "Order accepted" : "Queued · End turn to move")
+        : "Holding position",
     );
   }
-}
-function projected(u: Unit) {
-  const p = view.position(u);
-  return view.project(p.x, p.z);
-}
-function special(u: Unit) {
-  if (u.submerged) return "Attack sub";
-  return u.kind === "carrier"
-    ? "Air strike"
-    : u.kind === "cruiser"
-      ? "Missile strike"
-      : "Attack";
-}
-let lastActions = "";
-function actions() {
-  const c = city(),
-    u = unit();
-  const empty = u?.kind === "carrier" && !available(g, u.id).length;
-  const targets =
-    aiming && c ? g.units.filter((v) => cityTarget(g, c, aiming!, v)) : [];
-  const members = u && g.op ? formation(g, u) : [];
-  const candidates =
-    u && g.op
-      ? g.units
-          .filter((v) =>
-            u.kind === "carrier"
-              ? canJoin(v, u)
-              : canJoin(u, v) && formation(g, v).length < stations.length,
-          )
-          .sort(
-            (a, b) =>
-              Math.hypot(a.x - u.x, a.z - u.z) -
-              Math.hypot(b.x - u.x, b.z - u.z),
-          )
-          .slice(0, stations.length - members.length)
-      : [];
-  const key = [
-    members.map((v) => [
-      v.id,
-      v.radarOff,
-      v.sonar,
-      screening(g, v),
-      v.radarReady > g.time,
-    ]),
-    u?.radarOff,
-    u && u.radarReady > g.time,
-    u && blockadeRadius(g, u),
-    candidates.map((v) => v.id),
-    u?.leader,
-    c && tradePartners(g, c),
-    c && recoveryTurns(g, c),
-    aiming,
-    targets.map((t) => [t.id, t.hp]),
-    scouting,
-    empty,
-    c && slotCount(g, cityBase(c.tile)),
-    c && supportFull(g, cityBase(c.tile)),
-    c?.tile,
-    c?.level,
-    c && g.lanes?.has(c.tile),
-    c?.buildings.join(","),
-    production,
-    c && contest?.rushed.has(c.tile),
-    c?.jobs.map(rushCost),
-    c?.jobs.map((j) => Math.ceil(j.remaining)),
-    c?.jobs.map((j) => j.kind).join(","),
-    u && u.hp < u.max,
-    u && u.acted,
-    u && u.hp < u.max && repairSite(g, u).amount,
-    u?.submerged,
-    u && inShallows(u),
-    u?.kind === "submarine" && visible(g, u, 1),
-    u?.blockading,
-    u && nearLane(g, u),
-    c && supplied(g, c),
-    u?.id,
-    receipt()?.id,
-    u?.stance,
-    u?.sonar,
-    u && screening(g, u),
-    u && Math.ceil((u.screenReady - g.time) / 10),
-    u && g.time < u.sonarUntil,
-    u && guarding(g, u),
-    u && atSea(u),
-    u && transfer(u),
-    u?.target,
-    !!u?.path.length,
-    locked(),
-    intent,
-    g.cash[0],
-    phase.mode,
-  ].join("/");
-  if (key === lastActions) return;
-  lastActions = key;
-  const group = el("actions");
-  group.replaceChildren();
-  const dock = !!(g.op && c && !aiming && scouting === null);
-  group.closest("footer")!.classList.toggle("cityDock", dock);
-  let row = group;
-  function add(label: string, fn: () => void, disabled = false, style = "") {
-    const b = document.createElement("button");
-    b.innerHTML = label;
-    b.onclick = fn;
-    b.className = style;
-    b.disabled = locked() || disabled;
-    row.append(b);
-    return b;
-  }
-  if (aiming && c) {
-    add("Cancel targeting", stopAiming);
-    for (const t of targets.slice(0, 4))
-      add(
-        title(t) + " #" + t.id + "<small>" + Math.ceil(t.hp) + " HP</small>",
-        () => unitClick(t),
-        false,
-        "attacking",
+  function cityClick(id: number) {
+    if (aiming)
+      return notify(
+        "Choose a highlighted unit. Cities cannot be targeted.",
+        true,
       );
-    return;
+    if (scouting !== null) return sendScout(id);
+    const c = g.cities.find((c) => c.tile === id)!;
+    if (unit() && c.team !== 0) target(id);
+    else if (c.team === 0) choose({ tag: "city", id });
+    else if (!receipt())
+      notify(
+        "Select a blue Tank or Destroyer, then click " +
+          c.name +
+          " to capture it.",
+        true,
+      );
   }
-  if (scouting !== null) {
-    add(
-      g.air.fighters.some((f) => f.id === scouting && f.model === "awacs")
-        ? "Cancel patrol"
-        : "Cancel scout",
-      () => choose(selected),
-    );
-    return;
-  }
-  if (c) {
-    const buildings = production !== "units";
-    const tabs = document.createElement("div");
-    const items = document.createElement("div");
-    if (dock) {
-      tabs.className = "productionTabs";
-      tabs.setAttribute("role", "group");
-      tabs.setAttribute("aria-label", "City production");
-      items.className = "productionItems";
-      group.append(tabs, items);
-      row = items;
+  el("routes").addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || locked() || !(event.target instanceof Element))
+      return;
+    const label = event.target.closest<SVGElement>("[data-awacs]");
+    if (label && !aiming && scouting === null) {
+      const plane = g.air.fighters.find(
+        (f) => f.id === Number(label.dataset.awacs),
+      );
+      if (!plane?.orbit || owner(g, plane.home) !== 0) return;
+      choose(
+        plane.home < 0
+          ? { tag: "city", id: -plane.home - 1 }
+          : { tag: "unit", id: plane.home },
+      );
+
+      scouting = plane.id;
+      refresh();
+      return;
     }
-    if (g.op) {
-      function tab(
-        label: string,
-        mode: Production,
-        active: boolean,
-        section: string,
-      ) {
-        const button = add(
-          label,
+    const arrow = event.target.closest<SVGGElement>("[data-city-preview]");
+    const kind = arrow?.dataset.cityPreview;
+    const t = g.units.find((v) => v.id === Number(arrow?.dataset.targetId));
+    const c = city();
+    if (
+      !c ||
+      !t ||
+      (kind !== "air" && kind !== "battery") ||
+      !cityReady(g, c, kind) ||
+      !cityTarget(g, c, kind, t)
+    )
+      return;
+
+    aiming = kind;
+    unitClick(t);
+  });
+  function unitClick(u: Unit) {
+    const c = city();
+    if (aiming && c) {
+      if (locked() || !orderCityStrike(g, c, aiming, u.id))
+        return notify(
+          u.kind === "submarine" && !inShallows(u)
+            ? "City strikes can only hit a spotted submarine in littoral water."
+            : "Choose a highlighted enemy in range.",
+          true,
+        );
+      // The order itself suppresses this stop. Cancelling it should restore the stop.
+      skipped.delete(strikeKey(c.tile, aiming));
+      const label = strikeLabel(aiming);
+      aiming = null;
+      notify(c.name + " · " + label + " queued → " + title(u) + " #" + u.id);
+      refresh();
+      return;
+    }
+    if (scouting !== null) return sendScout(nearest(u.x, u.z).id);
+    if (u.team === 0) choose({ tag: "unit", id: u.id });
+    else {
+      if (c && contest && !locked())
+        return notify(
+          strikeKinds.some((k) => openings.get(c.tile)?.[k].includes(u))
+            ? "Click an arrowhead to queue a strike, or choose a strike in the city panel."
+            : "This city has no available strike against that target.",
+        );
+      const source = unit();
+      if (!source) return notify("Select a blue unit first.", true);
+      if (locked()) return notify("Orders open when this turn ends.", true);
+      if (intent === "fleet") {
+        const ships = fleetAttack(g, source, u);
+        if (!ships.length)
+          return notify(
+            "No ready fleet member can reach this target. Move the fleet closer or choose another target.",
+            true,
+          );
+        for (const ship of ships) skipped.add("unit" + ship.id);
+        return finishOrder(
+          ships.includes(source) ? source : ships[0],
+          "Fleet attack · " +
+            ships.length +
+            " ships targeting " +
+            title(u) +
+            " · Formation held",
+        );
+      }
+      if (!canHit(source, u))
+        return notify(
+          source.submerged
+            ? "Surface first to attack ships."
+            : u.submerged
+              ? "Deep sub · Requires a submarine or a destroyer within 1 hex."
+              : u.kind === "submarine"
+                ? "Only destroyers and submarines can attack submarines."
+                : "Submarines cannot attack units on land.",
+          true,
+        );
+      if (source.kind === "armor" && (embarked(source) || transfer(source)))
+        return notify(
+          "Land the tank and finish the transfer turn before attacking.",
+          true,
+        );
+      if (source.kind === "carrier" && !available(g, source.id).length)
+        return notify(
+          stationed(g, source.id).some((f) => f.model === "multirole")
+            ? "No ready fighters · Check flight deck."
+            : "No fighters · Transfer fighters from an airfield first.",
+          true,
+        );
+      if (guarding(g, source) && intent !== "attack")
+        return notify(
+          "Air defense active. Choose Air strike first to change missions.",
+          true,
+        );
+      if (source.stance === "hold" && intent !== "attack")
+        return notify(
+          "Holding fire. Choose " + special(source) + " first to override.",
+          true,
+        );
+      if (source.kind === "submarine" && !openWater(g.grid, source, u))
+        return notify("No clear water path · Choose another angle.", true);
+      if (!engage(g, source.id, u.id))
+        return notify("No route into range.", true);
+      setDefense(g, source, false);
+      finishOrder(
+        source,
+        source.targetMode !== "pursue"
+          ? "Holding formation · " +
+              title(u) +
+              " targeted · Fires when in range"
+          : (source.path.length ? "Closing on " : "Attacking ") +
+              names[u.kind] +
+              (running() ? "" : " · End turn to attack"),
+      );
+    }
+  }
+  function projected(u: Unit) {
+    const p = view.position(u);
+    return view.project(p.x, p.z);
+  }
+  function special(u: Unit) {
+    if (u.submerged) return "Attack sub";
+    return u.kind === "carrier"
+      ? "Air strike"
+      : u.kind === "cruiser"
+        ? "Missile strike"
+        : "Attack";
+  }
+  let lastActions = "";
+  function actions() {
+    const c = city(),
+      u = unit();
+    const empty = u?.kind === "carrier" && !available(g, u.id).length;
+    const targets =
+      aiming && c ? g.units.filter((v) => cityTarget(g, c, aiming!, v)) : [];
+    const members = u && g.op ? formation(g, u) : [];
+    const candidates =
+      u && g.op
+        ? g.units
+            .filter((v) =>
+              u.kind === "carrier"
+                ? canJoin(v, u)
+                : canJoin(u, v) && formation(g, v).length < stations.length,
+            )
+            .sort(
+              (a, b) =>
+                Math.hypot(a.x - u.x, a.z - u.z) -
+                Math.hypot(b.x - u.x, b.z - u.z),
+            )
+            .slice(0, stations.length - members.length)
+        : [];
+    const key = [
+      members.map((v) => [
+        v.id,
+        v.radarOff,
+        v.sonar,
+        screening(g, v),
+        v.radarReady > g.time,
+      ]),
+      u?.radarOff,
+      u && u.radarReady > g.time,
+      u && blockadeRadius(g, u),
+      candidates.map((v) => v.id),
+      u?.leader,
+      c && tradePartners(g, c),
+      c && recoveryTurns(g, c),
+      aiming,
+      targets.map((t) => [t.id, t.hp]),
+      scouting,
+      empty,
+      c && slotCount(g, cityBase(c.tile)),
+      c && supportFull(g, cityBase(c.tile)),
+      c?.tile,
+      c?.level,
+      c && g.lanes?.has(c.tile),
+      c?.buildings.join(","),
+      production,
+      c && contest?.rushed.has(c.tile),
+      c?.jobs.map(rushCost),
+      c?.jobs.map((j) => Math.ceil(j.remaining)),
+      c?.jobs.map((j) => j.kind).join(","),
+      u && u.hp < u.max,
+      u && u.acted,
+      u && u.hp < u.max && repairSite(g, u).amount,
+      u?.submerged,
+      u && inShallows(u),
+      u?.kind === "submarine" && visible(g, u, 1),
+      u?.blockading,
+      u && nearLane(g, u),
+      c && supplied(g, c),
+      u?.id,
+      receipt()?.id,
+      u?.stance,
+      u?.sonar,
+      u && screening(g, u),
+      u && Math.ceil((u.screenReady - g.time) / 10),
+      u && g.time < u.sonarUntil,
+      u && guarding(g, u),
+      u && atSea(u),
+      u && transfer(u),
+      u?.target,
+      !!u?.path.length,
+      locked(),
+      intent,
+      g.cash[0],
+      "turn",
+    ].join("/");
+    if (key === lastActions) return;
+    lastActions = key;
+    const group = el("actions");
+    group.replaceChildren();
+    const dock = !!(g.op && c && !aiming && scouting === null);
+    group.closest("footer")!.classList.toggle("cityDock", dock);
+    let row = group;
+    function add(label: string, fn: () => void, disabled = false, style = "") {
+      const b = document.createElement("button");
+      b.innerHTML = label;
+      b.onclick = fn;
+      b.className = style;
+      b.disabled = locked() || disabled;
+      row.append(b);
+      return b;
+    }
+    if (aiming && c) {
+      add("Cancel targeting", stopAiming);
+      for (const t of targets.slice(0, 4))
+        add(
+          title(t) + " #" + t.id + "<small>" + Math.ceil(t.hp) + " HP</small>",
+          () => unitClick(t),
+          false,
+          "attacking",
+        );
+      return;
+    }
+    if (scouting !== null) {
+      add(
+        g.air.fighters.some((f) => f.id === scouting && f.model === "awacs")
+          ? "Cancel patrol"
+          : "Cancel scout",
+        () => choose(selected),
+      );
+      return;
+    }
+    if (c) {
+      const original = match?.view.cities.find((port) => port.tile === c.tile)
+        ?.own?.jobs;
+      const changed = original && original.length !== c.jobs.length;
+      const buildings = production !== "units";
+      const tabs = document.createElement("div");
+      const items = document.createElement("div");
+      if (dock) {
+        tabs.className = "productionTabs";
+        tabs.setAttribute("role", "group");
+        tabs.setAttribute("aria-label", "City production");
+        items.className = "productionItems";
+        group.append(tabs, items);
+        row = items;
+      }
+      if (g.op) {
+        function tab(
+          label: string,
+          mode: Production,
+          active: boolean,
+          section: string,
+        ) {
+          const button = add(
+            label,
+            () => {
+              production = mode;
+              expires = 0;
+              refresh();
+            },
+            false,
+            section + (active ? " active" : ""),
+          );
+          tabs.append(button);
+          button.setAttribute("aria-pressed", String(active));
+        }
+        tab("Units", "units", !buildings, "production");
+        tab(
+          "Buildings",
+          buildings ? production : "industry",
+          buildings,
+          "production",
+        );
+        if (buildings) {
+          if (contest) {
+            tab("Industry", "industry", production === "industry", "category");
+            tab("Defense", "defense", production === "defense", "category");
+          }
+          for (const kind of specialties) {
+            if (
+              !contest &&
+              (kind === "tower" || kind === "battery" || kind === "walls")
+            )
+              continue;
+            const defensive =
+              kind === "tower" ||
+              kind === "walls" ||
+              kind === "battery" ||
+              (!!contest && kind === "depot");
+            if (defensive !== (production === "defense")) continue;
+            const { paid, duration } = quote(g, c, kind);
+            const existing = reservedBuilding(c, kind);
+            const status = existing
+              ? c.buildings.includes(kind)
+                ? "Built"
+                : "Queued"
+              : kind === "aviation" && c.level < 2
+                ? "Requires level 2"
+                : benefit(c.tile, kind);
+            add(
+              names[kind] +
+                (existing ? "" : " · ◆" + paid) +
+                "<small>" +
+                status +
+                "</small>",
+              () => {
+                if (!buy(g, c.tile, kind))
+                  return notify("Cannot build here.", true);
+                production = "units";
+                notify(
+                  names[kind] +
+                    " queued at " +
+                    c.name +
+                    " · " +
+                    durationLabel(duration),
+                );
+                refresh();
+              },
+              changed || !canBuy(g, 0, c, kind),
+            );
+          }
+        }
+      }
+      if (contest) {
+        const count = tradePartners(g, c);
+        const summary = document.createElement("span");
+        summary.className = "hubStatus";
+        const recovering = recoveryTurns(g, c);
+        summary.textContent = recovering
+          ? "Recovering · " + recovering + "t · Units +1t"
+          : (unitDiscount(c.level)
+              ? "Units −" + unitDiscount(c.level) + "% · "
+              : "") +
+            (c.level >= 2 ? "Supply hub · " : "") +
+            count +
+            (count === 1 ? " partner" : " partners") +
+            (c.level >= 2 && count >= 2 && g.lanes?.has(c.tile)
+              ? " · +1 hub"
+              : "");
+        summary.title =
+          "Level 2+ ports forward supplies and earn +1 with two open partners outside the capital. Trade ports earn full partner bonuses through four partners, then +1 per two more.";
+        tabs.append(summary);
+      }
+      const firstItem = items.firstChild;
+      c.jobs.forEach((job, i) => {
+        if (dock) {
+          row = document.createElement("div");
+          row.className = "productionJob";
+          items.insertBefore(row, firstItem);
+        }
+        const jobLabel =
+          names[job.kind] +
+          " · " +
+          (job.remaining ? durationLabel(job.remaining) : "Waiting for space");
+        add(
+          (dock ? jobLabel + "<small>" : "") +
+            "Cancel · refund " +
+            job.paid +
+            (dock ? "</small>" : ""),
           () => {
-            production = mode;
-            expires = 0;
+            cancelBuild(g, c.tile, i);
+            notify("Order cancelled and refunded.");
             refresh();
           },
-          false,
-          section + (active ? " active" : ""),
+          !!changed && i < (original?.length ?? 0),
         );
-        tabs.append(button);
-        button.setAttribute("aria-pressed", String(active));
-      }
-      tab("Units", "units", !buildings, "production");
-      tab(
-        "Buildings",
-        buildings ? production : "industry",
-        buildings,
-        "production",
-      );
-      if (buildings) {
-        if (contest) {
-          tab("Industry", "industry", production === "industry", "category");
-          tab("Defense", "defense", production === "defense", "category");
-        }
-        for (const kind of specialties) {
-          if (
-            !contest &&
-            (kind === "tower" || kind === "battery" || kind === "walls")
-          )
-            continue;
-          const defensive =
-            kind === "tower" ||
-            kind === "walls" ||
-            kind === "battery" ||
-            (!!contest && kind === "depot");
-          if (defensive !== (production === "defense")) continue;
-          const { paid, duration } = quote(g, c, kind);
-          const existing = reservedBuilding(c, kind);
-          const status = existing
-            ? c.buildings.includes(kind)
-              ? "Built"
-              : "Queued"
-            : kind === "aviation" && c.level < 2
-              ? "Requires level 2"
-              : benefit(c.tile, kind);
+        if (
+          contest &&
+          !contest.rushed.has(c.tile) &&
+          job.remaining &&
+          !changed
+        ) {
+          const price = rushCost(job);
+          const recovering = unitOrder(job.kind) && recoveryTurns(g, c) > 0;
           add(
-            names[kind] +
-              (existing ? "" : " · ◆" + paid) +
-              "<small>" +
-              status +
+            recovering
+              ? "Rush unavailable<small>City recovering</small>"
+              : "Rush · ◆" +
+                  price +
+                  "<small>" +
+                  names[job.kind] +
+                  " now</small>",
+            () => {
+              if (!rush(g, c, i))
+                return notify(
+                  "Cannot rush · Check funds and space at the port.",
+                  true,
+                );
+              notify(names[job.kind] + " ready at " + c.name);
+              refresh();
+            },
+            recovering || !supplied(g, c) || g.cash[0] < price,
+          );
+        }
+        if (dock) row = items;
+      });
+      if (c.jobs.length < buildSlots(c))
+        for (const kind of [
+          "armor",
+          "destroyer",
+          "carrier",
+          "submarine",
+          "cruiser",
+          "fighter",
+          "awacs",
+          "upgrade",
+        ] as const) {
+          if (buildings && kind !== "upgrade") continue;
+          if (!g.op && (kind === "submarine" || kind === "cruiser")) continue;
+          if (kind === "fighter" && c.level < 2 && !contest) continue;
+          if (kind === "awacs" && !contest) continue;
+          const { paid, duration: seconds } = quote(g, c, kind);
+          const lock = contest
+            ? buildLock(c.level, kind, recoveryTurns(g, c))
+            : null;
+          const duration = lock ?? durationLabel(seconds);
+          if (dock && kind === "upgrade") row = tabs;
+          const choice = add(
+            (kind === "upgrade" && c.level === 2
+              ? "Upgrade · 2 builds"
+              : kind === "upgrade" && g.op && c.level === 3
+                ? "Upgrade · Lv 4"
+                : kind === "awacs"
+                  ? "AWACS · 13 sight"
+                  : kind === "carrier" && contest
+                    ? "Carrier + 2 fighters"
+                    : names[kind]) +
+              "<small>◆ " +
+              paid +
+              " · " +
+              duration +
               "</small>",
             () => {
               if (!buy(g, c.tile, kind))
                 return notify("Cannot build here.", true);
-              production = "units";
-              notify(
-                names[kind] +
-                  " queued at " +
-                  c.name +
-                  " · " +
-                  durationLabel(duration),
-              );
+              notify(names[kind] + " queued at " + c.name + " · " + duration);
               refresh();
             },
-            !canBuy(g, 0, c, kind),
+            changed || !canBuy(g, 0, c, kind),
+            kind === "upgrade" ? "cityUpgrade" : "",
           );
+          if (contest && kind === "upgrade")
+            choice.title = [
+              "",
+              "Lv 2 · Submarines, cruisers, airfield and supply hub",
+              "Lv 3 · Carriers, 5% unit discount, two build slots, veteran ships with shipyard, 60 HP repair with airfield works",
+              "Lv 4 · 10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
+              "Maximum level",
+            ][c.level];
         }
-      }
+      return;
     }
-    if (contest) {
-      const count = tradePartners(g, c);
-      const summary = document.createElement("span");
-      summary.className = "hubStatus";
-      const recovering = recoveryTurns(g, c);
-      summary.textContent = recovering
-        ? "Recovering · " + recovering + "t · Units +1t"
-        : (unitDiscount(c.level)
-            ? "Units −" + unitDiscount(c.level) + "% · "
-            : "") +
-          (c.level >= 2 ? "Supply hub · " : "") +
-          count +
-          (count === 1 ? " partner" : " partners") +
-          (c.level >= 2 && count >= 2 && g.lanes?.has(c.tile)
-            ? " · +1 hub"
-            : "");
-      summary.title =
-        "Level 2+ ports forward supplies and earn +1 with two open partners outside the capital. Trade ports earn full partner bonuses through four partners, then +1 per two more.";
-      tabs.append(summary);
-    }
-    const firstItem = items.firstChild;
-    c.jobs.forEach((job, i) => {
-      if (dock) {
-        row = document.createElement("div");
-        row.className = "productionJob";
-        items.insertBefore(row, firstItem);
-      }
-      const jobLabel =
-        names[job.kind] +
-        " · " +
-        (job.remaining ? durationLabel(job.remaining) : "Waiting for space");
+    if (u) {
       add(
-        (dock ? jobLabel + "<small>" : "") +
-          "Cancel · refund " +
-          job.paid +
-          (dock ? "</small>" : ""),
+        "Move",
         () => {
-          cancelBuild(g, c.tile, i);
-          notify("Order cancelled and refunded.");
-          refresh();
-        },
-      );
-      if (contest && !contest.rushed.has(c.tile) && job.remaining) {
-        const price = rushCost(job);
-        const recovering = unitOrder(job.kind) && recoveryTurns(g, c) > 0;
-        add(
-          recovering
-            ? "Rush unavailable<small>City recovering</small>"
-            : "Rush · ◆" + price + "<small>" + names[job.kind] + " now</small>",
-          () => {
-            if (!rush(g, c, i))
-              return notify(
-                "Cannot rush · Check funds and space at the port.",
-                true,
-              );
-            notify(names[job.kind] + " ready at " + c.name);
-            refresh();
-          },
-          recovering || !supplied(g, c) || g.cash[0] < price,
-        );
-      }
-      if (dock) row = items;
-    });
-    if (c.jobs.length < buildSlots(c))
-      for (const kind of [
-        "armor",
-        "destroyer",
-        "carrier",
-        "submarine",
-        "cruiser",
-        "fighter",
-        "awacs",
-        "upgrade",
-      ] as const) {
-        if (buildings && kind !== "upgrade") continue;
-        if (!g.op && (kind === "submarine" || kind === "cruiser")) continue;
-        if (kind === "fighter" && c.level < 2 && !contest) continue;
-        if (kind === "awacs" && !contest) continue;
-        const { paid, duration: seconds } = quote(g, c, kind);
-        const lock = contest
-          ? buildLock(c.level, kind, recoveryTurns(g, c))
-          : null;
-        const duration = lock ?? durationLabel(seconds);
-        if (dock && kind === "upgrade") row = tabs;
-        const choice = add(
-          (kind === "upgrade" && c.level === 2
-            ? "Upgrade · 2 builds"
-            : kind === "upgrade" && g.op && c.level === 3
-              ? "Upgrade · Lv 4"
-              : kind === "awacs"
-                ? "AWACS · 13 sight"
-                : kind === "carrier" && contest
-                  ? "Carrier + 2 fighters"
-                  : names[kind]) +
-            "<small>◆ " +
-            paid +
-            " · " +
-            duration +
-            "</small>",
-          () => {
-            if (!buy(g, c.tile, kind))
-              return notify("Cannot build here.", true);
-            notify(names[kind] + " queued at " + c.name + " · " + duration);
-            refresh();
-          },
-          !canBuy(g, 0, c, kind),
-          kind === "upgrade" ? "cityUpgrade" : "",
-        );
-        if (contest && kind === "upgrade")
-          choice.title = [
-            "",
-            "Lv 2 · Submarines, cruisers, airfield and supply hub",
-            "Lv 3 · Carriers, 5% unit discount, two build slots, veteran ships with shipyard, 60 HP repair with airfield works",
-            "Lv 4 · 10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
-            "Maximum level",
-          ][c.level];
-      }
-    return;
-  }
-  if (u) {
-    add(
-      "Move",
-      () => {
-        intent = "move";
-        if (u.target !== null && u.targetMode === "pursue")
-          setStance(g, u.id, u.stance);
-        expires = 0;
-        refresh();
-      },
-      false,
-      intent === "move" && u.target === null ? "active" : "",
-    );
-    if (g.op && u.kind === "carrier") {
-      if (candidates.length || !members.length)
-        add(
-          "Form fleet<small>" +
-            (candidates.length
-              ? "Link " + candidates.length + " nearby"
-              : "Escorts within " + joinRadius + " hexes") +
-            "</small>",
-          () => {
-            for (const v of candidates) setLeader(g, v, u);
-            notify(
-              "Escorts take stations 2 hexes out · Fleet bonus within 3 hexes",
-            );
-            refresh();
-          },
-          !candidates.length,
-        );
-      if (members.length)
-        add("Release fleet<small>" + members.length + " linked</small>", () => {
-          for (const v of members) setLeader(g, v, null);
-          refresh();
-        });
-    } else if (u.leader !== null) {
-      add("Leave fleet<small>Move independently</small>", () => {
-        setLeader(g, u, null);
-        refresh();
-      });
-    } else if (candidates.length) {
-      const leader = candidates[0];
-      add("Join fleet<small>Follow carrier #" + leader.id + "</small>", () => {
-        if (setLeader(g, u, leader))
-          notify(
-            "Following carrier #" +
-              leader.id +
-              " · Moving independently detaches this ship.",
-          );
-        refresh();
-      });
-    }
-    if (members.length)
-      add(
-        "Fleet attack",
-        () => {
-          intent = "fleet";
-          hover = null;
+          intent = "move";
+          if (u.target !== null && u.targetMode === "pursue")
+            setStance(g, u.id, u.stance);
           expires = 0;
           refresh();
         },
         false,
-        intent === "fleet" ? "attacking" : "",
+        intent === "move" && u.target === null ? "active" : "",
       );
-    if (contest && hasRadar(u)) {
-      const toggle = (ships: Unit[]) => {
-        const fleet = ships.length > 1;
-        const active = ships.filter((v) => !v.radarOff);
-        const on = active.length > 0;
-        const change = on ? active : ships;
-        const held = change.some((v) => v.radarReady > g.time);
-        const label = fleet
-          ? on
-            ? "Fleet radar off"
-            : "Fleet radar on"
-          : on
-            ? "EMCON · Radar on"
-            : "EMCON · Radar off";
-        const sub = held
-          ? "Locked this turn"
-          : fleet
-            ? active.length + "/" + ships.length + " transmitting"
-            : on
-              ? "Go quiet · 3 vision"
-              : "Restore · " + sight[u.kind] + " vision";
-        const b = add(
-          label + "<small>" + sub + "</small>",
+      if (g.op && u.kind === "carrier") {
+        if (candidates.length || !members.length)
+          add(
+            "Form fleet<small>" +
+              (candidates.length
+                ? "Link " + candidates.length + " nearby"
+                : "Escorts within " + joinRadius + " hexes") +
+              "</small>",
+            () => {
+              for (const v of candidates) setLeader(g, v, u);
+              notify(
+                "Escorts take stations 2 hexes out · Fleet bonus within 3 hexes",
+              );
+              refresh();
+            },
+            !candidates.length,
+          );
+        if (members.length)
+          add(
+            "Release fleet<small>" + members.length + " linked</small>",
+            () => {
+              for (const v of members) setLeader(g, v, null);
+              refresh();
+            },
+          );
+      } else if (u.leader !== null) {
+        add("Leave fleet<small>Move independently</small>", () => {
+          setLeader(g, u, null);
+          refresh();
+        });
+      } else if (candidates.length) {
+        const leader = candidates[0];
+        add(
+          "Join fleet<small>Follow carrier #" + leader.id + "</small>",
           () => {
-            if (!setEmcon(g, change, on)) return;
-            const other = ships.some((v) => v.sonar || screening(g, v));
+            if (setLeader(g, u, leader))
+              notify(
+                "Following carrier #" +
+                  leader.id +
+                  " · Moving independently detaches this ship.",
+              );
+            refresh();
+          },
+        );
+      }
+      if (members.length)
+        add(
+          "Fleet attack",
+          () => {
+            intent = "fleet";
+            hover = null;
+            expires = 0;
+            refresh();
+          },
+          false,
+          intent === "fleet" ? "attacking" : "",
+        );
+      if (contest && hasRadar(u)) {
+        const toggle = (ships: Unit[]) => {
+          const fleet = ships.length > 1;
+          const active = ships.filter((v) => !v.radarOff);
+          const on = active.length > 0;
+          const change = on ? active : ships;
+          const held = change.some((v) => v.radarReady > g.time);
+          const label = fleet
+            ? on
+              ? "Fleet radar off"
+              : "Fleet radar on"
+            : on
+              ? "EMCON · Radar on"
+              : "EMCON · Radar off";
+          const sub = held
+            ? "Locked this turn"
+            : fleet
+              ? active.length + "/" + ships.length + " transmitting"
+              : on
+                ? "Go quiet · 3 vision"
+                : "Restore · " + sight[u.kind] + " vision";
+          const b = add(
+            label + "<small>" + sub + "</small>",
+            () => {
+              if (!setEmcon(g, change, on)) return;
+              const other = ships.some((v) => v.sonar || screening(g, v));
+              notify(
+                on
+                  ? other
+                    ? "Radar off · Sonar or defense boost still emitting"
+                    : "Radar off · 3 vision · Cities and aircraft can still spot you"
+                  : "Radar on · Full vision · Locked for one turn",
+              );
+              refresh();
+            },
+            held,
+            on ? "" : "defending",
+          );
+          b.title =
+            "Radar adds 3 hexes to ship contact range. Active sonar and defense boosts add their own signals.";
+        };
+        toggle([u]);
+        if (u.kind === "carrier" && members.length) toggle([u, ...members]);
+      }
+      if (g.op && provider(u)) {
+        const cooling = u.screenReady > g.time;
+        const boost = add(
+          "Boost defense<small>" +
+            (screening(g, u)
+              ? "Active"
+              : cooling
+                ? "Ready in " +
+                  Math.ceil((u.screenReady - g.time) / 10) +
+                  " turns"
+                : "+20 block · +5 AA · 1 turn") +
+            "</small>",
+          () => {
+            if (!deploy(g, u)) return;
+            updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
             notify(
-              on
-                ? other
-                  ? "Radar off · Sonar or defense boost still emitting"
-                  : "Radar off · 3 vision · Cities and aircraft can still spot you"
-                : "Radar on · Full vision · Locked for one turn",
+              "Defense boosted for 1 turn · +20 points to both block chances and +5 AA within 3 hexes.",
             );
             refresh();
           },
-          held,
-          on ? "" : "defending",
+          cooling,
+          screening(g, u) ? "defending" : "",
         );
-        b.title =
-          "Radar adds 3 hexes to ship contact range. Active sonar and defense boosts add their own signals.";
-      };
-      toggle([u]);
-      if (u.kind === "carrier" && members.length) toggle([u, ...members]);
-    }
-    if (g.op && provider(u)) {
-      const cooling = u.screenReady > g.time;
-      const boost = add(
-        "Boost defense<small>" +
-          (screening(g, u)
-            ? "Active"
-            : cooling
-              ? "Ready in " +
-                Math.ceil((u.screenReady - g.time) / 10) +
-                " turns"
-              : "+20 block · +5 AA · 1 turn") +
-          "</small>",
-        () => {
-          if (!deploy(g, u)) return;
-          updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-          notify(
-            "Defense boosted for 1 turn · +20 points to both block chances and +5 AA within 3 hexes.",
-          );
-          refresh();
-        },
-        cooling,
-        screening(g, u) ? "defending" : "",
-      );
 
-      boost.title =
-        "Protect this ship and surface allies within 3 hexes for one turn. Missile and torpedo block chances rise by 20 percentage points. +5 anti-air damage. Recharges every 3 turns.";
-    }
-    if (g.op && u.kind === "submarine") {
-      const spotted = !u.submerged && visible(g, u, 1);
-      add(
-        u.submerged
-          ? "Surface<small>Ships + blockade</small>"
-          : inShallows(u)
-            ? "Dive<small>Open ocean only</small>"
-            : u.blockading
-              ? "Dive<small>End blockade first</small>"
-              : spotted
-                ? "Dive<small>Detected</small>"
-                : "Dive<small>Sub combat only</small>",
-        () => {
-          if (!setDive(g, u.id, !u.submerged))
-            return notify("Cannot dive while detected.", true);
-          intent = "move";
-          notify(
-            u.submerged
-              ? "Deep · Adjacent destroyers can spot you and deal half damage."
-              : "Surfaced · Ship attacks and blockade available.",
-          );
-          refresh();
-        },
-        spotted || !!u.blockading || inShallows(u),
-        u.submerged ? "defending" : "",
-      );
-    }
-    if (u.kind === "submarine" && !u.submerged) {
-      const chooseBlockade = (mode: "area" | "covert") => {
-        const on = u.blockading !== mode;
-        if (!setBlockade(g, u.id, on, 0, mode))
-          return notify("Move within one hex of an enemy route.", true);
-        intent = "move";
-        notify(
-          !on
-            ? "Blockade ended · Holding fire"
-            : contested(g, u)
-              ? "Contested · Routes remain open"
-              : mode === "area"
-                ? "Area blockade · Your position is public"
-                : "Covert blockade · Nearby patrols can spot you",
+        boost.title =
+          "Protect this ship and surface allies within 3 hexes for one turn. Missile and torpedo block chances rise by 20 percentage points. +5 anti-air damage. Recharges every 3 turns.";
+      }
+      if (g.op && u.kind === "submarine") {
+        const spotted = !u.submerged && visible(g, u, 1);
+        add(
+          u.submerged
+            ? "Surface<small>Ships + blockade</small>"
+            : inShallows(u)
+              ? "Dive<small>Open ocean only</small>"
+              : u.blockading
+                ? "Dive<small>End blockade first</small>"
+                : spotted
+                  ? "Dive<small>Detected</small>"
+                  : "Dive<small>Sub combat only</small>",
+          () => {
+            if (!setDive(g, u.id, !u.submerged))
+              return notify("Cannot dive while detected.", true);
+            intent = "move";
+            notify(
+              u.submerged
+                ? "Deep · Adjacent destroyers can spot you and deal half damage."
+                : "Surfaced · Ship attacks and blockade available.",
+            );
+            refresh();
+          },
+          spotted || !!u.blockading || inShallows(u),
+          u.submerged ? "defending" : "",
         );
-        refresh();
-      };
-      add(
-        u.blockading === "covert"
-          ? "End blockade"
-          : "Covert blockade<small>1 hex · Low profile</small>",
-        () => chooseBlockade("covert"),
-        u.blockading !== "covert" && !nearLane(g, u),
-        u.blockading === "covert" ? "attacking" : "",
-      );
-      add(
-        u.blockading === "area"
-          ? "End area blockade"
-          : "Area blockade<small>3 hexes · Public</small>",
-        () => chooseBlockade("area"),
-        false,
-        u.blockading === "area" ? "attacking" : "",
-      );
-    }
-    if (g.op && (u.kind === "submarine" || u.kind === "destroyer")) {
-      const cooling = g.time < u.sonarUntil;
-      add(
-        u.sonar
-          ? "Active sonar<small>" +
-              (cooling ? "Locked" : "Go passive") +
-              "</small>"
-          : "Passive sonar<small>Go active · 1 turn min</small>",
-        () => {
-          if (!setSonar(g, u.id, !u.sonar)) return;
-          notify(
-            u.sonar
-              ? contest && hasRadar(u)
-                ? "Active sonar · +4 signal · Ship contact " +
-                  contactRange(g, u) +
-                  " hexes"
-                : u.submerged
-                  ? "Deep · Active sonar exposes you only to enemy subs."
-                  : `Active · Reveals subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
-              : "Passive · Nearby subs give a warning without a map pin.",
-          );
-          refresh();
-        },
-        cooling,
-        u.sonar ? "defending" : "",
-      );
-    }
-    if (u.kind === "carrier")
-      add(
-        guarding(g, u)
-          ? "Defending ✓"
-          : g.op?.contest
-            ? "Defend only"
-            : "Air defense",
-        () => {
-          const activate = !guarding(g, u);
-          setDefense(g, u, activate);
+      }
+      if (u.kind === "submarine" && !u.submerged) {
+        const chooseBlockade = (mode: "area" | "covert") => {
+          const on = u.blockading !== mode;
+          if (!setBlockade(g, u.id, on, 0, mode))
+            return notify("Move within one hex of an enemy route.", true);
           intent = "move";
           notify(
-            activate
-              ? "Air defense · " +
-                  coverHexes(g) +
-                  " hex radius · No air strikes"
-              : "Strike patrol resumed · " + strikeHexes(g) + " hex range",
+            !on
+              ? "Blockade ended · Holding fire"
+              : contested(g, u)
+                ? "Contested · Routes remain open"
+                : mode === "area"
+                  ? "Area blockade · Your position is public"
+                  : "Covert blockade · Nearby patrols can spot you",
           );
           refresh();
+        };
+        add(
+          u.blockading === "covert"
+            ? "End blockade"
+            : "Covert blockade<small>1 hex · Low profile</small>",
+          () => chooseBlockade("covert"),
+          u.blockading !== "covert" && !nearLane(g, u),
+          u.blockading === "covert" ? "attacking" : "",
+        );
+        add(
+          u.blockading === "area"
+            ? "End area blockade"
+            : "Area blockade<small>3 hexes · Public</small>",
+          () => chooseBlockade("area"),
+          false,
+          u.blockading === "area" ? "attacking" : "",
+        );
+      }
+      if (g.op && (u.kind === "submarine" || u.kind === "destroyer")) {
+        const cooling = g.time < u.sonarUntil;
+        add(
+          u.sonar
+            ? "Active sonar<small>" +
+                (cooling ? "Locked" : "Go passive") +
+                "</small>"
+            : "Passive sonar<small>Go active · 1 turn min</small>",
+          () => {
+            if (!setSonar(g, u.id, !u.sonar)) return;
+            notify(
+              u.sonar
+                ? contest && hasRadar(u)
+                  ? "Active sonar · +4 signal · Ship contact " +
+                    contactRange(g, u) +
+                    " hexes"
+                  : u.submerged
+                    ? "Deep · Active sonar exposes you only to enemy subs."
+                    : `Active · Reveals subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
+                : "Passive · Nearby subs give a warning without a map pin.",
+            );
+            refresh();
+          },
+          cooling,
+          u.sonar ? "defending" : "",
+        );
+      }
+      if (u.kind === "carrier")
+        add(
+          guarding(g, u)
+            ? "Defending ✓"
+            : g.op?.contest
+              ? "Defend only"
+              : "Air defense",
+          () => {
+            const activate = !guarding(g, u);
+            setDefense(g, u, activate);
+            intent = "move";
+            notify(
+              activate
+                ? "Air defense · " +
+                    coverHexes(g) +
+                    " hex radius · No air strikes"
+                : "Strike patrol resumed · " + strikeHexes(g) + " hex range",
+            );
+            refresh();
+          },
+          empty,
+          guarding(g, u) ? "defending" : "",
+        );
+      add(
+        special(u),
+        () => {
+          intent = "attack";
+          hover = null;
+          expires = 0;
+          refresh();
         },
-        empty,
-        guarding(g, u) ? "defending" : "",
+        empty || (u.kind === "armor" && (atSea(u) || !!transfer(u))),
+        intent === "attack" || (intent === "move" && u.target !== null)
+          ? "attacking"
+          : "",
       );
-    add(
-      special(u),
-      () => {
-        intent = "attack";
-        hover = null;
-        expires = 0;
-        refresh();
-      },
-      empty || (u.kind === "armor" && (atSea(u) || !!transfer(u))),
-      intent === "attack" || (intent === "move" && u.target !== null)
-        ? "attacking"
-        : "",
+      if (!u.blockading)
+        add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
+          setDefense(g, u, false);
+          setStance(g, u.id, u.stance === "hold" ? "auto" : "hold");
+          intent = "move";
+          notify(
+            u.stance === "hold"
+              ? "Holding fire. This unit will not attack."
+              : "Auto fire on. Enemies in range will be attacked.",
+          );
+          refresh();
+        });
+      if (contest && canCapture(u) && u.leader === null)
+        add("Stand ground<small>Auto fire</small>", () => {
+          if (standGround(g, u))
+            finishOrder(u, "Holding position · Auto fire on · No pursuit");
+        });
+      const canStopForRepair =
+        u.hp < u.max &&
+        !u.acted &&
+        !u.blockading &&
+        !atSea(u) &&
+        !transfer(u) &&
+        repairSite(g, u).amount &&
+        (u.stance === "auto" || u.path.length > 0 || u.leader !== null);
+      if (canStopForRepair)
+        add("Stop & repair<small>Hold fire</small>", () => {
+          if (u.leader !== null) setLeader(g, u, null);
+          setDefense(g, u, false);
+          setStance(g, u.id, "hold");
+          u.path = [];
+          u.blocked = false;
+          u.waypoint = null;
+          intent = "move";
+          skipped.add("unit" + u.id);
+          notify(
+            "Repairing while stationary · Choose Auto fire to resume combat.",
+          );
+          refresh();
+        });
+      if (u.target !== null && u.targetMode !== "pursue")
+        add("Clear target", () => {
+          setStance(g, u.id, "auto");
+          intent = "move";
+          refresh();
+        });
+      else if (
+        u.leader === null &&
+        (u.path.length || u.target !== null) &&
+        !canStopForRepair
+      )
+        add("Stop", () => {
+          setDefense(g, u, false);
+          setStance(g, u.id, "hold");
+          u.path = [];
+          intent = "move";
+          notify("Stopped and holding fire.");
+          refresh();
+        });
+    }
+    const ordered = receipt();
+    if (ordered)
+      add("Edit order", () => choose({ tag: "unit", id: ordered.id }));
+  }
+  function returningOnly() {
+    return (
+      g.settling &&
+      !g.air.rounds.length &&
+      !g.strikes.length &&
+      ![...g.air.flights.values()].some((f) => f.role === "scoutIntercept")
     );
-    if (!u.blockading)
-      add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
-        setDefense(g, u, false);
-        setStance(g, u.id, u.stance === "hold" ? "auto" : "hold");
-        intent = "move";
-        notify(
-          u.stance === "hold"
-            ? "Holding fire. This unit will not attack."
-            : "Auto fire on. Enemies in range will be attacked.",
-        );
-        refresh();
-      });
-    if (contest && canCapture(u) && u.leader === null)
-      add("Stand ground<small>Auto fire</small>", () => {
-        if (standGround(g, u))
-          finishOrder(u, "Holding position · Auto fire on · No pursuit");
-      });
-    const canStopForRepair =
+  }
+  function hint() {
+    if (g.settling)
+      return returningOnly()
+        ? "Aircraft returning to base."
+        : "Resolving attacks already in flight.";
+    const u = unit(),
+      c = city();
+    if (performance.now() < expires) return note;
+    if (locked()) return "Both sides are moving · Orders reopen next turn.";
+    if (intent === "fleet" && u)
+      return g.units.some((v) => v.team && fleetAttackers(g, u, v).length)
+        ? "Fleet attack · Pick a marked enemy. Counts show ready ships in range. Participating ships switch to attack and keep formation."
+        : "Fleet attack · No visible target in range of a ready ship. Esc cancels.";
+    if (u && formation(g, u).length && intent === "attack")
+      return "Choose a target · This ship stays in formation and fires when in range.";
+    if (aiming && c) {
+      const any = g.units.some((t) => cityTarget(g, c, aiming!, t));
+      return (
+        strikeLabel(aiming) +
+        (aiming === "air" ? " · " + strikePreview(g, cityBase(c.tile)) : "") +
+        " · " +
+        cityRange(g, aiming) +
+        (aiming === "battery"
+          ? " hexes · 6 across mountains · "
+          : " hexes · ") +
+        (any
+          ? strikeVisit
+            ? "Choose a highlighted enemy · Enter skips · Esc cancels"
+            : "Choose a highlighted enemy · Esc cancels"
+          : "No visible targets in range · Scout first or press Esc")
+      );
+    }
+    if (scouting !== null)
+      return g.air.fighters.some(
+        (f) => f.id === scouting && f.model === "awacs",
+      )
+        ? "AWACS · Gold " +
+            patrolRange +
+            " from here · Purple " +
+            patrolLimit +
+            " from base · Teal previews " +
+            awacsSight +
+            " hex vision · Esc cancels"
+        : "Click within 14 hexes · Scout reveals 5 hexes around its flight for one turn · Esc cancels";
+    if (
+      contest &&
+      !u &&
+      !c &&
+      !receipt() &&
+      contest.objectives.some((c) => g.op!.ports.has(c.tile))
+    )
+      return "Send a destroyer or landed tank to a ★ port. Hold for 2 turns to capture it.";
+    if (c && hasStrike(c.tile))
+      return "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
+    if (g.op && !u && !c && !receipt()) return missions[g.op.mode].hint;
+    if (
+      g.op &&
+      u?.kind === "carrier" &&
+      !available(g, u.id).length &&
+      stationed(g, u.id).some((f) => f.scout)
+    )
+      return "Scouts away · Check the flight deck for return times.";
+    if (
+      u &&
       u.hp < u.max &&
-      !u.acted &&
-      !u.blockading &&
       !atSea(u) &&
       !transfer(u) &&
-      repairSite(g, u).amount &&
-      (u.stance === "auto" || u.path.length > 0 || u.leader !== null);
-    if (canStopForRepair)
-      add("Stop & repair<small>Hold fire</small>", () => {
-        if (u.leader !== null) setLeader(g, u, null);
-        setDefense(g, u, false);
-        setStance(g, u.id, "hold");
-        u.path = [];
-        u.blocked = false;
-        u.waypoint = null;
-        intent = "move";
-        skipped.add("unit" + u.id);
-        notify(
-          "Repairing while stationary · Choose Auto fire to resume combat.",
-        );
-        refresh();
-      });
-    if (u.target !== null && u.targetMode !== "pursue")
-      add("Clear target", () => {
-        setStance(g, u.id, "auto");
-        intent = "move";
-        refresh();
-      });
-    else if (
+      intent === "move" &&
+      !u.path.length &&
       u.leader === null &&
-      (u.path.length || u.target !== null) &&
-      !canStopForRepair
+      u.kind !== "armor"
     )
-      add("Stop", () => {
-        setDefense(g, u, false);
-        setStance(g, u.id, "hold");
-        u.path = [];
-        intent = "move";
-        notify("Stopped and holding fire.");
-        refresh();
-      });
-  }
-  const ordered = receipt();
-  if (ordered) add("Edit order", () => choose({ tag: "unit", id: ordered.id }));
-}
-function returningOnly() {
-  return (
-    g.settling &&
-    !g.air.rounds.length &&
-    !g.strikes.length &&
-    ![...g.air.flights.values()].some((f) => f.role === "scoutIntercept")
-  );
-}
-function hint() {
-  if (g.settling)
-    return returningOnly()
-      ? "Aircraft returning to base."
-      : "Resolving attacks already in flight.";
-  const u = unit(),
-    c = city();
-  if (performance.now() < expires) return note;
-  if (locked()) return "Both sides are moving · Orders reopen next turn.";
-  if (intent === "fleet" && u)
-    return g.units.some((v) => v.team && fleetAttackers(g, u, v).length)
-      ? "Fleet attack · Pick a marked enemy. Counts show ready ships in range. Participating ships switch to attack and keep formation."
-      : "Fleet attack · No visible target in range of a ready ship. Esc cancels.";
-  if (u && formation(g, u).length && intent === "attack")
-    return "Choose a target · This ship stays in formation and fires when in range.";
-  if (aiming && c) {
-    const any = g.units.some((t) => cityTarget(g, c, aiming!, t));
-    return (
-      strikeLabel(aiming) +
-      (aiming === "air" ? " · " + strikePreview(g, cityBase(c.tile)) : "") +
-      " · " +
-      cityRange(g, aiming) +
-      (aiming === "battery" ? " hexes · 6 across mountains · " : " hexes · ") +
-      (any
-        ? strikeVisit
-          ? "Choose a highlighted enemy · Enter skips · Esc cancels"
-          : "Choose a highlighted enemy · Esc cancels"
-        : "No visible targets in range · Scout first or press Esc")
-    );
-  }
-  if (scouting !== null)
-    return g.air.fighters.some((f) => f.id === scouting && f.model === "awacs")
-      ? "AWACS · Gold " +
-          patrolRange +
-          " from here · Purple " +
-          patrolLimit +
-          " from base · Teal previews " +
-          awacsSight +
-          " hex vision · Esc cancels"
-      : "Click within 14 hexes · Scout reveals 5 hexes around its flight for one turn · Esc cancels";
-  if (
-    contest &&
-    !u &&
-    !c &&
-    !receipt() &&
-    contest.objectives.some((c) => g.op!.ports.has(c.tile))
-  )
-    return "Send a destroyer or landed tank to a ★ port. Hold for 2 turns to capture it.";
-  if (c && hasStrike(c.tile))
-    return "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
-  if (g.op && !u && !c && !receipt()) return missions[g.op.mode].hint;
-  if (
-    g.op &&
-    u?.kind === "carrier" &&
-    !available(g, u.id).length &&
-    stationed(g, u.id).some((f) => f.scout)
-  )
-    return "Scouts away · Check the flight deck for return times.";
-  if (
-    u &&
-    u.hp < u.max &&
-    !atSea(u) &&
-    !transfer(u) &&
-    intent === "move" &&
-    !u.path.length &&
-    u.leader === null &&
-    u.kind !== "armor"
-  )
-    return "Idle repairs · +5 HP at sea · +25 within 2 hexes of supply · +40 within 3 of a supplied shipyard";
-  if (u?.submerged) {
-    if (intent === "attack")
-      return "Choose an enemy submarine across clear water. Surface to attack ships.";
-    if (passiveContact(g, u))
-      return "Sub nearby · Activate sonar to locate it. Enemy subs can then spot you.";
-    return "Deep · Adjacent destroyers deal half damage. Entering littoral water forces you shallow.";
-  }
-  if (g.op && u && intent === "move" && u.leader !== null)
-    return (
-      "Following carrier #" +
-      u.leader +
-      " · Attacks hold formation. Moving independently leaves the fleet."
-    );
-  if (
-    g.op &&
-    u?.kind === "carrier" &&
-    intent === "move" &&
-    !u.path.length &&
-    !guarding(g, u)
-  )
-    return `Link escorts within 6 hexes · Inside the 3-hex ring, linked ships get +${formationBonus.block} block and +${formationBonus.aa} AA.`;
-  if (g.op && u && !u.path.length && intent === "move") {
-    if (!u.blockading && passiveContact(g, u))
-      return "Sub nearby · Passive warning only. Active sonar reveals it and can give away your position.";
-    if (u.kind === "submarine" && u.sonar && !u.blockading)
+      return "Idle repairs · +5 HP at sea · +25 within 2 hexes of supply · +40 within 3 of a supplied shipyard";
+    if (u?.submerged) {
+      if (intent === "attack")
+        return "Choose an enemy submarine across clear water. Surface to attack ships.";
+      if (passiveContact(g, u))
+        return "Sub nearby · Activate sonar to locate it. Enemy subs can then spot you.";
+      return "Deep · Adjacent destroyers deal half damage. Entering littoral water forces you shallow.";
+    }
+    if (g.op && u && intent === "move" && u.leader !== null)
       return (
-        `Active sonar · Spots subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius}` +
-        (u.sonarUntil > g.time
-          ? " · Locked " + durationLabel(u.sonarUntil - g.time)
-          : "")
+        "Following carrier #" +
+        u.leader +
+        " · Attacks hold formation. Moving independently leaves the fleet."
       );
-    if (inShallows(u) && !u.blockading)
-      return "Shallow · Once spotted, any surface attack can hit you. Move to open ocean to dive.";
-    if (u.kind === "submarine")
-      return u.blockading === "area"
-        ? contested(g, u)
-          ? "Area contested · Public position · Routes open"
-          : "Public blockade · All routes within 3 hexes close until an enemy surface ship enters the ring."
-        : u.blockading
-          ? contested(g, u)
-            ? "Contested · An escort keeps supply open. Your submarine is visible."
-            : "Blockading · Destroyers and subs can spot you within 2 hexes."
-          : nearLane(g, u)
-            ? "Blockade alerts the route owner. Passing through leaves supply open."
-            : "Raid with Blockade near a route · Passive warns of nearby subs · Active reveals both sides.";
-    if (u.kind === "cruiser")
-      return "18 hex range · 10.8 across mountains · Keep target visible · Cannot capture";
-    if (u.kind === "destroyer")
-      return u.sonar
-        ? (contest
-            ? "Active sonar · +4 signal · Ship contact " +
-              contactRange(g, u) +
-              " hexes"
-            : "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers") +
-            (g.time < u.sonarUntil
-              ? " · Locked for " + durationLabel(u.sonarUntil - g.time)
-              : "")
-        : "Passive sonar · Go active to locate nearby subs for at least a turn. Active ships are easier to spot.";
-    if (u.kind === "carrier" && !guarding(g, u))
-      return "Choose Scout beside a fighter, then click the map. Keep other fighters ready for strikes.";
-  }
-  if (c && !supplied(g, c))
-    return "Cut off · Clear the yellow X to resume production, income and scoring.";
-  if (c && recoveryTurns(g, c) && production === "units")
-    return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
-  if (c && production !== "units") {
-    const used =
-      c.buildings.length + c.jobs.filter((j) => isSpecialty(j.kind)).length;
-    if (!canSpecialize(c))
-      return c.level === 4
-        ? "All four building slots occupied."
-        : "All building slots occupied · Upgrade the city for another slot.";
-    if (c.jobs.length >= buildSlots(c))
-      return "Production busy · Finish or cancel an order first.";
-    return (
-      used + "/" + c.level + " building slots used · One slot per city level"
-    );
-  }
-  if (
-    c &&
-    contest &&
-    c.level >= 2 &&
-    !c.jobs.length &&
-    c.buildings.includes("market")
-  )
-    return (
-      "Trade port · " +
-      tradePartners(g, c) +
-      " open partners · +" +
-      tradeBonus(g, c) +
-      " trade per turn · Select Buildings to expand."
-    );
-  if (c?.buildings.includes("walls") && !c.jobs.length)
-    return `Coastal guns · Auto-fire at one surface ship within ${coastalGuns.range} hexes · ${coastalGuns.damage} damage per turn · Capture takes 3 turns`;
-  if (c?.jobs.some((j) => !j.remaining))
-    return "Ready · Free a space next to " + c.name;
-  if (c && g.op && !contest && !c.jobs.length)
-    return (
-      c.buildings.length +
-      "/" +
-      c.level +
-      " buildings · " +
-      buildSlots(c) +
-      " production slots"
-    );
-  if (c && g.op && !c.jobs.length)
-    return `${c.buildings.length}/${c.level} building slots used · ${buildSlots(c)} production slot${buildSlots(c) > 1 ? "s" : ""} · ${["", "Lv 2 unlocks submarines, cruisers and aircraft", "Lv 3 unlocks carriers, two builds and 5% off units", "Lv 4 · Ships −1 turn · Units −10%", "Lv 4 · Ships −1 turn · Units −10%"][c.level]}`;
-  if (c?.jobs[0])
-    return (
-      names[c.jobs[0].kind] +
-      " in production · " +
-      durationLabel(c.jobs[0].remaining) +
-      " remaining"
-    );
-  if (c)
-    return c.level < 2
-      ? "Upgrade to level 2 to open an airfield."
-      : "Upgrade to level 3 to build two units at once.";
-  if (!u) {
-    if (g.lanes && !receipt()) {
-      const underAttack = g.cities.find(
-        (c) => c.team === 0 && g.lanes?.get(c.tile)?.blockedAt != null,
-      );
-      if (underAttack)
-        return (
-          underAttack.name +
-          " blockaded · Reopen a supply route or break the blockade."
-        );
-      return "Select a destroyer. Guard the blue route, cut the red route or capture Crown Bay.";
-    }
-    if (locked())
-      return "Orders in progress · Planning resumes at the end of the turn.";
-    if (receipt())
-      return "Select another unit or click the same unit to change its order.";
-    return "Select a blue unit, then click its destination. Click a blue city to build.";
-  }
-  if (u.kind === "carrier" && !available(g, u.id).length)
-    return stationed(g, u.id).some((f) => f.model === "multirole")
-      ? "All fighters grounded · Choose Resume to return one to duty."
-      : "No fighters · Select an airfield and transfer a fighter here.";
-  if (u.blocked)
-    return "Route blocked by another unit. Choose a different hex or wait for it to clear.";
-  if (u.kind === "armor" && transfer(u))
-    return (
-      (transfer(u) === "boarding" ? "Boarding" : "Landing") +
-      " uses 2 points and ends movement. No attacks this turn."
-    );
-  if (intent === "attack" && u.kind === "carrier")
-    return (
-      "Choose a red unit. Fighters strike within " +
-      strikeHexes(g) +
-      " hexes. The carrier sails closer if needed."
-    );
-  if (guarding(g, u))
-    return g.op
-      ? "Air defense · Fighters challenge scouts and strikes within 9 hexes · 75% chance to repel each."
-      : "Air defense · Fighters cover allies within 3 hexes.";
-  if (
-    u.kind === "destroyer" &&
-    g.cities.some(
-      (c) =>
-        c.team !== u.team &&
-        Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85,
+    if (
+      g.op &&
+      u?.kind === "carrier" &&
+      intent === "move" &&
+      !u.path.length &&
+      !guarding(g, u)
     )
-  )
-    return "Holding harbor · Landed tanks or enemy destroyers contest capture.";
-  if (u.remaining === 0 && phase.mode === "turn")
-    return u.path.length
-      ? "Movement spent · Route continues next turn."
-      : "Movement spent · Ready next turn.";
-  if (u.remaining === 0 && !u.path.length)
-    return (
-      "Movement spent · Ready again in " + Math.ceil(10 - (g.time % 10)) + "s."
-    );
-  if (u.remaining === 0)
-    return (
-      "Movement spent · Route continues in " +
-      Math.ceil(10 - (g.time % 10)) +
-      (atSea(u)
-        ? "s. Tanks cannot attack at sea."
-        : "s. Units can still fight.")
-    );
-  if (locked())
-    return "Orders resume after this turn. The dotted ring shows attack range.";
-  if (intent === "attack")
-    return u.kind === "submarine"
-      ? "Close attacks reveal you (≤3 hexes) · Longer shots give a warning only · Range 15 across clear water."
-      : "Click a red unit. " +
-          (u.kind === "carrier"
-            ? "Your carrier closes to range and sends all ready fighters."
-            : "Your unit follows it into range and attacks.");
-  if (u.target !== null)
-    return "Target locked. Stop cancels the attack and holds fire.";
-  if (atSea(u))
-    return "Embarked · 2 points per sea hex · Landing costs 2 and ends movement · Cannot attack";
-  if (u.path.length && splitRoute(g, u, u.path).later.length)
-    return "Solid line moves now · Dotted route continues automatically next turn.";
-  if (u.path.length)
-    return (
-      (u.kind === "armor"
-        ? "Tanks board and land automatically. "
-        : "Route set. ") +
-      (running()
-        ? "Click a red unit to attack."
-        : phase.mode === "turn"
-          ? "Press End turn to move."
-          : "Press Play to move.")
-    );
-  if (u.stance === "hold")
-    return "Holding fire. Choose Attack or Air strike to override, or enable Auto fire.";
-  if (g.lanes && u.kind === "destroyer")
-    return "Click a red route to raid it. Hold within 1 hex for a turn. An escort within 2 hexes of the raider stops it.";
-  return u.kind === "armor"
-    ? "Click a city to move · Land 1 point · Water 2 · Boarding or landing costs 2 and ends movement"
-    : u.kind === "carrier"
-      ? "Strike within " +
-        strikeHexes(g) +
-        " hexes or defend within " +
-        coverHexes(g) +
-        " hexes."
-      : "Click a coastal city to capture it. Hold the harbor uncontested for 2 turns.";
-}
-let lastSelection = "";
-function refresh() {
-  refreshOpenings();
-  el("cycle").hidden = !planning() || !!el("recap").hidden;
-  const ordered = receipt();
-  if (
-    (selected.tag === "ordered" && (!ordered || !progress(ordered))) ||
-    (selected.tag === "unit" && !unit()) ||
-    (selected.tag === "city" && city()?.team !== 0)
-  )
-    selected = { tag: "none" };
-  const selectedUnit = unit(),
-    c = city();
-  if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
-  if (
-    intent === "fleet" &&
-    (!selectedUnit || !formation(g, selectedUnit).length)
-  )
-    intent = "move";
-  for (const [i, id] of ["blue", "red"].entries())
-    el(id).textContent =
-      (i ? "Red " : "Blue ") +
-      score(g, i === 0 ? 0 : 1) +
-      (g.hold[i] > 0 ? " · " + durationLabel(30 - g.hold[i]) : "");
-  if (!contest) {
-    const goal = g.op
-      ? missions[g.op.mode].goal
-      : g.lanes
-        ? "Supply 3 ports for 30s"
-        : "Hold 3 cities for 30s";
-    el("objective").textContent =
-      phase.mode === "turn" ? goal.replace("30s", "3 turns") : goal;
-  }
-  if (g.op) {
-    const op = g.op;
-    el("blue").textContent =
-      op.mode === "hunt"
-        ? "CV " +
-          Math.ceil(g.units.find((u) => u.id === op.flagships[0])?.hp ?? 0) +
-          " HP"
-        : phase.mode === "turn"
-          ? Math.floor(op.progress / 10) + " / 3 turns"
-          : Math.floor(op.progress) + " / 30s";
-    const flag = g.units.find((u) => u.id === op.flagships[1]);
-    el("red").textContent =
-      op.mode === "hunt"
-        ? flag && visible(g, flag)
-          ? "Spotted"
-          : op.contacts.has(op.flagships[1])
-            ? "Lost contact"
-            : "Unseen"
-        : "Meridian";
-  }
-  if (contest) {
-    for (const t of [0, 1] as const) {
-      const n = controlled(g, contest, t);
-      el(t ? "red" : "blue").textContent =
-        contest.points[t] +
-        " VP · " +
-        n +
-        "★" +
-        (payout(n) ? " +" + payout(n) : "");
-    }
-    const attacker = contest.occupation.findIndex((v) => v > 0);
-    el("objective").textContent =
-      attacker < 0
-        ? (controlled(g, contest, 0) === 1
-            ? "1 more ★ for +2"
-            : "2★ +2 · 3★ +5") + " · First to 100"
-        : contest.capitals[attacker ? 0 : 1].name +
-          " falls in " +
-          durationLabel(30 - contest.occupation[attacker]);
-  }
-  el("cash").innerHTML =
-    "◆ " +
-    g.cash[0] +
-    " <span>+" +
-    income(g, 0) +
-    (phase.mode === "turn" ? " / turn</span>" : " / 10s</span>");
-  el("turn").classList.toggle("active", phase.mode === "turn");
-  el("live").classList.toggle("active", phase.mode === "live");
-  (el("live") as HTMLButtonElement).disabled = locked();
-  renderHangar(
-    aiming || scouting !== null || intent !== "move"
-      ? null
-      : c && (c.level >= 2 || (contest && c.buildings.includes("battery")))
-        ? cityBase(c.tile)
-        : selectedUnit?.kind === "carrier"
-          ? selectedUnit.id
-          : null,
-    locked(),
-    c ? openings.get(c.tile) : undefined,
-    phase.mode,
-  );
-  const queued = g.op ? receipt() : undefined;
-  const u = selectedUnit ?? queued;
-  const empty = u?.kind === "carrier" && !available(g, u.id).length;
-  const away = empty && u && stationed(g, u.id).some((f) => f.scout);
-  const grounded =
-    empty && u && stationed(g, u.id).some((f) => f.model === "multirole");
-  const firing = away
-    ? "Scouting"
-    : grounded
-      ? "Grounded"
-      : empty
-        ? "Empty deck"
-        : u && guarding(g, u)
-          ? "Air defense"
-          : u?.kind === "armor" && (atSea(u) || transfer(u))
-            ? "Cannot fire"
-            : u?.target != null
-              ? "Target locked"
-              : u?.stance === "hold"
-                ? "Holding fire"
-                : "Auto fire";
-  const status = away
-    ? "No ready fighters"
-    : grounded
-      ? "Under repair"
-      : empty
-        ? "Transfer fighters"
-        : u?.kind === "carrier"
-          ? g.air.flights.has(u.id) &&
-            g.air.flights.get(u.id)?.role !== "strike"
-            ? "Intercepting"
-            : g.air.flights.has(u.id)
-              ? g.air.flights.get(u.id)!.ids.length + " attacking"
-              : guarding(g, u)
-                ? coverHexes(g) + " hex cover"
-                : strikeHexes(g) + " hex strike · " + strikePreview(g, u.id)
-          : u?.kind === "armor"
-            ? atSea(u)
-              ? "Landing craft"
-              : "Captures cities"
-            : u?.kind === "cruiser"
-              ? `18 hex missiles · ${matchups.cruiser.surface} vs ships · ` +
-                (u.reloadAt > g.time
-                  ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
-                  : "Ready")
-              : u?.kind === "submarine"
-                ? (u.reloadAt > g.time
-                    ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
-                    : `3 close · 15 torpedo · ${matchups.submarine.surface} vs ships`) +
-                  " · " +
-                  (u.warningUntil > g.time
-                    ? "Warning " +
-                      durationLabel(u.warningUntil - g.time) +
-                      " · "
-                    : "") +
-                  (u.blockading
-                    ? contested(g, u)
-                      ? "Contested"
-                      : u.blockading === "area"
-                        ? "Public blockade"
-                        : "Blockading"
-                    : u.submerged
-                      ? visible(g, u, 1)
-                        ? "Detected by sub"
-                        : "Hidden · Subs only"
-                      : u.revealedUntil > g.time
-                        ? "Exposed " + durationLabel(u.revealedUntil - g.time)
-                        : visible(g, u, 1)
-                          ? "Detected"
-                          : "Hidden")
-                : "3 hex range · Captures ports";
-  const cover = u && g.op ? protection(g, u) : null;
-  const repair = u && repairForecast(g, u);
-  const fleet = u && formation(g, u);
-  const inRing =
-    u &&
-    fleet?.filter((v) =>
-      inStation(u.kind === "carrier" ? v : u, u.kind === "carrier" ? u : v),
-    ).length;
-  const signal = u && contest && hasRadar(u) ? emissions(g, u) : null;
-  const lead = u?.kind === "carrier" ? u : fleet?.[0];
-  const zone = lead ? blockadeRadius(g, lead) : 0;
-  const selectionHtml = u
-    ? (g.op ? '<div class="unitOverview">' : "") +
-      title(u) +
-      " · " +
-      Math.ceil(u.hp) +
-      (g.op ? " HP<small>AA " : " HP · AA ") +
-      Math.max(airDefense[u.kind], cover?.aa ?? 0) +
-      (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
-      (repair
-        ? repair.amount
-          ? `<small class="healing">✚ +${repair.amount} HP ${u.stance === "hold" ? "at turn end" : "if idle"} · ${repair.site}</small>`
-          : `<small class="noRepair">No repair · ${repair.site}</small>`
-        : "") +
-      (fleet?.length
-        ? `<small class="fleetStatus">${u.kind === "carrier" ? inRing + "/" + fleet.length + " in formation" : "Carrier #" + u.leader} · ${cover?.fleet ? `+${formationBonus.block}% block · +${formationBonus.aa} AA` : "Regrouping"}</small>`
-        : "") +
-      "<small class=budget>" +
-      Number(u.remaining.toFixed(1)) +
-      " / " +
-      moveLimit(u) +
-      (u.kind === "armor"
-        ? " points · " + (atSea(u) ? "2 per sea hex" : "1 per land hex")
-        : contest
-          ? " points · 0.8 ocean / 1.5 coast"
-          : " hexes left") +
-      (u.search
-        ? "</small><small>Noise " +
-          u.search.lastNoise +
-          " last turn · Stealth " +
-          signature(u).stealth +
-          (signature(u).coast ? " · Coast" : "")
-        : "") +
-      (g.op ? '</small></div><div class="unitReadout">' : "</small>") +
-      (signal
-        ? `<small class="signalReadout" title="Ship contact starts at 3 hexes. Cities and aircraft use their own vision."><meter min="0" max="9" value="${signal.total}" aria-label="Signal"></meter> ${signal.total ? "Signal +" + signal.total : "Quiet"} · Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone : ""} · Radar +${signal.radar} · Sonar +${signal.sonar} · Boost +${signal.boost}</small>`
-        : "") +
-      "<small>" +
-      (queued
-        ? progress(queued) +
-          (queued.target !== null ? " · Attack order" : " · Move order")
-        : firing) +
-      " · " +
-      status +
-      (cover && (cover.missile || cover.torpedo)
-        ? `</small><small class=protection>Missile ${cover.missile}% · Torpedo ${cover.torpedo}%${cover.escorts ? " · " + cover.escorts + " nearby" : ""}`
-        : "") +
-      (g.op && u.kind !== "armor"
-        ? "</small><small class=experience>" +
-          ["Crew", "Veteran +1 move", "Elite +2 moves"][rank(u)] +
-          " · " +
-          u.xp +
-          (rank(u) === 2 ? "" : " / " + (rank(u) === 1 ? 100 : 40)) +
-          " XP" +
-          (trainingYard(g, u) && unitRepair(g, u)
-            ? " · Training +" + Math.min(20, 40 - u.xp)
+      return `Link escorts within 6 hexes · Inside the 3-hex ring, linked ships get +${formationBonus.block} block and +${formationBonus.aa} AA.`;
+    if (g.op && u && !u.path.length && intent === "move") {
+      if (!u.blockading && passiveContact(g, u))
+        return "Sub nearby · Passive warning only. Active sonar reveals it and can give away your position.";
+      if (u.kind === "submarine" && u.sonar && !u.blockading)
+        return (
+          `Active sonar · Spots subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius}` +
+          (u.sonarUntil > g.time
+            ? " · Locked " + durationLabel(u.sonarUntil - g.time)
             : "")
-        : "") +
-      (g.op ? "</small></div>" : "</small>")
-    : c
-      ? c.name +
-        " · Lv " +
+        );
+      if (inShallows(u) && !u.blockading)
+        return "Shallow · Once spotted, any surface attack can hit you. Move to open ocean to dive.";
+      if (u.kind === "submarine")
+        return u.blockading === "area"
+          ? contested(g, u)
+            ? "Area contested · Public position · Routes open"
+            : "Public blockade · All routes within 3 hexes close until an enemy surface ship enters the ring."
+          : u.blockading
+            ? contested(g, u)
+              ? "Contested · An escort keeps supply open. Your submarine is visible."
+              : "Blockading · Destroyers and subs can spot you within 2 hexes."
+            : nearLane(g, u)
+              ? "Blockade alerts the route owner. Passing through leaves supply open."
+              : "Raid with Blockade near a route · Passive warns of nearby subs · Active reveals both sides.";
+      if (u.kind === "cruiser")
+        return "18 hex range · 10.8 across mountains · Keep target visible · Cannot capture";
+      if (u.kind === "destroyer")
+        return u.sonar
+          ? (contest
+              ? "Active sonar · +4 signal · Ship contact " +
+                contactRange(g, u) +
+                " hexes"
+              : "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers") +
+              (g.time < u.sonarUntil
+                ? " · Locked for " + durationLabel(u.sonarUntil - g.time)
+                : "")
+          : "Passive sonar · Go active to locate nearby subs for at least a turn. Active ships are easier to spot.";
+      if (u.kind === "carrier" && !guarding(g, u))
+        return "Choose Scout beside a fighter, then click the map. Keep other fighters ready for strikes.";
+    }
+    if (c && !supplied(g, c))
+      return "Cut off · Clear the yellow X to resume production, income and scoring.";
+    if (c && recoveryTurns(g, c) && production === "units")
+      return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
+    if (c && production !== "units") {
+      const used =
+        c.buildings.length + c.jobs.filter((j) => isSpecialty(j.kind)).length;
+      if (!canSpecialize(c))
+        return c.level === 4
+          ? "All four building slots occupied."
+          : "All building slots occupied · Upgrade the city for another slot.";
+      if (c.jobs.length >= buildSlots(c))
+        return "Production busy · Finish or cancel an order first.";
+      return (
+        used + "/" + c.level + " building slots used · One slot per city level"
+      );
+    }
+    if (
+      c &&
+      contest &&
+      c.level >= 2 &&
+      !c.jobs.length &&
+      c.buildings.includes("market")
+    )
+      return (
+        "Trade port · " +
+        tradePartners(g, c) +
+        " open partners · +" +
+        tradeBonus(g, c) +
+        " trade per turn · Select Buildings to expand."
+      );
+    if (c?.buildings.includes("walls") && !c.jobs.length)
+      return `Coastal guns · Auto-fire at one surface ship within ${coastalGuns.range} hexes · ${coastalGuns.damage} damage per turn · Capture takes 3 turns`;
+    if (c?.jobs.some((j) => !j.remaining))
+      return "Ready · Free a space next to " + c.name;
+    if (c && g.op && !contest && !c.jobs.length)
+      return (
+        c.buildings.length +
+        "/" +
         c.level +
-        (g.op
-          ? "<small>AA " +
-            airDefense.city +
-            " · Vision " +
-            cityVision(c, !!g.op.contest) +
-            "</small>"
-          : " · AA " + airDefense.city) +
-        (g.op
-          ? "<small class=economy>" +
-            "◆ +" +
-            cityIncome(g, c) +
-            (phase.mode === "turn" ? " / turn" : " / 10s") +
-            (tradeBonus(g, c)
-              ? " · incl. +" + tradeBonus(g, c) + " trade"
-              : g.lanes?.has(c.tile)
-                ? " · Trade blocked"
-                : " · Home port") +
-            "</small>" +
-            (c.buildings.length
-              ? "<small class=facilities>" +
-                c.buildings.map((k) => names[k]).join(" · ") +
-                "</small>"
-              : "")
+        " buildings · " +
+        buildSlots(c) +
+        " production slots"
+      );
+    if (c && g.op && !c.jobs.length)
+      return `${c.buildings.length}/${c.level} building slots used · ${buildSlots(c)} production slot${buildSlots(c) > 1 ? "s" : ""} · ${["", "Lv 2 unlocks submarines, cruisers and aircraft", "Lv 3 unlocks carriers, two builds and 5% off units", "Lv 4 · Ships −1 turn · Units −10%", "Lv 4 · Ships −1 turn · Units −10%"][c.level]}`;
+    if (c?.jobs[0])
+      return (
+        names[c.jobs[0].kind] +
+        " in production · " +
+        durationLabel(c.jobs[0].remaining) +
+        " remaining"
+      );
+    if (c)
+      return c.level < 2
+        ? "Upgrade to level 2 to open an airfield."
+        : "Upgrade to level 3 to build two units at once.";
+    if (!u) {
+      if (g.lanes && !receipt()) {
+        const underAttack = g.cities.find(
+          (c) => c.team === 0 && g.lanes?.get(c.tile)?.blockedAt != null,
+        );
+        if (underAttack)
+          return (
+            underAttack.name +
+            " blockaded · Reopen a supply route or break the blockade."
+          );
+        return "Select a destroyer. Guard the blue route, cut the red route or capture Crown Bay.";
+      }
+      if (locked())
+        return "Orders in progress · Planning resumes at the end of the turn.";
+      if (receipt())
+        return "Select another unit or click the same unit to change its order.";
+      return "Select a blue unit, then click its destination. Click a blue city to build.";
+    }
+    if (u.kind === "carrier" && !available(g, u.id).length)
+      return stationed(g, u.id).some((f) => f.model === "multirole")
+        ? "All fighters grounded · Choose Resume to return one to duty."
+        : "No fighters · Select an airfield and transfer a fighter here.";
+    if (u.blocked)
+      return "Route blocked by another unit. Choose a different hex or wait for it to clear.";
+    if (u.kind === "armor" && transfer(u))
+      return (
+        (transfer(u) === "boarding" ? "Boarding" : "Landing") +
+        " uses 2 points and ends movement. No attacks this turn."
+      );
+    if (intent === "attack" && u.kind === "carrier")
+      return (
+        "Choose a red unit. Fighters strike within " +
+        strikeHexes(g) +
+        " hexes. The carrier sails closer if needed."
+      );
+    if (guarding(g, u))
+      return g.op
+        ? "Air defense · Fighters challenge scouts and strikes within 9 hexes · 75% chance to repel each."
+        : "Air defense · Fighters cover allies within 3 hexes.";
+    if (
+      u.kind === "destroyer" &&
+      g.cities.some(
+        (c) =>
+          c.team !== u.team &&
+          Math.hypot(u.x - tiles[c.tile].x, u.z - tiles[c.tile].z) < 1.85,
+      )
+    )
+      return "Holding harbor · Landed tanks or enemy destroyers contest capture.";
+    if (u.remaining === 0)
+      return u.path.length
+        ? "Movement spent · Route continues next turn."
+        : "Movement spent · Ready next turn.";
+    if (u.remaining === 0 && !u.path.length)
+      return (
+        "Movement spent · Ready again in " +
+        Math.ceil(10 - (g.time % 10)) +
+        "s."
+      );
+    if (u.remaining === 0)
+      return (
+        "Movement spent · Route continues in " +
+        Math.ceil(10 - (g.time % 10)) +
+        (atSea(u)
+          ? "s. Tanks cannot attack at sea."
+          : "s. Units can still fight.")
+      );
+    if (locked())
+      return "Orders resume after this turn. The dotted ring shows attack range.";
+    if (intent === "attack")
+      return u.kind === "submarine"
+        ? "Close attacks reveal you (≤3 hexes) · Longer shots give a warning only · Range 15 across clear water."
+        : "Click a red unit. " +
+            (u.kind === "carrier"
+              ? "Your carrier closes to range and sends all ready fighters."
+              : "Your unit follows it into range and attacks.");
+    if (u.target !== null)
+      return "Target locked. Stop cancels the attack and holds fire.";
+    if (atSea(u))
+      return "Embarked · 2 points per sea hex · Landing costs 2 and ends movement · Cannot attack";
+    if (u.path.length && splitRoute(g, u, u.path).later.length)
+      return "Solid line moves now · Dotted route continues automatically next turn.";
+    if (u.path.length)
+      return (
+        (u.kind === "armor"
+          ? "Tanks board and land automatically. "
+          : "Route set. ") +
+        (running() ? "Click a red unit to attack." : "Press End turn to move.")
+      );
+    if (u.stance === "hold")
+      return "Holding fire. Choose Attack or Air strike to override, or enable Auto fire.";
+    if (g.lanes && u.kind === "destroyer")
+      return "Click a red route to raid it. Hold within 1 hex for a turn. An escort within 2 hexes of the raider stops it.";
+    return u.kind === "armor"
+      ? "Click a city to move · Land 1 point · Water 2 · Boarding or landing costs 2 and ends movement"
+      : u.kind === "carrier"
+        ? "Strike within " +
+          strikeHexes(g) +
+          " hexes or defend within " +
+          coverHexes(g) +
+          " hexes."
+        : "Click a coastal city to capture it. Hold the harbor uncontested for 2 turns.";
+  }
+  let lastSelection = "";
+  function refresh() {
+    refreshOpenings();
+    el("cycle").hidden = !planning() || !!el("recap").hidden;
+    const ordered = receipt();
+    if (
+      (selected.tag === "ordered" && (!ordered || !progress(ordered))) ||
+      (selected.tag === "unit" && !unit()) ||
+      (selected.tag === "city" && city()?.team !== 0)
+    )
+      selected = { tag: "none" };
+    const selectedUnit = unit(),
+      c = city();
+    if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
+    if (
+      intent === "fleet" &&
+      (!selectedUnit || !formation(g, selectedUnit).length)
+    )
+      intent = "move";
+    for (const [i, id] of ["blue", "red"].entries())
+      el(id).textContent =
+        (i ? "Red " : "Blue ") +
+        score(g, i === 0 ? 0 : 1) +
+        (g.hold[i] > 0 ? " · " + durationLabel(30 - g.hold[i]) : "");
+    if (!contest) {
+      const goal = g.op
+        ? missions[g.op.mode].goal
+        : g.lanes
+          ? "Supply 3 ports for 30s"
+          : "Hold 3 cities for 30s";
+      el("objective").textContent = goal.replace("30s", "3 turns");
+    }
+    if (g.op) {
+      const op = g.op;
+      el("blue").textContent =
+        op.mode === "hunt"
+          ? "CV " +
+            Math.ceil(g.units.find((u) => u.id === op.flagships[0])?.hp ?? 0) +
+            " HP"
+          : Math.floor(op.progress / 10) + " / 3 turns";
+      const flag = g.units.find((u) => u.id === op.flagships[1]);
+      el("red").textContent =
+        op.mode === "hunt"
+          ? flag && visible(g, flag)
+            ? "Spotted"
+            : op.contacts.has(op.flagships[1])
+              ? "Lost contact"
+              : "Unseen"
+          : "Meridian";
+    }
+    if (contest) {
+      for (const t of [0, 1] as const) {
+        const n =
+          match && t === 0 ? match.view.controlled : controlled(g, contest, t);
+        el(t ? "red" : "blue").textContent =
+          (match ? match.names[t] + " · " : "") +
+          contest.points[t] +
+          (match && t === 1
+            ? " VP"
+            : " VP · " + n + "★" + (payout(n) ? " +" + payout(n) : ""));
+      }
+      const attacker = contest.occupation.findIndex((v) => v > 0);
+      el("objective").textContent =
+        attacker < 0
+          ? (controlled(g, contest, 0) === 1
+              ? "1 more ★ for +2"
+              : "2★ +2 · 3★ +5") + " · First to 100"
+          : contest.capitals[attacker ? 0 : 1].name +
+            " falls in " +
+            durationLabel(30 - contest.occupation[attacker]);
+    }
+    el("cash").innerHTML =
+      "◆ " +
+      g.cash[0] +
+      " <span>+" +
+      (match?.view.income ?? income(g, 0)) +
+      " / turn</span>";
+    renderHangar(
+      aiming || scouting !== null || intent !== "move"
+        ? null
+        : c && (c.level >= 2 || (contest && c.buildings.includes("battery")))
+          ? cityBase(c.tile)
+          : selectedUnit?.kind === "carrier"
+            ? selectedUnit.id
+            : null,
+      locked(),
+      c ? openings.get(c.tile) : undefined,
+      "turn",
+    );
+    const queued = g.op ? receipt() : undefined;
+    const u = selectedUnit ?? queued;
+    const empty = u?.kind === "carrier" && !available(g, u.id).length;
+    const away = empty && u && stationed(g, u.id).some((f) => f.scout);
+    const grounded =
+      empty && u && stationed(g, u.id).some((f) => f.model === "multirole");
+    const firing = away
+      ? "Scouting"
+      : grounded
+        ? "Grounded"
+        : empty
+          ? "Empty deck"
+          : u && guarding(g, u)
+            ? "Air defense"
+            : u?.kind === "armor" && (atSea(u) || transfer(u))
+              ? "Cannot fire"
+              : u?.target != null
+                ? "Target locked"
+                : u?.stance === "hold"
+                  ? "Holding fire"
+                  : "Auto fire";
+    const status = away
+      ? "No ready fighters"
+      : grounded
+        ? "Under repair"
+        : empty
+          ? "Transfer fighters"
+          : u?.kind === "carrier"
+            ? g.air.flights.has(u.id) &&
+              g.air.flights.get(u.id)?.role !== "strike"
+              ? "Intercepting"
+              : g.air.flights.has(u.id)
+                ? g.air.flights.get(u.id)!.ids.length + " attacking"
+                : guarding(g, u)
+                  ? coverHexes(g) + " hex cover"
+                  : strikeHexes(g) + " hex strike · " + strikePreview(g, u.id)
+            : u?.kind === "armor"
+              ? atSea(u)
+                ? "Landing craft"
+                : "Captures cities"
+              : u?.kind === "cruiser"
+                ? `18 hex missiles · ${matchups.cruiser.surface} vs ships · ` +
+                  (u.reloadAt > g.time
+                    ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
+                    : "Ready")
+                : u?.kind === "submarine"
+                  ? (u.reloadAt > g.time
+                      ? "Reload " + Math.ceil(u.reloadAt - g.time) + "s"
+                      : `3 close · 15 torpedo · ${matchups.submarine.surface} vs ships`) +
+                    " · " +
+                    (u.warningUntil > g.time
+                      ? "Warning " +
+                        durationLabel(u.warningUntil - g.time) +
+                        " · "
+                      : "") +
+                    (u.blockading
+                      ? contested(g, u)
+                        ? "Contested"
+                        : u.blockading === "area"
+                          ? "Public blockade"
+                          : "Blockading"
+                      : u.submerged
+                        ? visible(g, u, 1)
+                          ? "Detected by sub"
+                          : "Hidden · Subs only"
+                        : u.revealedUntil > g.time
+                          ? "Exposed " + durationLabel(u.revealedUntil - g.time)
+                          : visible(g, u, 1)
+                            ? "Detected"
+                            : "Hidden")
+                  : "3 hex range · Captures ports";
+    const cover = u && g.op ? protection(g, u) : null;
+    const repair = u && repairForecast(g, u);
+    const fleet = u && formation(g, u);
+    const inRing =
+      u &&
+      fleet?.filter((v) =>
+        inStation(u.kind === "carrier" ? v : u, u.kind === "carrier" ? u : v),
+      ).length;
+    const signal = u && contest && hasRadar(u) ? emissions(g, u) : null;
+    const lead = u?.kind === "carrier" ? u : fleet?.[0];
+    const zone = lead ? blockadeRadius(g, lead) : 0;
+    const selectionHtml = u
+      ? (g.op ? '<div class="unitOverview">' : "") +
+        title(u) +
+        " · " +
+        Math.ceil(u.hp) +
+        (g.op ? " HP<small>AA " : " HP · AA ") +
+        Math.max(airDefense[u.kind], cover?.aa ?? 0) +
+        (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
+        (repair
+          ? repair.amount
+            ? `<small class="healing">✚ +${repair.amount} HP ${u.stance === "hold" ? "at turn end" : "if idle"} · ${repair.site}</small>`
+            : `<small class="noRepair">No repair · ${repair.site}</small>`
+          : "") +
+        (fleet?.length
+          ? `<small class="fleetStatus">${u.kind === "carrier" ? inRing + "/" + fleet.length + " in formation" : "Carrier #" + u.leader} · ${cover?.fleet ? `+${formationBonus.block}% block · +${formationBonus.aa} AA` : "Regrouping"}</small>`
+          : "") +
+        "<small class=budget>" +
+        Number(u.remaining.toFixed(1)) +
+        " / " +
+        moveLimit(u) +
+        (u.kind === "armor"
+          ? " points · " + (atSea(u) ? "2 per sea hex" : "1 per land hex")
+          : contest
+            ? " points · 0.8 ocean / 1.5 coast"
+            : " hexes left") +
+        (u.search
+          ? "</small><small>Noise " +
+            u.search.lastNoise +
+            " last turn · Stealth " +
+            signature(u).stealth +
+            (signature(u).coast ? " · Coast" : "")
+          : "") +
+        (g.op ? '</small></div><div class="unitReadout">' : "</small>") +
+        (signal
+          ? `<small class="signalReadout" title="Ship contact starts at 3 hexes. Cities and aircraft use their own vision."><meter min="0" max="9" value="${signal.total}" aria-label="Signal"></meter> ${signal.total ? "Signal +" + signal.total : "Quiet"} · Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone : ""} · Radar +${signal.radar} · Sonar +${signal.sonar} · Boost +${signal.boost}</small>`
           : "") +
         "<small>" +
-        (!supplied(g, c)
-          ? "Cut off · No income or production"
-          : g.op && c.jobs.length
-            ? c.jobs.length +
-              " / " +
-              buildSlots(c) +
-              " slots · " +
-              c.jobs.map((j) => names[j.kind]).join(" + ")
-            : c.jobs.length
-              ? c.jobs
-                  .map(
-                    (j) =>
-                      names[j.kind] +
-                      " · " +
-                      (j.remaining
-                        ? durationLabel(j.remaining)
-                        : "Waiting for space"),
-                  )
-                  .join("</small><small>")
-              : g.op
-                ? "Production ready"
-                : "+" +
-                  cityIncome(g, c) +
-                  (phase.mode === "turn"
-                    ? " credits / turn"
-                    : " credits / 10s")) +
-        "</small>"
-      : ordered && progress(ordered)
-        ? title(ordered) +
-          " · " +
-          progress(ordered) +
-          "<small>" +
-          (ordered.target !== null ? "Attack order" : "Move order") +
-          "</small>"
-        : "Select a unit";
-  if (lastSelection !== selectionHtml) {
-    const info = el("selection");
-    const scroll = info.querySelector(".unitReadout")?.scrollLeft ?? 0;
-    info.innerHTML = lastSelection = selectionHtml;
-    const readout = info.querySelector(".unitReadout");
-    if (readout) readout.scrollLeft = scroll;
-  }
-  alertButton.hidden =
-    !contest || !u || phase.mode !== "turn" || scouting !== null;
-  alertButton.disabled = !planning();
-  const watching = !!u && alerts.active(u.id);
-  alertButton.setAttribute("aria-pressed", String(watching));
-  alertButton.textContent = watching ? "Alert on · A" : "Alert · A";
-  el("selection").title = c ? c.buildings.map((k) => names[k]).join(" · ") : "";
-  const left = Math.ceil(300 - g.time);
-  el("phase").innerHTML =
-    (locked()
-      ? g.settling
-        ? returningOnly()
-          ? "Returning"
-          : "Finishing attacks"
-        : "Resolving"
-      : running()
-        ? "Live"
-        : phase.mode === "turn"
-          ? "Planning"
-          : "Paused") +
-    "<small>" +
-    (contest
-      ? "Turn " + (contest.round + 1)
-      : phase.mode === "turn"
-        ? durationLabel(left) + " left"
-        : Math.floor(left / 60) +
-          ":" +
-          String(left % 60).padStart(2, "0") +
-          " left") +
-    "</small>";
-  const move = planning() ? nextMove() : null;
-  early.hidden = !move?.next;
-  const label = move?.next
-    ? (move.next.tag === "strike"
-        ? strikeLabel(move.next.kind)
-        : move.next.tag === "city"
-          ? "Next city"
-          : alerts.pending.has(move.next.id)
-            ? "View alert"
-            : "Next unit") +
-      " · " +
-      move.count
-    : phase.mode === "turn"
-      ? locked()
-        ? "Resolving…"
-        : "End turn"
-      : phase.playing
-        ? "Pause"
-        : "Play";
-  const text =
-    label +
-    (move ? "  ↵" : label === "End turn" || label === "Play" ? "  ▶" : "");
-  if (go.textContent !== text) go.textContent = text;
-  if (move) go.setAttribute("aria-keyshortcuts", "Enter");
-  else go.removeAttribute("aria-keyshortcuts");
-  go.title = move?.next
-    ? move.next.tag === "strike"
-      ? "Enter · " +
-        city({ tag: "city", id: move.next.id })!.name +
+        (queued
+          ? progress(queued) +
+            (queued.target !== null ? " · Attack order" : " · Move order")
+          : firing) +
         " · " +
-        strikeLabel(move.next.kind) +
-        " · Choose a target"
-      : "Enter · Visit the next ready unit or city without changing orders"
-    : move
-      ? "Enter · Resolve both sides’ orders"
-      : "";
-  go.disabled =
-    (!!aiming && !strikeVisit) ||
-    locked() ||
-    (!!contest && phase.mode === "turn" && scouting !== null);
-  document.body.classList.toggle("cityAim", !!aiming);
-  el("message").textContent = hint();
-  document.body.classList.toggle(
-    "aim",
-    intent !== "move" && !!selectedUnit && !locked(),
-  );
-  actions();
-}
-let hover: Tile | null = null,
-  drag: { x: number; y: number; moved: boolean } | null = null;
-const canvas = view.canvas;
-canvas.onpointerdown = (e) => {
-  canvas.setPointerCapture(e.pointerId);
-  drag = { x: e.clientX, y: e.clientY, moved: false };
-};
-canvas.onpointermove = (e) => {
-  if (drag) {
-    const x = e.clientX - drag.x,
-      y = e.clientY - drag.y;
-    if (drag.moved || Math.hypot(x, y) > 5) {
-      drag = { x: e.clientX, y: e.clientY, moved: true };
-      view.pan(x, y);
-      hover = null;
+        status +
+        (cover && (cover.missile || cover.torpedo)
+          ? `</small><small class=protection>Missile ${cover.missile}% · Torpedo ${cover.torpedo}%${cover.escorts ? " · " + cover.escorts + " nearby" : ""}`
+          : "") +
+        (g.op && u.kind !== "armor"
+          ? "</small><small class=experience>" +
+            ["Crew", "Veteran +1 move", "Elite +2 moves"][rank(u)] +
+            " · " +
+            u.xp +
+            (rank(u) === 2 ? "" : " / " + (rank(u) === 1 ? 100 : 40)) +
+            " XP" +
+            (trainingYard(g, u) && unitRepair(g, u)
+              ? " · Training +" + Math.min(20, 40 - u.xp)
+              : "")
+          : "") +
+        (g.op ? "</small></div>" : "</small>")
+      : c
+        ? c.name +
+          " · Lv " +
+          c.level +
+          (g.op
+            ? "<small>AA " +
+              airDefense.city +
+              " · Vision " +
+              cityVision(c, !!g.op.contest) +
+              "</small>"
+            : " · AA " + airDefense.city) +
+          (g.op
+            ? "<small class=economy>" +
+              "◆ +" +
+              cityIncome(g, c) +
+              " / turn" +
+              (tradeBonus(g, c)
+                ? " · incl. +" + tradeBonus(g, c) + " trade"
+                : g.lanes?.has(c.tile)
+                  ? " · Trade blocked"
+                  : " · Home port") +
+              "</small>" +
+              (c.buildings.length
+                ? "<small class=facilities>" +
+                  c.buildings.map((k) => names[k]).join(" · ") +
+                  "</small>"
+                : "")
+            : "") +
+          "<small>" +
+          (!supplied(g, c)
+            ? "Cut off · No income or production"
+            : g.op && c.jobs.length
+              ? c.jobs.length +
+                " / " +
+                buildSlots(c) +
+                " slots · " +
+                c.jobs.map((j) => names[j.kind]).join(" + ")
+              : c.jobs.length
+                ? c.jobs
+                    .map(
+                      (j) =>
+                        names[j.kind] +
+                        " · " +
+                        (j.remaining
+                          ? durationLabel(j.remaining)
+                          : "Waiting for space"),
+                    )
+                    .join("</small><small>")
+                : g.op
+                  ? "Production ready"
+                  : "+" + cityIncome(g, c) + " credits / turn") +
+          "</small>"
+        : ordered && progress(ordered)
+          ? title(ordered) +
+            " · " +
+            progress(ordered) +
+            "<small>" +
+            (ordered.target !== null ? "Attack order" : "Move order") +
+            "</small>"
+          : "Select a unit";
+    if (lastSelection !== selectionHtml) {
+      const info = el("selection");
+      const scroll = info.querySelector(".unitReadout")?.scrollLeft ?? 0;
+      info.innerHTML = lastSelection = selectionHtml;
+      const readout = info.querySelector(".unitReadout");
+      if (readout) readout.scrollLeft = scroll;
     }
-  } else hover = view.pick(e.clientX, e.clientY);
-};
-canvas.onpointerleave = () => (hover = null);
-canvas.onpointercancel = () => (drag = null);
-canvas.onpointerup = (e) => {
-  const click = drag && !drag.moved;
-  drag = null;
-  if (!click) return;
-  hover = null;
-  const p = view.pick(e.clientX, e.clientY);
-  if (
-    Math.hypot(
-      view.project(p.x, p.z).x - e.clientX,
-      view.project(p.x, p.z).y - e.clientY,
-    ) >
-    view.scale * 1.3
-  )
-    return notify("Choose a hex inside the map.", true);
-  const near =
-    view.pickHull(e.clientX, e.clientY) ??
-    g.units
-      .filter((u) => visible(g, u))
-      .map((u) => {
-        const v = projected(u);
-        return {
-          u,
-          d: Math.hypot(e.clientX - v.x, e.clientY - v.y + view.scale * 0.35),
-        };
-      })
-      .filter((v) => v.d < view.scale * (v.u.kind === "carrier" ? 1.45 : 0.9))
-      .sort((a, b) => a.d - b.d)[0]?.u;
-  if (near) unitClick(near);
-  else if (
-    (!g.op || g.op.ports.has(p.id) || featured(p.id)) &&
-    g.cities.some((c) => c.tile === p.id)
-  )
-    cityClick(p.id);
-  else target(p.id);
-};
-canvas.onwheel = (e) => {
-  e.preventDefault();
-  view.magnify(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
-};
-const footer = document.querySelector("footer")!;
-footer.addEventListener(
-  "wheel",
-  (event) => {
-    if (!(event.target instanceof Element) || event.deltaX || event.ctrlKey)
-      return;
-    const row = event.target.closest(
-      ".productionItems,.productionTabs,.unitReadout,#actions",
+    alertButton.hidden = !contest || !u || scouting !== null;
+    alertButton.disabled = !planning();
+    const watching = !!u && alerts.active(u.id);
+    alertButton.setAttribute("aria-pressed", String(watching));
+    alertButton.textContent = watching ? "Alert on · A" : "Alert · A";
+    el("selection").title = c
+      ? c.buildings.map((k) => names[k]).join(" · ")
+      : "";
+    const left = Math.ceil(300 - g.time);
+    el("phase").innerHTML =
+      (match?.locked
+        ? "Orders locked"
+        : locked()
+          ? g.settling
+            ? returningOnly()
+              ? "Returning"
+              : "Finishing attacks"
+            : "Resolving"
+          : "Planning") +
+      "<small>" +
+      (contest
+        ? "Turn " + (contest.round + 1)
+        : durationLabel(left) + " left") +
+      "</small>";
+    const move = planning() ? nextMove() : null;
+    early.hidden = !move?.next;
+    const label = move?.next
+      ? (move.next.tag === "strike"
+          ? strikeLabel(move.next.kind)
+          : move.next.tag === "city"
+            ? "Next city"
+            : alerts.pending.has(move.next.id)
+              ? "View alert"
+              : "Next unit") +
+        " · " +
+        move.count
+      : locked()
+        ? match
+          ? "Locked"
+          : "Resolving…"
+        : "End turn";
+    const text = label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
+    if (go.textContent !== text) go.textContent = text;
+    if (move) go.setAttribute("aria-keyshortcuts", "Enter");
+    else go.removeAttribute("aria-keyshortcuts");
+    go.title = move?.next
+      ? move.next.tag === "strike"
+        ? "Enter · " +
+          city({ tag: "city", id: move.next.id })!.name +
+          " · " +
+          strikeLabel(move.next.kind) +
+          " · Choose a target"
+        : "Enter · Visit the next ready unit or city without changing orders"
+      : move
+        ? "Enter · Resolve both sides’ orders"
+        : "";
+    go.disabled =
+      (!!aiming && !strikeVisit) ||
+      locked() ||
+      (!!contest && scouting !== null);
+    document.body.classList.toggle("cityAim", !!aiming);
+    el("message").textContent = hint();
+    document.body.classList.toggle(
+      "aim",
+      intent !== "move" && !!selectedUnit && !locked(),
     );
-    if (!row || row.scrollWidth <= row.clientWidth) return;
-    event.preventDefault();
-    row.scrollLeft +=
-      event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
-  },
-  { passive: false },
-);
-if (!g.op)
-  new ResizeObserver(() => {
-    el("message").style.bottom = footer.offsetHeight + 25 + "px";
-  }).observe(footer);
-let lastSvg = "";
-let chartSize = -1;
-function drawChart() {
-  const op = g.op;
-  if (!op) return;
-  const origin = view.project(0, 0),
-    scale = view.scale;
-  const path = el("explored");
-  if (chartSize !== op.chart.size) {
-    el("uncharted").style.display = "block";
-    chartSize = op.chart.size;
+    actions();
+  }
+  let hover: Tile | null = null,
+    drag: { x: number; y: number; moved: boolean } | null = null;
+  const canvas = view.canvas;
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, moved: false };
+  };
+  canvas.onpointermove = (e) => {
+    if (drag) {
+      const x = e.clientX - drag.x,
+        y = e.clientY - drag.y;
+      if (drag.moved || Math.hypot(x, y) > 5) {
+        drag = { x: e.clientX, y: e.clientY, moved: true };
+        view.pan(x, y);
+        hover = null;
+      }
+    } else hover = view.pick(e.clientX, e.clientY);
+  };
+  canvas.onpointerleave = () => (hover = null);
+  canvas.onpointercancel = () => (drag = null);
+  canvas.onpointerup = (e) => {
+    const click = drag && !drag.moved;
+    drag = null;
+    if (!click) return;
+    hover = null;
+    const p = view.pick(e.clientX, e.clientY);
+    if (
+      Math.hypot(
+        view.project(p.x, p.z).x - e.clientX,
+        view.project(p.x, p.z).y - e.clientY,
+      ) >
+      view.scale * 1.3
+    )
+      return notify("Choose a hex inside the map.", true);
+    const near =
+      view.pickHull(e.clientX, e.clientY) ??
+      g.units
+        .filter((u) => visible(g, u))
+        .map((u) => {
+          const v = projected(u);
+          return {
+            u,
+            d: Math.hypot(e.clientX - v.x, e.clientY - v.y + view.scale * 0.35),
+          };
+        })
+        .filter((v) => v.d < view.scale * (v.u.kind === "carrier" ? 1.45 : 0.9))
+        .sort((a, b) => a.d - b.d)[0]?.u;
+    if (near) unitClick(near);
+    else if (
+      (!g.op || g.op.ports.has(p.id) || featured(p.id)) &&
+      g.cities.some((c) => c.tile === p.id)
+    )
+      cityClick(p.id);
+    else target(p.id);
+  };
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    view.magnify(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+  };
+  const footer = document.querySelector("footer")!;
+  footer.addEventListener(
+    "wheel",
+    (event) => {
+      if (!(event.target instanceof Element) || event.deltaX || event.ctrlKey)
+        return;
+      const row = event.target.closest(
+        ".productionItems,.productionTabs,.unitReadout,#actions",
+      );
+      if (!row || row.scrollWidth <= row.clientWidth) return;
+      event.preventDefault();
+      row.scrollLeft +=
+        event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+    },
+    { passive: false },
+  );
+  if (!g.op)
+    new ResizeObserver(() => {
+      el("message").style.bottom = footer.offsetHeight + 25 + "px";
+    }).observe(footer);
+  let lastSvg = "";
+  let chartSize = -1;
+  function drawChart() {
+    const op = g.op;
+    if (!op) return;
+    const origin = view.project(0, 0),
+      scale = view.scale;
+    const path = el("explored");
+    if (chartSize !== op.chart.size) {
+      el("uncharted").style.display = "block";
+      chartSize = op.chart.size;
+      path.setAttribute(
+        "d",
+        Array.from(op.chart, (id) => {
+          const p = tiles[id];
+          return (
+            "M" +
+            p.x.toFixed(3) +
+            " " +
+            (p.z - 1.01).toFixed(3) +
+            "l.875 .505v1.01l-.875 .505l-.875 -.505v-1.01Z"
+          );
+        }).join(""),
+      );
+    }
     path.setAttribute(
-      "d",
-      Array.from(op.chart, (id) => {
-        const p = tiles[id];
-        return (
-          "M" +
-          p.x.toFixed(3) +
-          " " +
-          (p.z - 1.01).toFixed(3) +
-          "l.875 .505v1.01l-.875 .505l-.875 -.505v-1.01Z"
-        );
-      }).join(""),
+      "transform",
+      `translate(${origin.x} ${origin.y}) scale(${scale} ${scale * 0.8})`,
+    );
+    el("sector").setAttribute(
+      "patternTransform",
+      `translate(${origin.x} ${origin.y}) scale(${scale / 10})`,
     );
   }
-  path.setAttribute(
-    "transform",
-    `translate(${origin.x} ${origin.y}) scale(${scale} ${scale * 0.8})`,
-  );
-  el("sector").setAttribute(
-    "patternTransform",
-    `translate(${origin.x} ${origin.y}) scale(${scale / 10})`,
-  );
-}
-function strikeArrow(
-  start: { x: number; y: number },
-  target: Unit,
-  kind: CityStrike,
-  queued: boolean,
-) {
-  const v = projected(target);
-  const dx = v.x - start.x,
-    dy = v.y - start.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 1) return "";
-  const bend = (kind === "air" ? -1 : 1) * Math.min(0.47, 54 / distance);
-  const cx = start.x + dx / 2 - dy * bend,
-    cy = start.y + dy / 2 + dx * bend;
-  const angle = Math.atan2(v.y - cy, v.x - cx);
-  const gap = Math.min(distance * 0.32, aiming ? 22 : 16);
-  const x = v.x - Math.cos(angle) * gap,
-    y = v.y - Math.sin(angle) * gap;
-  const path = `M${start.x} ${start.y} Q${cx} ${cy} ${x} ${y}`;
-  const color = kind === "air" ? "#92f6ff" : "#ffba68";
-  const width = queued || aiming ? 3 : 2;
-  return `<g ${queued ? "data-city-order" : "data-city-preview"}="${kind}" data-target-id="${target.id}" fill="none">
+  function strikeArrow(
+    start: { x: number; y: number },
+    target: Unit,
+    kind: CityStrike,
+    queued: boolean,
+  ) {
+    const v = projected(target);
+    const dx = v.x - start.x,
+      dy = v.y - start.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 1) return "";
+    const bend = (kind === "air" ? -1 : 1) * Math.min(0.47, 54 / distance);
+    const cx = start.x + dx / 2 - dy * bend,
+      cy = start.y + dy / 2 + dx * bend;
+    const angle = Math.atan2(v.y - cy, v.x - cx);
+    const gap = Math.min(distance * 0.32, aiming ? 22 : 16);
+    const x = v.x - Math.cos(angle) * gap,
+      y = v.y - Math.sin(angle) * gap;
+    const path = `M${start.x} ${start.y} Q${cx} ${cy} ${x} ${y}`;
+    const color = kind === "air" ? "#92f6ff" : "#ffba68";
+    const width = queued || aiming ? 3 : 2;
+    return `<g ${queued ? "data-city-order" : "data-city-preview"}="${kind}" data-target-id="${target.id}" fill="none">
     <path d="${path}" stroke="#071b2e" opacity=".72" stroke-width="${width + 2}"/>
     <path d="${path}" stroke="${color}" stroke-width="${width}" ${queued ? "" : 'stroke-dasharray="4 5"'}/>
     <g transform="translate(${x} ${y}) rotate(${(angle * 180) / Math.PI})">
@@ -2765,1159 +2722,1251 @@ function strikeArrow(
     </g>
     ${queued ? `<circle cx="${v.x}" cy="${v.y}" r="14" stroke="${color}" stroke-width="2"/>` : ""}
   </g>`;
-}
-function overlay(renderTime: number) {
-  const u = unit(),
-    focused = u ?? receipt();
-  let svg = "";
-  if (g.op) {
-    drawChart();
-    const ellipse = (
-      pos: { x: number; z: number },
-      radius: number,
-      style: string,
-    ) => {
-      const p = view.project(pos.x, pos.z),
-        r = radius * view.scale;
-      return `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * 0.8}" ${style}/>`;
-    };
-    for (const e of echoes(g, 0)) {
-      const tile = tiles[e.tile],
-        p = view.project(tile.x, tile.z),
-        ink = e.strength === "strong" ? "#ffd166" : "#b9cbd6";
-      svg += ellipse(
-        tile,
-        e.radius * Math.sqrt(3),
-        `data-echo="${e.strength}" stroke="${ink}" stroke-width="2" stroke-dasharray="4 6" fill="${ink}10"`,
-      );
-      svg += `<text x="${p.x}" y="${p.y - 6}" text-anchor="middle" font-size="14" font-weight="bold" fill="${ink}" stroke="#102638" stroke-width="4" paint-order="stroke">? · ${e.strength} noise</text>`;
-    }
-    for (const ship of g.units)
-      if (ship.blockading === "area") {
-        const ink = contested(g, ship) ? "#a9bdc5" : "#ffb84d";
+  }
+  function overlay(renderTime: number) {
+    const u = unit(),
+      focused = u ?? receipt();
+    let svg = "";
+    if (g.op) {
+      drawChart();
+      const ellipse = (
+        pos: { x: number; z: number },
+        radius: number,
+        style: string,
+      ) => {
+        const p = view.project(pos.x, pos.z),
+          r = radius * view.scale;
+        return `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * 0.8}" ${style}/>`;
+      };
+      for (const e of echoes(g, 0)) {
+        const tile = tiles[e.tile],
+          p = view.project(tile.x, tile.z),
+          ink = e.strength === "strong" ? "#ffd166" : "#b9cbd6";
         svg += ellipse(
-          ship,
-          areaRadius * Math.sqrt(3),
-          `data-blockade="area" stroke="${ink}" stroke-width="2" stroke-dasharray="11 5" fill="${ink}12"`,
+          tile,
+          e.radius * Math.sqrt(3),
+          `data-echo="${e.strength}" stroke="${ink}" stroke-width="2" stroke-dasharray="4 6" fill="${ink}10"`,
         );
+        svg += `<text x="${p.x}" y="${p.y - 6}" text-anchor="middle" font-size="14" font-weight="bold" fill="${ink}" stroke="#102638" stroke-width="4" paint-order="stroke">? · ${e.strength} noise</text>`;
       }
-    const vision = sources(g, 0);
-    const inView = (p: { x: number; z: number }) =>
-      vision.some((s) => inSight(g, s, p));
-    if (!contest)
-      svg += `<defs><mask id="vision"><rect width="100%" height="100%" fill="white"/>${vision
-        .map((s) => ellipse(s, s.radius, 'fill="black"'))
-        .join(
-          "",
-        )}</mask></defs><rect data-fog="" mask="url(#vision)" width="100%" height="100%" fill="#071833" opacity=".58"/>`;
-    const port = city();
-    if (contest && port && port.team === 0) {
-      const p = tiles[port.tile],
-        start = view.project(p.x, p.z);
-      if (!aiming && scouting === null)
-        svg += ellipse(
-          p,
-          cityVision(port, true) * Math.sqrt(3),
-          'data-city-vision="" stroke="#a2e5ff" stroke-width="1.5" stroke-dasharray="2 5" fill="none"',
-        );
-      if (port.buildings.includes("walls") && !aiming && supplied(g, port)) {
-        svg += ellipse(
-          p,
-          coastalGuns.range * Math.sqrt(3),
-          'data-coastal="" stroke="#ffcc74" stroke-width="1.8" stroke-dasharray="4 5" fill="#ffd7630d"',
-        );
-      }
-      if (aiming) {
-        svg += ellipse(
-          p,
-          cityRange(g, aiming) * Math.sqrt(3),
-          'data-city-range="' +
-            aiming +
-            '" stroke="#ffcb67" stroke-width="2" stroke-dasharray="7 5" fill="#ffc25411"',
-        );
-        for (const t of g.units)
-          if (cityTarget(g, port, aiming, t)) {
-            const v = projected(t);
-            svg += `<circle data-city-target="${t.id}" cx="${v.x}" cy="${v.y}" r="21" fill="#ff784129" stroke="#ffda64" stroke-width="3"/>`;
-          }
-      }
-      const orders = contest.cityOrders.get(cityBase(port.tile));
-      for (const kind of strikeKinds) {
-        const order = orders?.[kind];
-        if (order) {
-          const t = g.units.find((t) => t.id === order.target);
-          if (t && visible(g, t)) svg += strikeArrow(start, t, kind, true);
+      for (const ship of g.units)
+        if (ship.blockading === "area") {
+          const ink = contested(g, ship) ? "#a9bdc5" : "#ffb84d";
+          svg += ellipse(
+            ship,
+            areaRadius * Math.sqrt(3),
+            `data-blockade="area" stroke="${ink}" stroke-width="2" stroke-dasharray="11 5" fill="${ink}12"`,
+          );
         }
-        if (locked() || scouting !== null || (aiming ? aiming !== kind : order))
-          continue;
-        for (const t of openings.get(port.tile)?.[kind] ?? [])
-          if (t.id !== order?.target && visible(g, t))
-            svg += strikeArrow(start, t, kind, false);
+      const vision = sources(g, 0);
+      const inView = (p: { x: number; z: number }) =>
+        vision.some((s) => inSight(g, s, p));
+      if (!contest)
+        svg += `<defs><mask id="vision"><rect width="100%" height="100%" fill="white"/>${vision
+          .map((s) => ellipse(s, s.radius, 'fill="black"'))
+          .join(
+            "",
+          )}</mask></defs><rect data-fog="" mask="url(#vision)" width="100%" height="100%" fill="#071833" opacity=".58"/>`;
+      const port = city();
+      if (contest && port && port.team === 0) {
+        const p = tiles[port.tile],
+          start = view.project(p.x, p.z);
+        if (!aiming && scouting === null)
+          svg += ellipse(
+            p,
+            cityVision(port, true) * Math.sqrt(3),
+            'data-city-vision="" stroke="#a2e5ff" stroke-width="1.5" stroke-dasharray="2 5" fill="none"',
+          );
+        if (port.buildings.includes("walls") && !aiming && supplied(g, port)) {
+          svg += ellipse(
+            p,
+            coastalGuns.range * Math.sqrt(3),
+            'data-coastal="" stroke="#ffcc74" stroke-width="1.8" stroke-dasharray="4 5" fill="#ffd7630d"',
+          );
+        }
+        if (aiming) {
+          svg += ellipse(
+            p,
+            cityRange(g, aiming) * Math.sqrt(3),
+            'data-city-range="' +
+              aiming +
+              '" stroke="#ffcb67" stroke-width="2" stroke-dasharray="7 5" fill="#ffc25411"',
+          );
+          for (const t of g.units)
+            if (cityTarget(g, port, aiming, t)) {
+              const v = projected(t);
+              svg += `<circle data-city-target="${t.id}" cx="${v.x}" cy="${v.y}" r="21" fill="#ff784129" stroke="#ffda64" stroke-width="3"/>`;
+            }
+        }
+        const orders = contest.cityOrders.get(cityBase(port.tile));
+        for (const kind of strikeKinds) {
+          const order = orders?.[kind];
+          if (order) {
+            const t = g.units.find((t) => t.id === order.target);
+            if (t && visible(g, t)) svg += strikeArrow(start, t, kind, true);
+          }
+          if (
+            locked() ||
+            scouting !== null ||
+            (aiming ? aiming !== kind : order)
+          )
+            continue;
+          for (const t of openings.get(port.tile)?.[kind] ?? [])
+            if (t.id !== order?.target && visible(g, t))
+              svg += strikeArrow(start, t, kind, false);
+        }
       }
-    }
-    if (u && u.hp < u.max && scouting === null) {
-      for (const c of g.cities) {
-        if (c.team !== 0 || !supplied(g, c)) continue;
-        const yard = c.buildings.includes("shipyard") && u.kind !== "armor";
-        const radius = yard ? shipyardRadius : 2;
-        const p = tiles[c.tile];
+      if (u && u.hp < u.max && scouting === null) {
+        for (const c of g.cities) {
+          if (c.team !== 0 || !supplied(g, c)) continue;
+          const yard = c.buildings.includes("shipyard") && u.kind !== "armor";
+          const radius = yard ? shipyardRadius : 2;
+          const p = tiles[c.tile];
+          if (
+            Math.hypot(u.x - p.x, u.z - p.z) >
+            (radius + moveLimit(u) * (u.kind === "armor" ? 1 : 1.25)) *
+              Math.sqrt(3)
+          )
+            continue;
+          svg += ellipse(
+            p,
+            radius * Math.sqrt(3),
+            'data-repair-zone="" stroke="#86edb4" stroke-width="2" stroke-dasharray="5 4" fill="#74eca914"',
+          );
+        }
+      }
+      if (u && scouting === null)
+        svg += ellipse(
+          u,
+          unitVision(u) * Math.sqrt(3),
+          'data-sight="" stroke="#8be5ff" stroke-width="1.6" stroke-dasharray="2 5" fill="none"',
+        );
+      if (contest && u && hasRadar(u) && scouting === null) {
+        svg += ellipse(
+          u,
+          contactRange(g, u) * Math.sqrt(3),
+          'data-emissions="" stroke="#ffc36e" stroke-width="2" stroke-dasharray="7 6" fill="none"',
+        );
+      }
+      for (const ally of g.units) {
         if (
-          Math.hypot(u.x - p.x, u.z - p.z) >
-          (radius + moveLimit(u) * (u.kind === "armor" ? 1 : 1.25)) *
-            Math.sqrt(3)
+          ally.team ||
+          !provider(ally) ||
+          (!screening(g, ally) && (!u || !protects(ally, u)))
         )
           continue;
+        const active = screening(g, ally);
         svg += ellipse(
-          p,
-          radius * Math.sqrt(3),
-          'data-repair-zone="" stroke="#86edb4" stroke-width="2" stroke-dasharray="5 4" fill="#74eca914"',
+          ally,
+          escortRadius * Math.sqrt(3),
+          `data-cover="${ally.id}" stroke="#85cbff" stroke-width="${active ? 3 : 1.8}" fill="${active ? "#7cdfff35" : "#7cdfff12"}" stroke-dasharray="${active ? "none" : "7 4"}"`,
         );
       }
-    }
-    if (u && scouting === null)
-      svg += ellipse(
-        u,
-        unitVision(u) * Math.sqrt(3),
-        'data-sight="" stroke="#8be5ff" stroke-width="1.6" stroke-dasharray="2 5" fill="none"',
-      );
-    if (contest && u && hasRadar(u) && scouting === null) {
-      svg += ellipse(
-        u,
-        contactRange(g, u) * Math.sqrt(3),
-        'data-emissions="" stroke="#ffc36e" stroke-width="2" stroke-dasharray="7 6" fill="none"',
-      );
-    }
-    for (const ally of g.units) {
-      if (
-        ally.team ||
-        !provider(ally) ||
-        (!screening(g, ally) && (!u || !protects(ally, u)))
-      )
-        continue;
-      const active = screening(g, ally);
-      svg += ellipse(
-        ally,
-        escortRadius * Math.sqrt(3),
-        `data-cover="${ally.id}" stroke="#85cbff" stroke-width="${active ? 3 : 1.8}" fill="${active ? "#7cdfff35" : "#7cdfff12"}" stroke-dasharray="${active ? "none" : "7 4"}"`,
-      );
-    }
-    if (focused && (focused.kind === "carrier" || focused.leader !== null)) {
-      const carrier =
-        focused.kind === "carrier"
-          ? focused
-          : g.units.find((v) => v.id === focused.leader);
-      if (carrier) {
-        const center = projected(carrier);
-        const radius = blockadeRadius(g, carrier);
-        if (radius)
+      if (focused && (focused.kind === "carrier" || focused.leader !== null)) {
+        const carrier =
+          focused.kind === "carrier"
+            ? focused
+            : g.units.find((v) => v.id === focused.leader);
+        if (carrier) {
+          const center = projected(carrier);
+          const radius = blockadeRadius(g, carrier);
+          if (radius)
+            svg += ellipse(
+              carrier,
+              radius * Math.sqrt(3),
+              'data-blockade="fleet" stroke="#ff866d" stroke-width="2" stroke-dasharray="12 4" fill="#ff866d10"',
+            );
           svg += ellipse(
             carrier,
-            radius * Math.sqrt(3),
-            'data-blockade="fleet" stroke="#ff866d" stroke-width="2" stroke-dasharray="12 4" fill="#ff866d10"',
+            escortRadius * Math.sqrt(3),
+            'data-fleet-radius="" stroke="#63ffdc" stroke-width="2.5" fill="#34eec916"',
           );
+          for (const v of formation(g, carrier)) {
+            const dest = projected(v);
+            const offset = stationAt(v, carrier);
+            if (
+              !inStation(v, carrier) &&
+              !running() &&
+              !tiles[nearest(offset.x, offset.z).id].land
+            )
+              svg += ellipse(
+                offset,
+                0.58,
+                'data-station="" stroke="#ffde92" stroke-width="2" stroke-dasharray="3 3" fill="none"',
+              );
+            svg += `<line data-fleet-link="${v.id}" x1="${center.x}" y1="${center.y}" x2="${dest.x}" y2="${dest.y}" stroke="${linked(g, v) ? "#63ffdc" : "#ffcb6c"}" stroke-width="2" stroke-dasharray="4 4"/>`;
+          }
+        }
+      }
+      if (
+        port?.team === 0 &&
+        supplied(g, port) &&
+        port.buildings.includes("shipyard")
+      )
         svg += ellipse(
-          carrier,
-          escortRadius * Math.sqrt(3),
-          'data-fleet-radius="" stroke="#63ffdc" stroke-width="2.5" fill="#34eec916"',
+          tiles[port.tile],
+          shipyardRadius * Math.sqrt(3),
+          'data-yard="" fill="#56efa011" stroke="#73efae" stroke-width="2" stroke-dasharray="6 3"',
         );
-        for (const v of formation(g, carrier)) {
-          const dest = projected(v);
-          const offset = stationAt(v, carrier);
-          if (
-            !inStation(v, carrier) &&
-            !running() &&
-            !tiles[nearest(offset.x, offset.z).id].land
-          )
-            svg += ellipse(
-              offset,
-              0.58,
-              'data-station="" stroke="#ffde92" stroke-width="2" stroke-dasharray="3 3" fill="none"',
-            );
-          svg += `<line data-fleet-link="${v.id}" x1="${center.x}" y1="${center.y}" x2="${dest.x}" y2="${dest.y}" stroke="${linked(g, v) ? "#63ffdc" : "#ffcb6c"}" stroke-width="2" stroke-dasharray="4 4"/>`;
+      for (const effect of deflections) {
+        const p = view.project(effect.x, effect.z);
+        svg += `<text x="${p.x}" y="${p.y - 39}" text-anchor="middle" fill="#98ffe0" stroke="#092233" stroke-width="4" paint-order="stroke" font-family="B" font-size="18">${effect.text}</text>`;
+      }
+      if (g.remote?.projectiles)
+        svg += projectileOverlay(
+          g.remote.projectiles,
+          view.project,
+          view.scale,
+        );
+      for (const r of g.air.rounds) {
+        const threatened = g.units.find((v) => v.id === r.to);
+        if (r.team && threatened && (r.torpedo || r.missile)) {
+          const p = view.project(threatened.x, threatened.z);
+          svg += `<g data-warning=""><circle cx="${p.x}" cy="${p.y}" r="26" fill="#fc432930" stroke="#ff8068" stroke-width="3"/><text x="${p.x}" y="${p.y - 35}" text-anchor="middle" fill="#ffab86" stroke="#122835" stroke-width="4" paint-order="stroke" font-size="18" font-family="B">${r.torpedo ? "TORPEDO" : "MISSILE"} ↓</text></g>`;
         }
-      }
-    }
-    if (
-      port?.team === 0 &&
-      supplied(g, port) &&
-      port.buildings.includes("shipyard")
-    )
-      svg += ellipse(
-        tiles[port.tile],
-        shipyardRadius * Math.sqrt(3),
-        'data-yard="" fill="#56efa011" stroke="#73efae" stroke-width="2" stroke-dasharray="6 3"',
-      );
-    for (const effect of deflections) {
-      const p = view.project(effect.x, effect.z);
-      svg += `<text x="${p.x}" y="${p.y - 39}" text-anchor="middle" fill="#98ffe0" stroke="#092233" stroke-width="4" paint-order="stroke" font-family="B" font-size="18">${effect.text}</text>`;
-    }
-    for (const r of g.air.rounds) {
-      const threatened = g.units.find((v) => v.id === r.to);
-      if (r.team && threatened && (r.torpedo || r.missile)) {
-        const p = view.project(threatened.x, threatened.z);
-        svg += `<g data-warning=""><circle cx="${p.x}" cy="${p.y}" r="26" fill="#fc432930" stroke="#ff8068" stroke-width="3"/><text x="${p.x}" y="${p.y - 35}" text-anchor="middle" fill="#ffab86" stroke="#122835" stroke-width="4" paint-order="stroke" font-size="18" font-family="B">${r.torpedo ? "TORPEDO" : "MISSILE"} ↓</text></g>`;
-      }
-      if (threatened && r.source === "walls") {
-        const start = tiles[-1 - r.from],
-          end = view.position(threatened);
-        const t = clamp01(1 - (r.arrival - renderTime) / coastalGuns.duration);
-        const at = (f: number) =>
-          view.project(
-            start.x + (end.x - start.x) * f,
-            start.z + (end.z - start.z) * f,
-            0.5 + 1.65 * Math.sin(f * Math.PI),
+        if (threatened && r.source === "walls") {
+          const start = tiles[-1 - r.from],
+            end = view.position(threatened);
+          const t = clamp01(
+            1 - (r.arrival - renderTime) / coastalGuns.duration,
           );
-        if (!r.team || inView(start)) {
-          const a = at(Math.max(0, t - 0.17)),
-            b = at(t);
-          svg += `<g data-coastal-shot=""><path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="#ffb648" stroke-width="3"/><circle cx="${b.x}" cy="${b.y}" r="4" fill="#fff8bd" stroke="#bb6726"/></g>`;
+          const at = (f: number) =>
+            view.project(
+              start.x + (end.x - start.x) * f,
+              start.z + (end.z - start.z) * f,
+              0.5 + 1.65 * Math.sin(f * Math.PI),
+            );
+          if (!r.team || inView(start)) {
+            const a = at(Math.max(0, t - 0.17)),
+              b = at(t);
+            svg += `<g data-coastal-shot=""><path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="#ffb648" stroke-width="3"/><circle cx="${b.x}" cy="${b.y}" r="4" fill="#fff8bd" stroke="#bb6726"/></g>`;
+          }
+          continue;
         }
-        continue;
-      }
-      if (!threatened || (!r.torpedo && !r.missile)) continue;
-      const torpedo = r.torpedo;
-      const from = torpedo?.from ?? r.missile!;
-      const end = torpedo?.end ?? view.position(threatened);
-      const t = clamp01(
-        1 - (r.arrival - renderTime) / (torpedo?.duration ?? missileTime),
-      );
-      const at = (u: number) => {
-        const f = torpedo ? u : u * (0.67 + 0.33 * u);
-        return {
-          x: from.x + (end.x - from.x) * f,
-          z: from.z + (end.z - from.z) * f,
-        };
-      };
-      const along = (u: number) => {
-        const pos = at(u);
-        return view.project(
-          pos.x,
-          pos.z,
-          torpedo ? 0 : 0.46 + Math.sin(Math.PI * u) * 3.5,
+        if (!threatened || (!r.torpedo && !r.missile)) continue;
+        const torpedo = r.torpedo;
+        const from = torpedo?.from ?? r.missile!;
+        const end = torpedo?.end ?? view.position(threatened);
+        const t = clamp01(
+          1 - (r.arrival - renderTime) / (torpedo?.duration ?? missileTime),
         );
-      };
-      // Keep the incoming warning, but only draw the final approach of an unseen launch.
-      const hiddenLaunch =
-        torpedo &&
-        r.team &&
-        !g.units.some((v) => v.id === r.from && visible(g, v));
-      const first = hiddenLaunch
-        ? 1 - (2 * Math.sqrt(3)) / Math.hypot(end.x - from.x, end.z - from.z)
-        : 0;
-      if (t < first || (!torpedo && r.team && !inView(at(t)))) continue;
-      const head = along(t),
-        prev = along(Math.max(first, t - 0.015));
-      const heading =
-        (Math.atan2(head.y - prev.y, head.x - prev.x) * 180) / Math.PI;
-      const color = r.team ? "#ff805d" : "#7ffaff";
-      if (torpedo && r.team) {
-        const q = along(1);
+        const at = (u: number) => {
+          const f = torpedo ? u : u * (0.67 + 0.33 * u);
+          return {
+            x: from.x + (end.x - from.x) * f,
+            z: from.z + (end.z - from.z) * f,
+          };
+        };
+        const along = (u: number) => {
+          const pos = at(u);
+          return view.project(
+            pos.x,
+            pos.z,
+            torpedo ? 0 : 0.46 + Math.sin(Math.PI * u) * 3.5,
+          );
+        };
+        // Keep the incoming warning, but only draw the final approach of an unseen launch.
+        const hiddenLaunch =
+          torpedo &&
+          r.team &&
+          !g.units.some((v) => v.id === r.from && visible(g, v));
+        const first = hiddenLaunch
+          ? 1 - (2 * Math.sqrt(3)) / Math.hypot(end.x - from.x, end.z - from.z)
+          : 0;
+        if (t < first || (!torpedo && r.team && !inView(at(t)))) continue;
+        const head = along(t),
+          prev = along(Math.max(first, t - 0.015));
+        const heading =
+          (Math.atan2(head.y - prev.y, head.x - prev.x) * 180) / Math.PI;
+        const color = r.team ? "#ff805d" : "#7ffaff";
+        if (torpedo && r.team) {
+          const q = along(1);
+          svg +=
+            '<path d="M' +
+            head.x +
+            " " +
+            head.y +
+            "L" +
+            q.x +
+            " " +
+            q.y +
+            '" stroke="#ff8164" stroke-dasharray="6 4" stroke-width="2"/>';
+        }
+        svg += torpedo ? '<g data-torpedo="">' : '<g data-missile="">';
+        const length = torpedo ? 0.23 : 0.19;
+        let lastPoint = head;
+        for (let i = 1; i <= 9; i++) {
+          const u = t - (length * i) / 9;
+          if (!torpedo && r.team && !inView(at(Math.max(0, u)))) break;
+          const tail = along(Math.max(first, u));
+          const d =
+            "M" + lastPoint.x + " " + lastPoint.y + "L" + tail.x + " " + tail.y;
+          const opacity = 1 - i / 10;
+          svg +=
+            '<path d="' +
+            d +
+            '" stroke="' +
+            (torpedo ? "#dcffff" : color) +
+            '" stroke-linecap="round" stroke-opacity="' +
+            opacity +
+            '" stroke-width="' +
+            (torpedo ? 2 + i * 0.48 : 4 - i * 0.22) +
+            '"/>';
+          if (torpedo)
+            svg +=
+              '<circle cx="' +
+              tail.x +
+              '" cy="' +
+              tail.y +
+              '" r="' +
+              (0.65 + i * 0.13) +
+              '" fill="#fff" opacity="' +
+              opacity +
+              '"/>';
+          lastPoint = tail;
+          if (u <= first) break;
+        }
         svg +=
-          '<path d="M' +
+          '<g transform="translate(' +
           head.x +
           " " +
           head.y +
+          ") rotate(" +
+          heading +
+          ')">' +
+          (torpedo
+            ? '<rect x="-7" y="-2.4" width="12" height="4.8" rx="2.4" fill="' +
+              color +
+              '" stroke="#163645"/>'
+            : '<circle r="7" fill="#ffbd56" opacity=".32"/><path d="M-10 0L-2 -3L6 0L-2 3Z" fill="#fff9cf" stroke="#f6b342"/>') +
+          "</g></g>";
+      }
+      for (const [base, flight] of g.air.flights) {
+        const home = basePosition(g, base);
+        if (!home) continue;
+        const friendly = g.air.fighters.some(
+          (f) => !f.team && flight.ids.includes(f.id),
+        );
+        for (const i of flight.ids.keys()) {
+          const p = fighterPosition(flight, home, base, i, renderTime);
+          if (inView(p)) continue;
+          if (
+            !friendly &&
+            ![...g.air.flights.values()].some(
+              (v) =>
+                v.role === "intercept" &&
+                v.target === base &&
+                Math.hypot(v.aim.x - p.x, v.aim.z - p.z) < 4,
+            )
+          )
+            continue;
+          const q = view.project(p.x, p.z, p.y);
+          svg += `<text x="${q.x}" y="${q.y}" text-anchor="middle" font-size="17" fill="${friendly ? "#b9f6ff" : "#ff896e"}">✈</text>`;
+        }
+      }
+      if (!contest && g.op.mode !== "hunt" && !g.op.ports.has(g.op.target)) {
+        const p = view.project(tiles[g.op.target].x, tiles[g.op.target].z);
+        svg += `<g data-objective="" transform="translate(${p.x} ${p.y})"><circle r="22" fill="#ffdb6915" stroke="#ffda66" stroke-dasharray="5 4" stroke-width="2"/><path d="M0 -9L7 0L0 9L-7 0Z" fill="#ffda66"/><text y="41" text-anchor="middle" font-family="B" font-size="17" fill="#ffdf91">Meridian</text></g>`;
+      }
+      for (const ship of g.units)
+        if (ship.team && visible(g, ship) && !seen(g, ship)) {
+          svg += ellipse(
+            ship,
+            1,
+            'data-signal="" stroke="#ff997a" fill="#ad463a" stroke-width="2"',
+          );
+        }
+      for (const [id, last] of g.op.contacts) {
+        if (g.units.some((u) => u.id === id && visible(g, u))) continue;
+        const p = view.project(last.x, last.z);
+        svg += `<g data-contact="" transform="translate(${p.x} ${p.y})" opacity=".8"><circle r="11" stroke="#ffb69e" fill="#482d39" stroke-dasharray="3 3"/><text y="5" text-anchor="middle" fill="#ffdfc2" font-family="B" font-size="16">?</text><text y="26" text-anchor="middle" stroke="#122c40" stroke-width="3" paint-order="stroke" fill="#ffe3cd" font-family="I" font-size="11">${names[last.kind]} · ${Math.floor(g.time - last.seen)}s ago</text></g>`;
+      }
+      for (const plane of g.air.fighters) {
+        if (!plane.orbit || plane.team !== 0) continue;
+        const pos = scoutPosition(g, plane);
+        if (!pos) continue;
+        const mesh = view.planePosition(plane.id);
+        const v = mesh
+          ? view.project(mesh.x, mesh.z, mesh.y)
+          : view.project(pos.x, pos.z, 3.6);
+        const leg = plane.orbit.patrol;
+        if (leg && g.time < leg.start + leg.duration) {
+          const home = basePosition(g, plane.home);
+          const dest = home ? boundedPatrol(home, leg.to) : leg.to;
+          const end = view.project(dest.x, dest.z);
+          svg += `<path data-patrol-route="" d="M${v.x} ${v.y} L${end.x} ${end.y}" stroke="#7fffe6" stroke-width="2" stroke-dasharray="5 4"/><circle cx="${end.x}" cy="${end.y}" r="6" stroke="#7fffe6" fill="#0e3c4c"/>`;
+        }
+        svg += `<g style="pointer-events:${scouting === null && !aiming && intent === "move" ? "auto" : "none"};cursor:pointer" data-awacs="${plane.id}"><circle cx="${v.x}" cy="${v.y}" r="12" fill="transparent"/><text x="${v.x}" y="${v.y - 14}" text-anchor="middle" fill="#95ffef" font-family="B" font-size="13" stroke="#082135" stroke-width="3" paint-order="stroke">AWACS · ${plane.hp}</text></g>`;
+        if (
+          plane.home === u?.id ||
+          (port && plane.home === cityBase(port.tile))
+        )
+          svg += ellipse(
+            pos,
+            awacsSight * Math.sqrt(3),
+            'data-awacs-vision="" stroke="#7fffe6" stroke-width="2" stroke-dasharray="6 5" fill="none"',
+          );
+      }
+      const f = g.air.fighters.find((f) => f.id === scouting);
+      const patrol = f?.model === "awacs";
+      const origin =
+        f && (f.orbit ? scoutPosition(g, f) : basePosition(g, f.home));
+      const home = patrol && f && basePosition(g, f.home);
+      if (home) {
+        const r = patrolLimit * Math.sqrt(3);
+        svg +=
+          '<defs><clipPath id="patrolArea">' +
+          ellipse(home, r, 'fill="white"') +
+          "</clipPath></defs>" +
+          ellipse(
+            home,
+            r,
+            'data-patrol-limit="" stroke="#c5a6ff" stroke-width="2" stroke-dasharray="8 5" fill="none"',
+          );
+      }
+      if (origin && home && hover && !patrolIssue(origin, home, hover)) {
+        svg += ellipse(
+          hover,
+          awacsSight * Math.sqrt(3),
+          'data-patrol-preview="" fill="#65edd717" stroke="#7fffe6" stroke-width="2" stroke-dasharray="6 4"',
+        );
+        svg += ellipse(
+          hover,
+          0.55,
+          'stroke="#7fffe6" stroke-width="2" fill="#10736f"',
+        );
+      }
+      if (origin)
+        svg += ellipse(
+          origin,
+          (patrol ? patrolRange : scoutRange) * Math.sqrt(3),
+          (home ? 'clip-path="url(#patrolArea)" ' : "") +
+            'data-scout="" stroke="#ffdb6b" stroke-dasharray="6 4" stroke-width="2" fill="#ffe06014"',
+        );
+      for (const a of g.air.fighters)
+        if (a.team === 0 && a.scout && !a.scout.returning)
+          svg += ellipse(
+            a.scout,
+            1,
+            'stroke="#ffda66" stroke-width="2" fill="none"',
+          );
+    }
+    if (
+      scouting === null &&
+      u &&
+      !guarding(g, u) &&
+      intent === "move" &&
+      !locked() &&
+      !running()
+    ) {
+      const r = view.scale * 0.94;
+      const corners = Array.from({ length: 6 }, (_, i) => [
+        Math.sin((i * Math.PI) / 3) * r,
+        0.8 * Math.cos((i * Math.PI) / 3) * r,
+      ]);
+      const region = reachable(g, u)
+        .filter((t) => !g.op || g.op.chart.has(t.id))
+        .map((t) => {
+          const p = view.project(t.x, t.z);
+          return (
+            "M" +
+            corners
+              .map(
+                ([x, y]) => (p.x + x).toFixed(1) + "," + (p.y + y).toFixed(1),
+              )
+              .join("L") +
+            "Z"
+          );
+        })
+        .join("");
+      svg +=
+        '<path data-movement="" d="' +
+        region +
+        '" fill="#7bf9ec" fill-opacity=".17" stroke="#b0fff8" stroke-opacity=".5"/>';
+    }
+    const selectedPort = city();
+    for (const lane of tradeRoutes(g)) {
+      const port = lane.port;
+      if (contest && (lane.team || lane.blockedAt === null)) {
+        const direct = g.lanes?.get(port)?.source === lane.source;
+        const relevant =
+          selectedPort?.tile === lane.source || selectedPort?.tile === port;
+        if (
+          lane.team === 1 &&
+          (!g.op?.ports.has(port) || (!direct && !g.op.ports.has(lane.source)))
+        )
+          continue;
+        const feeding =
+          contest.network.feeders.get(port) === lane ||
+          contest.network.feeders.get(lane.source) === lane;
+        if (!direct && !relevant && !feeding) {
+          if (
+            !lane.team ||
+            !u ||
+            (u.kind !== "submarine" && u.kind !== "destroyer")
+          )
+            continue;
+          if (
+            !lane.path.some(
+              (i) =>
+                Math.hypot(tiles[i].x - u.x, tiles[i].z - u.z) <=
+                unitVision(u) * Math.sqrt(3),
+            )
+          )
+            continue;
+        }
+        if (selectedPort && !lane.team && !relevant) continue;
+      }
+      const points = [lane.source, ...lane.path, port]
+        .map((id) => {
+          const p = view.project(tiles[id].x, tiles[id].z);
+          return p.x.toFixed(1) + "," + p.y.toFixed(1);
+        })
+        .join(" ");
+      const disconnected =
+        contest &&
+        (!contest.network.connected.has(port) ||
+          !contest.network.connected.has(lane.source));
+      const ink =
+        lane.blockedAt !== null
+          ? "#ffbc55"
+          : disconnected
+            ? "#8295a6"
+            : lane.team
+              ? "#ff7959"
+              : "#7ceaff";
+      const masked = g.op ? ' clip-path="url(#knownRoute)"' : "";
+      if (g.op && !svg.includes('id="knownRoute"'))
+        svg +=
+          '<defs><clipPath id="knownRoute"><use href="#explored"/></clipPath></defs>';
+      svg += `<g${masked} class="lane" fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
+    }
+    reserved.length = 0;
+    badges.length = 0;
+    if (
+      focused &&
+      !running() &&
+      focused.path.length &&
+      (!g.op || focused.path.every((i) => g.op!.chart.has(i)))
+    ) {
+      const { later } = splitRoute(g, focused, focused.path);
+      if (later.length) {
+        const stop = view.project(later[0].x, later[0].z);
+        reserved.push({ x: stop.x, y: stop.y - 12, w: 33, h: 21 });
+      }
+    }
+    for (const a of g.units) {
+      if (!visible(g, a)) continue;
+      const v = projected(a);
+      reserved.push({
+        x: v.x,
+        y: v.y - view.scale * 0.35,
+        w: view.scale * 0.7,
+        h: view.scale * 0.62,
+      });
+    }
+    for (const c of g.cities) {
+      const keyPort = contest?.objectives.includes(c);
+      const capital = contest?.capitals.some((v) => v === c);
+      const known = g.op ? g.op.ports.get(c.tile) : c;
+      if (
+        contest &&
+        (keyPort || capital) &&
+        (known || contest.options.markers)
+      ) {
+        const p = tiles[c.tile],
+          v = view.project(p.x, p.z, known ? 2.6 : 0);
+        const r = Math.max(13, view.scale * 1.35);
+        const ground = view.project(p.x, p.z, 0.35);
+        const label = (capital ? "♛ " : "★ ") + c.name;
+        const tint =
+          (known?.team ?? c.team) === 0
+            ? "#67dfff"
+            : (known?.team ?? c.team) === 1
+              ? "#ff9174"
+              : "#ffd369";
+        svg += `<g data-objective="${c.name}"><ellipse cx="${ground.x}" cy="${ground.y}" rx="${r}" ry="${r * 0.8}" stroke="${tint}" stroke-dasharray="4 4" stroke-width="2" fill="none"/></g>`;
+        if (!known) {
+          pin(
+            "c" + c.tile,
+            label,
+            c.team,
+            v.x,
+            v.y,
+            false,
+            () => cityClick(c.tile),
+            -1,
+          );
+          continue;
+        }
+      }
+      if (!known) continue;
+      const p = tiles[c.tile],
+        v = view.project(p.x, p.z, contest ? 3.1 : 2.6);
+      const lane =
+        !contest || c.team === 0 || seen(g, p)
+          ? g.lanes?.get(c.tile)
+          : undefined;
+      const feeder = contest?.network.feeders.get(c.tile);
+      const alternate =
+        feeder && lane && c.team === 0 && feeder.source !== lane.source;
+      pin(
+        "c" + c.tile,
+        (keyPort ? "★ " : capital ? "♛ " : "") +
+          c.name +
+          (c !== city() && hasStrike(c.tile) ? " ↗ Strike" : "") +
+          (known.level >= 2 ? " ✈" : "") +
+          (c !== city() &&
+          (c.team === 0 || seen(g, p)) &&
+          c.buildings.includes("walls")
+            ? " · Walls"
+            : "") +
+          (g.op && c.team === 0 && tradeBonus(g, c)
+            ? " · ◆+" + tradeBonus(g, c)
+            : "") +
+          (alternate ? " · Rerouted" : "") +
+          (lane?.blockedAt != null
+            ? lane.reserve > 0
+              ? " · Supply " + durationLabel(lane.reserve)
+              : " · CUT OFF"
+            : "") +
+          (c.progress > 0 && (c.team === 0 || seen(g, p))
+            ? (g.claimants[g.cities.indexOf(c)] === 0
+                ? " · Your capture "
+                : " · Enemy capture ") +
+              Math.round(c.progress * 100) +
+              "%"
+            : "") +
+          (c.team === 0 && c.jobs.length && supplied(g, c)
+            ? " · " +
+              c.jobs
+                .map((j) =>
+                  j.remaining ? durationLabel(j.remaining) : "Waiting",
+                )
+                .join(" / ")
+            : ""),
+        known.team,
+        v.x,
+        v.y,
+        c === city(),
+        () => cityClick(c.tile),
+        ((c.team === 0 || seen(g, p)) && c.progress) ||
+          (c.jobs[0] && c.team === 0
+            ? 1 - c.jobs[0].remaining / c.jobs[0].duration
+            : -1),
+        known.level,
+      );
+    }
+    for (const [key, b] of marker)
+      if (
+        key.startsWith("u") &&
+        !g.units.some((v) => "u" + v.id === key && visible(g, v))
+      ) {
+        b.remove();
+        marker.delete(key);
+        compact.delete(key);
+      }
+    for (const a of g.units) {
+      if (!visible(g, a)) continue;
+      const v = projected(a);
+      const state = !a.team && progress(a);
+      const source = city();
+      const orders = source && contest?.cityOrders.get(cityBase(source.tile));
+      const canTarget = !!(
+        aiming &&
+        source &&
+        cityTarget(g, source, aiming, a)
+      );
+      const marked =
+        canTarget ||
+        orders?.air?.target === a.id ||
+        orders?.battery?.target === a.id;
+
+      svg += pin(
+        "u" + a.id,
+        (g.op?.flagships[a.team] === a.id ? "Flagship · Carrier" : title(a)) +
+          (!a.team && rank(a) > 0 ? " " + "★".repeat(rank(a)) : "") +
+          (a.kind === "carrier"
+            ? " " +
+              (g.op?.flagships[a.team] === a.id ? "" : a.id) +
+              " ✈ " +
+              available(g, a.id).length +
+              (guarding(g, a) ? " · Guard" : "")
+            : "") +
+          (a.kind === "cruiser" && !a.team && a.reloadAt > g.time
+            ? " · " + Math.ceil(a.reloadAt - g.time) + "s"
+            : "") +
+          (!a.team && a.radarOff ? " · RADAR OFF" : "") +
+          (a.sonar
+            ? " · SONAR"
+            : !a.team && passiveContact(g, a)
+              ? " · SUB NEARBY"
+              : "") +
+          (a.kind === "submarine" && !a.team && visible(g, a, 1)
+            ? " · Detected"
+            : "") +
+          (a.blockading
+            ? contested(g, a)
+              ? " · CONTESTED"
+              : a.blockading === "area"
+                ? " · PUBLIC BLOCKADE"
+                : " · BLOCKADE"
+            : a.stance === "hold"
+              ? " · HOLD"
+              : "") +
+          (alerts.active(a.id)
+            ? " · Alert on"
+            : alerts.pending.has(a.id)
+              ? " · Alert!"
+              : "") +
+          (state ? " · " + state : "") +
+          (marked ? " #" + a.id : ""),
+        a.team,
+        v.x,
+        v.y + view.scale * 0.85,
+        a === u,
+        () => unitClick(a),
+        a.hp / a.max,
+      );
+      if (!a.team && a.leader !== null) {
+        const badge = marker.get("u" + a.id);
+        if (badge)
+          badge.classList.add(linked(g, a) ? "inFormation" : "regrouping");
+      }
+      if (!a.team && a.hp < a.max) {
+        const forecast = repairForecast(g, a);
+        if (forecast && !forecast.amount && a === u)
+          svg += `<text data-repair-paused="" x="${v.x + 12}" y="${v.y - 12}" fill="#ffd39d" font-family="B" font-size="14" stroke="#072839" stroke-width="3" paint-order="stroke">No repair</text>`;
+        if (forecast?.amount)
+          svg += `<text data-healing="${a.id}" x="${v.x + 12}" y="${v.y - 12}" fill="#89ffc0" font-family="B" font-size="15" stroke="#072839" stroke-width="3" paint-order="stroke">✚${forecast.amount}</text>`;
+      }
+      if (canTarget) marker.get("u" + a.id)?.classList.add("strikeTarget");
+      if (u && intent === "fleet" && a.team) {
+        const count = fleetAttackers(g, u, a).length;
+        if (count) {
+          marker.get("u" + a.id)?.classList.add("validTarget");
+          svg += `<text data-fleet-target="${a.id}" x="${v.x}" y="${v.y - 18}" text-anchor="middle" font-family="B" font-size="17" fill="#ffde95" stroke="#081d31" stroke-width="4" paint-order="stroke">${count} ${count === 1 ? "ship" : "ships"}</text>`;
+        }
+      }
+      if (
+        u &&
+        intent === "attack" &&
+        canHit(u, a) &&
+        (u.kind !== "submarine" || openWater(g.grid, u, a))
+      )
+        marker.get("u" + a.id)?.classList.add("validTarget");
+      if (a.submerged) {
+        svg += `<ellipse cx="${v.x}" cy="${v.y}" rx="${Math.max(12, view.scale * 0.85)}" ry="${Math.max(8, view.scale * 0.58)}" data-deep="" stroke="#85eeff" stroke-width="1.8" stroke-dasharray="3 4" fill="#092c6040"/>`;
+      }
+      if (a.team || scouting !== null) continue;
+      if (
+        a === u &&
+        !atSea(a) &&
+        !transfer(a) &&
+        (a.kind !== "carrier" || available(g, a.id).length)
+      ) {
+        if (
+          g.op &&
+          (a.sonar || a.kind === "submarine" || a.kind === "destroyer")
+        ) {
+          const radius = sonarRadius * Math.sqrt(3) * view.scale;
+          svg += `<ellipse data-sonar="${a.sonar ? "active" : "passive"}" ${a.sonar ? "" : 'stroke-dasharray="4 6"'} cx="${v.x}" cy="${v.y}" rx="${radius}" ry="${radius * 0.8}" stroke="#76ffda" stroke-width="2" fill="#76ffda14"/>`;
+        }
+        const protecting = guarding(g, a) && intent !== "attack";
+        const r =
+          (protecting ? coverHexes(g) * Math.sqrt(3) : attackRange(g, a)) *
+          view.scale;
+        const stroke = protecting
+          ? "#64ffda"
+          : a.stance === "hold"
+            ? "#bbcbdb"
+            : intent === "attack" || a.target !== null
+              ? "#ff795b"
+              : "#fff6cb";
+        svg +=
+          '<ellipse cx="' +
+          v.x +
+          '" cy="' +
+          v.y +
+          '" rx="' +
+          r +
+          '" ry="' +
+          r * 0.8 +
+          '" fill="' +
+          stroke +
+          '12" stroke="' +
+          stroke +
+          '" stroke-width="1.6" stroke-dasharray="4 5"/>';
+      }
+      const enemy = g.units.find((e) => e.id === a.target);
+      if (enemy && visible(g, enemy)) {
+        const q = projected(enemy);
+        svg +=
+          '<path d="M' +
+          v.x +
+          " " +
+          v.y +
           "L" +
           q.x +
           " " +
           q.y +
-          '" stroke="#ff8164" stroke-dasharray="6 4" stroke-width="2"/>';
+          '" stroke="#ff684c" stroke-width="3" stroke-dasharray="7 4"/><circle cx="' +
+          q.x +
+          '" cy="' +
+          q.y +
+          '" r="24" fill="none" stroke="#ff684c" stroke-width="3"/>';
       }
-      svg += torpedo ? '<g data-torpedo="">' : '<g data-missile="">';
-      const length = torpedo ? 0.23 : 0.19;
-      let lastPoint = head;
-      for (let i = 1; i <= 9; i++) {
-        const u = t - (length * i) / 9;
-        if (!torpedo && r.team && !inView(at(Math.max(0, u)))) break;
-        const tail = along(Math.max(first, u));
-        const d =
-          "M" + lastPoint.x + " " + lastPoint.y + "L" + tail.x + " " + tail.y;
-        const opacity = 1 - i / 10;
+      if (a === u)
         svg +=
-          '<path d="' +
-          d +
-          '" stroke="' +
-          (torpedo ? "#dcffff" : color) +
-          '" stroke-linecap="round" stroke-opacity="' +
-          opacity +
-          '" stroke-width="' +
-          (torpedo ? 2 + i * 0.48 : 4 - i * 0.22) +
-          '"/>';
-        if (torpedo)
-          svg +=
-            '<circle cx="' +
-            tail.x +
-            '" cy="' +
-            tail.y +
-            '" r="' +
-            (0.65 + i * 0.13) +
-            '" fill="#fff" opacity="' +
-            opacity +
-            '"/>';
-        lastPoint = tail;
-        if (u <= first) break;
-      }
-      svg +=
-        '<g transform="translate(' +
-        head.x +
-        " " +
-        head.y +
-        ") rotate(" +
-        heading +
-        ')">' +
-        (torpedo
-          ? '<rect x="-7" y="-2.4" width="12" height="4.8" rx="2.4" fill="' +
-            color +
-            '" stroke="#163645"/>'
-          : '<circle r="7" fill="#ffbd56" opacity=".32"/><path d="M-10 0L-2 -3L6 0L-2 3Z" fill="#fff9cf" stroke="#f6b342"/>') +
-        "</g></g>";
-    }
-    for (const [base, flight] of g.air.flights) {
-      const home = basePosition(g, base);
-      if (!home) continue;
-      const friendly = g.air.fighters.some(
-        (f) => !f.team && flight.ids.includes(f.id),
-      );
-      for (const i of flight.ids.keys()) {
-        const p = fighterPosition(flight, home, base, i, renderTime);
-        if (inView(p)) continue;
-        if (
-          !friendly &&
-          ![...g.air.flights.values()].some(
-            (v) =>
-              v.role === "intercept" &&
-              v.target === base &&
-              Math.hypot(v.aim.x - p.x, v.aim.z - p.z) < 4,
-          )
-        )
-          continue;
-        const q = view.project(p.x, p.z, p.y);
-        svg += `<text x="${q.x}" y="${q.y}" text-anchor="middle" font-size="17" fill="${friendly ? "#b9f6ff" : "#ff896e"}">✈</text>`;
-      }
-    }
-    if (!contest && g.op.mode !== "hunt" && !g.op.ports.has(g.op.target)) {
-      const p = view.project(tiles[g.op.target].x, tiles[g.op.target].z);
-      svg += `<g data-objective="" transform="translate(${p.x} ${p.y})"><circle r="22" fill="#ffdb6915" stroke="#ffda66" stroke-dasharray="5 4" stroke-width="2"/><path d="M0 -9L7 0L0 9L-7 0Z" fill="#ffda66"/><text y="41" text-anchor="middle" font-family="B" font-size="17" fill="#ffdf91">Meridian</text></g>`;
-    }
-    for (const ship of g.units)
-      if (ship.team && visible(g, ship) && !seen(g, ship)) {
-        svg += ellipse(
-          ship,
-          1,
-          'data-signal="" stroke="#ff997a" fill="#ad463a" stroke-width="2"',
-        );
-      }
-    for (const [id, last] of g.op.contacts) {
-      if (g.units.some((u) => u.id === id && visible(g, u))) continue;
-      const p = view.project(last.x, last.z);
-      svg += `<g data-contact="" transform="translate(${p.x} ${p.y})" opacity=".8"><circle r="11" stroke="#ffb69e" fill="#482d39" stroke-dasharray="3 3"/><text y="5" text-anchor="middle" fill="#ffdfc2" font-family="B" font-size="16">?</text><text y="26" text-anchor="middle" stroke="#122c40" stroke-width="3" paint-order="stroke" fill="#ffe3cd" font-family="I" font-size="11">${names[last.kind]} · ${Math.floor(g.time - last.seen)}s ago</text></g>`;
-    }
-    for (const plane of g.air.fighters) {
-      if (!plane.orbit || plane.team !== 0) continue;
-      const pos = scoutPosition(g, plane);
-      if (!pos) continue;
-      const mesh = view.planePosition(plane.id);
-      const v = mesh
-        ? view.project(mesh.x, mesh.z, mesh.y)
-        : view.project(pos.x, pos.z, 3.6);
-      const leg = plane.orbit.patrol;
-      if (leg && g.time < leg.start + leg.duration) {
-        const home = basePosition(g, plane.home);
-        const dest = home ? boundedPatrol(home, leg.to) : leg.to;
-        const end = view.project(dest.x, dest.z);
-        svg += `<path data-patrol-route="" d="M${v.x} ${v.y} L${end.x} ${end.y}" stroke="#7fffe6" stroke-width="2" stroke-dasharray="5 4"/><circle cx="${end.x}" cy="${end.y}" r="6" stroke="#7fffe6" fill="#0e3c4c"/>`;
-      }
-      svg += `<g style="pointer-events:${scouting === null && !aiming && intent === "move" ? "auto" : "none"};cursor:pointer" data-awacs="${plane.id}"><circle cx="${v.x}" cy="${v.y}" r="12" fill="transparent"/><text x="${v.x}" y="${v.y - 14}" text-anchor="middle" fill="#95ffef" font-family="B" font-size="13" stroke="#082135" stroke-width="3" paint-order="stroke">AWACS · ${plane.hp}</text></g>`;
-      if (plane.home === u?.id || (port && plane.home === cityBase(port.tile)))
-        svg += ellipse(
-          pos,
-          awacsSight * Math.sqrt(3),
-          'data-awacs-vision="" stroke="#7fffe6" stroke-width="2" stroke-dasharray="6 5" fill="none"',
-        );
-    }
-    const f = g.air.fighters.find((f) => f.id === scouting);
-    const patrol = f?.model === "awacs";
-    const origin =
-      f && (f.orbit ? scoutPosition(g, f) : basePosition(g, f.home));
-    const home = patrol && f && basePosition(g, f.home);
-    if (home) {
-      const r = patrolLimit * Math.sqrt(3);
-      svg +=
-        '<defs><clipPath id="patrolArea">' +
-        ellipse(home, r, 'fill="white"') +
-        "</clipPath></defs>" +
-        ellipse(
-          home,
-          r,
-          'data-patrol-limit="" stroke="#c5a6ff" stroke-width="2" stroke-dasharray="8 5" fill="none"',
-        );
-    }
-    if (origin && home && hover && !patrolIssue(origin, home, hover)) {
-      svg += ellipse(
-        hover,
-        awacsSight * Math.sqrt(3),
-        'data-patrol-preview="" fill="#65edd717" stroke="#7fffe6" stroke-width="2" stroke-dasharray="6 4"',
-      );
-      svg += ellipse(
-        hover,
-        0.55,
-        'stroke="#7fffe6" stroke-width="2" fill="#10736f"',
-      );
-    }
-    if (origin)
-      svg += ellipse(
-        origin,
-        (patrol ? patrolRange : scoutRange) * Math.sqrt(3),
-        (home ? 'clip-path="url(#patrolArea)" ' : "") +
-          'data-scout="" stroke="#ffdb6b" stroke-dasharray="6 4" stroke-width="2" fill="#ffe06014"',
-      );
-    for (const a of g.air.fighters)
-      if (a.team === 0 && a.scout && !a.scout.returning)
-        svg += ellipse(
-          a.scout,
-          1,
-          'stroke="#ffda66" stroke-width="2" fill="none"',
-        );
-  }
-  if (
-    scouting === null &&
-    u &&
-    !guarding(g, u) &&
-    intent === "move" &&
-    !locked() &&
-    !running()
-  ) {
-    const r = view.scale * 0.94;
-    const corners = Array.from({ length: 6 }, (_, i) => [
-      Math.sin((i * Math.PI) / 3) * r,
-      0.8 * Math.cos((i * Math.PI) / 3) * r,
-    ]);
-    const region = reachable(g, u)
-      .filter((t) => !g.op || g.op.chart.has(t.id))
-      .map((t) => {
-        const p = view.project(t.x, t.z);
-        return (
-          "M" +
-          corners
-            .map(([x, y]) => (p.x + x).toFixed(1) + "," + (p.y + y).toFixed(1))
-            .join("L") +
-          "Z"
-        );
-      })
-      .join("");
-    svg +=
-      '<path data-movement="" d="' +
-      region +
-      '" fill="#7bf9ec" fill-opacity=".17" stroke="#b0fff8" stroke-opacity=".5"/>';
-  }
-  const selectedPort = city();
-  for (const lane of tradeRoutes(g)) {
-    const port = lane.port;
-    if (contest && (lane.team || lane.blockedAt === null)) {
-      const direct = g.lanes?.get(port)?.source === lane.source;
-      const relevant =
-        selectedPort?.tile === lane.source || selectedPort?.tile === port;
+          '<ellipse cx="' +
+          v.x +
+          '" cy="' +
+          v.y +
+          '" rx="' +
+          view.scale * 1.35 +
+          '" ry="' +
+          view.scale +
+          '" stroke="#ffdc53" fill="#ffd44722" stroke-width="3"/>';
       if (
-        lane.team === 1 &&
-        (!g.op?.ports.has(port) || (!direct && !g.op.ports.has(lane.source)))
-      )
-        continue;
-      const feeding =
-        contest.network.feeders.get(port) === lane ||
-        contest.network.feeders.get(lane.source) === lane;
-      if (!direct && !relevant && !feeding) {
-        if (
-          !lane.team ||
-          !u ||
-          (u.kind !== "submarine" && u.kind !== "destroyer")
-        )
-          continue;
-        if (
-          !lane.path.some(
-            (i) =>
-              Math.hypot(tiles[i].x - u.x, tiles[i].z - u.z) <=
-              unitVision(u) * Math.sqrt(3),
-          )
-        )
-          continue;
+        contest &&
+        hover &&
+        a === u &&
+        g.op?.chart.has(hover.id) &&
+        !locked()
+      ) {
+        const q = view.project(hover.x, hover.z);
+        const tip = hover.mountain
+          ? "Mountain · Blocks surface sight"
+          : hover.land
+            ? "Land"
+            : hover.littoral
+              ? "Littoral · 1.5 moves"
+              : "Open ocean · 0.8 moves";
+        const hint =
+          a.kind === "armor" && !hover.land ? "Embarked · 2 moves" : tip;
+        svg += `<text x="${q.x}" y="${q.y - 26}" text-anchor="middle" fill="#fff3cb" font-size="14" font-weight="bold" stroke="#062036" stroke-width="4" paint-order="stroke">${hint}</text>`;
       }
-      if (selectedPort && !lane.team && !relevant) continue;
-    }
-    const points = [lane.source, ...lane.path, port]
-      .map((id) => {
-        const p = view.project(tiles[id].x, tiles[id].z);
-        return p.x.toFixed(1) + "," + p.y.toFixed(1);
-      })
-      .join(" ");
-    const disconnected =
-      contest &&
-      (!contest.network.connected.has(port) ||
-        !contest.network.connected.has(lane.source));
-    const ink =
-      lane.blockedAt !== null
-        ? "#ffbc55"
-        : disconnected
-          ? "#8295a6"
-          : lane.team
-            ? "#ff7959"
-            : "#7ceaff";
-    const masked = g.op ? ' clip-path="url(#knownRoute)"' : "";
-    if (g.op && !svg.includes('id="knownRoute"'))
-      svg +=
-        '<defs><clipPath id="knownRoute"><use href="#explored"/></clipPath></defs>';
-    svg += `<g${masked} class="lane" fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
-  }
-  reserved.length = 0;
-  badges.length = 0;
-  if (
-    focused &&
-    !running() &&
-    focused.path.length &&
-    (!g.op || focused.path.every((i) => g.op!.chart.has(i)))
-  ) {
-    const { later } = splitRoute(g, focused, focused.path);
-    if (later.length) {
-      const stop = view.project(later[0].x, later[0].z);
-      reserved.push({ x: stop.x, y: stop.y - 12, w: 33, h: 21 });
-    }
-  }
-  for (const a of g.units) {
-    if (!visible(g, a)) continue;
-    const v = projected(a);
-    reserved.push({
-      x: v.x,
-      y: v.y - view.scale * 0.35,
-      w: view.scale * 0.7,
-      h: view.scale * 0.62,
-    });
-  }
-  for (const c of g.cities) {
-    const keyPort = contest?.objectives.includes(c);
-    const capital = contest?.capitals.some((v) => v === c);
-    const known = g.op ? g.op.ports.get(c.tile) : c;
-    if (contest && (keyPort || capital) && (known || contest.options.markers)) {
-      const p = tiles[c.tile],
-        v = view.project(p.x, p.z, known ? 2.6 : 0);
-      const r = Math.max(13, view.scale * 1.35);
-      const ground = view.project(p.x, p.z, 0.35);
-      const label = (capital ? "♛ " : "★ ") + c.name;
-      const tint =
-        (known?.team ?? c.team) === 0
-          ? "#67dfff"
-          : (known?.team ?? c.team) === 1
-            ? "#ff9174"
-            : "#ffd369";
-      svg += `<g data-objective="${c.name}"><ellipse cx="${ground.x}" cy="${ground.y}" rx="${r}" ry="${r * 0.8}" stroke="${tint}" stroke-dasharray="4 4" stroke-width="2" fill="none"/></g>`;
-      if (!known) {
-        pin(
-          "c" + c.tile,
-          label,
-          c.team,
-          v.x,
-          v.y,
-          false,
-          () => cityClick(c.tile),
-          -1,
-        );
-        continue;
-      }
-    }
-    if (!known) continue;
-    const p = tiles[c.tile],
-      v = view.project(p.x, p.z, contest ? 3.1 : 2.6);
-    const lane =
-      !contest || c.team === 0 || seen(g, p) ? g.lanes?.get(c.tile) : undefined;
-    const feeder = contest?.network.feeders.get(c.tile);
-    const alternate =
-      feeder && lane && c.team === 0 && feeder.source !== lane.source;
-    pin(
-      "c" + c.tile,
-      (keyPort ? "★ " : capital ? "♛ " : "") +
-        c.name +
-        (c !== city() && hasStrike(c.tile) ? " ↗ Strike" : "") +
-        (known.level >= 2 ? " ✈" : "") +
-        (c !== city() &&
-        (c.team === 0 || seen(g, p)) &&
-        c.buildings.includes("walls")
-          ? " · Walls"
-          : "") +
-        (g.op && c.team === 0 && tradeBonus(g, c)
-          ? " · ◆+" + tradeBonus(g, c)
-          : "") +
-        (alternate ? " · Rerouted" : "") +
-        (lane?.blockedAt != null
-          ? lane.reserve > 0
-            ? " · Supply " + durationLabel(lane.reserve)
-            : " · CUT OFF"
-          : "") +
-        (c.progress > 0 && (c.team === 0 || seen(g, p))
-          ? (g.claimants[g.cities.indexOf(c)] === 0
-              ? " · Your capture "
-              : " · Enemy capture ") +
-            Math.round(c.progress * 100) +
-            "%"
-          : "") +
-        (c.team === 0 && c.jobs.length && supplied(g, c)
-          ? " · " +
-            c.jobs
-              .map((j) =>
-                j.remaining ? durationLabel(j.remaining) : "Waiting",
-              )
-              .join(" / ")
-          : ""),
-      known.team,
-      v.x,
-      v.y,
-      c === city(),
-      () => cityClick(c.tile),
-      ((c.team === 0 || seen(g, p)) && c.progress) ||
-        (c.jobs[0] && c.team === 0
-          ? 1 - c.jobs[0].remaining / c.jobs[0].duration
-          : -1),
-      known.level,
-    );
-  }
-  for (const [key, b] of marker)
-    if (
-      key.startsWith("u") &&
-      !g.units.some((v) => "u" + v.id === key && visible(g, v))
-    ) {
-      b.remove();
-      marker.delete(key);
-      compact.delete(key);
-    }
-  for (const a of g.units) {
-    if (!visible(g, a)) continue;
-    const v = projected(a);
-    const state = !a.team && progress(a);
-    const source = city();
-    const orders = source && contest?.cityOrders.get(cityBase(source.tile));
-    const canTarget = !!(aiming && source && cityTarget(g, source, aiming, a));
-    const marked =
-      canTarget ||
-      orders?.air?.target === a.id ||
-      orders?.battery?.target === a.id;
-
-    svg += pin(
-      "u" + a.id,
-      (g.op?.flagships[a.team] === a.id ? "Flagship · Carrier" : title(a)) +
-        (!a.team && rank(a) > 0 ? " " + "★".repeat(rank(a)) : "") +
-        (a.kind === "carrier"
-          ? " " +
-            (g.op?.flagships[a.team] === a.id ? "" : a.id) +
-            " ✈ " +
-            available(g, a.id).length +
-            (guarding(g, a) ? " · Guard" : "")
-          : "") +
-        (a.kind === "cruiser" && !a.team && a.reloadAt > g.time
-          ? " · " + Math.ceil(a.reloadAt - g.time) + "s"
-          : "") +
-        (!a.team && a.radarOff ? " · RADAR OFF" : "") +
-        (a.sonar
-          ? " · SONAR"
-          : !a.team && passiveContact(g, a)
-            ? " · SUB NEARBY"
-            : "") +
-        (a.kind === "submarine" && !a.team && visible(g, a, 1)
-          ? " · Detected"
-          : "") +
-        (a.blockading
-          ? contested(g, a)
-            ? " · CONTESTED"
-            : a.blockading === "area"
-              ? " · PUBLIC BLOCKADE"
-              : " · BLOCKADE"
-          : a.stance === "hold"
-            ? " · HOLD"
-            : "") +
-        (alerts.active(a.id)
-          ? " · Alert on"
-          : alerts.pending.has(a.id)
-            ? " · Alert!"
-            : "") +
-        (state ? " · " + state : "") +
-        (marked ? " #" + a.id : ""),
-      a.team,
-      v.x,
-      v.y + view.scale * 0.85,
-      a === u,
-      () => unitClick(a),
-      a.hp / a.max,
-    );
-    if (!a.team && a.leader !== null) {
-      const badge = marker.get("u" + a.id);
-      if (badge)
-        badge.classList.add(linked(g, a) ? "inFormation" : "regrouping");
-    }
-    if (!a.team && a.hp < a.max) {
-      const forecast = repairForecast(g, a);
-      if (forecast && !forecast.amount && a === u)
-        svg += `<text data-repair-paused="" x="${v.x + 12}" y="${v.y - 12}" fill="#ffd39d" font-family="B" font-size="14" stroke="#072839" stroke-width="3" paint-order="stroke">No repair</text>`;
-      if (forecast?.amount)
-        svg += `<text data-healing="${a.id}" x="${v.x + 12}" y="${v.y - 12}" fill="#89ffc0" font-family="B" font-size="15" stroke="#072839" stroke-width="3" paint-order="stroke">✚${forecast.amount}</text>`;
-    }
-    if (canTarget) marker.get("u" + a.id)?.classList.add("strikeTarget");
-    if (u && intent === "fleet" && a.team) {
-      const count = fleetAttackers(g, u, a).length;
-      if (count) {
-        marker.get("u" + a.id)?.classList.add("validTarget");
-        svg += `<text data-fleet-target="${a.id}" x="${v.x}" y="${v.y - 18}" text-anchor="middle" font-family="B" font-size="17" fill="#ffde95" stroke="#081d31" stroke-width="4" paint-order="stroke">${count} ${count === 1 ? "ship" : "ships"}</text>`;
-      }
-    }
-    if (
-      u &&
-      intent === "attack" &&
-      canHit(u, a) &&
-      (u.kind !== "submarine" || openWater(g.grid, u, a))
-    )
-      marker.get("u" + a.id)?.classList.add("validTarget");
-    if (a.submerged) {
-      svg += `<ellipse cx="${v.x}" cy="${v.y}" rx="${Math.max(12, view.scale * 0.85)}" ry="${Math.max(8, view.scale * 0.58)}" data-deep="" stroke="#85eeff" stroke-width="1.8" stroke-dasharray="3 4" fill="#092c6040"/>`;
-    }
-    if (a.team || scouting !== null) continue;
-    if (
-      a === u &&
-      !atSea(a) &&
-      !transfer(a) &&
-      (a.kind !== "carrier" || available(g, a.id).length)
-    ) {
+      const preview =
+        hover &&
+        intent === "move" &&
+        a === u &&
+        !locked() &&
+        (a.target === null || a.targetMode !== "pursue");
+      const dest = preview ? hover!.id : a.waypoint;
+      const unknown = g.op && dest !== null && !g.op.chart.has(dest);
+      const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
       if (
         g.op &&
-        (a.sonar || a.kind === "submarine" || a.kind === "destroyer")
+        (preview || path.length) &&
+        (unknown || path.some((i) => !g.op!.chart.has(i)))
       ) {
-        const radius = sonarRadius * Math.sqrt(3) * view.scale;
-        svg += `<ellipse data-sonar="${a.sonar ? "active" : "passive"}" ${a.sonar ? "" : 'stroke-dasharray="4 6"'} cx="${v.x}" cy="${v.y}" rx="${radius}" ry="${radius * 0.8}" stroke="#76ffda" stroke-width="2" fill="#76ffda14"/>`;
+        const p = tiles[dest ?? path.at(-1)!],
+          q = view.project(p.x, p.z);
+        svg += `<path data-explore="" d="M${v.x} ${v.y}L${q.x} ${q.y}" stroke="${preview ? "#fff" : "#ffda66"}" stroke-width="2" stroke-dasharray="4 6"/><circle cx="${q.x}" cy="${q.y}" r="6" stroke="#ffda66" fill="#14384b"/>`;
+        continue;
       }
-      const protecting = guarding(g, a) && intent !== "attack";
-      const r =
-        (protecting ? coverHexes(g) * Math.sqrt(3) : attackRange(g, a)) *
-        view.scale;
-      const stroke = protecting
-        ? "#64ffda"
-        : a.stance === "hold"
-          ? "#bbcbdb"
-          : intent === "attack" || a.target !== null
-            ? "#ff795b"
-            : "#fff6cb";
-      svg +=
-        '<ellipse cx="' +
-        v.x +
-        '" cy="' +
-        v.y +
-        '" rx="' +
-        r +
-        '" ry="' +
-        r * 0.8 +
-        '" fill="' +
-        stroke +
-        '12" stroke="' +
-        stroke +
-        '" stroke-width="1.6" stroke-dasharray="4 5"/>';
-    }
-    const enemy = g.units.find((e) => e.id === a.target);
-    if (enemy && visible(g, enemy)) {
-      const q = projected(enemy);
-      svg +=
-        '<path d="M' +
-        v.x +
-        " " +
-        v.y +
-        "L" +
-        q.x +
-        " " +
-        q.y +
-        '" stroke="#ff684c" stroke-width="3" stroke-dasharray="7 4"/><circle cx="' +
-        q.x +
-        '" cy="' +
-        q.y +
-        '" r="24" fill="none" stroke="#ff684c" stroke-width="3"/>';
-    }
-    if (a === u)
-      svg +=
-        '<ellipse cx="' +
-        v.x +
-        '" cy="' +
-        v.y +
-        '" rx="' +
-        view.scale * 1.35 +
-        '" ry="' +
-        view.scale +
-        '" stroke="#ffdc53" fill="#ffd44722" stroke-width="3"/>';
-    if (contest && hover && a === u && g.op?.chart.has(hover.id) && !locked()) {
-      const q = view.project(hover.x, hover.z);
-      const tip = hover.mountain
-        ? "Mountain · Blocks surface sight"
-        : hover.land
-          ? "Land"
-          : hover.littoral
-            ? "Littoral · 1.5 moves"
-            : "Open ocean · 0.8 moves";
-      const hint =
-        a.kind === "armor" && !hover.land ? "Embarked · 2 moves" : tip;
-      svg += `<text x="${q.x}" y="${q.y - 26}" text-anchor="middle" fill="#fff3cb" font-size="14" font-weight="bold" stroke="#062036" stroke-width="4" paint-order="stroke">${hint}</text>`;
-    }
-    const preview =
-      hover &&
-      intent === "move" &&
-      a === u &&
-      !locked() &&
-      (a.target === null || a.targetMode !== "pursue");
-    const dest = preview ? hover!.id : a.waypoint;
-    const unknown = g.op && dest !== null && !g.op.chart.has(dest);
-    const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
-    if (
-      g.op &&
-      (preview || path.length) &&
-      (unknown || path.some((i) => !g.op!.chart.has(i)))
-    ) {
-      const p = tiles[dest ?? path.at(-1)!],
-        q = view.project(p.x, p.z);
-      svg += `<path data-explore="" d="M${v.x} ${v.y}L${q.x} ${q.y}" stroke="${preview ? "#fff" : "#ffda66"}" stroke-width="2" stroke-dasharray="4 6"/><circle cx="${q.x}" cy="${q.y}" r="6" stroke="#ffda66" fill="#14384b"/>`;
-      continue;
-    }
-    if (!path.length) continue;
-    if (a === focused && a.submerged) {
-      const first = path.find((i) => tiles[i].littoral);
-      if (first !== undefined) {
-        const t = tiles[first],
-          q = view.project(t.x, t.z);
-        svg += `<g data-forced-shallow="" transform="translate(${q.x} ${q.y})"><circle r="7" fill="#122331" stroke="#ffba69" stroke-width="2"/><path d="M0 7V17" stroke="#ffba69" stroke-width="2"/><rect x="-46" y="17" width="92" height="20" rx="3" fill="#ffba69"/><text y="31" text-anchor="middle" font-family="I" font-size="11" fill="#102535">Forced shallow</text></g>`;
+      if (!path.length) continue;
+      if (a === focused && a.submerged) {
+        const first = path.find((i) => tiles[i].littoral);
+        if (first !== undefined) {
+          const t = tiles[first],
+            q = view.project(t.x, t.z);
+          svg += `<g data-forced-shallow="" transform="translate(${q.x} ${q.y})"><circle r="7" fill="#122331" stroke="#ffba69" stroke-width="2"/><path d="M0 7V17" stroke="#ffba69" stroke-width="2"/><rect x="-46" y="17" width="92" height="20" rx="3" fill="#ffba69"/><text y="31" text-anchor="middle" font-family="I" font-size="11" fill="#102535">Forced shallow</text></g>`;
+        }
       }
-    }
-    if (a === focused && a.kind === "armor") {
-      let land = nearest(a.x, a.z).land;
-      for (const id of path) {
-        const p = tiles[id];
-        if (p.land === land) continue;
-        land = p.land;
-        const q = view.project(p.x, p.z),
-          label = land ? "Land" : "Board";
-        const shift = land ? 0 : q.x < innerWidth / 2 ? 52 : -52;
+      if (a === focused && a.kind === "armor") {
+        let land = nearest(a.x, a.z).land;
+        for (const id of path) {
+          const p = tiles[id];
+          if (p.land === land) continue;
+          land = p.land;
+          const q = view.project(p.x, p.z),
+            label = land ? "Land" : "Board";
+          const shift = land ? 0 : q.x < innerWidth / 2 ? 52 : -52;
+          svg +=
+            '<g transform="translate(' +
+            q.x +
+            "," +
+            q.y +
+            ')"><circle r="5" fill="#ffce50"/><path d="M0 0L' +
+            shift +
+            ' -26" stroke="#ffce50" stroke-width="2"/><g transform="translate(' +
+            shift +
+            ' 0)"><rect x="-24" y="-44" width="48" height="20" rx="4" fill="#ffce50"/><text y="-30" fill="#102535" text-anchor="middle" font-family="I" font-size="11">' +
+            label +
+            "</text></g></g>";
+        }
+      }
+      const { now, later } = splitRoute(g, a, path);
+      const point = (p: { x: number; z: number }) => view.project(p.x, p.z);
+      const coords = (pts: { x: number; y: number }[]) =>
+        pts.map((p) => p.x + "," + p.y).join(" ");
+      const current = [v, ...now.slice(1).map(point)];
+      const stop = current.at(-1)!;
+      const color = preview ? "white" : a === focused ? "#ffda47" : "#c9eeff";
+      if (later.length) {
+        const tail = later.map(point),
+          end = tail.at(-1)!;
         svg +=
-          '<g transform="translate(' +
-          q.x +
-          "," +
-          q.y +
-          ')"><circle r="5" fill="#ffce50"/><path d="M0 0L' +
-          shift +
-          ' -26" stroke="#ffce50" stroke-width="2"/><g transform="translate(' +
-          shift +
-          ' 0)"><rect x="-24" y="-44" width="48" height="20" rx="4" fill="#ffce50"/><text y="-30" fill="#102535" text-anchor="middle" font-family="I" font-size="11">' +
-          label +
-          "</text></g></g>";
+          '<polyline data-later="" points="' +
+          coords(tail) +
+          '" stroke="' +
+          color +
+          '" stroke-width="3" stroke-dasharray="3 7" fill="none" opacity=".85"/><circle cx="' +
+          end.x +
+          '" cy="' +
+          end.y +
+          '" r="6" stroke="white" stroke-width="2" fill="#21405a"/>';
       }
-    }
-    const { now, later } = splitRoute(g, a, path);
-    const point = (p: { x: number; z: number }) => view.project(p.x, p.z);
-    const coords = (pts: { x: number; y: number }[]) =>
-      pts.map((p) => p.x + "," + p.y).join(" ");
-    const current = [v, ...now.slice(1).map(point)];
-    const stop = current.at(-1)!;
-    const color = preview ? "white" : a === focused ? "#ffda47" : "#c9eeff";
-    if (later.length) {
-      const tail = later.map(point),
-        end = tail.at(-1)!;
-      svg +=
-        '<polyline data-later="" points="' +
-        coords(tail) +
-        '" stroke="' +
-        color +
-        '" stroke-width="3" stroke-dasharray="3 7" fill="none" opacity=".85"/><circle cx="' +
-        end.x +
-        '" cy="' +
-        end.y +
-        '" r="6" stroke="white" stroke-width="2" fill="#21405a"/>';
-    }
-    if (movement(g, a) > 0) {
-      svg +=
-        '<polyline points="' +
-        coords(current) +
-        '" stroke="' +
-        color +
-        '" stroke-width="3" fill="none"/><circle cx="' +
-        stop.x +
-        '" cy="' +
-        stop.y +
-        '" r="7" stroke="#173547" stroke-width="2" fill="' +
-        color +
-        '"/>';
-      if (later.length && a === focused && !running())
+      if (movement(g, a) > 0) {
         svg +=
-          '<g transform="translate(' +
+          '<polyline points="' +
+          coords(current) +
+          '" stroke="' +
+          color +
+          '" stroke-width="3" fill="none"/><circle cx="' +
           stop.x +
-          "," +
+          '" cy="' +
           stop.y +
-          ')"><rect x="-33" y="-32" width="66" height="20" rx="4" fill="#142e41"/><text text-anchor="middle" fill="#fff3bc" font-family="I" font-size="11" y="-18">This turn</text></g>';
-    }
-  }
-  layoutBadges();
-  if (lastSvg !== svg) {
-    el("routes").innerHTML = svg;
-    lastSvg = svg;
-  }
-}
-let deflections: { x: number; z: number; until: number; text: string }[] = [];
-const ranks = new Map<number, number>();
-const developed = new Map<number, string>();
-let playback = 3;
-let last = 0,
-  acc = 0,
-  lastUi = -100;
-function frame(ms: number) {
-  const dt = Math.min(0.2, (ms - last) / 1000);
-  last = ms;
-  if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
-  const quiet =
-    locked() &&
-    !g.units.some(
-      (u) =>
-        u.path.length &&
-        (u.remaining > 0 || (u.crossing && u.path[0] === u.crossing.to)) &&
-        !u.blocked,
-    ) &&
-    !g.air.flights.size &&
-    !g.air.fighters.some((f) => f.transit || f.scout) &&
-    !g.air.rounds.length &&
-    !g.units.some((u) =>
-      g.units.some(
-        (v) =>
-          v.team !== u.team &&
-          Math.hypot(v.x - u.x, v.z - u.z) <= attackRange(g, u, v),
-      ),
-    );
-  if (deflections.length) deflections = deflections.filter((e) => e.until > ms);
-  const warning = g.air.rounds.some((r) => r.team && (r.torpedo || r.missile));
-  const flying = g.air.fighters.some(
-    (f) =>
-      !f.team &&
-      (f.scout ||
-        f.transit ||
-        (f.orbit?.patrol &&
-          g.time < f.orbit.patrol.start + f.orbit.patrol.duration) ||
-        g.air.flights.get(f.home)?.ids.includes(f.id)),
-  );
-  const pace = returningOnly()
-    ? 6
-    : warning
-      ? 1.75
-      : flying
-        ? 2.75
-        : quiet
-          ? 6
-          : 4;
-  playback += (pace - playback) * (1 - Math.exp(-dt * 7));
-  if (running()) acc += dt * (locked() ? playback : 1);
-  while (acc >= 0.05 && running() && g.winner === null) {
-    acc -= 0.05;
-    const prev = g.units,
-      owned = g.cities.filter((c) => !c.team).length;
-    const tank = unit() ?? receipt(),
-      wasSea = tank && atSea(tank),
-      nextId = g.nextId;
-    const previousTarget = tank?.target;
-    const arrivals = g.air.fighters.filter(
-      (f) => f.team === 0 && f.transit && f.transit.arrival <= g.time + 0.05001,
-    );
-    const fighterId = g.air.nextId;
-    const wasSpotted =
-      g.op && g.units.some((u) => u.id === g.op!.flagships[1] && visible(g, u));
-    const diving = g.units.filter((v) => !v.team && v.submerged);
-    view.beforeStep();
-    tick(g, 0.05, phase.mode);
-    if (diving.some((v) => !v.submerged && inShallows(v)))
-      notify("Submarine entered littoral water · Forced shallow", true);
-    if (!g.settling && g.time % 10 === 0 && lastEchoTurn !== g.time) {
-      lastEchoTurn = g.time;
-      const heard = echoes(g, 0);
-      if (heard.length) {
-        const high = heard.some((e) => e.strength === "strong");
-        tone(high ? 940 : 670, 0.48, high ? 0.07 : 0.04, high ? 905 : 645);
+          '" r="7" stroke="#173547" stroke-width="2" fill="' +
+          color +
+          '"/>';
+        if (later.length && a === focused && !running())
+          svg +=
+            '<g transform="translate(' +
+            stop.x +
+            "," +
+            stop.y +
+            ')"><rect x="-33" y="-32" width="66" height="20" rx="4" fill="#142e41"/><text text-anchor="middle" fill="#fff3bc" font-family="I" font-size="11" y="-18">This turn</text></g>';
       }
     }
-    alerts.update(g);
-    if (contest)
-      for (const r of contest.strikeReports) {
-        const name = g.cities.find((c) => c.tile === r.tile)!.name;
-        const msg =
-          name +
-          " · " +
-          strikeLabel(r.kind) +
-          (r.launched
-            ? " launched"
-            : " cancelled · Target or base unavailable");
-        if (previousTurn)
-          previousTurn.launches.push({ tile: r.tile, message: msg });
-        else notify(msg, !r.launched);
-      }
-    if (
-      g.op &&
-      [...g.op.contacts.values()].some(
-        (p) => p.seen === g.time && p.kind === "carrier",
+    layoutBadges();
+    if (lastSvg !== svg) {
+      el("routes").innerHTML = svg;
+      lastSvg = svg;
+    }
+  }
+  let deflections: { x: number; z: number; until: number; text: string }[] = [];
+  const ranks = new Map<number, number>();
+  const developed = new Map<number, string>();
+  let playback = 3;
+  let last = 0,
+    acc = 0,
+    lastUi = -100;
+  function frame(ms: number) {
+    const dt = Math.min(0.2, (ms - last) / 1000);
+    last = ms;
+    if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
+    const quiet =
+      locked() &&
+      !g.units.some(
+        (u) =>
+          u.path.length &&
+          (u.remaining > 0 || (u.crossing && u.path[0] === u.crossing.to)) &&
+          !u.blocked,
       ) &&
-      !wasSpotted
-    )
-      notify("Red flagship spotted!");
-    if (arrivals.some((f) => !f.transit && f.hp > 0))
-      notify("Aircraft transfer complete");
-    if (g.air.fighters.some((f) => !f.team && f.home < 0 && f.id >= fighterId))
-      notify("Aircraft ready at airfield");
-    const hits = g.air.impacts.map((hit) => hit.id);
-    for (const hit of g.air.impacts)
-      if (seen(g, hit)) view.burst(hit.x, hit.z, false);
-    for (const event of g.air.events) {
-      const friendly = owner(g, event.attacker) === 0;
-      if (!g.op && !seen(g, event)) continue;
-      view.burst(event.x, event.z, true);
-      notify(
-        event.surveillance
-          ? "AWACS intercepted · −50 HP"
-          : event.scoutTeam !== undefined
-            ? (event.scoutTeam ? "Enemy scout" : "Our scout") +
-              (event.blocked
-                ? " turned back by air defense"
-                : " damaged but broke through")
-            : event.blocked
-              ? (friendly ? "Enemy air defense" : "Air defense") +
-                " stopped " +
-                event.blocked +
-                " fighter" +
-                (event.blocked === 1 ? "" : "s")
-              : "Fighters broke through air defense",
+      !g.air.flights.size &&
+      !g.air.fighters.some((f) => f.transit || f.scout) &&
+      !g.air.rounds.length &&
+      !g.units.some((u) =>
+        g.units.some(
+          (v) =>
+            v.team !== u.team &&
+            Math.hypot(v.x - u.x, v.z - u.z) <= attackRange(g, u, v),
+        ),
       );
-      tone(830, 0.32, 0.07, 380);
-    }
-    for (const { target, threat } of g.air.saves) {
-      if (!visible(g, target)) continue;
-      deflections.push({
-        x: target.x,
-        z: target.z,
-        until: ms + 1300,
-        text: threat === "torpedo" ? "Torpedo blocked" : "Missile blocked",
-      });
-      tone(660, 0.18, 0.04, 940);
-    }
-    if (g.air.losses.some((f) => !f.team))
-      notify(
-        g.air.losses.some((f) => !f.team && f.model === "awacs")
-          ? "AWACS lost"
-          : "Fighter lost · Build replacements at an airfield",
-        true,
+    if (deflections.length)
+      deflections = deflections.filter((e) => e.until > ms);
+    const warning = g.air.rounds.some(
+      (r) => r.team && (r.torpedo || r.missile),
+    );
+    const flying = g.air.fighters.some(
+      (f) =>
+        !f.team &&
+        (f.scout ||
+          f.transit ||
+          (f.orbit?.patrol &&
+            g.time < f.orbit.patrol.start + f.orbit.patrol.duration) ||
+          g.air.flights.get(f.home)?.ids.includes(f.id)),
+    );
+    const pace = returningOnly()
+      ? 6
+      : warning
+        ? 1.75
+        : flying
+          ? 2.75
+          : quiet
+            ? 6
+            : 4;
+    playback += (pace - playback) * (1 - Math.exp(-dt * 7));
+    if (running()) acc += dt * (locked() ? playback : 1);
+    while (acc >= 0.05 && running() && g.winner === null) {
+      acc -= 0.05;
+      const prev = g.units,
+        owned = g.cities.filter((c) => !c.team).length;
+      const tank = unit() ?? receipt(),
+        wasSea = tank && atSea(tank),
+        nextId = g.nextId;
+      const previousTarget = tank?.target;
+      const arrivals = g.air.fighters.filter(
+        (f) =>
+          f.team === 0 && f.transit && f.transit.arrival <= g.time + 0.05001,
       );
-    if (g.air.impacts.some((h) => seen(g, h))) tone(140, 0.38, 0.11, 32);
-    if (previousTarget != null && tank?.target === null)
-      notify(
-        g.units.some((v) => v.id === previousTarget)
-          ? g.op
-            ? "Contact lost · Auto fire resumed"
-            : "Target out of reach · Auto fire resumed"
-          : "Target destroyed · Auto fire resumed",
-      );
-    if (tank && tank.kind === "armor" && wasSea !== atSea(tank))
-      notify(
-        atSea(tank)
-          ? "Tank embarked · Sailing in a landing craft"
-          : "Tank landed · Ready next turn",
-      );
-    const ready = g.units.find((v) => v.id >= nextId && !v.team);
-    if (ready)
-      notify(
-        names[ready.kind] + " ready · Select its blue label to give orders.",
-      );
-    if (g.op) {
-      for (const ship of g.units) {
-        if (ship.team || !rank(ship) || ranks.get(ship.id) === rank(ship))
-          continue;
-        ranks.set(ship.id, rank(ship));
-        notify(
-          names[ship.kind] +
-            (rank(ship) === 1
-              ? " · Veteran · +1 move per turn"
-              : " · Elite · +2 moves per turn"),
-        );
+      const fighterId = g.air.nextId;
+      const wasSpotted =
+        g.op &&
+        g.units.some((u) => u.id === g.op!.flagships[1] && visible(g, u));
+      const diving = g.units.filter((v) => !v.team && v.submerged);
+      view.beforeStep();
+      tick(g, 0.05, "turn");
+      if (diving.some((v) => !v.submerged && inShallows(v)))
+        notify("Submarine entered littoral water · Forced shallow", true);
+      if (!g.settling && g.time % 10 === 0 && lastEchoTurn !== g.time) {
+        lastEchoTurn = g.time;
+        const heard = echoes(g, 0);
+        if (heard.length) {
+          const high = heard.some((e) => e.strength === "strong");
+          tone(high ? 940 : 670, 0.48, high ? 0.07 : 0.04, high ? 905 : 645);
+        }
       }
-      for (const port of g.cities) {
-        if (port.team) continue;
-        const latest = port.buildings.at(-1);
-        if (!latest || developed.get(port.tile) === latest) continue;
-        developed.set(port.tile, latest);
-        notify(
-          port.name +
+      alerts.update(g);
+      if (contest)
+        for (const r of contest.strikeReports) {
+          const name = g.cities.find((c) => c.tile === r.tile)!.name;
+          const msg =
+            name +
             " · " +
-            names[latest] +
-            " ready · " +
-            benefit(port.tile, latest),
+            strikeLabel(r.kind) +
+            (r.launched
+              ? " launched"
+              : " cancelled · Target or base unavailable");
+          if (previousTurn)
+            previousTurn.launches.push({ tile: r.tile, message: msg });
+          else notify(msg, !r.launched);
+        }
+      if (
+        g.op &&
+        [...g.op.contacts.values()].some(
+          (p) => p.seen === g.time && p.kind === "carrier",
+        ) &&
+        !wasSpotted
+      )
+        notify("Red flagship spotted!");
+      if (arrivals.some((f) => !f.transit && f.hp > 0))
+        notify("Aircraft transfer complete");
+      if (
+        g.air.fighters.some((f) => !f.team && f.home < 0 && f.id >= fighterId)
+      )
+        notify("Aircraft ready at airfield");
+      const hits = g.air.impacts.map((hit) => hit.id);
+      for (const hit of g.air.impacts)
+        if (seen(g, hit)) view.burst(hit.x, hit.z, false);
+      for (const event of g.air.events) {
+        const friendly = owner(g, event.attacker) === 0;
+        if (!g.op && !seen(g, event)) continue;
+        view.burst(event.x, event.z, true);
+        notify(
+          event.surveillance
+            ? "AWACS intercepted · −50 HP"
+            : event.scoutTeam !== undefined
+              ? (event.scoutTeam ? "Enemy scout" : "Our scout") +
+                (event.blocked
+                  ? " turned back by air defense"
+                  : " damaged but broke through")
+              : event.blocked
+                ? (friendly ? "Enemy air defense" : "Air defense") +
+                  " stopped " +
+                  event.blocked +
+                  " fighter" +
+                  (event.blocked === 1 ? "" : "s")
+                : "Fighters broke through air defense",
         );
+        tone(830, 0.32, 0.07, 380);
       }
-    }
-    for (const shot of g.shots) {
-      const a = prev.find((v) => v.id === shot.from),
-        b = prev.find((v) => v.id === shot.to);
-      if (a && b && visible(g, a) && visible(g, b)) {
-        view.shot(a, b);
-      }
-    }
-    for (const id of hits) {
-      marker
-        .get("u" + id)
-        ?.animate([{ filter: "brightness(3)" }, { filter: "brightness(1)" }], {
-          duration: 380,
+      for (const { target, threat } of g.air.saves) {
+        if (!visible(g, target)) continue;
+        deflections.push({
+          x: target.x,
+          z: target.z,
+          until: ms + 1300,
+          text: threat === "torpedo" ? "Torpedo blocked" : "Missile blocked",
         });
+        tone(660, 0.18, 0.04, 940);
+      }
+      if (g.air.losses.some((f) => !f.team))
+        notify(
+          g.air.losses.some((f) => !f.team && f.model === "awacs")
+            ? "AWACS lost"
+            : "Fighter lost · Build replacements at an airfield",
+          true,
+        );
+      if (g.air.impacts.some((h) => seen(g, h))) tone(140, 0.38, 0.11, 32);
+      if (previousTarget != null && tank?.target === null)
+        notify(
+          g.units.some((v) => v.id === previousTarget)
+            ? g.op
+              ? "Contact lost · Auto fire resumed"
+              : "Target out of reach · Auto fire resumed"
+            : "Target destroyed · Auto fire resumed",
+        );
+      if (tank && tank.kind === "armor" && wasSea !== atSea(tank))
+        notify(
+          atSea(tank)
+            ? "Tank embarked · Sailing in a landing craft"
+            : "Tank landed · Ready next turn",
+        );
+      const ready = g.units.find((v) => v.id >= nextId && !v.team);
+      if (ready)
+        notify(
+          names[ready.kind] + " ready · Select its blue label to give orders.",
+        );
+      if (g.op) {
+        for (const ship of g.units) {
+          if (ship.team || !rank(ship) || ranks.get(ship.id) === rank(ship))
+            continue;
+          ranks.set(ship.id, rank(ship));
+          notify(
+            names[ship.kind] +
+              (rank(ship) === 1
+                ? " · Veteran · +1 move per turn"
+                : " · Elite · +2 moves per turn"),
+          );
+        }
+        for (const port of g.cities) {
+          if (port.team) continue;
+          const latest = port.buildings.at(-1);
+          if (!latest || developed.get(port.tile) === latest) continue;
+          developed.set(port.tile, latest);
+          notify(
+            port.name +
+              " · " +
+              names[latest] +
+              " ready · " +
+              benefit(port.tile, latest),
+          );
+        }
+      }
+      for (const shot of g.shots) {
+        const a = prev.find((v) => v.id === shot.from),
+          b = prev.find((v) => v.id === shot.to);
+        if (a && b && visible(g, a) && visible(g, b)) {
+          view.shot(a, b);
+        }
+      }
+      for (const id of hits) {
+        marker
+          .get("u" + id)
+          ?.animate(
+            [{ filter: "brightness(3)" }, { filter: "brightness(1)" }],
+            {
+              duration: 380,
+            },
+          );
+      }
+      if (
+        g.shots.some((s) => prev.some((u) => u.id === s.from && visible(g, u)))
+      )
+        tone(220, 0.12, 0.045, 90);
+      if (g.cities.filter((c) => !c.team).length !== owned)
+        tone(520, 0.5, 0.08, 1400);
+      if (until !== null && !g.settling && g.time >= until - 0.0001) {
+        until = null;
+        recap();
+        tone(480, 0.28);
+        acc = 0;
+      }
     }
-    if (g.shots.some((s) => prev.some((u) => u.id === s.from && visible(g, u))))
-      tone(220, 0.12, 0.045, 90);
-    if (g.cities.filter((c) => !c.team).length !== owned)
-      tone(520, 0.5, 0.08, 1400);
-    if (
-      phase.mode === "turn" &&
-      phase.until !== null &&
-      !g.settling &&
-      g.time >= phase.until - 0.0001
-    ) {
-      phase = { mode: "turn", until: null };
-      recap();
-      tone(480, 0.28);
-      acc = 0;
+    match?.frame(ms, (x, z, kind) => {
+      if (kind === "blocked" || kind === "miss") {
+        deflections.push({
+          x,
+          z,
+          until: ms + 850,
+          text: kind === "blocked" ? "Intercepted" : "Miss",
+        });
+        tone(340, 0.1);
+      } else {
+        view.burst(x, z, kind === "air");
+        tone(kind === "air" ? 260 : 96, 0.16);
+      }
+    });
+    const now = combatTime(g);
+    const renderTime = running() ? Math.max(0, now + acc - 0.05) : now;
+    view.draw(ms / 1000, dt, renderTime, !locked());
+    overlay(renderTime);
+    drawMinimap?.(ms);
+    if (ms - lastUi > 125) {
+      refresh();
+      lastUi = ms;
     }
-  }
-  const now = combatTime(g);
-  const renderTime = running() ? Math.max(0, now + acc - 0.05) : now;
-  view.draw(ms / 1000, dt, renderTime, phase.mode === "turn" && !locked());
-  overlay(renderTime);
-  drawMinimap?.(ms);
-  if (ms - lastUi > 125) {
-    refresh();
-    lastUi = ms;
-  }
-  if (g.winner !== null) {
-    const dialog = document.querySelector("dialog")!;
-    dialog.querySelector("h1")!.textContent =
-      g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
-    dialog.querySelector("p")!.textContent =
-      g.time >= 300
-        ? g.lanes
-          ? "Time is up. Only supplied ports count."
-          : "Time is up."
-        : g.lanes
-          ? "Three ports supplied for 30 seconds."
-          : "Three cities held for 30 seconds.";
-    if (g.op)
+    if (g.winner !== null) {
+      const dialog = document.querySelector("dialog")!;
+      dialog.querySelector("h1")!.textContent =
+        g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
       dialog.querySelector("p")!.textContent =
         g.time >= 300
-          ? "Mission time expired."
-          : g.op.mode === "hunt"
-            ? g.winner === 0
-              ? "Red flagship sunk."
-              : g.winner === 1
-                ? "Your flagship was lost."
-                : "Both flagships were lost."
-            : g.winner === 0
-              ? "Meridian secured."
-              : "Haven fell.";
-    if (contest) dialog.querySelector("p")!.textContent = contest.reason;
-    dialog.showModal();
-    return;
+          ? g.lanes
+            ? "Time is up. Only supplied ports count."
+            : "Time is up."
+          : g.lanes
+            ? "Three ports supplied for 30 seconds."
+            : "Three cities held for 30 seconds.";
+      if (g.op)
+        dialog.querySelector("p")!.textContent =
+          g.time >= 300
+            ? "Mission time expired."
+            : g.op.mode === "hunt"
+              ? g.winner === 0
+                ? "Red flagship sunk."
+                : g.winner === 1
+                  ? "Your flagship was lost."
+                  : "Both flagships were lost."
+              : g.winner === 0
+                ? "Meridian secured."
+                : "Haven fell.";
+      if (contest) dialog.querySelector("p")!.textContent = contest.reason;
+      dialog.showModal();
+      return;
+    }
+    requestAnimationFrame(frame);
   }
+  const nav = menu.parentElement!;
+  const back = el("backToMenu") as HTMLAnchorElement;
+  nav.addEventListener("click", (e) => {
+    if (e.target instanceof HTMLButtonElement && e.target.id !== "audio")
+      nav.hidePopover();
+  });
+  if (match) {
+    back.onclick = () =>
+      g.winner !== null ||
+      confirm("Leave this match? This ends the game for both players.");
+    el("reset").hidden = true;
+    const status = el("peerStatus");
+    const reset = document.createElement("button");
+    reset.textContent = "Reset orders";
+    reset.onclick = match.reset;
+    nav.insertBefore(reset, back);
+    el("replay").onclick = () => location.assign(back.href);
+    el("replay").textContent = "Back to menu";
+    const update = (sync: boolean) => {
+      status.textContent = match.status;
+      reset.disabled = match.locked;
+      if (sync) {
+        selected = { tag: "none" };
+        skipped.clear();
+        aiming = null;
+        scouting = null;
+        strikeVisit = null;
+        intent = "move";
+        lastActions = "";
+        alerts.update(g);
+        tone(480, 0.28);
+      }
+      refresh();
+    };
+    match.listen(update);
+    update(false);
+  }
+  refresh();
   requestAnimationFrame(frame);
 }
-refresh();
-requestAnimationFrame(frame);

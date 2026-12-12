@@ -284,7 +284,12 @@ export function arenaServer(port = Number(process.env.TIDE_PORT ?? 4185)) {
       if (res !== "waiting") throw Error(String(res));
       const done = solo.submit(1, round, []);
       if (typeof done === "string") throw Error(done);
-      receive({ type: "state", view: solo.view(0), failed: done[0] });
+      receive({
+        type: "state",
+        names: ["Player", "Computer"],
+        view: solo.view(0),
+        failed: done[0],
+      });
     } else {
       error = undefined;
       pending = true;
@@ -336,7 +341,12 @@ export function arenaServer(port = Number(process.env.TIDE_PORT ?? 4185)) {
       fresh();
       const g = world(a.seed, 37, "computer");
       solo = match(g);
-      receive({ type: "state", view: solo.view(0), failed: [] });
+      receive({
+        type: "state",
+        names: ["Player", "Computer"],
+        view: solo.view(0),
+        failed: [],
+      });
       return text(status());
     },
   );

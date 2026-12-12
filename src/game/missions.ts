@@ -164,11 +164,13 @@ export function inSight(
   );
 }
 export function liveChart(g: State, team: Team) {
+  if (g.remote && !team) return g.remote.lit;
   const live = new Set<number>();
   survey(g, team, live);
   return live;
 }
 export function seen(g: State, p: Point, team: Team = 0) {
+  if (g.remote && !team) return g.remote.lit.has(g.grid.nearest(p.x, p.z).id);
   return !g.op || sources(g, team).some((s) => inSight(g, s, p));
 }
 export const sonarRadius = 4;
@@ -179,6 +181,7 @@ function inRange(a: Unit, b: Unit, radius: number) {
 }
 // A boolean hint only. Passive contacts never enter the map or targeting log.
 export function passiveContact(g: State, listener: Unit) {
+  if (g.remote && !listener.team) return g.remote.warnings.has(listener.id);
   return (
     !!g.op &&
     (listener.kind === "submarine" || listener.kind === "destroyer") &&
@@ -274,7 +277,9 @@ export function setEmcon(
   return true;
 }
 export function visible(g: State, u: Unit, team: Team = 0) {
-  if (!g.op || u.team === team) return true;
+  if (g.remote && team && !u.team && u.kind === "submarine")
+    return g.remote.detected.has(u.id);
+  if (!g.op || u.team === team || (g.remote && !team)) return true;
   if (
     u.blockading === "area" ||
     (u.search?.result.kind === "found" && g.time < u.search.result.until)
@@ -333,7 +338,7 @@ export function visible(g: State, u: Unit, team: Team = 0) {
 }
 type Intelligence = Pick<Operation, "chart" | "ports" | "contacts">;
 export function intel(g: State) {
-  if (!g.op) return;
+  if (!g.op || g.remote) return;
   recordIntel(g, 0, g.op);
   if (g.op.eastIntel) recordIntel(g, 1, g.op.eastIntel);
 }

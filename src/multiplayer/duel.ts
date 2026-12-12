@@ -1,3 +1,4 @@
+import { recordTurn, type TurnReplay } from "./turn-replay";
 import { Schema, Option } from "effect";
 import {
   blockadeRadius,
@@ -8,8 +9,10 @@ import {
   unitVision,
 } from "../game/emissions";
 import { canHit, inShallows } from "../game/matchups";
-import { defaults } from "../game/archipelago-map";
+import { defaults, type MapOptions } from "../game/archipelago-map";
 import {
+  rush,
+  rushCost,
   create,
   tick,
   order,
@@ -30,6 +33,8 @@ import {
   type State,
 } from "../game/isles";
 import {
+  setGrounded,
+  setOrbit,
   available,
   canRebase,
   rebase,
@@ -60,7 +65,13 @@ import {
   passiveContact,
 } from "../game/missions";
 import { echoes, signature } from "../game/submarine-search";
-import { nearLane, setBlockade, supplied, tradeRoutes } from "../game/supply";
+import {
+  tradePartners,
+  nearLane,
+  setBlockade,
+  supplied,
+  tradeRoutes,
+} from "../game/supply";
 import { controlled } from "../game/domination";
 
 export const jobs = [
@@ -90,6 +101,9 @@ const Order = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literals([
+      "ground",
+      "orbit",
+      "cityGuard",
       "hold",
       "dive",
       "sonar",
@@ -101,18 +115,30 @@ const Order = Schema.Union([
     id,
     on: Schema.Boolean,
   }),
-  Schema.Struct({ kind: Schema.Literals(["boost", "stand", "unlink"]), id }),
+  Schema.Struct({
+    kind: Schema.Literals(["stop", "boost", "stand", "unlink"]),
+    id,
+  }),
   Schema.Struct({
     kind: Schema.Literal("buy"),
     id,
     job: Schema.Literals(jobs),
   }),
+  Schema.Struct({ kind: Schema.Literal("rush"), id, index: id }),
   Schema.Struct({ kind: Schema.Literal("cancel"), id, index: id }),
 ]);
 export type Command = typeof Order.Type;
 const Request = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("host") }),
-  Schema.Struct({ type: Schema.Literal("join"), code: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("host"),
+    map: Schema.optional(Schema.String),
+    name: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("join"),
+    name: Schema.optional(Schema.String),
+    code: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("submit"),
     round: id,
@@ -123,9 +149,23 @@ const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Request), {
   onExcessProperty: "error",
 });
 export const decodeDuel = (raw: string) => Option.getOrUndefined(parse(raw));
+// Only sample pieces the seat could see at the start of this turn.
+// Stop a track at loss of sight so playback cannot reveal travel through fog.
+export type Track = {
+  id: number;
+  sunkAt?: number;
+  samples: [number, number, number][];
+};
 export type Reply =
   | { type: "invite"; code: string }
-  | { type: "state"; view: View; failed: number[] }
+  | {
+      type: "state";
+      view: View;
+      tracks?: Track[];
+      replay?: TurnReplay;
+      names: [string, string];
+      failed: number[];
+    }
   | { type: "ready"; team: Team }
   | { type: "error" | "closed"; message: string };
 
@@ -133,8 +173,9 @@ export function world(
   seed: number,
   dice: number,
   opponent: "human" | "computer" = "human",
+  options: MapOptions = defaults,
 ) {
-  const g = create("domination", 13, { ...defaults, seed }, opponent);
+  const g = create("domination", 13, { ...options, seed }, opponent);
   g.air.roll = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
   return g;
 }
@@ -163,68 +204,79 @@ function project(g: State, team: Team, s: Seat) {
     d = op.contest!,
     { chart, ports } = team ? op.eastIntel! : op;
   const { tiles, width, height } = g.grid;
-  const units = g.units
-    .filter((u) => visible(g, u, team))
-    .map((u) => ({
-      id: s.units.public(u.id),
-      team: u.team,
-      x: u.x,
-      z: u.z,
-      kind: u.kind,
-      hp: u.hp,
-      max: u.max,
-      area: u.blockading === "area",
-      depth:
-        u.kind !== "submarine"
-          ? null
-          : u.submerged
-            ? "deep"
-            : inShallows(u)
-              ? "shallow"
-              : "normal",
-      own:
-        u.team === team
-          ? {
-              xp: u.xp,
-              moves: moveLimit(u),
-              hold: u.stance === "hold",
-              blocked: u.blocked,
-              sonar: u.sonar,
-              vision: unitVision(u),
-              leader: u.leader === null ? null : s.units.public(u.leader),
-              carriers:
-                u.kind === "destroyer" || u.kind === "cruiser"
-                  ? g.units
-                      .filter(
-                        (c) =>
-                          canJoin(u, c) &&
-                          formation(g, c).length < stations.length,
-                      )
-                      .map((c) => s.units.public(c.id))
-                  : [],
-              signal: hasRadar(u)
-                ? {
-                    ...emissions(g, u),
-                    range: contactRange(g, u),
-                    zone: blockadeRadius(g, u),
-                    locked: g.time < u.radarReady,
-                  }
+  const contacts = g.units.filter((u) => visible(g, u, team));
+  const units = contacts.map((u) => ({
+    id: s.units.public(u.id),
+    team: u.team,
+    x: u.x,
+    z: u.z,
+    kind: u.kind,
+    hp: u.hp,
+    max: u.max,
+    area: u.blockading === "area",
+    depth:
+      u.kind !== "submarine"
+        ? null
+        : u.submerged
+          ? "deep"
+          : inShallows(u)
+            ? "shallow"
+            : "normal",
+    own:
+      u.team === team
+        ? {
+            detected:
+              u.kind === "submarine" && visible(g, u, team === 0 ? 1 : 0),
+            target:
+              u.target !== null && contacts.some((v) => v.id === u.target)
+                ? s.units.public(u.target)
                 : null,
-              canPing: g.time >= u.sonarUntil,
-              warning: passiveContact(g, u),
-              dive: u.submerged,
-              guard: g.air.defense.has(u.id),
-              boost: provider(u) && u.screenReady <= g.time,
-              blockade: !!u.blockading,
-              signature: u.search
-                ? { ...signature(u), lastNoise: u.search.lastNoise }
-                : null,
-              canBlock: nearLane(g, u),
-              // A path computed on the full map could disclose uncharted coastlines.
-              waypoint: u.waypoint,
-            }
-          : null,
-    }));
+            targetMode: u.targetMode,
+            xp: u.xp,
+            station: u.station,
+            screenReady: u.screenReady,
+            radarReady: u.radarReady,
+            reloadAt: u.reloadAt,
+            sonarUntil: u.sonarUntil,
+            moves: moveLimit(u),
+            hold: u.stance === "hold",
+            blocked: u.blocked,
+            sonar: u.sonar,
+            vision: unitVision(u),
+            leader: u.leader === null ? null : s.units.public(u.leader),
+            carriers:
+              u.kind === "destroyer" || u.kind === "cruiser"
+                ? g.units
+                    .filter(
+                      (c) =>
+                        canJoin(u, c) &&
+                        formation(g, c).length < stations.length,
+                    )
+                    .map((c) => s.units.public(c.id))
+                : [],
+            signal: hasRadar(u)
+              ? {
+                  ...emissions(g, u),
+                  range: contactRange(g, u),
+                  zone: blockadeRadius(g, u),
+                  locked: g.time < u.radarReady,
+                }
+              : null,
+            canPing: g.time >= u.sonarUntil,
+            warning: passiveContact(g, u),
+            dive: u.submerged,
+            guard: g.air.defense.has(u.id),
+            boost: provider(u) && u.screenReady <= g.time,
+            blockade: !!u.blockading,
+            signature: u.search
+              ? { ...signature(u), lastNoise: u.search.lastNoise }
+              : null,
+            canBlock: nearLane(g, u),
+            // A path computed on the full map could disclose uncharted coastlines.
+            waypoint: u.waypoint,
+          }
+        : null,
+  }));
   const cities = g.cities.flatMap((c, i) => {
     const memory = ports.get(c.tile);
     if (!memory || !chart.has(c.tile)) return [];
@@ -238,16 +290,27 @@ function project(g: State, team: Team, s: Seat) {
         live,
         star: d.objectives.includes(c),
         capital: d.capitals.includes(c),
+        homeCapital: c === d.capitals[team],
         progress: live ? c.progress : null,
         claimant: live && c.progress > 0 ? g.claimants[i] : null,
         own:
           c.team === team
             ? {
                 supplied: supplied(g, c),
+                guardOnly: d.guardOnly.has(cityBase(c.tile)),
+                partners: tradePartners(g, c),
+                lane: g.lanes?.has(c.tile)
+                  ? {
+                      source: g.lanes.get(c.tile)!.source,
+                      reserve: g.lanes.get(c.tile)!.reserve,
+                    }
+                  : null,
                 vision: cityVision(c, true),
                 recovery: recoveryTurns(g, c),
                 buildings: [...c.buildings],
-                jobs: c.jobs.map(({ kind, remaining }) => ({
+                jobs: c.jobs.map(({ kind, remaining, paid, duration }) => ({
+                  paid,
+                  duration,
                   kind,
                   remaining,
                 })),
@@ -279,6 +342,7 @@ function project(g: State, team: Team, s: Seat) {
       return {
         id: s.planes.public(f.id),
         model: f.model,
+        grounded: f.grounded,
         bases: bases
           .filter((b) => canRebase(g, f.id, b, team))
           .map((b) => (b < 0 ? b : s.units.public(b))),
@@ -301,6 +365,15 @@ function project(g: State, team: Team, s: Seat) {
     width,
     height,
     round: d.round,
+    time: g.time,
+    routes: [...tradeRoutes(g)]
+      .filter((r) => r.team === team)
+      .map((r) => ({
+        port: r.port,
+        source: r.source,
+        blocked: r.blockedAt !== null,
+        path: r.path.filter((i) => chart.has(i)),
+      })),
     points: [...d.points],
     occupation: [...d.occupation],
     winner: g.winner,
@@ -388,24 +461,69 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           )
         : undefined;
     const key =
-      (m.kind === "rebase" || m.kind === "scout" || m.kind === "patrol"
+      (m.kind === "orbit" ||
+      m.kind === "ground" ||
+      m.kind === "rebase" ||
+      m.kind === "scout" ||
+      m.kind === "patrol"
         ? "plane"
         : m.kind === "attack" ||
             m.kind === "move" ||
             m.kind === "stand" ||
-            m.kind === "link" ||
-            m.kind === "unlink"
+            m.kind === "stop"
           ? "course"
-          : m.kind === "cancel"
-            ? "buy"
-            : m.kind === "area"
-              ? "blockade"
-              : m.kind) +
+          : m.kind === "link" || m.kind === "unlink"
+            ? "membership"
+            : m.kind === "rush" || m.kind === "cancel"
+              ? "buy"
+              : m.kind === "area"
+                ? "blockade"
+                : m.kind) +
       ":" +
       m.id;
     if (used.has(key) || ("tile" in m && !g.grid.tiles[m.tile])) return;
     used.add(key);
     switch (m.kind) {
+      case "orbit":
+      case "ground": {
+        const f = g.air.fighters.find(
+          (f) => f.team === t && f.id === s.planes.internal(m.id),
+        );
+        if (!f || f.transit || f.scout) return;
+        if (
+          m.kind === "orbit"
+            ? !canPatrol(g, f, t) || !!f.orbit === m.on
+            : !!f.orbit || (m.on && f.hp >= 100)
+        )
+          return;
+        actions.push(() =>
+          m.kind === "orbit"
+            ? setOrbit(g, f, m.on, t)
+            : setGrounded(g, f.id, m.on, t),
+        );
+        break;
+      }
+      case "cityGuard": {
+        if (!c || c.level < 2) return;
+        const guards = g.op!.contest!.guardOnly,
+          base = cityBase(c.tile);
+        actions.push(() => {
+          if (m.on) guards.add(base);
+          else guards.delete(base);
+          return true;
+        });
+        break;
+      }
+      case "rush":
+        if (
+          !c ||
+          !c.jobs[m.index]?.remaining ||
+          !supplied(g, c) ||
+          (budget -= rushCost(c.jobs[m.index])) < 0
+        )
+          return;
+        actions.push(() => rush(g, c, m.index, t));
+        break;
       case "rebase": {
         const f = g.air.fighters.find(
           (a) => a.team === t && a.id === s.planes.internal(m.id),
@@ -528,6 +646,15 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             if (u.kind === "carrier") carrierStrikes.add(u.id);
             actions.push(() => engage(g, u.id, target.id, t));
             break;
+          case "stop":
+            actions.push(() => {
+              u.path = [];
+              u.target = null;
+              u.waypoint = null;
+              u.blocked = false;
+              return true;
+            });
+            break;
           case "stand":
             if (!canCapture(u) || u.leader !== null) return;
             actions.push(() => standGround(g, u));
@@ -593,7 +720,10 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   }
   return actions;
 }
-export function match(g: State) {
+export function match(g: State, record = false) {
+  const tracks: Track[][] = [[], []];
+  const replays: TurnReplay[] = [];
+  if (record) g.air.outcomes = new Map();
   const seats = [seat(), seat()];
   const plans: ((() => boolean)[] | undefined)[] = [];
   const view = (t: Team) => project(g, t, seats[t]);
@@ -623,6 +753,21 @@ export function match(g: State) {
     }
     plans[team] = plan;
     if (!plans[0] || !plans[1]) return "waiting";
+    const following = record
+      ? ([0, 1] as const).flatMap((team) => {
+          tracks[team] = [];
+          return g.units
+            .filter((u) => visible(g, u, team))
+            .map((u) => {
+              const track: Track = {
+                id: seats[team].units.public(u.id),
+                samples: [[u.x, u.z, u.hp]],
+              };
+              tracks[team].push(track);
+              return { u, team, track, ended: false };
+            });
+        })
+      : [];
     // Fixed initiative alternates by round, independent of packet arrival.
     const failed: number[][] = [[], []];
     for (const t of [round % 2, 1 - (round % 2)])
@@ -630,10 +775,47 @@ export function match(g: State) {
         if (!act()) failed[t].push(i + 1);
       });
     plans.length = 0;
-    for (let n = 0; n < 1200 && g.winner === null && d.round === round; n++)
+    const cameras = record
+      ? ([0, 1] as const).map((team) => {
+          const camera = recordTurn(g, team, seats[team].planes.public);
+          replays[team] = camera.replay;
+          camera.sample(0);
+          return camera;
+        })
+      : [];
+    for (let n = 0; n < 1200 && g.winner === null && d.round === round; n++) {
       tick(g, 0.05, "turn");
+      for (const camera of cameras) camera.sample(n + 1);
+      if (!record) continue;
+      const samplePosition = n < 200 && n % 10 === 9;
+      if (!samplePosition && !g.air.impacts.length) continue;
+      for (const item of following) {
+        const { u, team, track } = item;
+        if (item.ended || (!samplePosition && u.hp > 0)) continue;
+        if (!visible(g, u, team)) {
+          item.ended = true;
+          continue;
+        }
+        if (samplePosition) track.samples.push([u.x, u.z, Math.max(0, u.hp)]);
+        if (u.hp <= 0) {
+          track.sunkAt = n + 1;
+          item.ended = true;
+        }
+      }
+    }
+    for (const team of [0, 1])
+      tracks[team] = tracks[team].filter(
+        ({ samples, sunkAt }) =>
+          sunkAt !== undefined ||
+          samples.some(
+            ([x, z, hp]) =>
+              x !== samples[0][0] ||
+              z !== samples[0][1] ||
+              hp !== samples[0][2],
+          ),
+      );
     if (g.winner === null && d.round === round) return "timeout";
     return failed;
   };
-  return { view, submit };
+  return { view, submit, tracks, replays };
 }

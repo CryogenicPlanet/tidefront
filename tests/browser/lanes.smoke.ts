@@ -5,7 +5,7 @@ try {
   const p = await browser.newPage();
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4174/islands.html");
+  await p.goto("https://tidefront.localhost/islands.html");
   await p.locator("#scenario").click();
   await p.locator(".lane").first().waitFor();
   assert.equal(await p.locator(".lane").count(), 2);

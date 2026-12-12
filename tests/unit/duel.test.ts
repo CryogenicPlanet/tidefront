@@ -1,7 +1,13 @@
 import { test, expect } from "bun:test";
 import { once } from "node:events";
 import WebSocket from "ws";
-import { world, match, decodeDuel, type Reply, type Command } from "../../src/multiplayer/duel";
+import {
+  world,
+  match,
+  decodeDuel,
+  type Reply,
+  type Command,
+} from "../../src/multiplayer/duel";
 import { acceptsOrigin, openDuel } from "../../src/multiplayer/duel-server";
 import { intel } from "../../src/game/missions";
 import { create, income, tick, type Team } from "../../src/game/isles";
@@ -53,7 +59,11 @@ test("seat views omit unexplored land and private state even with a visible enem
     expect(v.chart).toEqual([...(t ? g.op!.eastIntel! : g.op!).chart]);
     expect(v.land).toEqual(v.chart.filter((id) => g.grid.tiles[id].land));
     expect(v.lanes.every((l) => v.chart.includes(l))).toBe(true);
-    expect(JSON.stringify(v)).not.toMatch(
+    for (const route of v.routes) {
+      expect(v.cities.some((c) => c.own && c.tile === route.port)).toBe(true);
+      expect(route.path.every((id) => v.chart.includes(id))).toBe(true);
+    }
+    expect(JSON.stringify({ ...v, routes: undefined })).not.toMatch(
       /"events"|"routes"|"seed"|"options"|"grid"|"path"|987654/,
     );
     g.cash[i] = 32;
@@ -379,44 +389,6 @@ test("mirrored expansion captures two ports, pays income and hides opposing rout
   }
 });
 
-import { openLegacy } from "../../src/legacy/server";
-test("legacy lobby still pairs players and releases the survivor after disconnect", async () => {
-  const app = openLegacy(0, "127.0.0.1");
-  try {
-    await once(app.server, "listening");
-    const addr = app.server.address();
-    if (!addr || typeof addr === "string") throw Error("Missing port");
-    const url = "ws://127.0.0.1:" + addr.port;
-    const a = new WebSocket(url),
-      b = new WebSocket(url);
-    await Promise.all([once(a, "open"), once(b, "open")]);
-    const invite = once(a, "message");
-    a.send(JSON.stringify({ type: "host", quick: true }));
-    const code = JSON.parse(String((await invite)[0])).code;
-    b.send(JSON.stringify({ type: "join", code }));
-    const joined = await new Promise<boolean>((resolve) => {
-      const until = Date.now() + 1000;
-      function verify() {
-        if (app.rooms.get(code)?.phase === "playing") resolve(true);
-        else if (Date.now() >= until) resolve(false);
-        else setTimeout(verify, 5);
-      }
-      verify();
-    });
-    expect(joined).toBe(true);
-    const notice = once(a, "message"),
-      closed = once(a, "close");
-    b.close();
-    expect(JSON.parse(String((await notice)[0]))).toEqual({
-      error: "Opponent left",
-    });
-    await closed;
-    expect(app.rooms.size).toBe(0);
-  } finally {
-    app.close();
-  }
-});
-
 test("both seats can win from a fresh map with purchases and movement alone", () => {
   // Mirrored destinations on seed 178. No world edits, forced captures or staged VP.
   for (const team of [0, 1] as const) {
@@ -513,4 +485,12 @@ test("shared rooms require the configured HTTPS origin and host", () => {
     acceptsOrigin("localhost:4185", "http://localhost:4185", origin),
   ).toBeFalse();
   expect(acceptsOrigin("localhost:4185", "http://localhost:4185")).toBeTrue();
+});
+
+test("Portless accepts only the exact local Tidefront origin outside Railway", () => {
+  const host = "tidefront.localhost",
+    local = "https://" + host;
+  expect(acceptsOrigin(host, local)).toBe(true);
+  expect(acceptsOrigin(host, "https://other.localhost")).toBe(false);
+  expect(acceptsOrigin(host, local, "https://host.example")).toBe(false);
 });

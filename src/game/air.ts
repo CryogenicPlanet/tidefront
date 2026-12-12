@@ -67,6 +67,7 @@ export type Flight = {
   target: number;
 };
 type AirState = {
+  outcomes?: Map<AirState["rounds"][number], "hit" | "miss" | "blocked">;
   roll: () => number;
   fighters: Fighter[];
   nextId: number;
@@ -83,7 +84,7 @@ type AirState = {
     torpedo: { from: Point; end: Point; duration: number } | null;
   }[];
   saves: { target: Unit; threat: "missile" | "torpedo" }[];
-  impacts: { x: number; z: number; damage: number; id: number }[];
+  impacts: { x: number; z: number; damage: number; id: number; team: Team }[];
   defense: Set<number>;
   flights: Map<number, Flight>;
   events: {
@@ -445,11 +446,16 @@ export function available(g: State, base: Base) {
     (f) => f.model === "multirole" && !f.grounded && !f.scout,
   );
 }
-export function setGrounded(g: State, id: number, value: boolean) {
+export function setGrounded(
+  g: State,
+  id: number,
+  value: boolean,
+  team: Team = 0,
+) {
   const f = g.air.fighters.find((f) => f.id === id);
   if (
     !f ||
-    f.team !== 0 ||
+    f.team !== team ||
     g.winner !== null ||
     f.scout ||
     f.orbit ||
@@ -850,7 +856,7 @@ function impact(g: State, u: Unit, damage: number, from: number) {
       ship.xp += Math.min(damage, Math.max(0, u.hp));
   }
   u.hp -= damage;
-  g.air.impacts.push({ x: u.x, z: u.z, id: u.id, damage });
+  g.air.impacts.push({ x: u.x, z: u.z, id: u.id, team: u.team, damage });
 }
 export function advanceAir(g: State) {
   const now = combatTime(g);
@@ -859,7 +865,12 @@ export function advanceAir(g: State) {
   air.events = [];
   air.saves = [];
   air.impacts = [];
+  air.outcomes?.clear();
   air.rounds = air.rounds.filter((s) => {
+    const resolve = (result: "hit" | "miss" | "blocked") => {
+      air.outcomes?.set(s, result);
+      return false;
+    };
     const target = g.units.find((v) => v.id === s.to);
     if (
       !target ||
@@ -872,19 +883,19 @@ export function advanceAir(g: State) {
       (target.kind === "submarine" && !visible(g, target, s.team)) ||
       (s.missile && !visible(g, target, s.team))
     )
-      return false;
+      return resolve("miss");
     if (s.arrival > now + 1e-6) return true;
     if (
       s.torpedo &&
       Math.hypot(target.x - s.torpedo.end.x, target.z - s.torpedo.end.z) > 1
     )
-      return false;
+      return resolve("miss");
     const threat = s.missile ? "missile" : s.torpedo ? "torpedo" : null;
     if (g.op && threat) {
       const chance = protection(g, target)[threat];
       if (chance && air.roll() * 100 < chance) {
         air.saves.push({ target, threat });
-        return false;
+        return resolve("blocked");
       }
     }
     impact(
@@ -901,7 +912,7 @@ export function advanceAir(g: State) {
               : stats[s.source].hit,
       s.from,
     );
-    return false;
+    return resolve("hit");
   });
   if (g.op && !g.settling) challengeScouts(g);
   for (const [id, f] of air.flights) {

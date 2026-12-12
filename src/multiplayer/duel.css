@@ -1,357 +1,113 @@
-body.duel {
-  background: radial-gradient(ellipse at 40% 35%, #12384c, #061926);
-  line-height: 1.55;
+/* Lobby styles: Tailwind v4 theme + utilities, no preflight. The game screen
+   shares this document and relies on islands.css, so Tailwind's reset stays
+   out and only class-based utilities are emitted. Utilities are unlayered on
+   purpose: islands.css is unlayered too, and layered rules would lose to it. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source("./");
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 600;
+  src: url(@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2);
 }
-.duel a {
-  color: #8fcde2;
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 700;
+  src: url(@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2);
 }
-.duel input {
-  width: 100%;
-  padding: 10px;
-  margin-bottom: 10px;
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  src: url(@fontsource/inter/files/inter-latin-400-normal.woff2);
 }
-.duel h1 em {
-  font-style: normal;
-  color: #ffda83;
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  src: url(@fontsource/inter/files/inter-latin-500-normal.woff2);
 }
-.duel #chart {
-  position: absolute;
-  inset: 0 min(32vw, 340px) 0 0;
-  overflow: hidden;
-}
-.duel canvas {
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-}
-.duel #panel {
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  width: min(32vw, 340px);
-  overflow: auto;
-  background: #102535;
-}
-.duel #panel > div {
-  padding: 16px;
-  border-bottom: 1px solid #ffffff20;
-}
-.duel #controls {
-  position: sticky;
-  top: 0;
-  background: #102535;
-  z-index: 1;
-}
-.duel #status {
-  color: #ffdb88;
-}
-.duel button {
-  font-size: 13px;
-  margin: 3px 4px 3px 0;
-  padding: 8px;
-  text-transform: capitalize;
-}
-.duel #fleet > div:last-child {
-  font-size: 12px;
-  color: #a4bfcc;
-  margin-top: 14px;
-}
-.duel #submit button {
-  background: #ffda83;
-  color: #092436;
-  padding: 12px 20px;
-  font: 20px B;
-}
-.duel #submit button {
-  width: 100%;
-}
-.duel #orders:empty,
-.duel #details:empty {
-  display: none;
-}
-.duel #scoreline,
-.duel #tip,
-.duel #tools {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  padding: 8px 12px;
-  background: #071c2bee;
-  border-radius: 8px;
-  pointer-events: none;
-}
-.duel #tools {
-  left: auto;
-  right: 16px;
-  pointer-events: auto;
-  padding: 2px 6px;
-}
-.duel #tip {
-  top: auto;
-  bottom: 16px;
-  font-size: 12px;
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  src: url(@fontsource/inter/files/inter-latin-600-normal.woff2);
 }
 
-/* ---- Private-match lobby (lobby.ts) ---- */
-body.duel:has(#lobby) {
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", Inter, sans-serif;
+
+  /* Night water, a chart-paper ink, and the two fleet colours from the game. */
+  --color-abyss: #09161e;
+  --color-hull: #0e212c;
+  --color-deck: #132c3a;
+  --color-rule: #20394a;
+  --color-rule-strong: #2f5266;
+  --color-foam: #eee8d8;
+  --color-mist: #92abb7;
+  --color-haze: #5f7c8a;
+  --color-brass: #ffd27a;
+  --color-brass-soft: #ffe2a3;
+  --color-coral: #ff9078;
+  --color-shoal: #3f9aa0;
+  --color-isle: #9bb98a;
+  --color-pine: #6f9471;
+
+  --ease-tide: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+body.duel {
   overflow: auto;
   user-select: text;
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-  background:
-    linear-gradient(#86cde40d 1px, transparent 1px) 0 0 / 56px 56px,
-    linear-gradient(90deg, #86cde40d 1px, transparent 1px) 0 0 / 56px 56px,
-    radial-gradient(ellipse at 40% 30%, #15405a, #061926 70%);
+  background: var(--color-abyss);
 }
-.duel #lobby {
-  position: relative;
-  width: min(100%, 500px);
-  padding: 22px 28px 20px;
-  background: linear-gradient(#0f2e42f2, #0a2232f7);
-  border: 1px solid #81d0ed40;
-  border-radius: 16px;
-  box-shadow:
-    0 0 0 6px #0a223299,
-    0 0 0 7px #81d0ed1f,
-    0 24px 60px #0008;
-}
-.duel #lobby.is-invited {
-  border-color: #ffda8366;
-  box-shadow:
-    0 0 0 6px #0a223299,
-    0 0 0 7px #ffda8333,
-    0 24px 60px #0008;
-}
-.duel .lobby-chart {
-  position: static;
-  display: block;
-  width: 100%;
-  height: auto;
-  margin: 0 0 6px;
-  overflow: visible;
-}
-.lobby-chart .coast {
-  fill: #2e6f6a;
-  stroke: #9ad8c9;
-  stroke-opacity: 0.5;
-}
-.lobby-chart .islet {
-  fill: #285f63;
-}
-.lobby-chart .route {
-  fill: none;
-  stroke: #ffda83;
-  stroke-width: 2;
-  stroke-dasharray: 6 6;
-  animation: lobby-sail 1.6s linear infinite;
-}
-.lobby-chart .port circle {
-  stroke: #f8f5e9;
-  stroke-width: 1.5;
-}
-.lobby-chart .blue circle {
-  fill: #3b8fd8;
-}
-.lobby-chart .red circle {
-  fill: #d8574a;
-}
-.lobby-chart text {
-  font: 9px B;
-  fill: #f8f5e9;
-  text-anchor: middle;
-}
-.lobby-chart .rose circle {
-  fill: none;
-  stroke: #86cde455;
-}
-.lobby-chart .rose path {
-  fill: #86cde4aa;
-}
-.lobby-chart .rose text {
-  fill: #86cde4;
-}
-@keyframes lobby-sail {
-  to {
-    stroke-dashoffset: -12;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lobby-chart .route {
-    animation: none;
-  }
-}
-.duel .lobby-eyebrow {
-  margin: 0;
-  color: #87d3e8;
-  font: 15px B;
-  letter-spacing: 2.5px;
-  text-transform: uppercase;
-}
-.is-invited .lobby-eyebrow {
-  color: #ffda83;
-}
-.duel #lobby h1 {
-  font: 40px/1.02 B;
-  margin: 4px 0 8px;
-  text-wrap: balance;
-}
-.lobby-lede {
-  margin: 0 0 14px;
-  color: #cfe3ea;
-}
-.lobby-lede strong {
-  color: #f8f5e9;
-}
-.lobby-steps {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin: 0 0 16px;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-  font-size: 12px;
-  color: #a9c6d2;
-}
-.lobby-steps li {
-  counter-increment: step;
-  padding: 8px 10px;
-  border: 1px dashed #86cde433;
-  border-radius: 8px;
-}
-.lobby-steps li::before {
-  content: counter(step, decimal-leading-zero);
-  display: block;
-  font: 13px B;
-  color: #ffda83;
-  letter-spacing: 1px;
-}
-.lobby-steps strong {
-  color: #f8f5e9;
-}
-.lobby-play {
-  padding: 14px;
-  margin-bottom: 14px;
-  background: #071c2bcc;
-  border: 1px solid #81d0ed2e;
-  border-radius: 12px;
-}
-.duel #inviteBox {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.duel #inviteBox:empty {
-  display: none;
-}
-.duel #inviteBox button {
-  flex: 1 1 auto;
-  margin: 0;
-  min-height: 48px;
-  padding: 12px 20px;
-  background: #ffda83;
-  color: #092436;
+
+/* islands.css styles bare elements for the in-game HUD. These zero-specificity
+   resets undo that inside the lobby only; any utility class still wins. */
+:where(#lobby) :is(button, a) {
+  font: inherit;
+  color: inherit;
+  background: none;
   border: 0;
-  font: 22px B;
-  letter-spacing: 0.5px;
-  text-transform: none;
-}
-.duel #inviteBox button:focus-visible,
-.duel #lobby a:focus-visible,
-.duel #invite:focus-visible {
-  outline: 3px solid #f8f5e9;
-  outline-offset: 2px;
-}
-.duel #invite {
-  flex: 1 1 100%;
+  border-radius: 0;
+  padding: 0;
   margin: 0;
-  padding: 11px 12px;
-  font: 13px ui-monospace, Menlo, monospace;
-  color: #ffda83;
-  background: #0a2232;
-  border: 1px dashed #ffda8380;
-  border-radius: 8px;
+  filter: none;
+  transform: none;
 }
-.duel #notice {
-  margin: 10px 0 0;
-  min-height: 1.2em;
-  font-size: 13px;
-  color: #ffdb88;
-  text-align: center;
+:where(#lobby) span,
+:where(#lobby) small {
+  color: inherit;
+  font: inherit;
 }
-.duel #notice:empty {
-  display: none;
-}
-.duel #inviteBox:empty + #notice {
-  margin-top: 0;
-}
-.lobby-rules {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 12px;
-  font-size: 13px;
-}
-.lobby-rules div {
-  display: grid;
-  grid-template-columns: 52px 1fr;
-  gap: 8px;
-}
-.lobby-rules dt {
-  font: 14px B;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: #87d3e8;
-}
-.lobby-rules dd {
+:where(#lobby) h1,
+:where(#lobby) h2 {
+  font: inherit;
   margin: 0;
-  color: #cfe3ea;
 }
-.lobby-warn {
-  margin: 0 0 14px;
-  padding: 8px 10px;
-  font-size: 12px;
-  color: #ffdb88;
-  background: #ffda830f;
-  border-left: 3px solid #ffda83;
-  border-radius: 0 6px 6px 0;
+:where(#lobby) p {
+  margin: 0;
 }
-.lobby-solo {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #ffffff1a;
-  font-size: 13px;
-  color: #a9c6d2;
+:where(#lobby) svg {
+  position: static;
+  inset: auto;
 }
-.duel .lobby-solo a {
-  font: 17px B;
-  letter-spacing: 0.5px;
-  text-decoration: none;
-  padding: 6px 12px;
-  border: 1px solid #8fcde266;
-  border-radius: 7px;
+:where(#lobby) :is(input, select) {
+  font: inherit;
+  color: inherit;
 }
-.duel .lobby-solo a:hover {
-  background: #8fcde21a;
+:where(#lobby) :focus-visible {
+  outline: 2px solid var(--color-foam);
+  outline-offset: 3px;
 }
-@media (max-width: 480px) {
-  .duel #lobby {
-    padding: 16px 16px 14px;
+
+/* The chart reveals once, sweeping in like a tide (see TitleArt). */
+@keyframes tide-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
   }
-  .duel #lobby h1 {
-    font-size: 32px;
-  }
-  .lobby-steps {
-    grid-template-columns: 1fr;
-  }
-  .lobby-steps li {
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
+}
+@keyframes beacon {
+  50% {
+    opacity: 0.25;
   }
 }

@@ -1,0 +1,117 @@
+import { combatTime } from "../game/air";
+import { seen } from "../game/missions";
+import type { State, Team } from "../game/isles";
+import { sampleFlights, type PlaneSample } from "./flight-replay";
+import { sampleProjectiles, type ProjectileSample } from "./projectile-replay";
+
+// One clock across the movement window and its combat tail, in 50 ms ticks.
+// A visibility break ends a track. Never connect the dots through fog.
+type Position = [x: number, z: number, y: number];
+type Shot = {
+  at: number;
+  kind: ProjectileSample["kind"];
+  warningOnly?: true;
+  path: [...Position, ...([] | [number, number])][];
+  outcome?: "hit" | "blocked" | "miss";
+};
+type Flight = {
+  at: number;
+  id: number;
+  team: Team;
+  model: PlaneSample["model"];
+  path: [...Position, size: number, lift: number][];
+};
+export type TurnReplay = {
+  ticks: number;
+  losses: { at: number; id: number }[];
+  shots: Shot[];
+  flights: Flight[];
+  effects: { at: number; x: number; z: number; kind: "hit" | "air" }[];
+};
+const round = (n: number) => Math.round(1000 * n) / 1000;
+
+export function recordTurn(
+  g: State,
+  team: Team,
+  planeId: (id: number) => number,
+) {
+  const replay: TurnReplay = {
+    ticks: 200,
+    losses: [],
+    shots: [],
+    flights: [],
+    effects: [],
+  };
+  const flights = new Map<number, Flight>();
+  const ids = new Map<object, number>();
+  const shots = new Map<number, Shot>();
+  function id(round: object) {
+    if (!ids.has(round)) ids.set(round, ids.size + 1);
+    return ids.get(round)!;
+  }
+  function sample(at: number) {
+    const now = combatTime(g);
+    if (at % 2 === 0) {
+      for (const p of sampleFlights(g, team, now, planeId)) {
+        let f = flights.get(p.id);
+        if (!f || f.at + 2 * f.path.length !== at) {
+          f = { at, id: p.id, team: p.team, model: p.model, path: [] };
+          flights.set(p.id, f);
+          replay.flights.push(f);
+        }
+        f.path.push([
+          round(p.x),
+          round(p.z),
+          round(p.y),
+          round(p.size),
+          round(p.lift),
+        ]);
+        replay.ticks = Math.max(replay.ticks, at + 2);
+      }
+    }
+    for (const p of sampleProjectiles(g, team, now, id)) {
+      let s = shots.get(p.id);
+      if (
+        !s ||
+        s.at + s.path.length !== at ||
+        s.warningOnly !== p.warningOnly
+      ) {
+        s = { at, kind: p.kind, warningOnly: p.warningOnly, path: [] };
+        shots.set(p.id, s);
+        replay.shots.push(s);
+      }
+      const pos: Position = [round(p.x), round(p.z), round(p.y)];
+      s.path.push(
+        p.warning ? [...pos, round(p.warning[0]), round(p.warning[1])] : pos,
+      );
+      replay.ticks = Math.max(replay.ticks, at + 1);
+    }
+    if (!at) return;
+    for (const f of g.air.losses)
+      if (f.team === team) {
+        replay.losses.push({ at, id: planeId(f.id) });
+        replay.ticks = Math.max(replay.ticks, at + 1);
+      }
+    for (const [r, result] of g.air.outcomes ?? []) {
+      const s = shots.get(ids.get(r) ?? -1);
+      if (!s || s.at + s.path.length !== at || s.warningOnly) continue;
+      s.outcome = result;
+      replay.ticks = Math.max(replay.ticks, at + 1);
+    }
+    for (const [kind, events] of [
+      ["hit", g.air.impacts],
+      ["air", g.air.events],
+    ] as const) {
+      for (const p of events) {
+        if (
+          !seen(g, p, team) &&
+          !(kind === "hit" && "team" in p && p.team === team)
+        )
+          continue;
+        replay.effects.push({ at, x: p.x, z: p.z, kind });
+        replay.ticks = Math.max(replay.ticks, at + 1);
+      }
+    }
+  }
+  return { replay, sample };
+}

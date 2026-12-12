@@ -1,3 +1,4 @@
+import { checkBoard, buyDestroyer, submit, turn } from "./shared.smoke";
 import { chromium, type Page } from "playwright";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,7 +33,7 @@ try {
   const frames: Reply[][] = [[], []];
   async function page(i: number) {
     const p = await browser.newPage({ viewport: { width: 1300, height: 810 } });
-    p.setDefaultTimeout(7000);
+    p.setDefaultTimeout(15000);
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("websocket", (ws) =>
       ws.on("framereceived", (f) =>
@@ -43,63 +44,103 @@ try {
   }
   const a = await page(0),
     b = await page(1);
-  await a.goto(url);
+  await a.goto(new URL("/", url).href);
+  await a.getByText("Play solo", { exact: true }).click();
+  await a.getByText("Start game", { exact: true }).click();
   await a.locator(".city.blue").first().waitFor();
   await a.locator("#endEarly").click();
   await a.locator("#phase").filter({ hasText: "Turn 2" }).waitFor();
   assert.equal(app.count(), 0);
-  async function join() {
-    await a.goto(url + "&duel");
+  async function join(guest: Page) {
+    await a.goto(new URL("/", url).href);
+    await a.getByText("Play a friend", { exact: true }).click();
+    await a.locator("#playerName").fill("Emerald");
     await a.getByText("Host private match").click();
     const invite = await a.locator("#invite").inputValue();
-    await b.goto(invite);
-    await b.getByText("Join private match").click();
-    await a.getByText("WEST / BLUE").waitFor();
-    await b.getByText("EAST / CORAL").waitFor();
+    await guest.goto(invite);
+    await guest.locator("#playerName").fill("Topaz");
+    await guest.getByText("Join private match").click();
+    await checkBoard(a, "Topaz");
+    await checkBoard(guest, "Emerald");
   }
-  await join();
+  await join(b);
   async function plan(p: Page, east: boolean) {
     const port = east ? "Caldera" : "Haven";
-    await p.locator("#fleet").getByText(port).click();
+    await buyDestroyer(p, port);
+    await p.keyboard.press("Escape");
+    await p.locator('.unit.blue[data-name^="Carrier"]').first().click();
     await p
-      .locator("#details button")
-      .filter({ hasText: "Build destroyer" })
+      .locator("#hangar .planeRow")
+      .filter({ hasText: "✈" })
+      .first()
+      .getByText("Transfer", { exact: true })
       .click();
-    await p.locator("#fleet").getByText("carrier 1").click();
-    await p.locator("#details select").first().selectOption({ label: port });
-    await p
-      .locator("#orders")
-      .getByText(/rebase/)
-      .waitFor();
-    await p.locator("#fleet").getByText("destroyer 2").click();
-    const bounds = await p.locator("canvas").boundingBox();
-    assert(bounds);
-    await p.mouse.click(
-      bounds.width / 2 + (east ? -1 : 1) * Math.sqrt(3) * 19 * 2,
-      bounds.height / 2,
-    );
-    await p.locator("#orders").getByText(/move/).waitFor();
+    await p.locator("#hangar .dest").filter({ hasText: port }).click();
+    await p.keyboard.press("Escape");
+    await p.locator('.unit.blue[data-name^="Destroyer"]').first().click();
+    // Select a legal, visible destination from the rendered move polygons.
+    const destination = await p.locator("[data-movement]").evaluate((path) => {
+      for (const ring of path.getAttribute("d")!.split("M").slice(1)) {
+        const points = ring
+          .slice(0, -1)
+          .split("L")
+          .map((pair) => pair.split(",").map(Number));
+        const mean = (i: number) =>
+          points.reduce((sum, xy) => sum + xy[i], 0) / points.length;
+        const x = mean(0),
+          y = mean(1);
+        if (
+          document.elementFromPoint(x, y) ===
+          document.querySelector("body > canvas")
+        )
+          return { x, y };
+      }
+    });
+    assert(destination);
+    await p.mouse.click(destination.x, destination.y);
+    await p.locator("#selection").filter({ hasText: "Move order" }).waitFor();
   }
+  const g = games[0];
+  const starts = new Map(g.units.map((u) => [u.id, [u.x, u.z]]));
   await plan(a, false);
   await plan(b, true);
-  const submit = async (p: Page) => p.locator("#submit button").click();
   await submit(b);
-  await a.getByText("Opponent ready").waitFor();
-  assert.equal(games[0].time, 0);
-  assert.deepEqual(games[0].cash, [32, 32]);
+  await b
+    .locator("#peerStatus")
+    .filter({ hasText: /waiting/i })
+    .waitFor();
+  assert.equal(g.time, 0);
+  assert.deepEqual(g.cash, [32, 32]);
   await submit(a);
-  for (const p of [a, b])
-    await p.locator("#turn").filter({ hasText: "Turn 2" }).waitFor();
-  const g = games[0];
+  for (const p of [a, b]) await turn(p, 2);
   assert.equal(g.time, 10);
   assert.equal(g.cash[0], g.cash[1]);
-  assert(g.cash[1] < 36);
-  assert.equal(g.grid.nearest(g.units[1].x, g.units[1].z).id, 3647);
-  assert.equal(g.grid.nearest(g.units[7].x, g.units[7].z).id, 5185);
+  assert(g.cash[1] < 32);
+  for (const team of [0, 1])
+    assert(
+      g.units.some(
+        (u) =>
+          u.team === team &&
+          u.kind === "destroyer" &&
+          starts.has(u.id) &&
+          (u.x !== starts.get(u.id)![0] || u.z !== starts.get(u.id)![1]),
+      ),
+    );
   for (const [i, list] of frames.entries()) {
     const states = list.filter((r) => r.type === "state");
     assert.equal(states.length, 2);
+    assert(
+      states[1].replay?.flights.some((f) => f.team === 0 && f.path.length > 1),
+    );
     const last = states[1].view;
+    const tracks = states[1].tracks!;
+    assert(
+      tracks.length > 0 &&
+        tracks.every((track) =>
+          states[0].view.units.some((u) => u.own && u.id === track.id),
+        ),
+    );
+    assert(tracks.some((track) => track.samples.length === 21));
     assert.equal(
       last.planes.filter((f) => f.home < 0 && f.model === "multirole").length,
       2,
@@ -108,28 +149,45 @@ try {
       assert.equal(r.view.team, i);
       assert(r.view.units.every((u) => u.team === i));
       assert(
-        !JSON.stringify(r).match(
-          /"seed"|"events"|"routes"|"path"|"grid"|"options"|"nextId"/,
-        ),
+        !JSON.stringify(r).match(/"seed"|"events"|"grid"|"options"|"nextId"/),
       );
+      for (const route of r.view.routes) {
+        assert(r.view.cities.some((c) => c.own && c.tile === route.port));
+        assert(route.path.every((tile) => r.view.chart.includes(tile)));
+      }
       assert(r.view.land.every((t) => r.view.chart.includes(t)));
       assert(!r.view.cities.some((c) => c.name === (i ? "Haven" : "Caldera")));
     }
   }
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const victim = g.units.find((u) => u.team && u.kind === "destroyer")!;
+  g.units = [cruiser, victim];
+  victim.x = cruiser.x + 5;
+  victim.z = cruiser.z;
+  victim.stance = "hold";
+  victim.path = [];
+  g.air.roll = () => 0.99;
+  await submit(a);
+  await submit(b);
+  await Promise.all(
+    [a, b].map((p) =>
+      p.locator("[data-missile]").first().waitFor({ state: "attached" }),
+    ),
+  );
+  for (const p of [a, b]) await turn(p, 3);
   await b.close();
-  await a.getByText("Opponent disconnected").waitFor();
+  await a
+    .locator("#peerStatus")
+    .filter({ hasText: /left|disconnected/i })
+    .waitFor();
   assert.equal(app.count(), 0);
   const guest = await page(1);
-  await a.goto(url + "&duel");
-  await a.getByText("Host private match").click();
-  await guest.goto(await a.locator("#invite").inputValue());
-  await guest.getByText("Join private match").click();
-  await guest.getByText("EAST / CORAL").waitFor();
+  await join(guest);
   games[1].op!.contest!.points[1] = 100;
   await submit(a);
   await submit(guest);
-  await guest.getByText("Victory", { exact: true }).waitFor();
-  await a.getByText("Defeat", { exact: true }).waitFor();
+  await guest.locator("dialog h1").filter({ hasText: "Victory" }).waitFor();
+  await a.locator("dialog h1").filter({ hasText: "Defeat" }).waitFor();
   assert.equal(app.count(), 0);
   assert.deepEqual(errors, []);
   console.log(

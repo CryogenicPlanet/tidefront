@@ -320,12 +320,13 @@ export function chartBoard(
     chart: true,
     cloudScale: 0.13,
   });
+  const terrain = landscape(g, used);
   scene.add(
     sun,
     sun.target,
     rim,
     new T.HemisphereLight(colors.skyZenith, colors.seaBounce, 1.25),
-    landscape(g, used),
+    terrain,
     sea.mesh,
     fog.mesh,
   );
@@ -339,9 +340,20 @@ export function chartBoard(
     const chart = g.op!.chart;
     if (
       chart.size !== charted ||
-      lastTime !== g.time ||
+      (!g.remote && lastTime !== g.time) ||
       visionVersion !== g.op!.visionVersion
     ) {
+      if (g.remote && charted >= 0 && charted !== chart.size) {
+        // A remote seat receives new coastline only when it explores.
+        terrain.geometry.dispose();
+        terrain.geometry = landscape(
+          g,
+          new Set(g.cities.map((c) => c.tile)),
+        ).geometry;
+        sea.uniforms.uBathymetry.value.dispose();
+        sea.uniforms.uBathymetry.value = depths(map);
+        for (const t of map.tiles) data[t.id * 2 + 1] = t.littoral ? 255 : 0;
+      }
       visionVersion = g.op!.visionVersion;
       lastTime = g.time;
       charted = chart.size;

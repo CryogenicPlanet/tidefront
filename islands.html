@@ -47,7 +47,15 @@
     <svg id="routes" width="100%" height="100%"></svg>
     <div id="markers"></div>
     <header>
-      <div id="logo"><i>///</i> TIDEFRONT <span>OUTER ISLES</span></div>
+      <button id="logo" popovertarget="gameMenu" aria-label="Game menu">
+        <svg aria-hidden="true" viewBox="0 0 32 32">
+          <path
+            d="M2 10h28L17 16H9zM5 17h21L15 22H9zM9 24h11l-6 3z"
+            fill="currentColor"
+          />
+        </svg>
+        Tidefront <span hidden></span>
+      </button>
       <div class="goal">
         <b id="blue"></b>
         <div id="objective">Hold 3 cities for 30s</div>
@@ -55,9 +63,10 @@
       </div>
       <div id="cash"></div>
     </header>
-    <nav>
-      <button id="turn" class="active">Turns</button
-      ><button id="live">Real time</button
+    <div id="peerStatus" role="status"></div>
+    <nav id="gameMenu" aria-label="Game menu" popover>
+      <button id="rulesButton" popovertarget="rules" hidden>How to win</button>
+      <button id="damageToggle" popovertarget="damageGuide">Damage guide</button
       ><button id="audio" title="Toggle sound">Sound on</button
       ><button id="reset">Restart</button>
       <a id="scenario" href="?navy">Play Sea Lanes ↗</a>
@@ -70,9 +79,9 @@
         <option value="navy">Sea Lanes</option>
         <option value="classic">Classic</option>
       </select>
-      <button id="damageToggle" popovertarget="damageGuide">Damage</button>
-      <button id="newMap" hidden>New map</button>
-      <button id="rulesButton" popovertarget="rules" hidden>How to win</button>
+      <a id="backToMenu" href="./islands.html?mission=domination&amp;duel"
+        >Main menu</a
+      >
     </nav>
     <div id="cycle" hidden>
       <button
@@ -161,60 +170,6 @@
         a flagship alone never ends this match.
       </p>
     </section>
-    <form id="mapSetup" popover>
-      <strong>New archipelago</strong><small id="currentSeed"></small>
-      <label
-        >Map size<select name="size">
-          <option value="large">Large · 97 × 57</option>
-          <option value="vast">Vast · 121 × 73</option>
-        </select></label
-      >
-      <label
-        >Ports<select name="ports">
-          <option>19</option>
-          <option>27</option>
-          <option>35</option>
-          <option>43</option>
-        </select></label
-      >
-      <label
-        >Sea type<select name="sea">
-          <option value="random">Random</option>
-          <option value="ocean">Open ocean</option>
-          <option value="ridges">Mountain straits</option>
-          <option value="banks">Shallow banks</option>
-        </select></label
-      >
-      <label
-        >Variation<select name="variation">
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-        </select></label
-      >
-      <label
-        >Seed<input
-          name="seed"
-          type="number"
-          min="1"
-          max="2147483646"
-          required
-        /><button type="button" id="roll">Roll</button></label
-      >
-      <label
-        ><input type="checkbox" name="rough" value="1" /> Irregular
-        coastlines</label
-      >
-      <label
-        ><input type="checkbox" name="islets" value="1" /> Extra islets</label
-      >
-      <label
-        ><input type="checkbox" name="markers" value="1" /> Show objectives and
-        capitals through fog</label
-      >
-      <button type="submit">Start new match</button>
-      <small>Starting a match replaces this game. Esc to cancel.</small>
-    </form>
     <aside>
       <button
         id="home"

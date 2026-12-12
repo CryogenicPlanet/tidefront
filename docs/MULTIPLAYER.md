@@ -6,18 +6,18 @@
 
 ## Start locally
 
-Run `bun run duel` from the repository root with the existing Bun dependencies installed. Open the printed URL, normally `http://127.0.0.1:4185/islands.html?mission=domination&duel`. Use `PORT=0 bun run duel` for an available ephemeral port. The command builds in a fresh temporary directory, binds IPv4 loopback and removes the build on normal exit. Stop it with Ctrl-C. It leaves the normal `dist` and any existing play server alone.
+With Portless installed, run `bun run dev` for [tidefront.localhost](https://tidefront.localhost). Otherwise run `bun run start` from the repository root with the existing Bun dependencies installed. Open the printed URL, normally `http://127.0.0.1:4185/islands.html?mission=domination&duel`. Use `PORT=0 bun run start` for an available ephemeral port. The command builds in a fresh temporary directory, binds IPv4 loopback and removes the build on normal exit. Stop it with Ctrl-C. It leaves the normal `dist` and any existing play server alone.
 
-1. Click **Host private match**. The host commands the blue west.
-2. Copy the invite into a second browser window or profile on the same machine. Click **Join private match** to command the coral east. The fragment contains a single-room bearer secret. Anyone with that link and local access can take the open seat.
+1. Choose **Play a friend**, enter a name and click **Host private match**. The host commands the west.
+2. Copy the invite into a second browser window or profile on the same machine. Click **Join private match** to command the east. The fragment contains a single-room bearer secret. Anyone with that link and local access can take the open seat.
 3. For separate computers use an already authorized private SSH connection. With the host using port 4185, the guest can run `ssh -N -L 127.0.0.1:4185:127.0.0.1:4185 user@host` with their own SSH destination and open the same invite. Both local ports must match for the unedited link. This tunnel was not tested here. A loopback link by itself cannot reach another computer.
-4. Select a unit in the roster or chart, then click its destination or a visible enemy. Drag to pan, scroll to zoom, and use Home to recenter. Escape clears selection or targeting. Select a port in the roster for construction. Click a pending order to remove it. Submit an empty plan to pass. Both players must submit before time advances.
+4. Select a unit on the map, then click its destination or a visible enemy. Drag to pan, scroll to zoom, and use Home to recenter. Escape clears selection or targeting. Select an owned port for construction. Submit an empty plan to pass. Both players must submit before time advances.
 
-The ordinary `?mission=domination` URL keeps solo play. The original `bun run start` serves the older real-time rooms separately. It does not run the duel endpoint.
+The ordinary `?mission=domination` URL keeps solo play.
 
 ## Rules and protocol
 
-The server generates one private, seeded vast map with 35 ports and independent combat randomness. Both seats use the same Domination movement, production, combat, capture, supply and victory code as solo. Hold at least two supplied stars to earn VP. Reach 100 VP or occupy the opposing capital for 30 simulation seconds. The HUD shows public scores and occupation. A simultaneous victory is a draw.
+The server generates one private map with a server-chosen seed and the host’s map settings (defaulting to Vast with 35 ports) and independent combat randomness. Both seats use the same Domination movement, production, combat, capture, supply and victory code as solo. Hold at least two supplied stars to earn VP. Reach 100 VP or occupy the opposing capital for three turns. The HUD shows public scores and occupation. A simultaneous victory is a draw.
 
 Plans stay local until submitted. The server assigns seats by socket and checks the Effect schema, round, ownership, visible targets, production budget and duplicate commands against the unchanged turn. Only readiness is announced before resolution. Impossible unit matchups reject the whole plan before purchases are charged. Invalid plans can be edited. Accepted plans lock. Commands apply in list order, with first seat priority alternating by round, starting west. Movement collision priority alternates by seat regardless of ship creation order. Both players’ submarines start and enter service holding fire. Automatic fire, air defense and wall fire remain game rules. Neither seat runs the solo planner.
 
@@ -27,9 +27,7 @@ The wire projection includes explored terrain, own sight, last observed ports, c
 
 ## Scope and limits
 
-This is a desktop, turn-snapshot playtest using a dedicated 2D chart. Both seats have move, stand ground, aircraft transfers, engage, hold fire, sonar, dive, blockade, defense boost, carrier guard, scouting, AWACS patrol, construction, cancellation and city strikes. One construction or cancellation per port per turn is supported. Carriers can form groups and escorts can join or leave. Radar can be switched per ship or across a linked group. The solo renderer, animated replay, fleet salvos, rush production, detailed hangar controls, last-contact markers and route previews are outside this client. Orders use straight destination indicators. There is no save, reconnect, spectator, public matchmaking, account authentication or persistent storage. Resolution runs synchronously in one process. Large concurrent games and long-session performance have not been load-tested.
-
-The original room service used a different simulation and left the surviving socket attached to a removed match. Its disconnect handler now marks the room finished and closes the peer after notification. Solo Domination formerly applied the eastern AI and tracked only western exploration. A second intelligence record enables human eastern orders and chart checks, suppresses AI and leaves solo behavior intact.
+This desktop playtest uses the same 3D board and controls as solo. The server resolves both plans together and sends each player a private snapshot for the next turn. Both seats have move, stand ground, aircraft transfers, engage, hold fire, sonar, dive, blockade, defense boost, carrier guard, scouting, AWACS patrol, construction, cancellation and city strikes. One construction or cancellation per port per turn is supported. Carriers can form groups and escorts can join or leave. Radar can be switched per ship or across a linked group. The server includes sampled movement and health tracks for ships known at the start of a turn, stopping at loss of sight. The server batches each turn’s visible flights, projectile paths, outcomes, and impact effects with the final state. Each client interpolates the paths locally, including return flights after the movement window. Hidden launches can generate a warning without revealing the shooter. Background tabs skip playback and apply the final state. There is no save, reconnect, spectator, public matchmaking, account authentication or persistent storage. Resolution runs synchronously in one process. Large concurrent games and long-session performance have not been load-tested.
 
 ## Verification
 

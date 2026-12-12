@@ -116,6 +116,15 @@ export type Unit = {
   targetMode: "pursue" | "formation" | "salvo";
 };
 export type State = {
+  remote?: {
+    planes?: import("../multiplayer/flight-replay").PlaneSample[];
+    projectiles?: import("../multiplayer/projectile-replay").ProjectileSample[];
+    detected: Set<number>;
+    warnings: Set<number>;
+    canBlock: Set<number>;
+    lit: Set<number>;
+    echoes: import("./submarine-search").Echo[];
+  };
   op: Operation | null;
   grid: Grid;
   lanes: Map<number, Lane> | null;
@@ -1166,7 +1175,7 @@ function produce(g: State, city: City, dt: number) {
 export function rushCost(job: City["jobs"][number]) {
   return Math.max(5, Math.ceil((job.paid * job.remaining) / job.duration));
 }
-export function rush(g: State, c: City, index: number) {
+export function rush(g: State, c: City, index: number, team: Team = 0) {
   const d = g.op?.contest,
     job = c.jobs[index];
   if (
@@ -1174,7 +1183,7 @@ export function rush(g: State, c: City, index: number) {
     !job?.remaining ||
     (unitOrder(job.kind) && recoveryTurns(g, c) > 0) ||
     g.winner !== null ||
-    c.team !== 0 ||
+    c.team !== team ||
     !g.cities.includes(c) ||
     !supplied(g, c) ||
     d.rushed.has(c.tile)
@@ -1182,7 +1191,7 @@ export function rush(g: State, c: City, index: number) {
     return false;
   const price = rushCost(job),
     remaining = job.remaining;
-  if (g.cash[0] < price) return false;
+  if (g.cash[team] < price) return false;
   job.remaining = 0;
   produce(g, c, 0);
   if (job.kind === "upgrade")
@@ -1193,7 +1202,7 @@ export function rush(g: State, c: City, index: number) {
   }
   intel(g);
   d.rushed.add(c.tile);
-  g.cash[0] -= price;
+  g.cash[team] -= price;
   return true;
 }
 export function buy(g: State, cityTile: number, kind: JobKind, team: Team = 0) {

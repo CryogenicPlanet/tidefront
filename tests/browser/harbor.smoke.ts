@@ -5,7 +5,7 @@ try {
   const p = await browser.newPage({ viewport: { width: 1350, height: 830 } });
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4174/islands.html");
+  await p.goto("https://tidefront.localhost/islands.html");
   const unit = (name: string) =>
     p.locator(".blue.unit").filter({ hasText: name });
   const city = (name: string) => p.locator(".city").filter({ hasText: name });
@@ -18,7 +18,7 @@ try {
   await p.mouse.click(569, 454);
   await city("Port Azure").click();
   await p.locator("#actions button").filter({ hasText: "Upgrade" }).click();
-  await p.locator("#live").click();
+
   await p.locator("#go").click();
   await p.waitForFunction(
     () => document.querySelector(".city.blue strong")?.textContent === "LV 3",

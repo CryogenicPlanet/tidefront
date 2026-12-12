@@ -1,14 +1,17 @@
 import { readFileSync } from "node:fs";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig(({ mode }) =>
   mode === "duel"
     ? {
+        plugins: [tailwindcss()],
         publicDir: false,
         build: { rolldownOptions: { input: ["islands.html"] } },
       }
     : {
         plugins: [
+          tailwindcss(),
           {
             name: "chart-room-playtest",
             apply: "build",

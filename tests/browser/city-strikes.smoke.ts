@@ -10,9 +10,10 @@ const bundle = await Bun.build({
       setup(build) {
         build.onLoad({ filter: /\/islands\.ts$/ }, async ({ path }) => ({
           loader: "ts",
-          contents: (await Bun.file(path).text()).replace(
-            "view = board(g);",
-            `view = board(g);
+          contents:
+            (await Bun.file(path).text()).replace(
+              "view = board(g);",
+              `view = board(g);
  if (location.hash === "#boundary") {
    const ship=g.units.find(v=>!v.team&&v.kind==="cruiser");
    const target=g.units.find(v=>v.team&&v.kind==="destroyer");
@@ -28,7 +29,7 @@ const bundle = await Bun.build({
  capital.buildings.push("battery","walls");
  const testShips=g.units.filter(v=>v.team===1&&v.kind==="destroyer");
  testShips.slice(0,2).forEach((v,i)=>{v.x=origin.x+5;v.z=origin.z+(i?3:-3);}); }`,
-          ),
+            ) + "\nmountGame();",
         }));
       },
     },
@@ -50,7 +51,9 @@ try {
       body: code,
     }),
   );
-  await page.goto("http://localhost:4174/islands.html?mission=domination");
+  await page.goto(
+    "https://tidefront.localhost/islands.html?mission=domination",
+  );
   const ui = (q: string) => page.locator(q);
   const enter = () => page.keyboard.press("Enter");
   // Strike prompts precede routine orders even with no money for production.
@@ -100,16 +103,8 @@ try {
   await ui("#recap").click();
   assert.match(await ui("#events").innerText(), /Air strike launched/);
   assert.match(await ui("#events").innerText(), /Missile strike launched/);
-  await page.reload();
-  await ui(".city.blue").first().click();
-  await ui("#live").click();
-  await ui("#go").click();
-  await ui('[data-strike="battery"]').click();
-  assert.match(await ui("#phase").innerText(), /Paused/);
-  await ui("#actions .attacking").first().click();
-  assert.match(await ui("#go").innerText(), /Play/);
   await page.goto(
-    "http://localhost:4174/islands.html?mission=domination&fixture=2#funded",
+    "https://tidefront.localhost/islands.html?mission=domination&fixture=2#funded",
   );
   assert.match(await ui("#go").innerText(), /Air strike · 9/);
   await enter();
@@ -125,7 +120,7 @@ try {
   await ui(".productionTabs").waitFor();
   assert.match(await ui("#go").innerText(), /End turn/);
   await page.goto(
-    "http://localhost:4174/islands.html?mission=domination&fixture=3#only",
+    "https://tidefront.localhost/islands.html?mission=domination&fixture=3#only",
   );
   assert.match(await ui("#go").innerText(), /Air strike · 2/);
   await enter();
@@ -135,7 +130,7 @@ try {
   await ui("#go:enabled").waitFor();
   assert.match(await ui("#phase").innerText(), /Turn 2/);
   await page.goto(
-    "http://localhost:4174/islands.html?mission=domination&fixture=1#boundary",
+    "https://tidefront.localhost/islands.html?mission=domination&fixture=1#boundary",
   );
   await ui("#endEarly").click();
   await ui("[data-missile]").waitFor({ state: "attached" });

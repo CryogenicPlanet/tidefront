@@ -34,7 +34,7 @@ export function minimap(
   let size = -1,
     last = -Infinity,
     previous = "";
-  const objectives = new Set(contest.objectives.map((c) => c.tile));
+
   const colors = ["#5dc1ff", "#ff7059"];
   const draw = (ms: number) => {
     if (canvas.hidden) return;
@@ -85,7 +85,7 @@ export function minimap(
     }
     for (const c of g.cities) {
       const memory = op.ports.get(c.tile),
-        star = objectives.has(c.tile);
+        star = contest.objectives.includes(c);
       if (
         !memory &&
         !(contest.options.markers && (star || contest.capitals.includes(c)))
