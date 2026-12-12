@@ -14,6 +14,9 @@ const alloy = "#96a1a6",
   ink = "#2d3b45",
   chalk = "#e7dac2",
   rust = "#93583f";
+export const portScale = (level: number) =>
+  [0, 0.749, 0.817, 0.858, 0.897][level];
+export const lantern = { x: 0.75, y: 0.998, z: 0.651 };
 // One continuous strip of cloth per port. Keep the mast fixed and
 // weight the wind response toward the free edge.
 export const portTime = { value: 0 };
@@ -232,7 +235,7 @@ export function buildSettlement(
         round(ink, x + r * 0.079, 0.1, z, 0.019, 0.327);
   }
   // Lighthouse and gantry frame opposite ends of the waterfront.
-  const lx = 0.75;
+  const lx = lantern.x;
   round(stone, lx, 0.183, 0.651, 0.164, 0.395);
   kit.add(
     new T.CylinderGeometry(0.063, 0.111, 0.533, 10),
@@ -243,7 +246,7 @@ export function buildSettlement(
   );
   round(trim, lx, 0.752, 0.651, 0.09, 0.115);
   round(ink, lx, 0.931, 0.651, 0.109, 0.049);
-  round("#ffcb72", lx, 0.998, 0.651, 0.069, 0.102);
+  round("#ffcb72", lx, lantern.y, lantern.z, 0.069, 0.102);
   kit.add(new T.ConeGeometry(0.104, 0.115, 10), rust, lx, 1.1, 0.651);
   if (has("shipyard")) {
     for (const s of sides) {
@@ -375,7 +378,7 @@ export function buildSettlement(
     }
   }
 
-  const scale = [0, 0.749, 0.817, 0.858, 0.897][level];
+  const scale = portScale(level);
   const core = kit.buildGeometry().scale(scale, 1, scale).rotateY(yaw);
   kit.parts.push(core);
   addDistricts(kit, t, plan, trim, yaw, scale);

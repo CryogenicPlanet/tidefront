@@ -1,3 +1,4 @@
+import { beaconLights } from "./beacons";
 import { portAngle, districtsFor, type District } from "./districts";
 import { groundFinish } from "./atmosphere";
 import { landscape } from "./landscape";
@@ -133,6 +134,7 @@ export function chartBoard(
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;
+  const lights = beaconLights(sea.uniforms.uNoise.value, sea.uniforms.uScale);
   const fog = createCloudFogLayer(visionTex, sea.uniforms.uNoise.value);
 
   scene.add(
@@ -143,6 +145,7 @@ export function chartBoard(
     terrain.group,
     sea.mesh,
     fog.mesh,
+    lights.mesh,
   );
   let previousChart: Set<number> | undefined;
   let visionVersion = -1,
@@ -214,6 +217,7 @@ export function chartBoard(
           angles.set(c.tile, portAngle(g, c.tile));
         }
       }
+      lights.refresh(g, angles);
       airfields.clear();
       for (const [id, lots] of plans) {
         const field = lots.find(

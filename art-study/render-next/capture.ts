@@ -124,15 +124,17 @@ try {
             ? 533
             : name === "orbit"
               ? 330
-              : name === "harbor" || name === "dive"
-                ? 408
-                : name === "deck" || name === "recovery"
-                  ? 106
-                  : ["scout", "inbound", "outbound"].includes(name)
-                    ? 344
-                    : ["pair", "trio", "solo", "airwing"].includes(name)
-                      ? 236
-                      : 204);
+              : name === "harbor"
+                ? 540
+                : name === "dive"
+                  ? 408
+                  : name === "deck" || name === "recovery"
+                    ? 106
+                    : ["scout", "inbound", "outbound"].includes(name)
+                      ? 344
+                      : ["pair", "trio", "solo", "airwing"].includes(name)
+                        ? 236
+                        : 204);
         index++
       ) {
         const jpg = await page.evaluate(

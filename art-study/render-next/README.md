@@ -60,13 +60,13 @@ On an M4 Max running Chrome at 1440 × 900, Ultra, the first 150 frames of the o
 
 | Work                                | Integrated renderer | Study renderer |
 | ----------------------------------- | ------------------: | -------------: |
-| Median draw calls per frame         |                 277 |            201 |
-| Median program switches per frame   |                  72 |             20 |
+| Median draw calls per frame         |                 277 |            202 |
+| Median program switches per frame   |                  72 |             21 |
 | Shader compilations during the turn |                   4 |              0 |
 | Full 2048 × 2048 depth uploads      |                   6 |              0 |
 | 65 × 65 depth patch uploads         |                   0 |             26 |
 
-This moves roughly 107 KiB of depth pixels instead of 24 MiB over the turn. The reveal fixture verifies the result against forced full texture uploads. These numbers exclude initial allocation. A separate 2× pixel ratio run with hover and pan found one turn callback above 16.7 ms in each version. GPU clock variation makes single-run speedups unreliable. The opening-turn scenario does not establish performance under late-game combat or multiplayer load.
+This moves roughly 107 KiB of depth pixels instead of 24 MiB over the turn. The reveal fixture verifies the result against forced full texture uploads. These numbers exclude initial allocation. The study includes one instanced draw for lighthouse lenses, beams and reflections across charted ports. The lamp effects use rasterized blending and sample the water texture. They add no scene lights or reflection passes. Before adding the lighthouse, we also tested hover and pan at 2× pixel ratio. Each build had one turn callback above 16.7 ms. GPU clock variation makes single-run speedups unreliable. The opening-turn scenario does not establish performance under late-game combat or multiplayer load.
 
 The next integration checks are the planning HUD’s repeated route previews, turn-start AI pathfinding and visibility scans. Those live outside this renderer study. Any route or visibility cache should be checked against the game’s replay and fog tests.
 

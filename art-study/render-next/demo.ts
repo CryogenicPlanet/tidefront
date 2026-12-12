@@ -174,7 +174,7 @@ function setup() {
       city.level = 4;
       city.buildings = ["aviation", "shipyard", "factory", "tower"];
       g.op!.ports.set(city.tile, { level: 4, team: 0 });
-      b.magnify(5.05);
+      b.magnify(4.56);
       b.recenter(-94.64, 1.07);
     }
     if (name === "town") {
@@ -345,8 +345,8 @@ function setup() {
       if ((index === 48 || index === 232) && !setDive(g, u.id, index === 48))
         throw Error("Could not change depth");
     } else if (kind === "harbor") {
-      const drift = 0.5 - 0.5 * Math.cos((Math.PI * index) / 407);
-      b.recenter(-95.67 + 2.3 * drift, 1.24 - 0.68 * drift);
+      const drift = 0.5 - 0.5 * Math.cos((Math.PI * index) / 539);
+      b.recenter(-95.86 + 1.71 * drift, -1.96 + 3.11 * drift);
     } else if (kind === "orbit") {
       const plane = g.remote!.planes![0];
       const a = t * 0.94 + 0.87;
