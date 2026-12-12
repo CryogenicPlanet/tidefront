@@ -3,7 +3,7 @@ import { relative, join } from "node:path";
 
 // Emit a reviewable patch without writing to the runtime or the index.
 // Compare only tracked, regular renderer sources against the original tree.
-const base = "ee2edc1";
+const base = "7877bc6";
 const cwd = import.meta.dir;
 const scratch = relative(cwd, await mkdtemp(join(cwd, ".package-")));
 function git(args: string[], diff = false) {
@@ -43,7 +43,7 @@ try {
     ).replaceAll("a/" + scratch + "/old/", "a/");
   }
   if (!patch) throw Error("No renderer changes found");
-  const file = join(cwd, "polish.patch");
+  const file = join(cwd, "fps.patch");
   await Bun.write(file, patch);
   git(["-C", "../..", "apply", "--check", file]);
   console.log("Patch validated", file);

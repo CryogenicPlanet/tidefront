@@ -54,8 +54,12 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
       return;
     }
     float row=round(p.y/1.5)+(size.y-1.)*.5;
+    float column=round(p.x/1.7320508)+(size.x-1.)*.5;
+    ivec2 center=ivec2(clamp(vec2(column,row),vec2(0.),size-1.));
+    vec2 counts=texelFetch(uVision,center,0).ba;
+    if(counts.y>14.5/255.)discard;
     float best=1e6,unknown=1e6,vis=0.,known=0.,transmission=0.,total=0.;
-    for(int j=-1;j<=1;j++){
+    if(counts.x>0.)for(int j=-1;j<=1;j++){
       float r=row+float(j);
       float offset=mod(r,2.)*.5;
       float base=round(p.x/1.7320508-offset);

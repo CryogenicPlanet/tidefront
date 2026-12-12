@@ -12,7 +12,7 @@ type Track = {
   seen: number;
   tip?: WakePoint;
 };
-export function trails(scene: T.Scene) {
+export function trails(scene: T.Scene, prime = false) {
   const tracks = new Map<number, Track>();
   const limit = 32768;
   const positions = new T.BufferAttribute(
@@ -196,8 +196,11 @@ export function trails(scene: T.Scene) {
       }
       if (tip) samples.pop();
     }
-    geometry.setDrawRange(0, (n / 4) * 6);
-    mesh.visible = n > 0;
+    // Compile alone does not allocate the vertex and index buffers.
+    // The first draw submits one zero-area quad while the board loads.
+    geometry.setDrawRange(0, n ? (n / 4) * 6 : prime ? 6 : 0);
+    mesh.visible = n > 0 || prime;
+    prime = false;
     if (n)
       for (const attr of [positions, params]) {
         attr.clearUpdateRanges();

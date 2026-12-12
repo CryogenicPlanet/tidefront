@@ -73,13 +73,42 @@ export function chartBoard(
   sun.shadow.bias = -0.00016;
   const rim = new T.DirectionalLight("#a8d6f0", 0.68);
   rim.position.set(18, 16, 22);
-  const data = new Uint8Array(map.tiles.length * 2);
+  const data = new Uint8Array(map.tiles.length * 4);
 
   const visibility = new Uint8Array(map.tiles.length);
   const fading = new Set<number>();
   let lastFrame = 0;
-  const visionTex = new T.DataTexture(data, map.width, map.height, T.RGFormat);
+  const visionTex = new T.DataTexture(
+    data,
+    map.width,
+    map.height,
+    T.RGBAFormat,
+  );
 
+  // The fog shader looks at three staggered rows. Adjacent rows can
+  // round to a column on either side, so a conservative 5x3 window
+  // covers every fetch. B counts known cells, A counts fully live ones.
+  function setExposure(id: number, value: number) {
+    const old = data[id * 4];
+    data[id * 4] = value;
+    const known = Number(value > 0) - Number(old > 0),
+      live = Number(value === 255) - Number(old === 255);
+    if (!known && !live) return;
+    const x = id % map.width,
+      y = Math.floor(id / map.width);
+    const right = Math.min(map.width - 1, x + 2);
+    for (
+      let row = Math.max(0, y - 1);
+      row <= Math.min(map.height - 1, y + 1);
+      row++
+    ) {
+      for (let col = Math.max(0, x - 2); col <= right; col++) {
+        const base = 4 * (row * map.width + col);
+        data[base + 2] += known;
+        data[base + 3] += live;
+      }
+    }
+  }
   // Green encodes both the local shelf and whether the whole 3x3
   // neighborhood agrees. Only boundary cells need per-pixel filtering.
   const shelfCounts = new Uint8Array(map.tiles.length);
@@ -101,7 +130,7 @@ export function chartBoard(
         const neighbor = j * map.width + i;
         const count = (shelfCounts[neighbor] += delta);
         const shelf = shelfCells[neighbor];
-        data[2 * neighbor + 1] = shelf
+        data[4 * neighbor + 1] = shelf
           ? count === 9
             ? 255
             : 191
@@ -158,10 +187,11 @@ export function chartBoard(
     z: number,
     cam: T.OrthographicCamera,
     scale: number,
+    centerZ: number,
   ) {
     if (mirror) renderer.shadowMap.needsUpdate = true;
     portTime.value = time;
-    terrain.detail(scale);
+
     sea.uniforms.uScale.value = scale;
     const radius = Math.max(
       5,
@@ -252,7 +282,8 @@ export function chartBoard(
         for (let id = 0; id < visibility.length; id++)
           if (visibility[id] && !chart.has(id)) {
             fading.delete(id);
-            visibility[id] = data[2 * id] = 0;
+            visibility[id] = 0;
+            setExposure(id, 0);
             changeShelf(id, false);
             visionTex.needsUpdate = true;
           }
@@ -265,7 +296,7 @@ export function chartBoard(
         const v = visible.has(id) ? 255 : 94;
         if (visibility[id] === v) continue;
         visibility[id] = v;
-        if (initial) data[2 * id] = v;
+        if (initial) setExposure(id, v);
         else fading.add(id);
       }
       visionVersion = g.op!.visionVersion;
@@ -277,18 +308,20 @@ export function chartBoard(
     if (fading.size) {
       const amount = 1 - Math.exp(-Math.max(0, time - lastFrame) * 9);
       for (const id of fading) {
-        const difference = visibility[id] - data[2 * id];
+        const difference = visibility[id] - data[4 * id];
         const change = Math.ceil(Math.abs(difference) * amount);
         if (change >= Math.abs(difference)) fading.delete(id);
-        data[2 * id] += Math.sign(difference) * change;
+        setExposure(id, data[4 * id] + Math.sign(difference) * change);
       }
       visionTex.needsUpdate = true;
     }
+    terrain.detail(scale, cam, centerZ);
+    lights.mesh.visible = scale > 10 && lights.mesh.geometry.instanceCount > 0;
     lastFrame = time;
   }
 
   function reflect(cam: T.OrthographicCamera) {
-    if (!mirror || sea.uniforms.uScale.value < 15) return;
+    if (!mirror || sea.uniforms.uScale.value <= 15) return;
     reflection.copy(cam);
     reflection.layers.disable(1);
     reflection.position.y = 2 * sea.mesh.position.y - cam.position.y;

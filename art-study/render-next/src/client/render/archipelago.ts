@@ -672,7 +672,7 @@ export function board(
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
-  const ribbons = trails(scene);
+  const ribbons = trails(scene, !!chart);
   const motion = sailing(),
     advanceMotion = motionClock();
   let trailTime = 0;
@@ -1012,7 +1012,7 @@ export function board(
     cam.position.set(cx, 64, cz + 48 + offset);
     cam.lookAt(cx, 0, cz + offset);
     cam.updateMatrixWorld();
-    if (chart) chart.update(time, cx, cz, cam, scale);
+    if (chart) chart.update(time, cx, cz, cam, scale, cz + offset);
     else ocean.uniforms.clock.value = time;
     for (const city of g.cities) {
       const c = g.op ? g.op.ports.get(city.tile) : city;

@@ -145,25 +145,102 @@ const sand = new T.Color("#d9bd89"),
   shade = new T.Color("#304057"),
   snow = new T.Color("#f5f5eb");
 export function landscape(g: State, renderer: T.WebGLRenderer) {
-  // Depth rendering traverses in scene order. Keep the instanced tree
-  // program bound across chunks instead of switching at each shoreline.
+  // Ground is rebuilt by chart patch. Foliage draws in one reusable
+  // buffer per species, shared by the main, reflection and shadow passes.
   const group = new T.Group(),
-    ground = new T.Group(),
-    groves = new T.Group();
-  group.add(ground, groves);
+    ground = new T.Group();
+  group.add(ground);
   let material: T.Material, leaves: T.Material;
-  let far = false;
-  function optimize(m: T.Object3D) {
-    if (m instanceof T.InstancedMesh) {
-      m.geometry = (far ? distant : foliage)[m.userData.species];
-      m.castShadow = !far;
-      m.visible = !far || m.userData.species !== 2;
+  type Grove = { matrices: Float32Array; bounds: T.Box3; visible: boolean };
+  type Chunk = { terrain: T.Mesh; plants: (Grove | undefined)[] };
+  const chunks = new Map<number, Chunk>();
+  const batches: T.InstancedMesh[] = [];
+  let dirtyPlants = true,
+    far = false;
+  let lastX = Infinity,
+    lastZ = Infinity,
+    lastWidth = 0,
+    lastHeight = 0;
+  function detail(scale: number, cam: T.OrthographicCamera, z: number) {
+    const distantView = scale < 14;
+    const x = cam.position.x,
+      w = cam.right,
+      h = cam.top * 1.25;
+    if (
+      !dirtyPlants &&
+      far === distantView &&
+      x === lastX &&
+      z === lastZ &&
+      w === lastWidth &&
+      h === lastHeight
+    )
+      return;
+    lastX = x;
+    lastZ = z;
+    lastWidth = w;
+    lastHeight = h;
+    let repack = dirtyPlants || far !== distantView;
+    far = distantView;
+    dirtyPlants = false;
+    const counts = [0, 0, 0];
+    for (const chunk of chunks.values()) {
+      for (let i = 0; i < 3; i++) {
+        const grove = chunk.plants[i];
+        if (!grove) continue;
+        const { min, max } = grove.bounds;
+        // Project the plant tips both above and below the waterline,
+        // with room for wind and the sun's (+13/19, +1) shadow offset.
+        const visible =
+          !(far && i === 2) &&
+          min.x < x + w + 0.5 &&
+          max.x + 0.69 * max.y > x - w - 0.5 &&
+          min.z - 0.75 * max.y < z + h + 0.5 &&
+          max.z + max.y > z - h - 0.5;
+        if (visible !== grove.visible) repack = true;
+        grove.visible = visible;
+        if (visible) counts[i] += grove.matrices.length / 16;
+      }
     }
-  }
-  function detail(scale: number) {
-    if (scale < 14 === far) return;
-    far = !far;
-    group.traverse(optimize);
+    if (!repack) return;
+    for (let i = 0; i < 3; i++) {
+      const count = counts[i],
+        model = (far ? distant : foliage)[i];
+      let mesh = batches[i];
+      if (!count) {
+        if (mesh) mesh.visible = false;
+        continue;
+      }
+      if (!mesh || mesh.instanceMatrix.count < count) {
+        if (mesh) {
+          mesh.removeFromParent();
+          mesh.dispose();
+        }
+        mesh = new T.InstancedMesh(
+          model,
+          leaves,
+          2 ** Math.ceil(Math.log2(count)),
+        );
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.receiveShadow = true;
+        batches[i] = mesh;
+        group.add(mesh);
+      }
+      mesh.castShadow = !far;
+      mesh.geometry = model;
+      mesh.visible = true;
+      mesh.count = count;
+      let offset = 0;
+      for (const chunk of chunks.values()) {
+        const grove = chunk.plants[i];
+        if (!grove?.visible) continue;
+        mesh.instanceMatrix.array.set(grove.matrices, offset);
+        offset += grove.matrices.length;
+      }
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, offset);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
   const depth = new Uint8Array(n * n).fill(255);
   const bathymetry = new T.DataTexture(depth, n, n, T.RedFormat);
@@ -173,21 +250,32 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
   let allocated = false;
   const region = new T.Box2();
   bathymetry.magFilter = bathymetry.minFilter = T.LinearFilter;
-  const known = new Set<number>(),
-    chunks = new Map<number, T.Mesh[]>();
+  const known = new Set<number>();
   type Patch = { x: number; z: number; land: Tile[] };
   const patches = new Map<number, Patch>();
   let clearings = new Set<number>();
-  function build(patch: Patch) {
-    const result: T.Mesh[] = [];
-    const { x, z, land } = patch,
-      m = side * resolution + 1;
-    const points = new Float32Array(m * m * 3),
-      colors = new Float32Array(m * m * 3),
-      indices: number[] = [];
-    const coast = new Float32Array(m * m).fill(5),
-      ridge = new Float32Array(m * m),
-      urban = new Float32Array(m * m);
+  // Patches are built serially. Only the referenced prefixes are
+  // copied into the completed meshes, so scratch space can be reused.
+  const m = side * resolution + 1,
+    countMax = m * m;
+  const points = new Float32Array(countMax * 3),
+    colors = new Float32Array(countMax * 3),
+    coast = new Float32Array(countMax),
+    ridge = new Float32Array(countMax),
+    urban = new Float32Array(countMax),
+    remap = new Uint16Array(countMax),
+    indices = new Uint16Array(6 * (m - 1) ** 2);
+  const obj = new T.Object3D(),
+    color = new T.Color();
+  function build(patch: Patch): Chunk | undefined {
+    const { x, z, land } = patch;
+    let used = 0;
+    coast.fill(5);
+    ridge.fill(0);
+    urban.fill(0);
+    points.fill(0);
+    colors.fill(0);
+    remap.fill(0);
     const ports = land.filter(
       (t) => g.op!.ports.has(t.id) || clearings.has(t.id),
     );
@@ -225,7 +313,6 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
         }
       }
     }
-    const color = new T.Color();
     for (let j = 0; j < m; j++)
       for (let i = 0; i < m; i++) {
         const id = j * m + i,
@@ -256,14 +343,10 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           inland * (0.068 + 0.21 * broad + 0.048 * fine) +
           cliff * 0.22 * (1 - ramp(-0.29, 0.015, d));
         const y = mix(low, 0.289, urban[id] * inland) + rocks;
-        points.set(
-          [
-            tx + (grit - 0.5) * 0.048,
-            y,
-            tz + (hash(Math.round(tz * 8), Math.round(tx * 8)) - 0.5) * 0.048,
-          ],
-          id * 3,
-        );
+        points[id * 3] = tx + (grit - 0.5) * 0.048;
+        points[id * 3 + 1] = y;
+        points[id * 3 + 2] =
+          tz + (hash(Math.round(tz * 8), Math.round(tx * 8)) - 0.5) * 0.048;
         color.copy(wet).lerp(sand, ramp(-0.04, 0.13, y));
         color.lerp(stone, cliff * 0.95).lerp(turf, ramp(0.1, 0.9, inland));
         color.lerp(moss, inland * (0.1 + 0.8 * fine * broad + 0.23 * broad));
@@ -285,13 +368,17 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           Math.min(d, coast[id - 1], coast[id - m], coast[id - 1 - m]) > 0.21
         )
           continue;
-        if (grit < 0.5)
-          indices.push(id - m - 1, id - 1, id, id - m - 1, id, id - m);
-        else indices.push(id - m - 1, id - 1, id - m, id - m, id - 1, id);
+        const first = grit < 0.5;
+        indices[used++] = id - m - 1;
+        indices[used++] = id - 1;
+        indices[used++] = first ? id : id - m;
+        indices[used++] = first ? id - m - 1 : id - m;
+        indices[used++] = first ? id : id - 1;
+        indices[used++] = first ? id - m : id;
       }
-    if (!indices.length) return result;
-    const plants: T.Matrix4[][] = [[], [], []];
-    const obj = new T.Object3D();
+    if (!used) return;
+    const plants: number[][] = [[], [], []];
+    const bounds = plants.map(() => new T.Box3());
     for (const t of land) {
       let seed = (t.id + 1) * 701 + 1;
       const rand = () => hash(seed++, t.id);
@@ -331,7 +418,13 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
         obj.rotation.set(0, rand() * 6.28, 0);
         obj.scale.set(scale, scale * (0.95 + 0.35 * rand()), scale);
         obj.updateMatrix();
-        plants[species].push(obj.matrix.clone());
+        const entries = plants[species];
+        obj.matrix.toArray(entries, entries.length);
+        bounds[species].expandByPoint(obj.position);
+        bounds[species].max.y = Math.max(
+          bounds[species].max.y,
+          obj.position.y + 1.25 * obj.scale.y,
+        );
         for (let v = Math.max(1, sz - 3); v <= Math.min(m - 2, sz + 3); v++)
           for (let u = Math.max(1, sx - 3); u <= Math.min(m - 2, sx + 3); u++) {
             const distance = (v - sz) ** 2 + (u - sx) ** 2;
@@ -342,8 +435,7 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     }
     // Compact only referenced vertices. Off-shore samples must not
     // expand a coastal patch's frustum bounds all the way to the origin.
-    const remap = new Uint16Array(m * m);
-    for (const index of indices) remap[index] = 1;
+    for (let j = 0; j < used; j++) remap[indices[j]] = 1;
     let count = 0;
     for (let j = 0; j < remap.length; j++)
       if (remap[j]) {
@@ -354,7 +446,7 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
         }
         count++;
       }
-    for (let j = 0; j < indices.length; j++) indices[j] = remap[indices[j]];
+    for (let j = 0; j < used; j++) indices[j] = remap[indices[j]];
     const geometry = new T.BufferGeometry();
     geometry.setAttribute(
       "position",
@@ -364,21 +456,22 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
       "color",
       new T.BufferAttribute(colors.slice(0, count * 3), 3),
     );
-    geometry.setIndex(indices);
+    geometry.setIndex(new T.BufferAttribute(indices.slice(0, used), 1));
     geometry.computeVertexNormals();
     const terrain = new T.Mesh(geometry, material);
     terrain.receiveShadow = terrain.castShadow = true;
-    result.push(terrain);
-    plants.forEach((entries, i) => {
-      if (!entries.length) return;
-      const pool = new T.InstancedMesh(foliage[i], leaves, entries.length);
-      entries.forEach((matrix, id) => pool.setMatrixAt(id, matrix));
-      pool.castShadow = pool.receiveShadow = true;
-      pool.userData.species = i;
-      optimize(pool);
-      result.push(pool);
-    });
-    return result;
+    return {
+      terrain,
+      plants: plants.map((entries, i) =>
+        entries.length
+          ? {
+              matrices: Float32Array.from(entries),
+              bounds: bounds[i],
+              visible: false,
+            }
+          : undefined,
+      ),
+    };
   }
   function refresh(next: Set<number>) {
     const dirty = new Set<number>();
@@ -409,18 +502,18 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     for (const id of dirty) {
       const old = chunks.get(id);
       if (old) {
-        for (const m of old) {
-          m.removeFromParent();
-          if (m instanceof T.InstancedMesh) m.dispose();
-          else if (m instanceof T.Mesh) m.geometry.dispose();
-        }
+        old.terrain.removeFromParent();
+        old.terrain.geometry.dispose();
+        dirtyPlants = true;
       }
       const patch = patches.get(id)!;
       patch.land.sort((a, b) => a.id - b.id);
       const chunk = build(patch);
-      for (const mesh of chunk)
-        (mesh instanceof T.InstancedMesh ? groves : ground).add(mesh);
-      chunks.set(id, chunk);
+      if (chunk) {
+        ground.add(chunk.terrain);
+        chunks.set(id, chunk);
+        dirtyPlants = true;
+      } else chunks.delete(id);
     }
     if (!allocated || dirty.size > 48) {
       bathymetry.needsUpdate = true;
