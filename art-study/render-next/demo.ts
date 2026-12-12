@@ -5,7 +5,7 @@ import { buildVesselGeometry } from "./src/client/render/chart-room/vessels";
 import { create, specialties } from "./src/game/isles";
 import { board } from "./src/client/render/archipelago";
 import type { WebGLRenderer } from "three";
-import { intel } from "./src/game/missions";
+import { intel, setDive } from "./src/game/missions";
 declare global {
   interface Window {
     renderer: WebGLRenderer;
@@ -126,6 +126,19 @@ function setup() {
       b.magnify(2.54);
       b.recenter(-95.25, 1.2);
     }
+    if (name === "dive") {
+      const u = g.units.find((v) => !v.team && v.kind === "submarine")!;
+      b.magnify(9);
+      b.recenter(u.x, u.z);
+    }
+    if (name === "harbor") {
+      const city = g.cities[0];
+      city.level = 4;
+      city.buildings = ["aviation", "shipyard", "factory", "tower"];
+      g.op!.ports.set(city.tile, { level: 4, team: 0 });
+      b.magnify(5.05);
+      b.recenter(-94.64, 1.07);
+    }
     if (name === "town") {
       b.magnify(4.5);
       b.recenter(-95, 1);
@@ -138,6 +151,18 @@ function setup() {
       b.magnify(1.65);
       b.recenter(-69, 0);
     }
+    if (["lost", "erased", "tracked"].includes(name)) {
+      const u = g.units.find((v) => v.team && v.kind === "submarine")!;
+      u.x = -81.13;
+      u.z = -1.38;
+      u.submerged = true;
+      u.revealedUntil = 9;
+      b.magnify(3.4);
+      b.recenter(u.x, u.z);
+      draw(3.17, 1);
+      if (name === "erased") g.units.splice(g.units.indexOf(u), 1);
+      if (name === "lost") u.revealedUntil = 0;
+    }
     if (["hidden", "removed", "revealed"].includes(name)) {
       const u = g.units[9];
       u.x = -81.13;
@@ -147,7 +172,7 @@ function setup() {
       b.magnify(1.65);
       b.recenter(-81, 0);
     }
-    if (name === "full") {
+    if (name === "full" || name === "survey") {
       for (const c of g.cities)
         g.op!.ports.set(c.tile, { team: c.team, level: c.level });
       g.op!.chart = new Set(g.grid.tiles.map((t) => t.id));
@@ -158,7 +183,7 @@ function setup() {
         canBlock: new Set(),
         echoes: [],
       };
-      b.magnify(0.01);
+      b.magnify(name === "survey" ? 0.59 : 0.01);
       b.recenter(0, 0);
     }
     if (name === "vast") {
@@ -212,6 +237,9 @@ function setup() {
       times: number[] = [],
       frames: number[] = [],
       q: WebGLQuery[] = [];
+    // Warm a real formation and include the tick, visibility and trail
+    // updates. GPU timer queries exclude the JPEG encoder and readback.
+    if (movement) for (let i = 0; i < 100; i++) movement(i);
     let last = await raf();
     for (let i = -12; i < 60; i++) {
       const t = await raf();
@@ -221,7 +249,10 @@ function setup() {
         gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
       }
       const a = performance.now();
-      draw(4 + i / 60);
+      if (movement) {
+        r.info.reset();
+        movement(i + 112);
+      } else draw(4 + i / 60);
       const elapsed = performance.now() - a;
       if (query) gl.endQuery(ext.TIME_ELAPSED_EXT);
       if (i >= 0) {
@@ -254,6 +285,8 @@ function setup() {
     };
     return {
       gpu,
+      lastCalls: r.info.render.calls,
+      lastTriangles: r.info.render.triangles,
       cpu: stats(cpu),
       gpuTime: stats(times),
       frame: stats(frames),
@@ -261,14 +294,22 @@ function setup() {
   }
 
   function frame(kind: string, index: number) {
-    const t = index / 30,
-      dt = 1 / 30;
+    const hz = ["dive", "harbor", "orbit"].includes(kind) ? 60 : 30;
+    const t = index / hz,
+      dt = 1 / hz;
     if (movement) {
       movement(index);
       return b.canvas.toDataURL("image/jpeg", 0.96).split(",")[1];
     }
     if (scenes.includes(kind)) sceneFrame(g, b, kind, index);
-    else if (kind === "orbit") {
+    else if (kind === "dive") {
+      const u = g.units.find((v) => !v.team && v.kind === "submarine")!;
+      if ((index === 48 || index === 232) && !setDive(g, u.id, index === 48))
+        throw Error("Could not change depth");
+    } else if (kind === "harbor") {
+      const drift = 0.5 - 0.5 * Math.cos((Math.PI * index) / 407);
+      b.recenter(-95.67 + 2.3 * drift, 1.24 - 0.68 * drift);
+    } else if (kind === "orbit") {
       const plane = g.remote!.planes![0];
       const a = t * 0.94 + 0.87;
       plane.x = -80 + 0.813 * Math.cos(a);

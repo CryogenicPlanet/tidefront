@@ -4,7 +4,7 @@ import { landscape } from "./landscape";
 import * as T from "three";
 import type { State, City } from "../../../game/isles";
 import type { Grid } from "../../../game/grid";
-import { buildSettlement } from "./settlement";
+import { buildSettlement, portTime } from "./settlement";
 import { createPelagicOcean } from "./water";
 import { liveChart } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
@@ -71,6 +71,9 @@ export function chartBoard(
   rim.position.set(18, 16, 22);
   const data = new Uint8Array(map.tiles.length * 2);
 
+  const visibility = new Uint8Array(map.tiles.length);
+  const fading = new Set<number>();
+  let lastFrame = 0;
   const visionTex = new T.DataTexture(data, map.width, map.height, T.RGFormat);
 
   const angles = new Map<number, number>();
@@ -79,6 +82,9 @@ export function chartBoard(
   const terrain = landscape(g, materials.terrain);
   let signature = "";
   const mirror = quality === "ultra" ? new T.WebGLRenderTarget(1, 1) : null;
+  // The reflected and main cameras see the same sun and shadow casters.
+  // Reuse the first pass's shadow map for the second render.
+  if (mirror) renderer.shadowMap.autoUpdate = false;
   const reflection = new T.OrthographicCamera();
   const sea = createPelagicOcean({
     mirror: !!mirror,
@@ -116,6 +122,8 @@ export function chartBoard(
     cam: T.OrthographicCamera,
     scale: number,
   ) {
+    if (mirror) renderer.shadowMap.needsUpdate = true;
+    portTime.value = time;
     terrain.detail(scale);
     sea.uniforms.uScale.value = scale;
     const radius = Math.max(
@@ -193,25 +201,51 @@ export function chartBoard(
     }
     if (
       chart.size !== charted ||
-      lastTime !== g.time ||
+      (!g.remote && lastTime !== g.time) ||
       visionVersion !== g.op!.visionVersion
     ) {
-      if (charted !== chart.size) {
-        for (const id of chart)
-          data[id * 2 + 1] = map.tiles[id].littoral ? 255 : 0;
+      const initial = charted === -1;
+      const visible = liveChart(g, 0);
+      // The red channel is terrain transmittance only. Entities and effects
+      // still disappear immediately when the game removes a contact.
+      if (charted > chart.size) {
+        for (let id = 0; id < visibility.length; id++)
+          if (visibility[id] && !chart.has(id)) {
+            fading.delete(id);
+            visibility[id] = data[2 * id] = data[2 * id + 1] = 0;
+            visionTex.needsUpdate = true;
+          }
+      }
+      for (const id of chart) {
+        const v = visible.has(id) ? 255 : 94;
+        if (visibility[id] === v) continue;
+        visibility[id] = v;
+        data[2 * id + 1] = map.tiles[id].littoral ? 255 : 0;
+        if (initial) data[2 * id] = v;
+        else fading.add(id);
       }
       visionVersion = g.op!.visionVersion;
       lastTime = g.time;
       charted = chart.size;
-      for (const id of chart) data[id * 2] = 127;
-      for (const id of liveChart(g, 0)) if (chart.has(id)) data[id * 2] = 255;
+      if (initial) visionTex.needsUpdate = true;
+    }
+    if (fading.size) {
+      const amount = 1 - Math.exp(-Math.max(0, time - lastFrame) * 9);
+      for (const id of fading) {
+        const difference = visibility[id] - data[2 * id];
+        const change = Math.ceil(Math.abs(difference) * amount);
+        if (change >= Math.abs(difference)) fading.delete(id);
+        data[2 * id] += Math.sign(difference) * change;
+      }
       visionTex.needsUpdate = true;
     }
+    lastFrame = time;
   }
 
   function reflect(cam: T.OrthographicCamera) {
     if (!mirror || sea.uniforms.uScale.value < 15) return;
     reflection.copy(cam);
+    reflection.layers.disable(1);
     reflection.position.y = 2 * sea.mesh.position.y - cam.position.y;
     reflection.rotation.x = -cam.rotation.x;
     reflection.updateMatrixWorld();

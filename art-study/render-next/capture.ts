@@ -27,7 +27,7 @@ const build = await Bun.build({
                   "document.body.prepend(canvas);",
                   "window.renderer=renderer;document.body.prepend(canvas);",
                 )
-                .replace("wide ? 8 : 4", "wide ? 90 : 4"),
+                .replace("chart ? 32 :", "chart ? 90 :"),
               loader: "ts",
             };
           },
@@ -93,7 +93,10 @@ try {
           "-f",
           "image2pipe",
           "-framerate",
-          name.startsWith("convoy") || name === "underway" ? "60" : "30",
+          name.startsWith("convoy") ||
+          ["underway", "harbor", "orbit", "dive"].includes(name)
+            ? "60"
+            : "30",
           "-vcodec",
           "mjpeg",
           "-i",
@@ -118,14 +121,16 @@ try {
         (name.startsWith("convoy") || name === "underway"
           ? 480
           : name === "orbit"
-            ? 165
-            : name === "deck" || name === "recovery"
-              ? 106
-              : ["scout", "inbound", "outbound"].includes(name)
-                ? 344
-                : ["pair", "trio", "solo", "airwing"].includes(name)
-                  ? 236
-                  : 204);
+            ? 330
+            : name === "harbor" || name === "dive"
+              ? 408
+              : name === "deck" || name === "recovery"
+                ? 106
+                : ["scout", "inbound", "outbound"].includes(name)
+                  ? 344
+                  : ["pair", "trio", "solo", "airwing"].includes(name)
+                    ? 236
+                    : 204);
         index++
       ) {
         const jpg = await page.evaluate(

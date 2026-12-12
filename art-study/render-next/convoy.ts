@@ -3,7 +3,12 @@ import { order, setLeader, tick, type State } from "./src/game/isles";
 import { intel } from "./src/game/missions";
 import type { board } from "./src/client/render/archipelago";
 
-export function convoy(g: State, b: ReturnType<typeof board>, name: string) {
+export function convoy(
+  g: State,
+  b: ReturnType<typeof board>,
+  name: string,
+  pace = 1,
+) {
   const linked = name.startsWith("convoy-fleet");
   const solo = name === "underway";
   g.units = g.units.filter((u) =>
@@ -80,7 +85,7 @@ export function convoy(g: State, b: ReturnType<typeof board>, name: string) {
           throw Error("Unable to move fleet");
       } else for (const u of g.units) u.path = routes.get(u.id)!;
     }
-    const elapsed = Math.max(0, (index - 62) / 60);
+    const elapsed = Math.max(0, ((index - 62) * pace) / 60);
     while (ticks + 1 <= elapsed * 20 + 1e-7) {
       b.beforeStep();
       tick(g, 0.05, "turn");

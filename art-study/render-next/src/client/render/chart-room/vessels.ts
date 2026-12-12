@@ -9,6 +9,7 @@ export type VesselKind =
   | "submarine"
   | "transport"
   | "fighter"
+  | "armor"
   | "awacs";
 type Point = [number, number];
 const box = new T.BoxGeometry(),
@@ -598,6 +599,99 @@ export function buildVesselGeometry(
     block(alloy, 0, 14, 45, 35, 4, 26, 0.0, -0.17);
     for (let i = -3; i <= 3; i++)
       block(i % 2 ? ink : gold, i * 4.7, 18, 53, 4.7, 1, 6, 0.24);
+  } else if (kind === "armor") {
+    // Low, broad tracked silhouette. Distinct castings, layered skirts and
+    // cool enamel keep the land unit in the same light as the ships.
+    const body = team ? "#77675b" : "#6a7e86",
+      edge = team ? "#a5947f" : "#a0b0af";
+    cabin(rubber, 0, 4, -4, 62, 16, 103, 0.96);
+    cabin(body, 0, 14, -4, 74, 12, 115, 0.91, -3);
+    cabin(edge, 0, 25, -6, 65, 4, 107, 0.95, -2);
+    for (const side of sides) {
+      block("#202832", side * 32, 9, -4, 15, 17, 102);
+      for (let j = 0; j < 7; j++) {
+        const z = -45 + j * 13.75;
+        k.add(disk, deck, side * 39.7, 8.8, z, 7, 1.2, 7, 0, 0, Math.PI / 2);
+        k.add(
+          disk,
+          alloy,
+          side * 40.5,
+          8.8,
+          z,
+          3.74,
+          1,
+          3.74,
+          0,
+          0,
+          Math.PI / 2,
+        );
+        block(
+          j === 4 ? paint : body,
+          side * 37.4,
+          18.3,
+          z,
+          8,
+          12,
+          13.1,
+          0,
+          0,
+          side * 0.22,
+        );
+        block(j === 4 ? bright : edge, side * 34, 25.5, z, 14, 2.4, 13);
+      }
+      block(deck, side * 31.7, 17, 48, 15, 5.5, 12, 0, 0.68);
+      block(ink, side * 27, 24, 44, 10, 5, 6);
+      block("#f3dd99", side * 27, 24, 47, 6, 3, 1);
+      block(paint, side * 18.3, 29, 37.3, 5.4, 1, 14);
+      block(ink, side * 15, 29, -44, 22, 1, 19);
+      for (let j = 0; j < 5; j++)
+        block(body, side * 15, 30, -52 + 4 * j, 20, 1, 1.24);
+      block(ink, side * 32, 18, -60, 9, 6, 3);
+      block("#bd5b36", side * 32, 19, -62, 6, 2, 1);
+    }
+    disc(deck, 0, 30, -4, 24, 4);
+    layer(
+      body,
+      0,
+      31,
+      -3,
+      profile([
+        [16, -29],
+        [24, -23],
+        [26, 8],
+        [11, 26],
+      ]),
+      14,
+      0.84,
+      0.9,
+      -3,
+    );
+    cabin(edge, 0, 44, -9, 37, 2, 38, 0.94);
+    for (const side of sides) {
+      block(paint, side * 21.5, 40, -7, 6, 9, 26, side * 0.04, 0, 0.24 * side);
+      block(
+        ivory,
+        side * 21.5,
+        40,
+        -11,
+        6.4,
+        9.4,
+        3,
+        side * 0.04,
+        0,
+        0.24 * side,
+      );
+      disc(deck, side * 9, 47, -15, 7, 3);
+      disc(body, side * 9, 49, -15, 5.7, 1.6);
+      block(glass, side * 11, 46, 3, 8, 4, 5);
+      block(edge, side * 11, 48.5, 3, 8.6, 1.5, 5.6);
+    }
+    cabin(deck, 0, 34, 20, 15, 10, 13, 0.86);
+    k.add(disk, alloy, 0, 38.7, 51, 2.57, 56, 2.57, 0, Math.PI / 2);
+    k.add(disk, ink, 0, 38.7, 77, 3.14, 9, 3.14, 0, Math.PI / 2);
+    k.add(disk, steel, 0, 38.7, 34, 3.68, 19, 3.68, 0, Math.PI / 2);
+    block(paint, 0, 43, -31, 26, 7, 7);
+    rod(deck, new T.Vector3(-15, 43, -23), new T.Vector3(-15, 67, -28), 0.41);
   } else {
     const eye = kind === "awacs";
     const body = (
@@ -620,7 +714,7 @@ export function buildVesselGeometry(
         [-47, 3, 3, 3],
         [-28, 6.8, 2, 6.8],
         [9, 8, 2, 8.1],
-        [25, 8, 2, 8.1],
+        [28.5, 8, 2, 8.1],
         [31, 7.8, 1.8, 8],
         [35, 7.5, 1.55, 7.2],
         [39, 6.9, 1.05, 5.4],
@@ -639,7 +733,7 @@ export function buildVesselGeometry(
         for (let j = -16; j < 16; j++) {
           const arc = Math.abs(j + 0.5);
           const windshield =
-            (i === 6 && arc < 6) ||
+            (i === 6 && arc < 6.5) ||
             (i === 5 && arc >= 4 && arc < 6) ||
             (i === 4 && arc >= 4 && arc < 6);
           const group = windshield ? 1 : i >= 9 ? 2 : 0;
@@ -660,19 +754,19 @@ export function buildVesselGeometry(
         );
         k.add(geom, [light, glass, steel][i]);
       }
-      for (const j of [-5, -3, 0, 3, 5])
+      for (const j of [-6, -3, 0, 3, 6])
         rod(
           steel,
           new T.Vector3().fromArray(point(6, j)),
           new T.Vector3().fromArray(point(7, j)),
           0.24,
         );
-      for (const j of [-5, 5])
+      for (const j of [-4, 4])
         rod(
           steel,
           new T.Vector3().fromArray(point(5, j)),
-          new T.Vector3().fromArray(point(5, j + (j < 0 ? -1 : 1))),
-          0.26,
+          new T.Vector3().fromArray(point(5, j + (j < 0 ? -2 : 2))),
+          0.22,
         );
       layer(
         steel,
@@ -727,8 +821,40 @@ export function buildVesselGeometry(
           block(paint, s * f, 16, -44, 2.2, 5, 11, 0, -0.34);
         }
         block(paint, s * 61, 8.72, -1.6, 8, 0.78, 12, 0.08 * s);
-        for (let j = 0; j < 5; j++)
-          block(ink, s * 7.8, 4, 13 + j * 4, 0.91, 2, 2);
+        // End the cabin windows before the windshield pillars. The
+        // window reveals follow the fuselage instead of floating cubes.
+        for (let j = 0; j < 3; j++) {
+          const z = 13 + j * 4.42;
+          k.add(
+            dome,
+            alloy,
+            s * 7.88,
+            3.37,
+            z,
+            0.27,
+            1.92,
+            1.58,
+            0,
+            0,
+            -s * 0.17,
+          );
+          k.add(
+            dome,
+            glass,
+            s * 8.07,
+            3.37,
+            z,
+            0.21,
+            1.47,
+            1.17,
+            0,
+            0,
+            -s * 0.17,
+          );
+        }
+        block(paint, s * 8.02, 1.32, 16.8, 0.18, 0.78, 16.3);
+        block(ink, s * 24.99, 9.52, 7, 4.22, 0.4, 6.27);
+        block(paint, s * 62, 8.75, -1.1, 5.7, 0.52, 9.57, 0.08 * s);
 
         block(light, s * 6.5, 15, -10, 3.6, 17, 8.2, 0, -0.16, -s * 0.19);
         block(deck, s * 6.8, 16, -10, 3.8, 2.2, 8.6, 0, -0.16, -s * 0.19);
@@ -846,6 +972,7 @@ export function buildVesselGeometry(
     submarine: [0.84, 0.88, 1.02],
     transport: [0.78, 0.85, 1],
     fighter: [0.93, 1, 1],
+    armor: [1, 1, 1],
     awacs: [1, 1, 1],
   }[kind];
   const g = k.buildGeometry().scale(beam * 0.01, height * 0.01, length * 0.01);

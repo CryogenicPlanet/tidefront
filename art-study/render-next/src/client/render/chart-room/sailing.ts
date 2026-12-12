@@ -88,6 +88,21 @@ function rounded(route: Route, index: number, p: Point) {
   return { x, z, dx, dz };
 }
 
+// Domination accelerates turns dynamically. Use the change in the
+// presented simulation time for inertia and trail length. Continue settling
+// at wall-clock speed in planning, and bound discontinuities on replay seeks.
+export function motionClock() {
+  let previous: number | undefined;
+  let elapsed = 0;
+  return (time: number, dt: number) => {
+    const delta = previous === undefined ? dt : time - previous;
+    previous = time;
+    const step = Math.max(dt, Math.min(6 * dt, delta));
+    elapsed += step;
+    return { step, elapsed };
+  };
+}
+
 export function sailing() {
   const courses = new Map<number, Course>();
   function move(

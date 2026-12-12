@@ -80,7 +80,7 @@ for (const name of ["outbound", "inbound", "defend", "trio", "scout"]) {
     }
     assert.ok(Number.isFinite(total));
     assert.ok(
-      turn < Math.PI / 6 && snap < Math.PI / 6,
+      turn < Math.PI / 15 && snap < Math.PI / 12,
       name + " has an abrupt heading change",
     );
     if (f.transit)

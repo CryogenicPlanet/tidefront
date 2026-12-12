@@ -2,7 +2,9 @@ import * as T from "three";
 
 // A looping tile of wind-swept capillary waves. The red and green channels
 // store slopes, blue stores height and alpha stores low-frequency weather.
+let noise: T.DataTexture | undefined;
 export function seaNoise() {
+  if (noise) return noise;
   const n = 256,
     data = new Uint8Array(n * n * 4),
     heights = new Float32Array(n * n);
@@ -55,6 +57,7 @@ export function seaNoise() {
   tex.magFilter = T.LinearFilter;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.generateMipmaps = tex.needsUpdate = true;
+  noise = tex;
   return tex;
 }
 

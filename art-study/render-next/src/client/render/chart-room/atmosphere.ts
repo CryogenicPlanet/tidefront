@@ -12,10 +12,24 @@ export function groundFinish(
     shader.uniforms.airTime = clock;
     shader.uniforms.grain = { value: noise };
     shader.vertexShader =
-      "varying vec3 wp;\n" +
-      shader.vertexShader.replace(
-        "#include <worldpos_vertex>",
-        `
+      "varying vec3 wp;uniform float airTime;\n" +
+      shader.vertexShader
+        .replace(
+          "#include <begin_vertex>",
+          `
+    #include <begin_vertex>
+    #ifdef USE_INSTANCING
+      // Distant rocks and trunks stay rooted while the tips bend.
+      float tip=smoothstep(.31,1.03,position.y);
+      vec2 seed=instanceMatrix[3].xz;
+      float gust=dot(seed,vec2(1.1,-.53))-airTime*2.;
+      transformed.xz+=tip*tip*vec2(.047,-.013)*(.62*sin(gust)+.34*sin(2.39*gust+seed.y)+.54);
+    #endif
+  `,
+        )
+        .replace(
+          "#include <worldpos_vertex>",
+          `
    #include <worldpos_vertex>
    vec4 groundPoint=vec4(transformed,1.);
    #ifdef USE_INSTANCING
@@ -23,7 +37,7 @@ export function groundFinish(
    #endif
    wp=(modelMatrix*groundPoint).xyz;
   `,
-      );
+        );
     shader.fragmentShader =
       "varying vec3 wp;uniform sampler2D grain;uniform float airTime;\n" +
       shader.fragmentShader.replace(

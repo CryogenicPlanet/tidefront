@@ -1,4 +1,5 @@
-import { sailing } from "./chart-room/sailing";
+import { fogOrder } from "./chart-room/fog";
+import { sailing, motionClock } from "./chart-room/sailing";
 import { rig, animateRig } from "./chart-room/rig";
 import { action } from "./chart-room/action";
 import { deckRun, parking, apron, parkedSize, stand } from "./chart-room/deck";
@@ -88,6 +89,75 @@ const enamel = new T.MeshStandardMaterial({
   roughness: 0.52,
   metalness: 0.15,
 });
+// Altitude can project an aircraft beyond the last visible ground hex.
+// Draw friendly planes in the transparent queue after the cloud mask, keeping
+// opaque colors and depth testing. Enemy meshes stay behind the mask.
+const friendlyAir = enamel.clone();
+friendlyAir.transparent = true;
+friendlyAir.blending = T.NoBlending;
+
+// Omit the underwater section from the mirror as the hull goes down.
+const surfaced = enamel.clone();
+surfaced.onBeforeCompile = (shader) => {
+  shader.vertexShader =
+    "varying float line;\n" +
+    shader.vertexShader.replace(
+      "#include <project_vertex>",
+      "#include <project_vertex>\nline=(modelMatrix*vec4(transformed,1.)).y+.045;",
+    );
+  shader.fragmentShader =
+    "varying float line;\n" +
+    shader.fragmentShader.replace(
+      "#include <clipping_planes_fragment>",
+      "#include <clipping_planes_fragment>\nif(line<0.)discard;",
+    );
+};
+
+// The sea is opaque. Project only the immersed part of a known contact
+// onto the water, keeping its actual shape beneath the moving reflections.
+function immersedHull() {
+  return new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexColors: true,
+    uniforms: { tide: { value: 0 }, scale: { value: 1 } },
+    vertexShader: `
+      varying float depth, coverage;
+      varying vec3 tint;
+      varying vec2 surface;
+      void main() {
+        vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+        depth=-.045-p.y;
+        coverage=smoothstep(.008,.115,-modelMatrix[3].y);
+        vec3 n=mat3(modelMatrix)*normal;
+        float light=max(0.,dot(n,normalize(vec3(-.6,1.,-.7))));
+        tint=sqrt(max(color,vec3(0.)))*(.46+.85*light);
+        p.z+=.75*min(depth,.19);
+        p.y=-.041;
+        surface=p.xz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `
+      varying float depth, coverage;
+      varying vec3 tint;
+      varying vec2 surface;
+      uniform float tide,scale;
+      void main() {
+        if(depth<0.) discard;
+        float wave=sin(dot(surface,vec2(8.,19.))+tide*1.3);
+        float fleck=sin(dot(surface,vec2(-23.,10.))+wave*2.-tide*2.);
+        float shimmer=smoothstep(.56,1.,fleck)*smoothstep(-.6,1.,wave);
+        float edge=1.-smoothstep(0.,.025+.009*fleck,depth);
+        vec3 color=tint*vec3(.42,.63,.81)+vec3(.03,.105,.16);
+        color+=vec3(.12,.20,.22)*shimmer+vec3(.28,.39,.42)*edge;
+        // At map zoom the tactical overlay mutes the hull's contrast.
+        float distant=1.-smoothstep(70.,260.,scale);
+        color+=vec3(.062,.112,.126)*distant;
+        gl_FragColor=vec4(color,coverage*(.79+.14*distant-.26*smoothstep(.07,.48,depth)));
+      }`,
+  });
+}
+
 function neighborhoods(g: State) {
   const used = new Set(g.cities.map((c) => c.tile));
   const districts = new Map<number, number[]>();
@@ -295,11 +365,22 @@ function vessel(
   team: number,
   diorama = false,
 ) {
-  if (diorama && kind !== "armor") {
+  if (diorama) {
     const model = kind === "air" ? "fighter" : kind;
     const geometry = chartVessel(model, team === 0 ? 0 : 1);
-    const mesh = new T.Mesh(geometry, enamel);
+    const mesh = new T.Mesh(geometry, kind === "submarine" ? surfaced : enamel);
     mesh.castShadow = mesh.receiveShadow = true;
+    if (kind === "armor") {
+      // Keep the unit at its clickable hex, including behind a tree canopy.
+      const material = enamel.clone();
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\ngl_Position.z -= 0.055 * gl_Position.w;",
+        );
+      };
+      mesh.material = material;
+    }
     return rig(mesh, kind);
   }
   if (kind !== "transport") {
@@ -318,52 +399,6 @@ function vessel(
     const k = length / size.z;
     geometry.scale(k, model === "carrier" ? 2.85 : k, k);
     const mesh = new T.Mesh(geometry, paint);
-    if (diorama && kind === "armor") {
-      // Keep the unit at its clickable hex. Pull its depth ahead of roofs and trees
-      // without lifting the model off the board or changing its projected position.
-      const material = paint.clone();
-      material.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader.replace(
-          "#include <project_vertex>",
-          "#include <project_vertex>\ngl_Position.z -= 0.055 * gl_Position.w;",
-        );
-      };
-      mesh.material = material;
-
-      const k = new Kit();
-      for (const side of [-1, 1]) {
-        k.add(box, "#44535e", 0.314 * side, 0.132, -0.068, 0.134, 0.15, 0.88);
-        k.add(box, "#192429", 0.311 * side, 0.079, -0.067, 0.133, 0.094, 0.92);
-        for (let i = 0; i < 7; i++)
-          k.add(
-            box,
-            i === 3 ? colors[team] : "#607079",
-            0.314 * side,
-            0.226,
-            -0.44 + i * 0.12,
-            0.152,
-            0.039,
-            0.1,
-          );
-        k.add(
-          box,
-          colors[team],
-          0.178 * side,
-          0.35,
-          -0.082,
-          0.063,
-          0.042,
-          0.255,
-        );
-        k.add(box, "#ffdd94", 0.265 * side, 0.195, 0.38, 0.058, 0.047, 0.042);
-      }
-      k.add(hex, "#3d5158", -0.079, 0.394, -0.097, 0.083, 0.04, 0.083);
-      for (let i = 0; i < 5; i++)
-        k.add(box, "#1c2c30", 0, 0.244, -0.47 + i * 0.04, 0.314, 0.036, 0.018);
-      const detail = k.mesh();
-      detail.material = material;
-      mesh.add(detail);
-    }
     mesh.receiveShadow = mesh.castShadow = true;
     return mesh;
   }
@@ -414,7 +449,17 @@ c+=.10*smoothstep(.866-max(.026,fwidth(d)*1.3),.866,d);
 gl_FragColor=vec4(c,1.);
 }`,
 });
-export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
+function graphicsQuality() {
+  const preference = new URLSearchParams(location.search).get("quality");
+  if (preference === "low" || preference === "high" || preference === "ultra")
+    return preference;
+  return matchMedia("(pointer: coarse)").matches ? "high" : "ultra";
+}
+
+export function board(
+  g: State,
+  quality: "low" | "high" | "ultra" = graphicsQuality(),
+) {
   const { tiles, nearest, width, height } = g.grid;
   ocean.uniforms.offsetX.value =
     tiles[g.grid.id((width - 1) / 2, (height - 1) / 2)].x;
@@ -433,7 +478,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const chart = g.op?.contest ? chartBoard(g, scene, renderer, quality) : null;
-  if (chart) canvas.dataset.chartRoom = "";
+  if (chart) canvas.dataset.chartRoom = quality;
   if (!chart) {
     const light = new T.DirectionalLight("#fff2ce", 2.2);
     light.position.set(-22, 43, 19);
@@ -461,6 +506,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
     if (!cache.has(key)) cache.set(key, make());
     return cache.get(key)!.clone();
   }
+  const immersed = immersedHull();
   const objects = new Map<string, T.Mesh>();
   function place(
     id: string,
@@ -502,8 +548,16 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
     cz = homeZ,
     zoom = g.op?.contest ? width / 25 : 1,
     scale = 1;
+  let viewportWidth = 0,
+    viewportHeight = 0;
   function resize() {
-    renderer.setSize(innerWidth, innerHeight);
+    // Zoom adjusts the projection only. Reassigning canvas dimensions
+    // invalidates the framebuffer even when the dimensions are unchanged.
+    if (viewportWidth !== innerWidth || viewportHeight !== innerHeight) {
+      viewportWidth = innerWidth;
+      viewportHeight = innerHeight;
+      renderer.setSize(viewportWidth, viewportHeight);
+    }
     scale =
       Math.min(
         innerWidth / (wide ? width * 1.74 + 5 : 61),
@@ -546,7 +600,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
   }
   function magnify(k: number, x = innerWidth / 2, y = innerHeight / 2) {
     const old = scale;
-    zoom = T.MathUtils.clamp(zoom * k, 1, wide ? 8 : 4);
+    zoom = T.MathUtils.clamp(zoom * k, 1, chart ? 32 : wide ? 8 : 4);
     resize();
     pan(
       (x - innerWidth / 2) * (1 - scale / old),
@@ -611,7 +665,9 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
   const ribbons = trails(scene);
-  const motion = sailing();
+  const motion = sailing(),
+    advanceMotion = motionClock();
+  let trailTime = 0;
   function berth(base: number, slot: number, time: number, home: Point) {
     const strip = chart?.airfields.get(base);
     if (strip) {
@@ -722,6 +778,18 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
                 : surveillancePlane(f.team),
             )
           : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+      if (chart && f.team === 0) {
+        mesh.traverse((part) => {
+          if (!(part instanceof T.Mesh)) return;
+          if (part.name === "propeller") {
+            // Preserve the translucent shutter shader above the airframe.
+            part.renderOrder = fogOrder + 2;
+            return;
+          }
+          part.material = friendlyAir;
+          part.renderOrder = fogOrder + 1;
+        });
+      }
       mesh.position.set(p.x, p.y, p.z);
       mesh.rotation.set(0, yaw, 0, "YXZ");
       planes.set(f.id, mesh);
@@ -731,7 +799,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
     if (chart && f.model === "awacs") {
       for (const child of mesh.children) {
         if (child.name === "dish") child.rotation.y = clock * 1.63;
-        else child.rotation.z = clock * 21.7;
+        else child.rotation.z = clock * 8.7;
       }
     }
     const error = angleDelta(mesh.rotation.y, yaw);
@@ -758,7 +826,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
           y: mesh.position.y,
           z: mesh.position.z,
           yaw: mesh.rotation.y,
-          time: clock,
+          time: trailTime,
         },
         true,
         p.size,
@@ -822,6 +890,14 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
   >();
 
   const particles = createEffects(scene);
+  // Camera-facing effects already lie on the water or above it. Keep
+  // them out of the mirror and compile their programs before the first move.
+  cam.layers.enable(1);
+  if (chart) {
+    renderer.compile(ribbons.mesh, cam, scene);
+    renderer.compile(particles.batch, cam, scene);
+    renderer.compile(new T.Mesh(box, immersed), cam, scene);
+  }
   const orders = new Map<number, number>();
   const display = action(g, particles, poses, planes, objects);
   function burst(x: number, z: number, air: boolean) {
@@ -899,7 +975,15 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
     }
   }
   function draw(time: number, dt: number, simTime: number, planning: boolean) {
-    const blend = 1 - Math.exp(-dt * 16);
+    const { step, elapsed } = advanceMotion(
+      g.remote?.playbackTime ?? simTime,
+      dt,
+    );
+    immersed.uniforms.tide.value = time;
+    immersed.uniforms.scale.value = scale;
+    const poseDt = chart ? step : dt;
+    trailTime = chart ? elapsed : time;
+    const blend = 1 - Math.exp(-poseDt * 16);
     const alpha = clamp01(1 - (g.time - simTime) / 0.05);
     const offset = 19 / scale;
     cam.position.set(cx, 64, cz + 48 + offset);
@@ -978,7 +1062,7 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
               u,
               pose,
               { x: pose.x + dx, z: pose.z + dz },
-              dt,
+              poseDt,
               time,
               u.leader === null || u.team
                 ? undefined
@@ -1090,14 +1174,37 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
           round ? round.arrival - missileTime : undefined,
         );
       }
-      if (u.kind === "submarine") {
+      if (chart && kind === "submarine") {
+        let below = obj.children[0];
+        if (!below) {
+          below = new T.Mesh(obj.geometry, immersed);
+          below.layers.set(1);
+          obj.add(below);
+        }
+        const goal = Number(u.submerged);
+        const old = obj.userData.depth ?? goal;
+        const depth =
+          old + T.MathUtils.clamp(goal - old, -dt * 0.76, dt * 0.76);
+        obj.userData.depth = depth;
+        const d = smooth(depth);
+        const surge = Math.sin(Math.PI * d);
+        obj.position.y = obj.position.y * (1 - d * 0.88) - 0.412 * d;
+        const pitch = obj.userData.trim ?? 0;
+        obj.userData.trim =
+          pitch +
+          (surge * (goal ? 0.105 : -0.105) - pitch) * (1 - Math.exp(-dt * 16));
+        obj.rotation.x += obj.userData.trim;
+        obj.castShadow = d < 0.9;
+        obj.layers.set(d < 0.97 ? 0 : 1);
+        below.visible = d > 0;
+      } else if (u.kind === "submarine") {
         obj.scale.y *= u.submerged ? 0.38 : 1;
         obj.castShadow = !u.submerged;
       }
       if (!land && !u.submerged)
         ribbons.sample(
           u.id,
-          { ...pose, y: -0.015, time },
+          { ...pose, y: -0.015, time: trailTime },
           false,
           kind === "carrier"
             ? 1.46
@@ -1115,11 +1222,56 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
         orders.delete(id);
       }
     motion.prune(poses);
-    fighters(simTime, dt, time);
-    ribbons.draw(time);
+    fighters(simTime, poseDt, time);
+    ribbons.draw(trailTime, time);
 
     particles.draw(dt, () => {
-      if (chart) display.draw(simTime, time);
+      if (chart) {
+        for (const u of g.units) {
+          const pose = poses.get(u.id);
+          const depth =
+            u.kind === "submarine"
+              ? (objects.get("u" + u.id)?.userData.depth ?? 1)
+              : 0;
+          if (
+            !pose ||
+            depth >= 0.87 ||
+            (u.kind === "armor" && nearest(pose.x, pose.z).land)
+          )
+            continue;
+          particles.wash(
+            pose.x,
+            pose.z,
+            pose.yaw,
+            u.kind === "armor" ? "transport" : u.kind,
+            time,
+            scale,
+            (1 - smooth(depth / 0.87)) * (1 + 2.8 * Math.sin(depth * Math.PI)),
+          );
+        }
+        display.draw(g.remote?.playbackTime ?? simTime, time);
+        if (scale > 24)
+          for (const [tile, plan] of chart.plans) {
+            const city = g.op!.ports.get(tile)!;
+            if (city.team !== 0) continue;
+            const p = tiles[tile];
+            if (
+              Math.abs(cx - p.x) > cam.right + 4 ||
+              Math.abs(cz - p.z) > cam.top * 1.25 + 4
+            )
+              continue;
+            const angle = chart.angles.get(tile) ?? 0;
+            const k = [0, 0.749, 0.817, 0.858, 0.897][city.level];
+            particles.beacon(
+              p.x + k * (0.75 * Math.cos(angle) + 0.651 * Math.sin(angle)),
+              1.002,
+              p.z + k * (0.651 * Math.cos(angle) - 0.75 * Math.sin(angle)),
+              time,
+            );
+            for (const d of plan)
+              if (d.use === "works") particles.vapor(d.tile.x, d.tile.z, time);
+          }
+      }
       for (const e of effects) {
         if (simTime < e.start) continue;
         const f = clamp01((simTime - e.start) / e.duration);

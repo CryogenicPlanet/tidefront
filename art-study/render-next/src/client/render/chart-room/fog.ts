@@ -1,5 +1,7 @@
 import * as T from "three";
 
+export const fogOrder = 100;
+
 // The owner of each pixel is the nearest hex center, exactly as in grid.ts.
 // Filter the cloud lighting across that edge, never unknown-world opacity.
 export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
@@ -26,8 +28,33 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
    uniform sampler2D uVision,uNoise;
    void main(){
     vec2 size=vec2(textureSize(uVision,0));
+    // The odd rows protrude half a hex to the east. Frame the full
+    // footprint in screen pixels so the rule stays thin at close zoom.
+    vec2 halfMap=vec2((size.x+.5)*.8660254,size.y*.75+.25);
+    vec2 local=p-vec2(.4330127,0.);
+    vec2 pixel=fwidth(p);
+    vec2 edge=(abs(local)-halfMap)/pixel;
+    float outside=max(edge.x,edge.y);
+    if(outside>0.){
+      bool horizontal=edge.y>edge.x;
+      float along=horizontal?local.x:local.y;
+      float spacing=horizontal?1.7320508:1.5;
+      float scale=spacing/(horizontal?pixel.x:pixel.y);
+      float stepSize=scale<12.?5.:1.;
+      float tick=abs(fract(along/(spacing*stepSize)+.5)-.5)*stepSize*scale;
+      float major=abs(fract(along/(spacing*5.)+.5)-.5)*5.*scale;
+      float corner=min(edge.x,edge.y);
+      float lengthPx=major<1.2?11.:5.;
+      float marks=(1.-smoothstep(.3,1.1,tick))*(1.-smoothstep(lengthPx-1.,lengthPx,outside));
+      float bracket=smoothstep(-26.,-25.,corner);
+      float rule=1.-smoothstep(1.+2.*bracket,2.+2.*bracket,outside);
+      vec3 ink=mix(vec3(.026,.065,.11),vec3(.056,.119,.17),exp(-outside*.03));
+      vec3 brass=mix(vec3(.58,.62,.59),vec3(1.,.78,.41),bracket);
+      gl_FragColor=vec4(mix(ink,brass,max(rule*.92,marks*.72)),1.);
+      return;
+    }
     float row=round(p.y/1.5)+(size.y-1.)*.5;
-    float best=1e6,vis=0.,known=0.,total=0.;
+    float best=1e6,vis=0.,known=0.,transmission=0.,total=0.;
     for(int j=-1;j<=1;j++){
       float r=row+float(j);
       float offset=mod(r,2.)*.5;
@@ -40,12 +67,13 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
         float value=any(lessThan(cell,vec2(0.)))||any(greaterThanEqual(cell,size))?0.:texelFetch(uVision,ivec2(cell),0).r;
         if(d<best){best=d;vis=value;}
         float k=max(0.,1.-d*.219);
-        known+=step(.22,value)*k*k;
+        known+=smoothstep(.0,.36,value)*k*k;
+        transmission+=value*k*k;
         total+=k*k;
       }
     }
     float border=known/max(.01,total);
-    if(vis>.75&&border>.999)discard;
+    if(vis>.999&&transmission>.999*total)discard;
     vec2 uv=p*.009+vec2(.0011,-.00071)*uTime;
     vec4 cloud=texture2D(uNoise,uv);
     vec4 detail=texture2D(uNoise,uv*3.6+cloud.rg*.016);
@@ -53,13 +81,18 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     float rim=smoothstep(.07,.62,border)*(.46+.54*detail.a);
     vec3 dusk=mix(vec3(.036,.083,.15),vec3(.119,.211,.296),smoothstep(.23,.73,fog));
     vec3 mist=mix(dusk,vec3(.36,.48,.55),rim*.47);
-    if(vis<.25)gl_FragColor=vec4(mist,1.);
-    else if(vis<.75)gl_FragColor=vec4(mix(mist,vec3(.059,.119,.199),border),.63);
-    else gl_FragColor=vec4(mist,(1.-smoothstep(.43,.925,border))*(.62+.31*detail.a));
+    // Feather only into charted water. No amount of noise or adjacent
+    // visibility can open a hole on the unknown side of the boundary.
+    float fringe=smoothstep(.54,.975,border+.26*(detail.b-.5));
+    float neighborhood=transmission/max(.01,total);
+    float open=min(vis,mix(vis,neighborhood,.44));
+    float cover=1.-open*mix(.045,1.,fringe);
+    vec3 shade=mix(mist,vec3(.059,.119,.199),border*smoothstep(.0,.37,vis)*(1.-smoothstep(.37,.98,vis)));
+    gl_FragColor=vec4(shade,cover);
    }`,
   });
   const mesh = new T.Mesh(new T.PlaneGeometry(1024, 1024), material);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.renderOrder = 100;
+  mesh.renderOrder = fogOrder;
   return { mesh, uniforms };
 }

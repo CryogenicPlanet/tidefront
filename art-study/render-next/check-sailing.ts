@@ -2,107 +2,124 @@ import { inStation, stationAt } from "./src/game/fleet";
 import assert from "node:assert/strict";
 import { create } from "./src/game/isles";
 import { angleDelta, clamp01 } from "./src/game/motion";
-import { sailing } from "./src/client/render/chart-room/sailing";
+import { motionClock, sailing } from "./src/client/render/chart-room/sailing";
 import { convoy } from "./convoy";
 
-for (const id of [1, 0, 4]) {
-  const g = create("domination"),
-    motion = sailing();
-  const u = g.units.find((u) => u.id === id)!;
-  let previous = { x: u.x, z: u.z },
+for (const pace of [1, 4])
+  for (const id of [1, 0, 4]) {
+    const g = create("domination"),
+      motion = sailing(),
+      clock = motionClock();
+    const u = g.units.find((u) => u.id === id)!;
+    let previous = { x: u.x, z: u.z },
+      pose = { ...previous, yaw: 1.18 };
+    let speed = 0,
+      rate = 0,
+      maxTurn = 0,
+      maxSpeed = 0,
+      maxStep = 0,
+      maxRateChange = 0,
+      maxSlip = 0,
+      maxError = 0,
+      frame = 0;
+    const sim = {
+      magnify() {},
+      recenter() {},
+      beforeStep() {
+        previous = { x: u.x, z: u.z };
+      },
+      draw(time: number, dt: number, simTime: number) {
+        const alpha = clamp01(1 - (g.time - simTime) / 0.05);
+        const p = {
+          x: previous.x + (u.x - previous.x) * alpha,
+          z: previous.z + (u.z - previous.z) * alpha,
+        };
+        const old = { ...pose };
+        motion.move(u, pose, p, clock(simTime, dt).step, time);
+        const dx = pose.x - old.x,
+          dz = pose.z - old.z;
+        const v = Math.hypot(dx, dz) / dt,
+          w = (angleDelta(old.yaw, pose.yaw) * 180) / Math.PI / dt;
+        maxSpeed = Math.max(maxSpeed, v);
+        maxTurn = Math.max(maxTurn, Math.abs(w));
+        maxStep = Math.max(maxStep, Math.abs(v - speed));
+        maxRateChange = Math.max(maxRateChange, Math.abs(rate - w));
+        maxError = Math.max(maxError, Math.hypot(p.x - pose.x, p.z - pose.z));
+        if (v > 0.6)
+          maxSlip = Math.max(
+            maxSlip,
+            (Math.abs(angleDelta(pose.yaw, Math.atan2(dx, dz))) * 180) /
+              Math.PI,
+          );
+        speed = v;
+        rate = w;
+        if (
+          process.env.VERBOSE &&
+          frame % 6 === 0 &&
+          id === Number(process.env.VERBOSE)
+        )
+          console.log(
+            frame,
+            ...[
+              v,
+              w,
+              (pose.yaw * 180) / Math.PI,
+              pose.x,
+              pose.z,
+              u.remaining,
+              u.path.length,
+              (Math.atan2(dx, dz) * 180) / Math.PI,
+            ].map((v) => v.toFixed(2)),
+          );
+      },
+    };
+    const run = convoy(
+      g,
+      sim as unknown as Parameters<typeof convoy>[1],
+      id === 1 ? "underway" : "convoy",
+      pace,
+    );
+    previous = { x: u.x, z: u.z };
     pose = { ...previous, yaw: 1.18 };
-  let speed = 0,
-    rate = 0,
-    maxTurn = 0,
-    maxSpeed = 0,
-    maxStep = 0,
-    maxRateChange = 0,
-    maxSlip = 0,
-    maxError = 0,
-    frame = 0;
-  const sim = {
-    magnify() {},
-    recenter() {},
-    beforeStep() {
-      previous = { x: u.x, z: u.z };
-    },
-    draw(time: number, dt: number, simTime: number) {
-      const alpha = clamp01(1 - (g.time - simTime) / 0.05);
-      const p = {
-        x: previous.x + (u.x - previous.x) * alpha,
-        z: previous.z + (u.z - previous.z) * alpha,
-      };
-      const old = { ...pose };
-      motion.move(u, pose, p, dt, time);
-      const dx = pose.x - old.x,
-        dz = pose.z - old.z;
-      const v = Math.hypot(dx, dz) / dt,
-        w = (angleDelta(old.yaw, pose.yaw) * 180) / Math.PI / dt;
-      maxSpeed = Math.max(maxSpeed, v);
-      maxTurn = Math.max(maxTurn, Math.abs(w));
-      maxStep = Math.max(maxStep, Math.abs(v - speed));
-      maxRateChange = Math.max(maxRateChange, Math.abs(rate - w));
-      maxError = Math.max(maxError, Math.hypot(p.x - pose.x, p.z - pose.z));
-      if (v > 0.6)
-        maxSlip = Math.max(
-          maxSlip,
-          (Math.abs(angleDelta(pose.yaw, Math.atan2(dx, dz))) * 180) / Math.PI,
-        );
-      speed = v;
-      rate = w;
-      if (
-        process.env.VERBOSE &&
-        frame % 6 === 0 &&
-        id === Number(process.env.VERBOSE)
-      )
-        console.log(
-          frame,
-          ...[
-            v,
-            w,
-            (pose.yaw * 180) / Math.PI,
-            pose.x,
-            pose.z,
-            u.remaining,
-            u.path.length,
-            (Math.atan2(dx, dz) * 180) / Math.PI,
-          ].map((v) => v.toFixed(2)),
-        );
-    },
-  };
-  const run = convoy(
-    g,
-    sim as unknown as Parameters<typeof convoy>[1],
-    id === 1 ? "underway" : "convoy",
-  );
-  previous = { x: u.x, z: u.z };
-  pose = { ...previous, yaw: 1.18 };
-  for (frame = 0; frame < 480; frame++) run(frame);
-  const error = Math.hypot(u.x - pose.x, u.z - pose.z);
-  console.log(u.kind, {
-    maxSpeed,
-    maxTurn,
-    maxStep,
-    maxRateChange,
-    maxSlip,
-    maxError,
-    error,
-  });
-  assert(maxSpeed > 1 && maxSpeed <= 2.15, "Unexpected speed");
-  assert(maxTurn < 85 && maxRateChange < 16, "Abrupt helm change");
-  assert(maxStep < 0.17, "Jump in forward speed");
-  assert(maxSlip < 3, "Hull is sliding sideways");
-  assert(
-    maxError < 0.56 && error < 0.001,
-    "Excessive drift from the simulation",
-  );
-}
+    for (frame = 0; frame < (pace === 1 ? 480 : 211); frame++) run(frame);
+    const error = Math.hypot(u.x - pose.x, u.z - pose.z);
+    console.log(u.kind, pace, {
+      maxSpeed,
+      maxTurn,
+      maxStep,
+      maxRateChange,
+      maxSlip,
+      maxError,
+      error,
+    });
+    if (pace !== 1) {
+      assert(maxSpeed <= 2.15 * pace && maxSpeed > pace);
+      assert(
+        maxTurn < 85 * pace && maxStep < 0.17 * pace ** 2,
+        "Abrupt accelerated movement",
+      );
+      assert(
+        maxError < 0.56 && maxSlip < 3 && error < 0.001,
+        "Accelerated movement failed to follow its route",
+      );
+      continue;
+    }
+    assert(maxSpeed > 1 && maxSpeed <= 2.15, "Unexpected speed");
+    assert(maxTurn < 85 && maxRateChange < 16, "Abrupt helm change");
+    assert(maxStep < 0.17, "Jump in forward speed");
+    assert(maxSlip < 3, "Hull is sliding sideways");
+    assert(
+      maxError < 0.56 && error < 0.001,
+      "Excessive drift from the simulation",
+    );
+  }
 
 // One actual carrier order moves the whole linked group. Every escort should
 // follow its own water track and hold its assigned offset throughout the bend.
 {
   const g = create("domination"),
-    motion = sailing();
+    motion = sailing(),
+    clock = motionClock();
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const previous = new Map<number, { x: number; z: number }>();
   let maxDrift = 0,
@@ -116,6 +133,7 @@ for (const id of [1, 0, 4]) {
     draw(time: number, dt: number, simTime: number) {
       const alpha = clamp01(1 - (g.time - simTime) / 0.05);
       const carrier = g.units[0];
+      const { step } = clock(simTime, dt);
       for (const u of g.units) {
         const prior = previous.get(u.id) ?? u;
         const p = {
@@ -124,7 +142,14 @@ for (const id of [1, 0, 4]) {
         };
         const pose = poses.get(u.id) ?? { ...p, yaw: 1.18 };
         const old = pose.yaw;
-        motion.move(u, pose, p, dt, time, u === carrier ? undefined : carrier);
+        motion.move(
+          u,
+          pose,
+          p,
+          step,
+          time,
+          u === carrier ? undefined : carrier,
+        );
         poses.set(u.id, pose);
         maxTurn = Math.max(
           maxTurn,

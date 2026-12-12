@@ -57,6 +57,7 @@ export function trails(scene: T.Scene) {
     }`,
     }),
   );
+  mesh.layers.set(1);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   scene.add(mesh);
@@ -80,8 +81,8 @@ export function trails(scene: T.Scene) {
       track.samples.length = 0;
     track.samples.push(p);
   }
-  function draw(time: number) {
-    clock.value = time;
+  function draw(time: number, waterTime = time) {
+    clock.value = waterTime;
     let n = 0;
     function section(
       p: Sample,
@@ -190,5 +191,5 @@ export function trails(scene: T.Scene) {
         attr.needsUpdate = true;
       }
   }
-  return { sample, draw };
+  return { sample, draw, mesh };
 }

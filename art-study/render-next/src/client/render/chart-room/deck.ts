@@ -125,8 +125,15 @@ export function deckRun(
         ).length
       : 0;
   const intercept = flight && flight.role !== "strike";
-  const span = Math.min(leaving ? 2.46 : 3.07, duration * 0.403);
-  const separation = Math.min(0.736, span * 0.225);
+  // Give a recovering wing room to line up before the stern. Hold
+  // the original landing slots so the extra time goes into the bank.
+  const recovering =
+    !leaving && flight?.role === "strike" && flight.ids.length > 1;
+  const span = Math.min(
+    leaving ? 2.46 : 3.07,
+    duration * (recovering ? 0.46 : 0.403),
+  );
+  const separation = Math.min(0.736, Math.min(span, duration * 0.403) * 0.225);
   const delay = rank * separation;
   const age = leaving ? out : back;
   const cruise =
@@ -186,7 +193,7 @@ export function deckRun(
   // the pass. A straight interpolation would look like an elevator.
   const exit = leaving
     ? Math.max(1.35, Math.min(2.54, distance * 0.43))
-    : Math.min(4.25, distance * 0.69 + 1.6);
+    : Math.min(recovering ? 3.64 : 4.25, distance * 0.69 + 1.6);
   const handle = Math.min(
     spanAir / 3 / 0.04,
     Math.max(0.57, distance * 0.39) /

@@ -10,6 +10,7 @@ for (const kind of [
   "fighter",
   "awacs",
   "transport",
+  "armor",
 ] as const) {
   const model = buildVesselGeometry(kind, 0);
   const t = performance.now();

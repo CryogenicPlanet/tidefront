@@ -14,7 +14,37 @@ const alloy = "#96a1a6",
   ink = "#2d3b45",
   chalk = "#e7dac2",
   rust = "#93583f";
-const flagMaterial = new T.MeshBasicMaterial({ vertexColors: true });
+// One continuous strip of cloth per port. Keep the mast fixed and
+// weight the wind response toward the free edge.
+export const portTime = { value: 0 };
+const flagMaterial = new T.MeshBasicMaterial({
+  vertexColors: true,
+  side: T.DoubleSide,
+});
+flagMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.portTime = portTime;
+  shader.vertexShader =
+    "uniform float portTime;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      `
+    #include <begin_vertex>
+    float t=portTime+dot(modelMatrix[3].xz,vec2(.37,.23));
+    float u=clamp((position.x-.018)/.51,0.,1.);
+    float phase=6.91*u-5.22*t+.65*sin(t*1.62);
+    transformed.z+=u*(.076*sin(phase)+.023*sin(phase*1.94+.6));
+    transformed.y+=u*(.027*cos(phase-.91)+.019*sin(t*2.6));
+  `,
+    );
+  shader.vertexShader = shader.vertexShader.replace(
+    "#include <color_vertex>",
+    `
+    #include <color_vertex>
+    float wave=position.x*13.55-5.22*(portTime+dot(modelMatrix[3].xz,vec2(.37,.23)));
+    vColor.rgb*=.89+.21*cos(wave);
+  `,
+  );
+};
 const sides = [-1, 1];
 
 // Plan in local maritime coordinates, then face the quays toward open water.
@@ -353,20 +383,28 @@ export function buildSettlement(
     const flag = new SculptKit();
     const y = high + 0.77;
     flag.add(post, "#d2b685", 0, y - 0.29, -0.07, 0.015, 0.82, 0.015);
-    for (let i = 0; i < 10; i++) {
-      const x = 0.027 + 0.049 * i,
-        z = -0.07 + 0.056 * Math.sin(i * 0.68) - x * 0.31;
-      flag.add(
-        box,
-        i === 2 ? chalk : trim,
-        x,
-        y - 0.065 - i * 0.003,
-        z,
-        0.067,
-        0.226,
-        0.012,
-        -Math.atan(0.76 * Math.cos(i * 0.68) - 0.31),
+    for (const [x0, x1, c] of [
+      [0.014, 0.091, trim],
+      [0.091, 0.145, chalk],
+      [0.145, 0.532, trim],
+    ] as const) {
+      const cloth = new T.PlaneGeometry(
+        x1 - x0,
+        0.224,
+        Math.ceil((x1 - x0) * 48),
+        1,
       );
+      const attr = cloth.attributes.position;
+      for (let i = 0; i < attr.count; i++) {
+        const x = attr.getX(i) + (x0 + x1) * 0.5;
+        attr.setXYZ(
+          i,
+          x,
+          y - 0.065 + attr.getY(i) - 0.045 * x,
+          -0.07 - 0.31 * x,
+        );
+      }
+      flag.add(cloth, c);
     }
     town.add(new T.Mesh(flag.buildGeometry(), flagMaterial));
   }

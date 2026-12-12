@@ -185,12 +185,14 @@ export function landscape(g: State, material: T.Material) {
       const mountain = t.mountain;
       const amplitude = 1.52 + hash(t.id, 4) * 1.76;
       const lean = hash(t.id, 5) - 0.5;
-      for (let j = 0; j < m; j++) {
+      const startX = Math.max(0, Math.ceil((t.x - x - 5) * resolution));
+      const endX = Math.min(m - 1, Math.floor((t.x - x + 5) * resolution));
+      const startZ = Math.max(0, Math.ceil((t.z - z - 5) * resolution));
+      const endZ = Math.min(m - 1, Math.floor((t.z - z + 5) * resolution));
+      for (let j = startZ; j <= endZ; j++) {
         const dz = z + j / resolution - t.z;
-        if (Math.abs(dz) > 5) continue;
-        for (let i = 0; i < m; i++) {
+        for (let i = startX; i <= endX; i++) {
           const dx = x + i / resolution - t.x;
-          if (Math.abs(dx) > 5) continue;
           const id = j * m + i,
             d = Math.sqrt(dx * dx + dz * dz);
           const delta = d - 0.85;
@@ -218,6 +220,9 @@ export function landscape(g: State, material: T.Material) {
         const id = j * m + i,
           tx = x + i / resolution,
           tz = z + j / resolution;
+        // Leave a full band of submerged triangles beyond the shoreline.
+        // Open water needs the depth field but no material or normals.
+        if (coast[id] > 4.32) continue;
         const broad = noise(tx * 0.59, tz * 0.59),
           fine = noise(tx * 3.4, tz * 3.4),
           grit = hash(Math.round(tx * 8), Math.round(tz * 8));
@@ -230,6 +235,7 @@ export function landscape(g: State, material: T.Material) {
         const uv =
           (tz + size * 0.5) * resolution * n + (tx + size * 0.5) * resolution;
         depth[uv] = Math.max(0, Math.min(255, Math.round(32 + 55 * d)));
+        if (d > 0.86) continue;
         const cliff = ramp(0.5, 0.86, noise(tz * 0.25 + 2, tx * 0.25));
         const inland = 1 - ramp(-0.38, 0.01, d);
         const rocks = ridge[id] * (0.74 + 0.41 * fine + 0.23 * grit);
@@ -323,9 +329,30 @@ export function landscape(g: State, material: T.Material) {
           }
       }
     }
+    // Compact only referenced vertices. Off-shore samples must not
+    // expand a coastal patch's frustum bounds all the way to the origin.
+    const remap = new Uint16Array(m * m);
+    for (const index of indices) remap[index] = 1;
+    let count = 0;
+    for (let j = 0; j < remap.length; j++)
+      if (remap[j]) {
+        remap[j] = count;
+        for (let k = 0; k < 3; k++) {
+          points[3 * count + k] = points[3 * j + k];
+          colors[3 * count + k] = colors[3 * j + k];
+        }
+        count++;
+      }
+    for (let j = 0; j < indices.length; j++) indices[j] = remap[indices[j]];
     const geometry = new T.BufferGeometry();
-    geometry.setAttribute("position", new T.BufferAttribute(points, 3));
-    geometry.setAttribute("color", new T.BufferAttribute(colors, 3));
+    geometry.setAttribute(
+      "position",
+      new T.BufferAttribute(points.slice(0, count * 3), 3),
+    );
+    geometry.setAttribute(
+      "color",
+      new T.BufferAttribute(colors.slice(0, count * 3), 3),
+    );
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const terrain = new T.Mesh(geometry, material);
