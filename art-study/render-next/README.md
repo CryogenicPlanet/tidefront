@@ -52,9 +52,63 @@ DEPTH=1 node game-perf.mjs main-dive
 STUDY=1 node game-perf.mjs candidate
 ```
 
-By default the harness verifies that the production renderer was bundled. Only `STUDY=1` substitutes this study’s renderer. Both versions exercise the actual HUD, choose a destroyer, order a move, confirm the game enters turn resolution and zoom out. Set `QUALITY=low`, `high` or `ultra` (default). See `images/<tag>/game.json` for the renderer path, bundle digest, resolution, frame intervals, first animation callback times and asynchronous WebGL query results. An empty GPU sample count means the extension was unavailable or disjoint. Use `INPUT=1` to include hover and camera panning. `TRACE_GL=1` counts draws, program switches, shader compilations and full or partial map uploads. Use trace runs for work counts and profiling runs for function attribution only, since the trace wraps WebGL calls and profiling turns off minification. Frame timestamps, callback start intervals and long callbacks are separate measurements. None measures compositor presentation time. Compare warmed runs serially on the same machine. These measurements cover solo play and exclude multiplayer traffic.
+By default the harness verifies that the production renderer was bundled. Only `STUDY=1` substitutes this study’s renderer. Both versions exercise the actual HUD, choose a destroyer, order a move, confirm the game enters turn resolution and zoom out. Set `QUALITY=low`, `high` or `ultra` (default). See `images/<tag>/game.json` for the renderer path, bundle digest, resolution, frame intervals, first animation callback times and asynchronous WebGL query results. An empty GPU sample count means the extension was unavailable or disjoint. Use `INPUT=1` to include hover and camera panning. `TRACE_GL=1` counts draws, program switches, shader compilations and full or partial map uploads. Use trace runs for work counts and profiling runs for function attribution only, since the trace wraps WebGL calls and profiling turns off minification. Frame timestamps, callback start intervals and long callbacks are separate measurements. Use the separate FPS mode below for compositor presentation times. Compare warmed runs serially on the same machine. These measurements cover solo play and exclude multiplayer traffic.
 
-### Full-game review results
+### Presented FPS in Domination
+
+```sh
+node compare-fps.mjs --run
+node compare-fps.mjs --audio --run
+```
+
+Run serially on an idle machine with Chrome installed. Omit `--run` to summarize the saved trials. Each pair uses three fresh Chrome processes per build, alternating order. The normal suite exercises planning, first selection, hover, camera pan, an actual order, turn resolution and the zoomed-out map. Stress repeats the turn with Chrome’s 6× CPU throttle, which leaves GPU speed unchanged. Only `STUDY=1` substitutes the renderer. The audio suite uses the main renderer in both arms.
+
+`FPS=1` counts Chrome’s `Display::FrameDisplayed` trace events and separately times callbacks that clear the board. Presented FPS is intervals divided by elapsed seconds. The turn starts at Shift+Enter and covers about 2.5 seconds. The first-selection trace starts at pointerdown and runs through two seconds of selected play. Both include the presentation gap spanning the input. The WebGL callback window for selection only begins when the overlay is attached. The 1% low is the reciprocal of the mean of the slowest 1% of presentation intervals, rounded up to a whole number of intervals. Short windows often give only two such intervals. Each run stores `game.json` and `display.json` under `images/<tag>/`. The summaries in `images/fps-summary.json` and `images/audio-summary.json` record bundle hashes and individual trial FPS and peaks.
+
+#### Renderer comparison at 7877bc6
+
+Chrome 159 headless, Apple M4 Max via Metal, 1440 × 900 CSS pixels, Ultra, DPR 2, verified 2880 × 1800 drawing buffer. Values are medians of three runs, except gap counts which sum all three. The headless compositor ran at approximately 60 Hz. These results cover the solo opening turn. Refresh rates above 60 Hz, physical display timing, late-game fleets and multiplayer remain unmeasured.
+
+| Metric                      |  Main | Study |
+| --------------------------- | ----: | ----: |
+| Planning FPS                | 59.98 | 60.02 |
+| Panning FPS                 | 59.99 | 59.95 |
+| Turn FPS                    | 59.99 | 60.01 |
+| Turn p95 gap, ms            | 17.80 | 17.54 |
+| Turn 1% low, FPS            | 44.66 | 43.99 |
+| Turn worst gap, ms          | 26.29 | 27.38 |
+| 6× CPU turn FPS             | 56.33 | 56.94 |
+| 6× CPU turn p95 gap, ms     | 25.15 | 22.98 |
+| 6× CPU turn 1% low, FPS     | 12.44 | 13.47 |
+| 6× CPU turn gaps over 25 ms |    23 |    18 |
+| 6× CPU turn gaps over 50 ms |     7 |     4 |
+| 6× CPU turn worst gap, ms   | 97.27 | 99.20 |
+
+At normal speed both builds reached the same ceiling. The stress result suggests modest extra headroom with substantial variation in the worst frames. The turn-start stall remains. Two separate unminified CPU profiles sampled the first 120 ms from Shift+Enter using the key mark on the Chrome trace clock. In main, 104 of 197 samples included AI patrol planning, 90 included route search, and 20 included drawing. In the study the corresponding counts were 104, 92 and 31 out of 202. The counts are inclusive and overlap. These profiles identify likely sources of work and are excluded from the FPS medians. Reproduce with the following commands.
+
+```sh
+PROFILE=1 FPS=1 CPU=6 DPR=2 TURN_ONLY=1 node game-perf.mjs fps-profile-main
+PROFILE=1 FPS=1 CPU=6 DPR=2 TURN_ONLY=1 STUDY=1 node game-perf.mjs fps-profile-study
+```
+
+The next target is the repeated pathfinding in `src/game/isles.ts` called by solo expansion. A separate simulation change would need to preserve route ordering, fog constraints and replay determinism.
+
+A separate 1440 × 900 DPR 1 GL trace of 150 turn frames measured median draw calls falling from 202 to 119 and peak per-frame `bufferData` allocation from 1,015,808 to 216,912 bytes. The study batches visible foliage by species, reuses terrain scratch storage, draws opaque terrain ahead of the ocean and skips work in uniformly visible or unknown fog neighborhoods. It uploads the wake buffers during initial loading. Neither the FPS cap nor resolution changed. Across 11 fixed views, the maximum normalized pixel RMSE was below 0.00007. Hidden and removed contacts, lost and erased contacts, incremental and full reveals, and replaced and fresh shelf maps matched byte for byte in their paired checks.
+
+#### Separate first-input experiment
+
+`--audio` uses `AUDIO_PROBE=1` to timestamp the real Web Audio constructor, pointerdown, click and context state. The experimental arm sets `AUDIO_PREPARE=1`, creating the context during setup in the in-memory Vite build and suspending it until the existing gesture handler resumes it. It leaves the original on-demand fallback intact. The three baseline runs spent a median 132 ms constructing the context inside pointerdown. Preparing it earlier moved that cost to loading.
+
+| Metric                                      | On demand | Prepared |
+| ------------------------------------------- | --------: | -------: |
+| Time to HUD, ms                             |     359.7 |    478.2 |
+| Pointerdown to click, ms                    |     132.7 |      0.4 |
+| Worst presentation gap during selection, ms |     157.3 |     28.6 |
+| Selection FPS                               |     56.67 |    59.97 |
+
+The context reached running state after the gesture in all six runs. Audible output, browser autoplay restrictions on other devices and battery impact still need device checks. The experiment is excluded from the renderer patch. A combined smoke run used `AUDIO_PREPARE=1 AUDIO_PROBE=1 STUDY=1 INPUT=1 DPR=2 FPS=1 node game-perf.mjs fps-combined`.
+
+### Earlier full-game review before 7877bc6
 
 On an M4 Max running Chrome at 1440 × 900, Ultra, the first 150 frames of the ordered turn gave the following GL counts. Both builds use the integrated game and HUD. The study version swaps in the proposed renderer through the build alias. Use the `TRACE_GL` commands above to repeat the measurements.
 
@@ -72,14 +126,14 @@ The next integration checks are the planning HUD’s repeated route previews, tu
 
 ## Integration
 
-The initial renderer landed in `1c0319b`. This study includes the subsequent fog and border changes from `ee2edc1`. Run `bun pack.ts` here to generate `polish.patch` with only the incremental renderer changes since that revision. It checks applicability to the working tree without applying the patch. To integrate, review the diff and run these commands from the repository root.
+The earlier rendering pass landed in `7877bc6`. Run `bun pack.ts` here to generate `fps.patch` containing only the renderer changes since that revision. It validates applicability to the working tree without applying the patch. Review from the repository root with the following commands.
 
 ```sh
-git apply --check art-study/render-next/polish.patch
-git apply art-study/render-next/polish.patch
+git apply --stat art-study/render-next/fps.patch
+git apply --check art-study/render-next/fps.patch
 ```
 
-Keep the existing game, networking, HUD behavior and public board API. Generated media, HTML and the patch are local build products.
+After review, `git apply art-study/render-next/fps.patch` integrates the renderer. Keep the existing game, networking, HUD behavior and public board API. The optional audio experiment is isolated in `game-build.mjs`. Generated media, HTML, benchmark output and patches are local build products.
 
 ## Lighting and performance
 

@@ -7,6 +7,7 @@ export async function buildGame({
   candidate = false,
   profile = false,
   offline = false,
+  prepareAudio = false,
 } = {}) {
   const quality = process.env.QUALITY ?? "ultra";
   if (!["low", "high", "ultra"].includes(quality))
@@ -24,7 +25,30 @@ export async function buildGame({
     configFile: false,
     cacheDir: join(cwd, ".vite-bench"),
     logLevel: "error",
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      prepareAudio && {
+        name: "measure-prepared-audio",
+        enforce: "pre",
+        transform(code, id) {
+          if (!id.endsWith("/src/client/islands.ts")) return;
+          const declaration = "ctx: AudioContext | undefined;";
+          if (code.split(declaration).length !== 2)
+            throw Error("Audio setup changed");
+          return code.replace(
+            declaration,
+            declaration +
+              `
+  try {
+    ctx = new AudioContext();
+    if (ctx.state === "running") void ctx.suspend().catch(() => {});
+  } catch {
+    // Retry on the first user gesture if the browser requires one.
+  }`,
+          );
+        },
+      },
+    ],
     resolve: candidate
       ? {
           alias: [
