@@ -1,4 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { Button } from "../components/ui/button";
+import { Checkbox } from "../components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "../components/ui/collapsible";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import { defaults } from "../game/archipelago-map";
 import type { Reply } from "./duel";
 import { TitleArt } from "./TitleArt";
@@ -39,20 +56,76 @@ function mapParams(form: HTMLFormElement) {
   return params;
 }
 
-// Shared class lists, so every control in the lobby speaks the same language.
+// Lobby-specific treatments layered over the shadcn components.
 const ui = {
-  label: "grid gap-1.5 text-[13px] leading-none text-mist",
-  field:
-    "h-10 w-full min-w-0 rounded-md border border-rule-strong bg-abyss/70 px-3 text-[14px] text-foam outline-none [color-scheme:dark] transition-colors hover:border-haze focus-visible:border-mist",
-  toggle: "flex cursor-pointer items-center gap-2.5 text-[14px] text-foam",
-  check: "size-4 shrink-0 accent-brass",
+  label: "text-[13px] font-normal text-mist",
+  field: "h-10 bg-abyss/60 text-[14px] md:text-[14px]",
   primary:
-    "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-md bg-brass px-6 font-display text-[21px] font-semibold tracking-[0.01em] text-abyss transition-colors hover:bg-brass-soft",
-  secondary:
-    "inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border border-rule-strong px-4 text-[14px] font-medium text-foam transition-colors hover:bg-deck",
+    "h-12 w-full font-display text-[21px] font-semibold tracking-[0.01em] hover:bg-brass-soft",
   link: "text-[14px] text-mist underline decoration-rule-strong underline-offset-4 transition-colors hover:text-foam hover:decoration-mist",
   notice: "text-[13.5px] leading-normal text-brass",
 };
+
+type Option = { readonly value: string; readonly label: string };
+
+function SelectField({
+  label,
+  name,
+  defaultValue,
+  options,
+}: {
+  label: string;
+  name: string;
+  defaultValue: string;
+  options: ReadonlyArray<Option>;
+}) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-1.5">
+      <Label htmlFor={id} className={ui.label}>
+        {label}
+      </Label>
+      <Select name={name} defaultValue={defaultValue}>
+        <SelectTrigger
+          id={id}
+          className={`${ui.field} w-full min-w-0 max-sm:px-2 max-sm:gap-1 max-sm:text-[13px]`}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function CheckField({
+  label,
+  name,
+  defaultChecked,
+}: {
+  label: string;
+  name: string;
+  defaultChecked: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2.5">
+      <Checkbox id={id} name={name} value="1" defaultChecked={defaultChecked} />
+      <Label
+        htmlFor={id}
+        className="cursor-pointer text-[14px] leading-snug font-normal text-foam"
+      >
+        {label}
+      </Label>
+    </div>
+  );
+}
 
 function HexMark({ className }: { className: string }) {
   return (
@@ -69,63 +142,56 @@ function HexMark({ className }: { className: string }) {
 
 function MapSettings() {
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-      <label className={ui.label}>
-        Map size
-        <select name="size" defaultValue={defaults.size} className={ui.field}>
-          <option value="large">Large · 97 × 57</option>
-          <option value="vast">Vast · 121 × 73</option>
-        </select>
-      </label>
-      <label className={ui.label}>
-        Ports
-        <select name="ports" defaultValue={defaults.ports} className={ui.field}>
-          {[19, 27, 35, 43].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>
-      </label>
-      <label className={ui.label}>
-        Sea type
-        <select name="sea" defaultValue={defaults.sea} className={ui.field}>
-          <option value="random">Random</option>
-          <option value="ocean">Open ocean</option>
-          <option value="ridges">Mountain straits</option>
-          <option value="banks">Shallow banks</option>
-        </select>
-      </label>
-      <label className={ui.label}>
-        Variation
-        <select
-          name="variation"
-          defaultValue={defaults.variation}
-          className={ui.field}
-        >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-        </select>
-      </label>
-      <label className={ui.toggle}>
-        <input
-          type="checkbox"
-          name="rough"
-          value="1"
-          defaultChecked={defaults.rough}
-          className={ui.check}
-        />
-        Irregular coastlines
-      </label>
-      <label className={ui.toggle}>
-        <input
-          type="checkbox"
-          name="islets"
-          value="1"
-          defaultChecked={defaults.islets}
-          className={ui.check}
-        />
-        Extra islets
-      </label>
+    <div className="grid grid-cols-1 min-[380px]:grid-cols-[1.3fr_1fr] gap-x-3 gap-y-4">
+      <SelectField
+        label="Map size"
+        name="size"
+        defaultValue={defaults.size}
+        options={[
+          { value: "large", label: "Large · 97 × 57" },
+          { value: "vast", label: "Vast · 121 × 73" },
+        ]}
+      />
+      <SelectField
+        label="Ports"
+        name="ports"
+        defaultValue={String(defaults.ports)}
+        options={[19, 27, 35, 43].map((n) => ({
+          value: String(n),
+          label: String(n),
+        }))}
+      />
+      <SelectField
+        label="Sea type"
+        name="sea"
+        defaultValue={defaults.sea}
+        options={[
+          { value: "random", label: "Random" },
+          { value: "ocean", label: "Open ocean" },
+          { value: "ridges", label: "Mountain straits" },
+          { value: "banks", label: "Shallow banks" },
+        ]}
+      />
+      <SelectField
+        label="Variation"
+        name="variation"
+        defaultValue={defaults.variation}
+        options={[
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" },
+        ]}
+      />
+      <CheckField
+        label="Irregular coastlines"
+        name="rough"
+        defaultChecked={defaults.rough}
+      />
+      <CheckField
+        label="Extra islets"
+        name="islets"
+        defaultChecked={defaults.islets}
+      />
     </div>
   );
 }
@@ -190,10 +256,13 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
         }}
       >
         <MapSettings />
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
-          <label className={ui.label}>
-            Seed
-            <input
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="mapSeed" className={ui.label}>
+              Seed
+            </Label>
+            <Input
+              id="mapSeed"
               name="seed"
               min="1"
               max="2147483646"
@@ -203,28 +272,24 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               required
               className={`${ui.field} tabular-nums`}
             />
-          </label>
-          <button
+          </div>
+          <Button
             type="button"
+            variant="outline"
             onClick={() => setSeed(randomSeed())}
-            className={ui.secondary}
+            className="h-10 px-4"
           >
             Roll
-          </button>
+          </Button>
         </div>
-        <label className={ui.toggle}>
-          <input
-            type="checkbox"
-            name="markers"
-            value="1"
-            defaultChecked={defaults.markers}
-            className={ui.check}
-          />
-          Show objectives and capitals through fog
-        </label>
-        <button type="submit" className={`${ui.primary} mt-1`}>
+        <CheckField
+          label="Show objectives and capitals through fog"
+          name="markers"
+          defaultChecked={defaults.markers}
+        />
+        <Button type="submit" className={`${ui.primary} mt-1`}>
           Start game
-        </button>
+        </Button>
       </form>
       <BackButton onBack={onBack} />
     </div>
@@ -250,7 +315,7 @@ function Invite({ link }: { link: string }) {
   return (
     <div className="grid gap-3">
       <div className="flex gap-2">
-        <input
+        <Input
           ref={input}
           id="invite"
           readOnly
@@ -259,12 +324,13 @@ function Invite({ link }: { link: string }) {
           onClick={(e) => e.currentTarget.select()}
           className={`${ui.field} text-ellipsis`}
         />
-        <button
+        <Button
+          variant="outline"
           onClick={copy}
-          className={`${ui.secondary} border-brass/60 text-brass hover:bg-brass/10`}
+          className="h-10 border-brass/60 px-4 text-brass hover:bg-brass/10 hover:text-brass"
         >
           Copy invite
-        </button>
+        </Button>
       </div>
       <p role="status" className={`${ui.notice} flex items-center gap-2.5`}>
         <span
@@ -437,9 +503,11 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
               connect(e.currentTarget);
             }}
           >
-            <label className={ui.label}>
-              Display name
-              <input
+            <div className="grid gap-1.5">
+              <Label htmlFor="playerName" className={ui.label}>
+                Display name
+              </Label>
+              <Input
                 id="playerName"
                 autoComplete="nickname"
                 maxLength={18}
@@ -448,26 +516,25 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
                 placeholder={code ? "East" : "West"}
                 className={`${ui.field} placeholder:text-haze`}
               />
-            </label>
+            </div>
             {!code && (
-              <details className="group rounded-md border border-rule open:pb-4">
-                <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-[14px] text-foam [&::-webkit-details-marker]:hidden">
+              <Collapsible className="group rounded-md border border-rule">
+                <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2.5 text-[14px] text-foam hover:bg-deck/60">
                   Map settings
-                  <span
-                    aria-hidden="true"
-                    className="text-mist transition-transform group-open:rotate-45"
-                  >
-                    +
-                  </span>
-                </summary>
-                <div className="px-3 pt-2">
+                  <ChevronDownIcon className="size-4 text-mist transition-transform group-data-[state=open]:rotate-180" />
+                </CollapsibleTrigger>
+                {/* Kept mounted while closed so the form still submits these fields. */}
+                <CollapsibleContent
+                  forceMount
+                  className="px-3 pt-2 pb-4 data-[state=closed]:hidden"
+                >
                   <MapSettings />
-                </div>
-              </details>
+                </CollapsibleContent>
+              </Collapsible>
             )}
-            <button type="submit" className={ui.primary}>
+            <Button type="submit" className={ui.primary}>
               {code ? "Join private match" : "Host private match"}
-            </button>
+            </Button>
           </form>
         )}
         {stage.kind === "connecting" && (

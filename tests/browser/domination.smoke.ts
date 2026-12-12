@@ -69,7 +69,9 @@ try {
   await page.goto("https://tidefront.localhost");
   await page.getByText("Play solo", { exact: true }).click();
   await ui("#lobby form [name=seed]").fill("178");
-  await ui("#lobby form [name=markers]").check();
+  await page
+    .getByRole("checkbox", { name: "Show objectives and capitals through fog" })
+    .click();
   await ui("#lobby form button[type=submit]").click();
   await port("Atlas").waitFor();
   assert.equal(await ui('.city[data-text^="★"]').count(), 5);

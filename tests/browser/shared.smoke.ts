@@ -89,9 +89,12 @@ if (import.meta.main) {
     await host.goto(url);
     await host.getByText("Play a friend", { exact: true }).click();
     await host.locator("#playerName").fill("Emerald");
-    await host.locator("summary").filter({ hasText: "Map settings" }).click();
-    await host.locator("select[name=size]").selectOption("large");
-    await host.locator("select[name=ports]").selectOption("27");
+    await host.getByRole("button", { name: "Map settings" }).click();
+    await host.getByRole("combobox", { name: "Map size" }).click();
+    await host.getByRole("option", { name: "Large · 97 × 57" }).click();
+    await host.getByRole("combobox", { name: "Ports" }).click();
+    await host.getByRole("option", { name: "27", exact: true }).click();
+    await host.getByRole("button", { name: "Map settings" }).click();
     await host.getByText("Host private match").click();
     const invite = await host.locator("#invite").inputValue();
     assert.equal(new URL(invite).origin, new URL(url).origin);

@@ -4,6 +4,7 @@
    purpose: islands.css is unlayered too, and layered rules would lose to it. */
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" source("./");
+@source "../components";
 
 @font-face {
   font-family: "Barlow Condensed";
@@ -52,6 +53,34 @@
   --color-pine: #6f9471;
 
   --ease-tide: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* shadcn/ui token names, mapped onto the Tidefront palette. */
+  --color-background: var(--color-abyss);
+  --color-foreground: var(--color-foam);
+  --color-primary: var(--color-brass);
+  --color-primary-foreground: var(--color-abyss);
+  --color-secondary: var(--color-deck);
+  --color-secondary-foreground: var(--color-foam);
+  --color-muted: var(--color-deck);
+  --color-muted-foreground: var(--color-mist);
+  --color-accent: var(--color-deck);
+  --color-accent-foreground: var(--color-foam);
+  --color-popover: var(--color-hull);
+  --color-popover-foreground: var(--color-foam);
+  --color-border: var(--color-rule);
+  --color-input: var(--color-rule-strong);
+  --color-ring: var(--color-mist);
+  --color-destructive: var(--color-coral);
+}
+
+/* Lobby loads: hold the page dark and empty until the lobby mounts, so the
+   game HUD in islands.html never flashes. Cleared when a match starts. */
+html.lobby-boot,
+html.lobby-boot body {
+  background: var(--color-abyss);
+}
+html.lobby-boot body:not(.duel) > * {
+  visibility: hidden;
 }
 
 body.duel {
@@ -62,7 +91,7 @@ body.duel {
 
 /* islands.css styles bare elements for the in-game HUD. These zero-specificity
    resets undo that inside the lobby only; any utility class still wins. */
-:where(#lobby) :is(button, a) {
+:where(#lobby, [data-radix-popper-content-wrapper]) :is(button, a) {
   font: inherit;
   color: inherit;
   background: none;
@@ -73,28 +102,28 @@ body.duel {
   filter: none;
   transform: none;
 }
-:where(#lobby) span,
-:where(#lobby) small {
+:where(#lobby, [data-radix-popper-content-wrapper]) span,
+:where(#lobby, [data-radix-popper-content-wrapper]) small {
   color: inherit;
   font: inherit;
 }
-:where(#lobby) h1,
-:where(#lobby) h2 {
+:where(#lobby, [data-radix-popper-content-wrapper]) h1,
+:where(#lobby, [data-radix-popper-content-wrapper]) h2 {
   font: inherit;
   margin: 0;
 }
-:where(#lobby) p {
+:where(#lobby, [data-radix-popper-content-wrapper]) p {
   margin: 0;
 }
-:where(#lobby) svg {
+:where(#lobby, [data-radix-popper-content-wrapper]) svg {
   position: static;
   inset: auto;
 }
-:where(#lobby) :is(input, select) {
+:where(#lobby, [data-radix-popper-content-wrapper]) :is(input, select) {
   font: inherit;
   color: inherit;
 }
-:where(#lobby) :focus-visible {
+:where(#lobby, [data-radix-popper-content-wrapper]) :focus-visible {
   outline: 2px solid var(--color-foam);
   outline-offset: 3px;
 }

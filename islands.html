@@ -5,6 +5,12 @@
     <title>Tidefront • The Outer Isles</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
+    <script>
+      // The lobby replaces this page's game markup once its script loads.
+      // Mark lobby loads now so the game HUD never paints first.
+      if (new URLSearchParams(location.search).has("duel"))
+        document.documentElement.classList.add("lobby-boot");
+    </script>
     <link rel="stylesheet" href="/src/client/islands.css" />
     <link rel="stylesheet" href="/src/multiplayer/duel.css" />
   </head>
