@@ -1,3 +1,4 @@
+import { beaconLights } from "./beacons";
 import { portAngle, districtsFor, type District } from "./districts";
 import { groundFinish } from "./atmosphere";
 import { landscape } from "./landscape";
@@ -53,6 +54,9 @@ export function chartBoard(
   env.dispose();
   const sun = new T.DirectionalLight("#ffdfa9", 3.65);
   sun.castShadow = true;
+  // Ultra builds this shadow map during the mirror pass. It still
+  // needs the shadow casters which only appear in the main view.
+  sun.shadow.camera.layers.enable(1);
   sun.shadow.mapSize.set(
     quality === "low" ? 1024 : 2048,
     quality === "low" ? 1024 : 2048,
@@ -71,14 +75,50 @@ export function chartBoard(
   rim.position.set(18, 16, 22);
   const data = new Uint8Array(map.tiles.length * 2);
 
+  const visibility = new Uint8Array(map.tiles.length);
+  const fading = new Set<number>();
+  let lastFrame = 0;
   const visionTex = new T.DataTexture(data, map.width, map.height, T.RGFormat);
 
+  // Green encodes both the local shelf and whether the whole 3x3
+  // neighborhood agrees. Only boundary cells need per-pixel filtering.
+  const shelfCounts = new Uint8Array(map.tiles.length);
+  const shelfCells = new Uint8Array(map.tiles.length);
+  let shelfDirty = false;
+  function changeShelf(id: number, next: boolean) {
+    const delta = Number(next) - shelfCells[id];
+    if (!delta) return;
+    shelfDirty = true;
+    shelfCells[id] = Number(next);
+    const x = id % map.width,
+      y = Math.floor(id / map.width);
+    for (let j = Math.max(0, y - 1); j <= Math.min(map.height - 1, y + 1); j++)
+      for (
+        let i = Math.max(0, x - 1);
+        i <= Math.min(map.width - 1, x + 1);
+        i++
+      ) {
+        const neighbor = j * map.width + i;
+        const count = (shelfCounts[neighbor] += delta);
+        const shelf = shelfCells[neighbor];
+        data[2 * neighbor + 1] = shelf
+          ? count === 9
+            ? 255
+            : 191
+          : count === 0
+            ? 0
+            : 64;
+      }
+  }
   const angles = new Map<number, number>();
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
-  const terrain = landscape(g, materials.terrain);
+  const terrain = landscape(g, renderer);
   let signature = "";
   const mirror = quality === "ultra" ? new T.WebGLRenderTarget(1, 1) : null;
+  // The reflected and main cameras see the same sun and shadow casters.
+  // Reuse the first pass's shadow map for the second render.
+  if (mirror) renderer.shadowMap.autoUpdate = false;
   const reflection = new T.OrthographicCamera();
   const sea = createPelagicOcean({
     mirror: !!mirror,
@@ -94,6 +134,7 @@ export function chartBoard(
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;
+  const lights = beaconLights(sea.uniforms.uNoise.value, sea.uniforms.uScale);
   const fog = createCloudFogLayer(visionTex, sea.uniforms.uNoise.value);
 
   scene.add(
@@ -104,7 +145,9 @@ export function chartBoard(
     terrain.group,
     sea.mesh,
     fog.mesh,
+    lights.mesh,
   );
+  let previousChart: Set<number> | undefined;
   let visionVersion = -1,
     charted = -1,
     lastTime = -1;
@@ -116,6 +159,7 @@ export function chartBoard(
     cam: T.OrthographicCamera,
     scale: number,
   ) {
+    if (mirror) renderer.shadowMap.needsUpdate = true;
     portTime.value = time;
     terrain.detail(scale);
     sea.uniforms.uScale.value = scale;
@@ -173,6 +217,7 @@ export function chartBoard(
           angles.set(c.tile, portAngle(g, c.tile));
         }
       }
+      lights.refresh(g, angles);
       airfields.clear();
       for (const [id, lots] of plans) {
         const field = lots.find(
@@ -197,22 +242,55 @@ export function chartBoard(
       (!g.remote && lastTime !== g.time) ||
       visionVersion !== g.op!.visionVersion
     ) {
-      if (charted !== chart.size) {
-        for (const id of chart)
-          data[id * 2 + 1] = map.tiles[id].littoral ? 255 : 0;
+      const initial = charted === -1;
+      const visible = liveChart(g, 0);
+      // The red channel is terrain transmittance only. Entities and effects
+      // still disappear immediately when the game removes a contact.
+      // The multiplayer view can replace both the set and the tile
+      // metadata in one snapshot. Remove stale cells before blending in new ones.
+      if (charted > chart.size || (previousChart && chart !== previousChart)) {
+        for (let id = 0; id < visibility.length; id++)
+          if (visibility[id] && !chart.has(id)) {
+            fading.delete(id);
+            visibility[id] = data[2 * id] = 0;
+            changeShelf(id, false);
+            visionTex.needsUpdate = true;
+          }
+      }
+      const replaced = chart !== previousChart;
+      previousChart = chart;
+      for (const id of chart) {
+        if (replaced || !visibility[id])
+          changeShelf(id, !!map.tiles[id].littoral);
+        const v = visible.has(id) ? 255 : 94;
+        if (visibility[id] === v) continue;
+        visibility[id] = v;
+        if (initial) data[2 * id] = v;
+        else fading.add(id);
       }
       visionVersion = g.op!.visionVersion;
       lastTime = g.time;
       charted = chart.size;
-      for (const id of chart) data[id * 2] = 127;
-      for (const id of liveChart(g, 0)) if (chart.has(id)) data[id * 2] = 255;
+      if (initial || shelfDirty) visionTex.needsUpdate = true;
+      shelfDirty = false;
+    }
+    if (fading.size) {
+      const amount = 1 - Math.exp(-Math.max(0, time - lastFrame) * 9);
+      for (const id of fading) {
+        const difference = visibility[id] - data[2 * id];
+        const change = Math.ceil(Math.abs(difference) * amount);
+        if (change >= Math.abs(difference)) fading.delete(id);
+        data[2 * id] += Math.sign(difference) * change;
+      }
       visionTex.needsUpdate = true;
     }
+    lastFrame = time;
   }
 
   function reflect(cam: T.OrthographicCamera) {
     if (!mirror || sea.uniforms.uScale.value < 15) return;
     reflection.copy(cam);
+    reflection.layers.disable(1);
     reflection.position.y = 2 * sea.mesh.position.y - cam.position.y;
     reflection.rotation.x = -cam.rotation.x;
     reflection.updateMatrixWorld();

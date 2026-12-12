@@ -144,8 +144,14 @@ const sand = new T.Color("#d9bd89"),
   stone = new T.Color("#696862"),
   shade = new T.Color("#304057"),
   snow = new T.Color("#f5f5eb");
-export function landscape(g: State, material: T.Material) {
-  const group = new T.Group();
+export function landscape(g: State, renderer: T.WebGLRenderer) {
+  // Depth rendering traverses in scene order. Keep the instanced tree
+  // program bound across chunks instead of switching at each shoreline.
+  const group = new T.Group(),
+    ground = new T.Group(),
+    groves = new T.Group();
+  group.add(ground, groves);
+  let material: T.Material, leaves: T.Material;
   let far = false;
   function optimize(m: T.Object3D) {
     if (m instanceof T.InstancedMesh) {
@@ -161,14 +167,19 @@ export function landscape(g: State, material: T.Material) {
   }
   const depth = new Uint8Array(n * n).fill(255);
   const bathymetry = new T.DataTexture(depth, n, n, T.RedFormat);
+  // Both textures reference the same CPU pixels. The upload source
+  // stays on the CPU, and the sea samples only the destination.
+  const source = new T.DataTexture(depth, n, n, T.RedFormat);
+  let allocated = false;
+  const region = new T.Box2();
   bathymetry.magFilter = bathymetry.minFilter = T.LinearFilter;
   const known = new Set<number>(),
-    chunks = new Map<number, T.Group>();
+    chunks = new Map<number, T.Mesh[]>();
   type Patch = { x: number; z: number; land: Tile[] };
   const patches = new Map<number, Patch>();
   let clearings = new Set<number>();
   function build(patch: Patch) {
-    const result = new T.Group();
+    const result: T.Mesh[] = [];
     const { x, z, land } = patch,
       m = side * resolution + 1;
     const points = new Float32Array(m * m * 3),
@@ -185,12 +196,14 @@ export function landscape(g: State, material: T.Material) {
       const mountain = t.mountain;
       const amplitude = 1.52 + hash(t.id, 4) * 1.76;
       const lean = hash(t.id, 5) - 0.5;
-      for (let j = 0; j < m; j++) {
+      const startX = Math.max(0, Math.ceil((t.x - x - 5) * resolution));
+      const endX = Math.min(m - 1, Math.floor((t.x - x + 5) * resolution));
+      const startZ = Math.max(0, Math.ceil((t.z - z - 5) * resolution));
+      const endZ = Math.min(m - 1, Math.floor((t.z - z + 5) * resolution));
+      for (let j = startZ; j <= endZ; j++) {
         const dz = z + j / resolution - t.z;
-        if (Math.abs(dz) > 5) continue;
-        for (let i = 0; i < m; i++) {
+        for (let i = startX; i <= endX; i++) {
           const dx = x + i / resolution - t.x;
-          if (Math.abs(dx) > 5) continue;
           const id = j * m + i,
             d = Math.sqrt(dx * dx + dz * dz);
           const delta = d - 0.85;
@@ -218,6 +231,9 @@ export function landscape(g: State, material: T.Material) {
         const id = j * m + i,
           tx = x + i / resolution,
           tz = z + j / resolution;
+        // Leave a full band of submerged triangles beyond the shoreline.
+        // Open water needs the depth field but no material or normals.
+        if (coast[id] > 4.32) continue;
         const broad = noise(tx * 0.59, tz * 0.59),
           fine = noise(tx * 3.4, tz * 3.4),
           grit = hash(Math.round(tx * 8), Math.round(tz * 8));
@@ -230,6 +246,7 @@ export function landscape(g: State, material: T.Material) {
         const uv =
           (tz + size * 0.5) * resolution * n + (tx + size * 0.5) * resolution;
         depth[uv] = Math.max(0, Math.min(255, Math.round(32 + 55 * d)));
+        if (d > 0.86) continue;
         const cliff = ramp(0.5, 0.86, noise(tz * 0.25 + 2, tx * 0.25));
         const inland = 1 - ramp(-0.38, 0.01, d);
         const rocks = ridge[id] * (0.74 + 0.41 * fine + 0.23 * grit);
@@ -323,22 +340,43 @@ export function landscape(g: State, material: T.Material) {
           }
       }
     }
+    // Compact only referenced vertices. Off-shore samples must not
+    // expand a coastal patch's frustum bounds all the way to the origin.
+    const remap = new Uint16Array(m * m);
+    for (const index of indices) remap[index] = 1;
+    let count = 0;
+    for (let j = 0; j < remap.length; j++)
+      if (remap[j]) {
+        remap[j] = count;
+        for (let k = 0; k < 3; k++) {
+          points[3 * count + k] = points[3 * j + k];
+          colors[3 * count + k] = colors[3 * j + k];
+        }
+        count++;
+      }
+    for (let j = 0; j < indices.length; j++) indices[j] = remap[indices[j]];
     const geometry = new T.BufferGeometry();
-    geometry.setAttribute("position", new T.BufferAttribute(points, 3));
-    geometry.setAttribute("color", new T.BufferAttribute(colors, 3));
+    geometry.setAttribute(
+      "position",
+      new T.BufferAttribute(points.slice(0, count * 3), 3),
+    );
+    geometry.setAttribute(
+      "color",
+      new T.BufferAttribute(colors.slice(0, count * 3), 3),
+    );
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const terrain = new T.Mesh(geometry, material);
     terrain.receiveShadow = terrain.castShadow = true;
-    result.add(terrain);
+    result.push(terrain);
     plants.forEach((entries, i) => {
       if (!entries.length) return;
-      const pool = new T.InstancedMesh(foliage[i], material, entries.length);
+      const pool = new T.InstancedMesh(foliage[i], leaves, entries.length);
       entries.forEach((matrix, id) => pool.setMatrixAt(id, matrix));
       pool.castShadow = pool.receiveShadow = true;
       pool.userData.species = i;
       optimize(pool);
-      result.add(pool);
+      result.push(pool);
     });
     return result;
   }
@@ -371,8 +409,8 @@ export function landscape(g: State, material: T.Material) {
     for (const id of dirty) {
       const old = chunks.get(id);
       if (old) {
-        group.remove(old);
-        for (const m of old.children) {
+        for (const m of old) {
+          m.removeFromParent();
           if (m instanceof T.InstancedMesh) m.dispose();
           else if (m instanceof T.Mesh) m.geometry.dispose();
         }
@@ -380,10 +418,26 @@ export function landscape(g: State, material: T.Material) {
       const patch = patches.get(id)!;
       patch.land.sort((a, b) => a.id - b.id);
       const chunk = build(patch);
-      group.add(chunk);
+      for (const mesh of chunk)
+        (mesh instanceof T.InstancedMesh ? groves : ground).add(mesh);
       chunks.set(id, chunk);
     }
-    if (dirty.size) bathymetry.needsUpdate = true;
+    if (!allocated || dirty.size > 48) {
+      bathymetry.needsUpdate = true;
+      allocated = true;
+    } else
+      for (const id of dirty) {
+        const patch = patches.get(id)!;
+        region.min.set(
+          (patch.x + size * 0.5) * resolution,
+          (patch.z + size * 0.5) * resolution,
+        );
+        region.max.copy(region.min).addScalar(side * resolution + 1);
+        region.min.clampScalar(0, n);
+        region.max.clampScalar(0, n);
+        if (region.max.x > region.min.x && region.max.y > region.min.y)
+          renderer.copyTextureToTexture(source, bathymetry, region, region.min);
+      }
   }
   return {
     group,
@@ -392,9 +446,8 @@ export function landscape(g: State, material: T.Material) {
     detail,
     finish(next: T.Material) {
       material = next;
-      group.traverse((m) => {
-        if (m instanceof T.Mesh) m.material = next;
-      });
+      leaves = next.clone();
+      leaves.onBeforeCompile = next.onBeforeCompile;
     },
   };
 }

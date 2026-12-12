@@ -1,14 +1,16 @@
+import { smooth } from "../../game/motion";
 import * as T from "three";
 import { seaNoise } from "./chart-room/water";
 
 // One streaming buffer for bow spray, wake arms, churn and wingtip trails.
 type Sample = { x: number; y: number; z: number; yaw: number; time: number };
+type WakePoint = Sample & { speed: number; run: number; taper: number };
 type Track = {
-  samples: Sample[];
+  samples: WakePoint[];
   air: boolean;
   power: number;
   seen: number;
-  tip?: Sample;
+  tip?: WakePoint;
 };
 export function trails(scene: T.Scene) {
   const tracks = new Map<number, Track>();
@@ -47,16 +49,17 @@ export function trails(scene: T.Scene) {
       float side=v.x,alpha=v.z;
       float mist=1.-smoothstep(.0,1.,abs(side));
       if(v.w<.5){gl_FragColor=vec4(.92,.96,1.,alpha*mist);return;}
-      float u=abs(side+(n.b-.5)*.47);
-      float rim=1.-smoothstep(.02,.52,u);
+      float u=abs(side+(n.b-.5)*.71);
+      float rim=1.-smoothstep(.0,.79,u);
       float fizz=smoothstep(.21,.79,n.b*.66+n.r*.34);
-      float foam=rim*(.33+fizz)+mist*.4;
+      float foam=rim*(.12+.84*fizz)+mist*.34;
       vec3 c=mix(vec3(.28,.68,.72),vec3(.97,.996,1.),min(1.,rim+.5*fizz));
-      if(v.w>1.5)foam=mist*(.17+.76*fizz)*(.64+.64*n.a);
+      if(v.w>1.5)foam=mist*(.18+.93*fizz)*(.54+.77*n.a);
       gl_FragColor=vec4(c,alpha*foam);
     }`,
     }),
   );
+  mesh.layers.set(1);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   scene.add(mesh);
@@ -68,17 +71,27 @@ export function trails(scene: T.Scene) {
     }
     track.seen = p.time;
     track.power = power;
-    const last = track.samples.at(-1);
+    let last = track.samples.at(-1);
+    const distance = last ? Math.hypot(last.x - p.x, last.z - p.z) : 0;
+    if (last && (p.time <= last.time || distance > 3)) {
+      track.samples.length = 0;
+      last = undefined;
+    }
+    const dt = last ? p.time - last.time : 0;
+    const speed = dt ? Math.min(1, distance / (dt * (air ? 3 : 1.09))) : 0;
+    // A point owns both edges shared by the adjoining quads. Taper in
+    // distance from rest, so even an abrupt start has a feathered tail.
+    const run = last && speed >= 0.032 ? last.run + distance : 0;
+    const taper = air
+      ? 1
+      : smooth(run / (0.39 * power)) * smooth((speed - 0.032) / 0.29);
+    const point = Object.assign(p, { speed, run, taper });
     track.tip = undefined;
-    if (last && p.time <= last.time) track.samples.length = 0;
-    else if (last && p.time - last.time < 0.024) {
-      // Attach spray to the current bow even between stored wake samples.
-      track.tip = p;
+    if (last && dt < 0.024) {
+      track.tip = point;
       return;
     }
-    if (last && Math.hypot(last.x - p.x, last.z - p.z) > 3)
-      track.samples.length = 0;
-    track.samples.push(p);
+    track.samples.push(point);
   }
   function draw(time: number, waterTime = time) {
     clock.value = waterTime;
@@ -117,12 +130,8 @@ export function trails(scene: T.Scene) {
       for (let i = samples.length - 1; i > 0 && n + 12 <= limit; i--) {
         const a = samples[i - 1],
           b = samples[i];
-        const speed = Math.min(
-          1,
-          Math.hypot(a.x - b.x, a.z - b.z) /
-            ((b.time - a.time) * (air ? 3 : 1.09)),
-        );
-        if (speed < 0.032) continue;
+        const speed = b.speed;
+        if (air ? speed < 0.032 : !a.taper && !b.taper) continue;
         for (const side of [-1, 1]) {
           for (const p of [a, b]) {
             const age = (time - p.time) / life;
@@ -139,11 +148,11 @@ export function trails(scene: T.Scene) {
             else
               section(
                 p,
-                0.16 * power,
-                side * (power * 0.163 + 0.76 * age),
-                0.068 + 0.21 * age,
+                0,
+                side * (power * 0.161 + 0.61 * age),
+                (0.118 * power + 0.29 * age) * p.taper,
                 age,
-                speed * (1 - age) ** 1.73 * 0.66,
+                p.speed * p.taper * (1 - age) ** 1.73 * 0.71,
                 1,
               );
           }
@@ -153,26 +162,32 @@ export function trails(scene: T.Scene) {
             const age = (time - p.time) / life;
             section(
               p,
-              0.585 * power,
+              0.501 * power,
               0,
-              0.194 * power + 0.38 * age,
+              (0.232 * power + 0.45 * age) * p.taper,
               age,
-              speed * (1 - age) ** 1.81 * 0.84,
+              p.speed * p.taper * (1 - age) ** 1.81 * 0.96,
               2,
             );
           }
-          if (i === samples.length - 1 && n + 32 <= limit) {
+          if (i === samples.length - 1 && n + 48 <= limit) {
+            // The wave leaves the hull at the center of the sampled path.
+            // A stern offset would swing it across the path on tight bends.
+            // Match both edges and opacity of the youngest trailing section.
             const bow = power < 0.9 ? 0.72 : 0.66;
             for (const side of [-1, 1])
-              for (let j = 0; j < 4; j++)
-                for (const f of [j / 4, (j + 1) / 4]) {
+              for (let j = 0; j < 6; j++)
+                for (const f of [j / 6, (j + 1) / 6]) {
                   section(
                     b,
-                    power * (-bow + 0.83 * f),
-                    side * power * (0.02 + 0.154 * Math.sqrt(f)),
-                    0.045 + 0.048 * f,
-                    f,
-                    speed * (0.52 + 0.44 * Math.sin(f * 3.14)),
+                    power * bow * (f - 1),
+                    side * power * (0.015 + 0.146 * Math.sqrt(f)),
+                    power * (0.027 + 0.091 * Math.sqrt(f)) * b.taper,
+                    0,
+                    speed *
+                      b.taper *
+                      (0.71 + 0.23 * Math.sin(f * Math.PI)) *
+                      Math.min(1, f * 6),
                     1,
                   );
                 }
@@ -190,5 +205,5 @@ export function trails(scene: T.Scene) {
         attr.needsUpdate = true;
       }
   }
-  return { sample, draw };
+  return { sample, draw, mesh };
 }

@@ -19,7 +19,8 @@ const Glow = 0,
   Order = 4,
   Flame = 5,
   Smoke = 6,
-  Glint = 7;
+  Glint = 7,
+  Wash = 8;
 export function effects(scene: T.Scene) {
   const pending: Event[] = [];
   const capacity = 4096;
@@ -39,7 +40,7 @@ export function effects(scene: T.Scene) {
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
   const material = new T.ShaderMaterial({
-    uniforms: { uNoise: { value: seaNoise() } },
+    uniforms: { uNoise: { value: seaNoise() }, tide: { value: 0 } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -58,9 +59,24 @@ export function effects(scene: T.Scene) {
        gl_Position=projectionMatrix*center;
      }`,
     fragmentShader: `
-     varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise;
+     varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       if(mode>7.5){
+         // A narrow, broken meniscus over the water, widening at the
+         // stern. The two ripples move at different rates around the hull.
+         float along=abs(v.y);
+         float beam=.61*(1.-.27*smoothstep(.02,.65,v.y));
+         float arc=length(vec2(v.x/beam,pow(along/.82,2.)));
+         vec4 wave=texture2D(uNoise,seed+v*vec2(.32,.87)+tide*vec2(.014,.097));
+         float radius=arc+.13*(wave.b-.5);
+         float line=1.-smoothstep(.016,.141,abs(radius-1.));
+         float lace=(1.-smoothstep(.0,.083,abs(radius-1.1-.031*sin(tide*2.+v.y*9.))))*.6;
+         float foam=smoothstep(.29,.77,.67*wave.b+.33*wave.a);
+         float light=line+lace;
+         gl_FragColor=vec4(mix(vec3(.18,.57,.59),vec3(.89,.98,1.),min(light,1.)),rgba.a*foam*(light+.14*(1.-smoothstep(.69,1.19,arc))));
+         return;
+       }
        float r=length(v);
        if(r>1.)discard;
        float a=1.-smoothstep(.04,1.,r);
@@ -107,6 +123,7 @@ export function effects(scene: T.Scene) {
      }`,
   });
   const batch = new T.Mesh(geo, material);
+  batch.layers.set(1);
   batch.frustumCulled = false;
   batch.renderOrder = 5;
   batch.visible = false;
@@ -476,7 +493,7 @@ export function effects(scene: T.Scene) {
       );
     else {
       const foam = kind === "foam",
-        width = 0.057 + (1 - strength) * (foam ? 0.19 : 0.26);
+        width = (foam ? 0.093 : 0.069) + (1 - strength) * (foam ? 0.22 : 0.36);
       stamp(
         x,
         y,
@@ -501,7 +518,7 @@ export function effects(scene: T.Scene) {
         0.91,
         0.98,
         1,
-        strength * 0.65,
+        strength * (foam ? 0.21 : 0.48),
       );
     }
   }
@@ -526,10 +543,10 @@ export function effects(scene: T.Scene) {
       0.42,
       angle,
       Glow,
-      wet ? 0.26 : 1,
-      wet ? 0.98 : 0.55,
-      wet ? 1 : 0.1,
-      0.94,
+      wet ? 0.13 : 1,
+      wet ? 0.63 : 0.55,
+      wet ? 0.68 : 0.1,
+      wet ? 0.41 : 0.94,
     );
     stamp(x, y, z, 0.27, 0.064, angle, Streak, 1, 1, wet ? 1 : 0.83, 1);
     if (kind === "foam" || kind === "vapor") {
@@ -577,6 +594,48 @@ export function effects(scene: T.Scene) {
     stamp(p.x, p.y, p.z, 0.45, 0.45, 0, Glow, 1, 0.55, 0.12, 0.87);
     stamp(p.x, p.y, p.z, 0.212, 0.106, t * 6.28, Streak, 1, 0.97, 0.68, 1);
   }
+  function wash(
+    x: number,
+    z: number,
+    yaw: number,
+    kind: string,
+    time: number,
+    scale: number,
+    strength: number,
+  ) {
+    material.uniforms.tide.value = time;
+    const length =
+      kind === "carrier"
+        ? 1.88
+        : kind === "cruiser"
+          ? 1.61
+          : kind === "transport"
+            ? 1.19
+            : 1.31;
+    const width =
+      kind === "carrier"
+        ? 0.47
+        : kind === "cruiser"
+          ? 0.35
+          : kind === "transport"
+            ? 0.43
+            : kind === "submarine"
+              ? 0.26
+              : 0.34;
+    stamp(
+      x,
+      -0.033,
+      z,
+      width / 0.61,
+      length / 0.82,
+      -yaw,
+      Wash,
+      1,
+      1,
+      1,
+      strength * 0.47 * Math.min(1, scale / 54),
+    );
+  }
   function beacon(x: number, y: number, z: number, time: number) {
     const phase = time * 1.68 + x * 0.57;
     const k = Math.max(0, Math.cos(phase)) ** 24;
@@ -595,10 +654,38 @@ export function effects(scene: T.Scene) {
       0.12 + 0.87 * k,
     );
   }
+  function damage(
+    x: number,
+    z: number,
+    yaw: number,
+    time: number,
+    loss: number,
+    id: number,
+  ) {
+    const intensity = Math.min(1, (loss - 0.2) * 2.7);
+    for (let i = 0; i < 6; i++) {
+      const age = (time * 0.81 + i / 6 + id * 0.31) % 1;
+      const size = 0.19 + 0.43 * age;
+      const drift = 0.065 * Math.sin(4.78 * age + id);
+      stamp(
+        x - 0.17 * Math.sin(yaw) + 0.43 * age * age + drift,
+        0.19 + age * 0.88,
+        z - 0.17 * Math.cos(yaw) - 0.13 * age,
+        size,
+        size * 1.26,
+        id + age,
+        Smoke,
+        0,
+        0,
+        0,
+        0.69 * intensity * Math.sin(Math.PI * age),
+      );
+    }
+  }
   function vapor(x: number, z: number, time: number) {
     for (const side of [-1, 1])
       for (let i = 0; i < 11; i++) {
-        const age = (i / 11 + time * 0.39 + 0.31 * side + Math.abs(x)) % 1;
+        const age = (i / 11 + time * 0.39 + 0.31 * side + 1 + Math.abs(x)) % 1;
         const phase = side + time * 2.47 - age * 4.11;
         const spread = 0.152 + age * 0.47;
         stamp(
@@ -612,9 +699,21 @@ export function effects(scene: T.Scene) {
           0.832,
           0.847,
           0.855,
-          0.41 * (1 - age) ** 1.55,
+          0.58 * (1 - age) ** 1.42,
         );
       }
   }
-  return { emit, draw, line, head, plume, twinkle, beacon, vapor };
+  return {
+    emit,
+    draw,
+    line,
+    head,
+    plume,
+    twinkle,
+    beacon,
+    vapor,
+    wash,
+    damage,
+    batch,
+  };
 }

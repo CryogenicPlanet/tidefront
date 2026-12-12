@@ -2,7 +2,9 @@ import * as T from "three";
 
 // A looping tile of wind-swept capillary waves. The red and green channels
 // store slopes, blue stores height and alpha stores low-frequency weather.
+let noise: T.DataTexture | undefined;
 export function seaNoise() {
+  if (noise) return noise;
   const n = 256,
     data = new Uint8Array(n * n * 4),
     heights = new Float32Array(n * n);
@@ -55,6 +57,7 @@ export function seaNoise() {
   tex.magFilter = T.LinearFilter;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.generateMipmaps = tex.needsUpdate = true;
+  noise = tex;
   return tex;
 }
 
@@ -102,16 +105,12 @@ export function createPelagicOcean(opts: {
    // Rounded mineral shelves below the surface. Shading and occlusion are
    // evaluated on the seabed so the reef stays fixed under moving waves.
    vec3 reefBed(vec2 p,vec3 base,float light){
-     p=mat2(.83,.56,-.56,.83)*p; p+=1.21*texture2D(uNoise,p*.013).rg; vec2 cell=floor(p),local=fract(p)-.5;
-     vec4 seed=texture2D(uNoise,(mod(cell,256.)+.5)/256.);
-     vec2 v=(local+(seed.rg-.5)*.55)*vec2(1.,1.18);
-     float r=.05+.39*seed.b;
-     float radius=length(v)/r;
-     float rim=1.-smoothstep(.73,1.13,radius);
-     vec3 mineral=mix(vec3(.101,.244,.263),vec3(.28,.419,.408),seed.a);
-     float diffuse=clamp(.42-dot(v,vec2(1.45,1.73)),.08,1.);
-     mineral*=.65+.7*diffuse+.3*light;
-     return mix(base*(.74+.26*smoothstep(.8,1.68,radius)),mineral,rim);
+     vec4 strata=texture2D(uNoise,mat2(.057,.034,-.01,.13)*p);
+     vec4 gravel=texture2D(uNoise,p*.21+strata.rg*.16);
+     float ridge=1.-smoothstep(.03,.22,abs(strata.a+.24*(gravel.b-.5)-.53));
+     float seam=smoothstep(.39,.71,.7*strata.b+.3*gravel.a);
+     vec3 mineral=mix(vec3(.08,.18,.21),vec3(.29,.405,.376),strata.a);
+     return mix(base,mineral*(.61+.26*light+.23*gravel.b),.68*seam*ridge);
    }
    void main(){
     vec2 p=world.xz;
@@ -125,16 +124,27 @@ export function createPelagicOcean(opts: {
     float row=round(center.y/1.5)+(size.y-1.)*.5;
     float col=round(center.x/1.7320508-mod(row,2.)*.5)+(size.x-1.)*.5;
     vec2 cell=vec2(col,row);
-    float localShelf=texture2D(uVision,(cell+.5)/size).g;
-    float shelf=0.,total=0.;
-    for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
-      vec2 at=cell+vec2(float(i),float(j));
-      vec2 v=vec2((at.x-(size.x-1.)*.5+.5*mod(at.y,2.))*1.7320508,(at.y-(size.y-1.)*.5)*1.5)-p;
-      float weight=max(0.,1.-dot(v,v)*.158);
-      shelf+=texture2D(uVision,(at+.5)/size).g*weight*weight;
-      total+=weight*weight;
+    vec2 local=texture2D(uVision,(cell+.5)/size).rg;
+    // The cloud mask covers unknown cells. Leave a thin guard strip
+    // along the border for the small water/ground projection offset.
+    if((local.r==0. && edge<.815)||any(lessThan(cell,vec2(-1.)))||any(greaterThan(cell,size))){
+      gl_FragColor=vec4(.052,.105,.192,1.);
+      return;
     }
-    shelf=mix(shelf/max(.01,total),localShelf,.20);
+    float localShelf=step(.5,local.g);
+    float shelf=localShelf;
+    if(local.g>0. && local.g<1.){
+      float total=0.;
+      shelf=0.;
+      for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i){
+        vec2 at=cell+vec2(float(i),float(j));
+        vec2 v=vec2((at.x-(size.x-1.)*.5+.5*mod(at.y,2.))*1.7320508,(at.y-(size.y-1.)*.5)*1.5)-p;
+        float weight=max(0.,1.-dot(v,v)*.158);
+        shelf+=step(.5,texture2D(uVision,(at+.5)/size).g)*weight*weight;
+        total+=weight*weight;
+      }
+      shelf=mix(shelf/max(.01,total),localShelf,.20);
+    }
     float t=uTime;
     vec4 weather=texture2D(uNoise,p*.012+vec2(.0009*t,.001*t));
 
@@ -153,10 +163,12 @@ export function createPelagicOcean(opts: {
       if(age<0.||age>1.97)continue;
       vec2 delta=p-uPulse[i].xy;
       float r=length(delta);
-      float w=r-2.32*age;
-      float kick=sin(14.*w)*exp(-1.8*abs(w)-age*1.16);
+      float w=r-2.12*age+.18*(chop.a-.5)+.12*(swell.b-.5);
+      float front=exp(-42.*w*w);
+      float drawdown=exp(-18.*(w+.35)*(w+.35));
+      float kick=(front-.45*drawdown)*exp(-1.62*age)*(.64+.72*wind.b);
       slope+=.64*kick*delta/max(.01,r);
-      pressure+=max(kick,0.);
+      pressure+=max(kick,0.)*smoothstep(.21,.74,grain.b);
     }
     vec2 refracted=p+slope*.19;
     vec4 geology=texture2D(uNoise,refracted*.0625);
@@ -176,11 +188,14 @@ export function createPelagicOcean(opts: {
     float caustics=1.-smoothstep(.015,.065,abs(wind.b-swell.b+.24*(grain.a-.5)));
     water+=vec3(.018,.038,.032)*caustics*shallows*farDetail;
     float sun=clamp(.54+.88*(weather.a-.45)+.72*(weather.b-.45),0.,1.);
-    vec2 ndc=screen*2.-1.;
-    float path=ndc.x+.41-.16*ndc.y;
-    float glitter=exp(-path*path*22.)*(.64+.36*screen.y);
+    // The sun and the wave field are in map coordinates. A passing
+    // cloud breaks up glints without anchoring a highlight to the lens.
+    vec3 halfSun=normalize(normalize(vec3(-13.,19.,-19.))+vec3(0.,.8,.6));
+    vec3 normal=normalize(vec3(1.57*slope.x,1.,1.57*slope.y));
+    float spec=max(0.,dot(halfSun,normal));
+    float glitter=smoothstep(.27,.77,weather.a*.6+swell.a*.4)*farDetail;
     float incidence=dot(slope,vec2(-.36,.92));
-    float sparkle=smoothstep(.123,.266,incidence+grain.b*.069-.035);
+    float sparkle=pow(spec,480.)*smoothstep(.28,.65,grain.b);
     float gust=smoothstep(.19,.76,groundswell.a*.64+weather.a*.36);
     water*=.73+.38*sun+.24*incidence+.14*groundswell.b;
     water+=vec3(.061,.084,.116)*smoothstep(-.04,.26,-incidence)*(.54+.75*gust);
@@ -194,7 +209,7 @@ export function createPelagicOcean(opts: {
       water=mix(water,pow(max(vec3(0.),reflection.rgb),vec3(.4545))*.46,reflection.a*(.68+.73*slope.y)*smoothstep(15.,22.,uScale));
     #endif
     float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
-    water+=vec3(.98,.875,.654)*(.106*flash+.04*glitter+sparkle*(.064+1.35*flash));
+    water+=vec3(.98,.875,.654)*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
     // Breakers arrive in sets. A glassy ridge catches light before a thin
     // white lip curls over and fragments into receding patches of foam.
     float crest=d+.105*(wind.b-.5)+.046*(chop.r-.5);

@@ -49,7 +49,7 @@ test("wakes share one draw and vanish when their units leave sight", () => {
   const mesh = scene.children[0] as Mesh;
   // Three segments per track, with two contrails or a three-strip wake.
   const jet = 3 * 2;
-  const ship = 3 * 3 + 2 * 4; // Four bow-wave quads per side.
+  const ship = 3 * 3 + 2 * 6; // Six bow-wave quads per side.
   expect(mesh.geometry.drawRange.count).toBe((jet + 2 * ship) * 6);
   ribbons.draw(0.25);
   expect(mesh.visible).toBeFalse();

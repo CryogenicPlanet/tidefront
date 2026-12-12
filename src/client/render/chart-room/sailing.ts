@@ -4,7 +4,7 @@ import { travelCost, type Unit } from "../../../game/isles";
 
 type Heading = Point & { yaw: number };
 type Leg = { start: Point; dir: Point; length: number; at: number };
-type Route = { leader: number; ids: number[]; legs: Leg[] };
+type Route = { yaw: number; leader: number; ids: number[]; legs: Leg[] };
 type Course = {
   route?: Route;
   blockedFor: number;
@@ -17,7 +17,7 @@ const clamp = (v: number, n: number) => Math.max(-n, Math.min(n, v));
 
 // Snapshot the friendly course once. Retain the incoming tangent when a
 // simulation step consumes a waypoint just ahead of the displayed position.
-function routeFor(u: Unit, p: Point): Route {
+function routeFor(u: Unit, p: Point, yaw: number): Route {
   let start = p,
     at = 0,
     budget = u.remaining * Math.sqrt(3);
@@ -40,7 +40,7 @@ function routeFor(u: Unit, p: Point): Route {
     if (budget < 1e-6) break;
     start = goal;
   }
-  return { leader: u.id, ids: u.path.slice(), legs };
+  return { yaw, leader: u.id, ids: u.path.slice(), legs };
 }
 
 // Integrate a smoothstep blend between leg directions. The resulting curve
@@ -64,6 +64,28 @@ function rounded(route: Route, index: number, p: Point) {
     dz = legs[0].dir.z;
   x += dx * s;
   z += dz * s;
+  // Ease out along the resting bow direction before joining the route.
+  // The offset, slope and curvature all return to zero at the join.
+  const heading = Math.atan2(dx, dz);
+  const departure = clamp(angleDelta(heading, route.yaw), 0.84);
+  const reach = Math.min(
+    3.25,
+    2.18 / Math.max(0.1, Math.abs(departure)),
+    last.at + last.length,
+  );
+  if (s < reach) {
+    const t = s / reach;
+    const q = 1 - t;
+    const weight = q * q * q * (1 + 3 * t);
+    const slope = weight - 12 * t * t * q * q;
+    const yaw = heading + departure;
+    const ex = Math.sin(yaw) - dx,
+      ez = Math.cos(yaw) - dz;
+    x += ex * s * weight;
+    z += ez * s * weight;
+    dx += ex * slope;
+    dz += ez * slope;
+  }
   for (let i = 1; i < legs.length; i++) {
     const a = legs[i - 1],
       b = legs[i];
@@ -112,6 +134,7 @@ export function sailing() {
     dt: number,
     time: number,
     leader?: Unit,
+    planning = false,
   ) {
     const state: Course = courses.get(u.id) ?? {
       blockedFor: 0,
@@ -141,7 +164,7 @@ export function sailing() {
         !old.legs[i] ||
         !guide.path.every((id, j) => old.ids[i + j] === id)
       )
-        state.route = routeFor(guide, relative);
+        state.route = routeFor(guide, relative, pose.yaw);
       const route = state.route!;
       bend = rounded(route, route.ids.length - guide.path.length, relative);
       if (bend && offset) {
@@ -175,13 +198,13 @@ export function sailing() {
     const dx = bend?.dx ?? -ex,
       dz = bend?.dz ?? -ez;
     const delta =
-      Math.hypot(dx, dz) > (bend ? 0.1 : 0.012)
+      !planning && Math.hypot(dx, dz) > (bend ? 0.1 : 0.012)
         ? angleDelta(pose.yaw, Math.atan2(dx, dz))
         : 0;
     const yawRate = guide.kind === "carrier" ? 1.05 : heavy ? 1.25 : 1.55;
-    // Bring the helm over gently at rest. Once under way, the bow
-    // and the course use the same response to avoid side-slip.
-    const helm = 6.4 + (omega - 6.4) * smooth(speed / 0.65);
+    // Use the same damping for the bow and the course to avoid side-slip.
+    const helm = omega;
+    if (planning) state.turn = 0;
     const helmDecay = Math.exp(-helm * dt);
     const error = clamp(delta, (2 * yawRate) / helm);
     const a = state.turn - helm * error;

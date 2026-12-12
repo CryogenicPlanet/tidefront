@@ -93,6 +93,23 @@ export function districtsFor(g: State, city: City, level: number): District[] {
 
 const box = new T.BoxGeometry(),
   cylinder = new T.CylinderGeometry(1, 1, 1, 12);
+// Flare the foot of the runway into the ground without expanding the
+// paved top or moving any neighboring lots or aircraft stands.
+function embankment(x: number, z: number) {
+  const mesh = new T.BoxGeometry();
+  const points = mesh.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    if (points.getY(i) > 0) continue;
+    points.setX(i, points.getX(i) * x);
+    points.setZ(i, points.getZ(i) * z);
+  }
+  mesh.computeVertexNormals();
+  return mesh;
+}
+const bank = embankment(1.19, 1.09),
+  verge = embankment(1.27, 1.29);
+const court = new T.CylinderGeometry(0.98, 1.08, 1, 24);
+const shrub = new T.IcosahedronGeometry();
 const pave = "#968b73",
   white = "#dcd7c7",
   dark = "#343f4a",
@@ -109,6 +126,31 @@ export function addDistricts(
   radius: number,
 ) {
   const roads = new Set<number>();
+  let gateBuilt = false;
+
+  function grove(x: number, z: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const px = x + 0.081 * Math.sin(2.4 * i),
+        pz = z + 0.086 * Math.cos(2.4 * i);
+      const r = 0.081 + 0.029 * Math.sin(i * 1.8 + x);
+      kit.add(cylinder, "#694832", px, 0.343, pz, 0.016, 0.155, 0.016);
+      for (let j = 0; j < 3; j++)
+        kit.add(
+          shrub,
+          ["#425329", "#5b7333", "#778a39"][j],
+          px + r * 0.28 * Math.sin(j * 2.1 + i),
+          0.38 + r * 0.41 * j,
+          pz + r * 0.27 * Math.cos(j * 2.1 + i),
+          r * 0.91,
+          r,
+          r * 0.91,
+          i,
+          j,
+          0,
+          0.45,
+        );
+    }
+  }
   const gx = -Math.sin(yaw) * radius,
     gz = -Math.cos(yaw) * radius;
   function road(x: number, z: number, endX: number, endZ: number) {
@@ -132,16 +174,60 @@ export function addDistricts(
       dz = lot.z - port.z;
     const vx = via.x - port.x,
       vz = via.z - port.z;
-    if (!roads.has(via.id)) {
-      if (gx * vx + gz * vz > 0.5) {
-        if (!roads.size) road(gx * 0.69, gz * 0.69, gx * 1.2, gz * 1.2);
-        road(gx * 1.2, gz * 1.2, vx, vz);
-      } else road(0, 0, vx, vz);
-      roads.add(via.id);
-    }
+    // A compact motor court catches the branches before they cross
+    // the tile center. Leave the center free for the garrison.
+    const fork = plan.some((d) => d.via.id === via.id && d.tile.id !== lot.id);
+    const gated = gx * vx + gz * vz > 0.5;
+    const entryX = gated ? gx * 1.2 : 0,
+      entryZ = gated ? gz * 1.2 : 0;
+    const start = Math.atan2(entryX - vx, entryZ - vz);
+    const end = Math.atan2(dx - vx, dz - vz);
+    const arc = Math.atan2(Math.sin(end - start), Math.cos(end - start));
     const setback = use === "airfield" || use === "strip" ? 0.385 : 0.402;
-    const f = 1 - setback / Math.hypot(dx - vx, dz - vz);
-    road(vx, vz, vx + (dx - vx) * f, vz + (dz - vz) * f);
+    const endX = dx - Math.sin(end) * setback,
+      endZ = dz - Math.cos(end) * setback;
+    if (gated && !gateBuilt) {
+      road(gx * 0.69, gz * 0.69, entryX, entryZ);
+      gateBuilt = true;
+    }
+    if (fork) {
+      if (!roads.has(via.id)) {
+        kit.add(court, "#868353", vx, 0.26, vz, 0.619, 0.078, 0.619);
+        kit.add(court, "#afa184", vx, 0.298, vz, 0.582, 0.012, 0.582);
+        kit.add(court, "#736e60", vx, 0.305, vz, 0.462, 0.008, 0.462);
+        kit.add(court, "#908771", vx, 0.309, vz, 0.437, 0.006, 0.437);
+        road(
+          entryX,
+          entryZ,
+          vx + 0.51 * Math.sin(start),
+          vz + 0.51 * Math.cos(start),
+        );
+        roads.add(via.id);
+      }
+      road(vx + 0.51 * Math.sin(end), vz + 0.51 * Math.cos(end), endX, endZ);
+    } else {
+      // Single access roads run along tangents to a clear central disk.
+      // Their shape must never depend on the position of a hidden unit.
+      const radius = 0.585;
+      const tangent = (x: number, z: number) =>
+        Math.acos(Math.min(1, radius / Math.hypot(x - vx, z - vz)));
+      const enter = tangent(entryX, entryZ);
+      const sweep = Math.abs(arc) - enter - tangent(endX, endZ);
+      let x = entryX,
+        z = entryZ;
+      if (sweep > 0) {
+        const steps = Math.ceil(sweep / 0.28);
+        for (let i = 0; i <= steps; i++) {
+          const a = start + Math.sign(arc) * (enter + (sweep * i) / steps);
+          const nx = vx + radius * Math.sin(a),
+            nz = vz + radius * Math.cos(a);
+          road(x, z, nx, nz);
+          x = nx;
+          z = nz;
+        }
+      }
+      road(x, z, endX, endZ);
+    }
     const block = (
       c: string,
       x: number,
@@ -193,7 +279,25 @@ export function addDistricts(
     }
     // Lots are entirely inside a non-mountain land hex.
     if (use === "airfield" || use === "strip") {
-      block("#938976", 0.088, 0.183, 0, 0.956, 0.264, 1.48);
+      site.add(bank, "#827e55", 0.088, 0.19, 0, 0.956, 0.232, 1.48);
+      block("#95896d", 0.088, 0.31, 0, 0.956, 0.014, 1.48);
+      // Low equipment shed and a striped field marker, clear of the apron.
+      if (use === "strip") {
+        block("#c0b197", 0.438, 0.402, -0.411, 0.172, 0.139, 0.275);
+        block(slate, 0.438, 0.48, -0.411, 0.187, 0.03, 0.299);
+        block(dark, 0.343, 0.397, -0.411, 0.014, 0.102, 0.185);
+        drum(white, 0.43, 0.478, 0.35, 0.012, 0.29);
+        for (let i = 0; i < 4; i++)
+          block(
+            i % 2 ? white : "#c25934",
+            0.45 + i * 0.044,
+            0.61 - i * 0.009,
+            0.35,
+            0.046,
+            0.058 - i * 0.009,
+            0.048 - i * 0.006,
+          );
+      }
       block("#c6b696", 0.23, 0.321, -0.513, 0.27, 0.013, 0.197);
       block(slate, 0.193, 0.322, 0.015, 0.41, 0.019, 0.14);
       block(dark, -0.145, 0.322, 0, 0.41, 0.023, 1.469);
@@ -249,7 +353,15 @@ export function addDistricts(
         drum(gold, 0.431, 0.803, 0.458, 0.027, 0.065);
       }
     } else {
-      block(pave, 0, 0.175, 0, 0.965, 0.278, 0.883);
+      site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
+      site.add(verge, "#889058", 0, 0.284, 0, 0.98, 0.045, 0.9);
+      block(pave, 0, 0.31, 0, 0.965, 0.008, 0.883);
+      // Plant the two verges facing away from the approach road.
+      const sx = Math.sign(dx - vx) || 1,
+        sz = Math.sign(dz - vz) || 1;
+      grove(dx + sx * 0.56, dz + sz * 0.382, 3);
+      if (Math.abs(dx - vx) > 0.6) grove(dx + sx * 0.548, dz - sz * 0.237, 2);
+      else grove(dx - sx * 0.386, dz + sz * 0.54, 2);
       if (use === "center") {
         for (const [x, z, h] of [
           [-0.244, -0.144, 0.958],
@@ -258,8 +370,15 @@ export function addDistricts(
           [0.148, 0.211, 0.776],
         ]) {
           block(glass, x, 0.312 + h * 0.5, z, 0.252, h, 0.247);
-          for (let j = 0.4; j < h + 0.3; j += 0.105)
-            block("#abb6b4", x, j, z, 0.281, 0.031, 0.272);
+          const stone = x < 0 ? "#b6af9d" : "#98a7a7";
+          for (let j = 0.42; j < h + 0.3; j += x < 0 ? 0.142 : 0.183)
+            block(stone, x, j, z, 0.266, 0.024, 0.261);
+          for (const side of [-1, 1]) {
+            block(stone, x + side * 0.096, 0.31 + h * 0.5, z, 0.023, h, 0.26);
+            block(stone, x, 0.31 + h * 0.5, z + side * 0.063, 0.259, h, 0.018);
+          }
+          if (h > 0.8)
+            block(slate, x + 0.026, h + 0.376, z - 0.016, 0.139, 0.095, 0.16);
           block(white, x, h + 0.316, z, 0.274, 0.04, 0.267);
           block(slate, x, h + 0.368, z, 0.175, 0.067, 0.14);
         }

@@ -54,7 +54,7 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
       return;
     }
     float row=round(p.y/1.5)+(size.y-1.)*.5;
-    float best=1e6,vis=0.,known=0.,total=0.;
+    float best=1e6,unknown=1e6,vis=0.,known=0.,transmission=0.,total=0.;
     for(int j=-1;j<=1;j++){
       float r=row+float(j);
       float offset=mod(r,2.)*.5;
@@ -65,24 +65,37 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
         float d=dot(delta,delta);
         vec2 cell=vec2(col+(size.x-1.)*.5,r);
         float value=any(lessThan(cell,vec2(0.)))||any(greaterThanEqual(cell,size))?0.:texelFetch(uVision,ivec2(cell),0).r;
+        if(value==0.)unknown=min(unknown,d);
         if(d<best){best=d;vis=value;}
         float k=max(0.,1.-d*.219);
-        known+=step(.22,value)*k*k;
+        known+=smoothstep(.0,.36,value)*k*k;
+        transmission+=value*k*k;
         total+=k*k;
       }
     }
     float border=known/max(.01,total);
-    if(vis>.75&&border>.999)discard;
+    if(vis>.999&&transmission>.999*total)discard;
     vec2 uv=p*.009+vec2(.0011,-.00071)*uTime;
-    vec4 cloud=texture2D(uNoise,uv);
+    vec4 broad=texture2D(uNoise,mat2(.37,.23,-.23,.37)*uv);
+    vec4 cloud=mix(texture2D(uNoise,uv+.052*broad.rg),broad,.33);
     vec4 detail=texture2D(uNoise,uv*3.6+cloud.rg*.016);
     float fog=clamp(.52*cloud.a+.33*cloud.b+.15*detail.b,0.,1.);
     float rim=smoothstep(.07,.62,border)*(.46+.54*detail.a);
     vec3 dusk=mix(vec3(.036,.083,.15),vec3(.119,.211,.296),smoothstep(.23,.73,fog));
     vec3 mist=mix(dusk,vec3(.36,.48,.55),rim*.47);
-    if(vis<.25)gl_FragColor=vec4(mist,1.);
-    else if(vis<.75)gl_FragColor=vec4(mix(mist,vec3(.059,.119,.199),border),.63);
-    else gl_FragColor=vec4(mist,(1.-smoothstep(.43,.925,border))*(.62+.31*detail.a));
+    // Feather only into charted water. No amount of noise or adjacent
+    // visibility can open a hole on the unknown side of the boundary.
+    // Distance to the bisector between the nearest known and unknown
+    // hex centers, measured on the visible side of the boundary only.
+    float gap=max(0.,unknown-best)*.288675;
+    float fringe=smoothstep(.0,.28+.21*detail.b+.11*cloud.a,gap);
+    // Blend live and remembered terrain across the explored side only.
+    // Cells without chart data still contribute zero transmittance.
+    float neighborhood=transmission/max(.01,mix(total,known,.78));
+    float open=clamp(neighborhood,0.,1.)*smoothstep(.0,.36,vis);
+    float cover=1.-open*fringe;
+    vec3 shade=mix(mist,vec3(.059,.119,.199),border*fringe*smoothstep(.0,.37,open)*(1.-smoothstep(.37,.98,open)));
+    gl_FragColor=vec4(shade,cover);
    }`,
   });
   const mesh = new T.Mesh(new T.PlaneGeometry(1024, 1024), material);
