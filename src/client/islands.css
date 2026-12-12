@@ -652,6 +652,16 @@ body:not(.operation) #damageToggle {
   border-radius: 4px;
   font: 16px B;
 }
+.operation .cityDock #actions .productionItems[data-branch] > button {
+  flex: 0 0 auto;
+}
+@media (max-width: 1280px) {
+  .cityDock .hubStatus {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .cityDock .productionItems small {
   color: #b5d0df;
   line-height: 1.5;

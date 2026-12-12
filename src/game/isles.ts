@@ -21,7 +21,7 @@ import {
 import { generateMap, defaults, mirror } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
-import { canHit, closeAttack, inShallows } from "./matchups";
+import { canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
 import {
   type Mission,
   type Operation,
@@ -275,9 +275,9 @@ export const stats = {
   landing: { moves: 5, hp: 130, speed: 1.85, range: 2 * dx, hit: 6 },
   frigate: { moves: 7, hp: 80, speed: 2.35, range: 3 * dx, hit: 8 },
   battleship: {
-    moves: 4,
+    moves: 5,
     hp: 250,
-    speed: 1.85,
+    speed: 2,
     range: railBaseRange * dx,
     hit: 120,
   },
@@ -1462,6 +1462,13 @@ export function recoveryTurns(g: State, city: City) {
 }
 export const unitOrder = (kind: JobKind) =>
   kind !== "upgrade" && !isSpecialty(kind);
+export function unitBranch(kind: JobKind) {
+  if (!unitOrder(kind)) return null;
+  if (kind === "armor") return "land";
+  if (kind === "fighter" || kind === "awacs" || kind === "interceptor" || kind === "bomber")
+    return "air";
+  return "naval";
+}
 export const unitDiscount = (level: number) =>
   level >= 4 ? 10 : level === 3 ? 5 : 0;
 export const unlockLevel = (kind: JobKind) =>
@@ -1500,25 +1507,14 @@ export function buildQuote(
   domination = true,
   recovery = 0,
 ) {
-  const ship =
-    kind === "supply" ||
-    kind === "landing" ||
-    kind === "frigate" ||
-    kind === "battleship" ||
-    kind === "destroyer" ||
-    kind === "carrier" ||
-    kind === "submarine" ||
-    kind === "cruiser";
-  const aviation = city.buildings.includes("aviation") && kind === "fighter";
-  const price = aviation
-    ? domination
-      ? 10
-      : 5
-    : domination
-      ? kind === "upgrade"
-        ? [0, 12, 24, 40, 40][city.level]
-        : contestPrices[kind]
-      : costs[kind];
+  const branch = unitBranch(kind);
+  const aviation = branch === "air" && city.buildings.includes("aviation");
+  const price = domination
+    ? kind === "upgrade"
+      ? [0, 12, 24, 40, 40][city.level]
+      : contestPrices[kind]
+    : costs[kind];
+  const basePrice = aviation ? (price * 2) / 3 : price;
   // Locked options display the price at the first eligible city level.
   const discount =
     domination && unitOrder(kind)
@@ -1528,13 +1524,13 @@ export function buildQuote(
     Number(city.buildings.includes("shipyard")) +
     Number(domination && city.level >= 4);
   const duration = aviation
-    ? 5
-    : ship
+    ? buildTime[kind] / 2
+    : branch === "naval"
       ? Math.max(10, buildTime[kind] - 10 * turnsSaved)
       : buildTime[kind];
   // A job keeps its original price and duration through recovery and upgrades.
   return {
-    paid: Math.round((price * (100 - discount)) / 100),
+    paid: Math.round((basePrice * (100 - discount)) / 100),
     duration: duration + (domination && recovery && unitOrder(kind) ? 10 : 0),
   };
 }
@@ -1789,11 +1785,31 @@ function volleyTarget(g: State, u: Unit, airReady: boolean) {
   }
   return target;
 }
+// The automatic close-range gun never takes over the main battery's order.
+function secondaryTarget(g: State, u: Unit) {
+  if (u.kind !== "battleship" || u.stance !== "auto") return;
+  let nearest = secondaryGun.hexes * dx + 1e-6;
+  let target: Unit | undefined;
+  for (const other of g.units) {
+    if (other.team === u.team || other.hp <= 0 || other.kind === "submarine") continue;
+    const distance = dist(u, other);
+    if (distance > nearest || targetClass(other) !== "surface" || !visible(g, other, u.team)) continue;
+    nearest = distance;
+    target = other;
+  }
+  return target;
+}
 function fire(g: State, airReady: boolean) {
   const exposed: Unit[] = [];
   const pending: Array<() => void> = [];
   // All groups that were alive at the start of the volley act together.
   for (const u of g.units) {
+    const close = secondaryTarget(g, u);
+    if (close) {
+      launchSurface(g, u, close, true);
+      u.acted = true;
+      g.shots.push({ from: u.id, to: close.id });
+    }
     if (u.reloadAt > g.time + 1e-6) continue;
     if (u.kind === "battleship" && u.railTarget !== undefined) {
       release(g, u, u.railTarget, pending);
@@ -1900,8 +1916,8 @@ export function repairForecast(g: State, u: Unit) {
     u.leader === null ? null : g.units.find((v) => v.id === u.leader);
   if (leader?.path.length) return { amount: 0, site: "Following fleet" };
   if (
-    u.reloadAt <= Math.floor(g.time / 10 + 1) * 10 &&
-    volleyTarget(g, u, true)
+    secondaryTarget(g, u) ||
+    (u.reloadAt <= Math.floor(g.time / 10 + 1) * 10 && volleyTarget(g, u, true))
   )
     return { amount: 0, site: "Auto fire · Hold fire to repair" };
   const { amount, site } = repairSite(g, u);

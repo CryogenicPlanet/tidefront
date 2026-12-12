@@ -255,7 +255,9 @@ export function hangar(
         "baseNote",
         base < 0
           ? g.op
-            ? "Choose Units to build a fighter."
+            ? g.op.contest
+              ? "Choose Units → Air to build a fighter."
+              : "Choose Units to build a fighter."
             : "Build a fighter below."
           : "Transfer fighters here from an airfield.",
       );

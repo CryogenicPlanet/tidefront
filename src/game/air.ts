@@ -9,6 +9,7 @@ import {
   closeAttack,
   closeHit,
   deepHit,
+  secondaryGun,
   matchups,
   targetClass,
 } from "./matchups";
@@ -107,6 +108,7 @@ type AirState = {
     source: Kind | "walls";
     close: boolean;
     deepContact?: boolean;
+    secondary?: boolean;
     team: Team;
     missile: Point | null;
     torpedo: { from: Point; end: Point; duration: number } | null;
@@ -1098,7 +1100,7 @@ function scramble(
 export const surfaceTime = 0.35;
 export const missileTime = 1.6,
   missileCooldown = 8;
-export function launchSurface(g: State, u: Unit, target: Unit) {
+export function launchSurface(g: State, u: Unit, target: Unit, secondary = false) {
   if (
     !canHit(u, target) ||
     (u.kind === "submarine" && !openWater(g.grid, u, target))
@@ -1120,7 +1122,7 @@ export function launchSurface(g: State, u: Unit, target: Unit) {
   if (torpedo) u.warningUntil = g.time + 10;
   if (torpedo || close) u.reloadAt = g.time + (close ? 4 : 8);
   const missile = u.kind === "cruiser" ? { x: u.x, z: u.z } : null;
-  if (u.kind === "battleship") u.reloadAt = g.time + 4;
+  if (u.kind === "battleship" && !secondary) u.reloadAt = g.time + 4;
   if (missile)
     u.reloadAt = g.time + (u.trial && u.xp >= 200 ? 6 : missileCooldown);
   if (u.jammedUntil && (missile || torpedo) && g.air.roll() >= 0.5) {
@@ -1136,6 +1138,7 @@ export function launchSurface(g: State, u: Unit, target: Unit) {
       g.time + (torpedo?.duration ?? (missile ? missileTime : surfaceTime)),
     from: u.id,
     source: u.kind,
+    secondary,
     deepContact: u.kind === "destroyer" && target.submerged,
     close,
   });
@@ -1193,7 +1196,7 @@ export function advanceAir(g: State) {
     impact(
       g,
       target,
-      s.deepContact
+      s.secondary ? secondaryGun.damage : s.deepContact
         ? deepHit
         : s.source === "walls"
           ? coastalGuns.damage

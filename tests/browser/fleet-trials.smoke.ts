@@ -45,9 +45,22 @@ try {
     ),
     ["Carrier", "Cruiser", "Destroyer", "Frigate", "Submarine", "Tank"],
   );
+  await page.locator(".city.blue").first().click();
+  const items = page.locator(".productionItems");
+  const tabs = page.locator(".productionTabs");
+  for (const [tab, include, exclude] of [
+    ["Air", /Multirole fighter/, /Tank|Destroyer/],
+    ["Land", /Tank/, /AWACS|Destroyer/],
+    ["Naval", /Frigate/, /Tank|AWACS/],
+  ] as const) {
+    await tabs.getByRole("button", { name: tab, exact: true }).click();
+    assert.match(await items.innerText(), include);
+    assert.doesNotMatch(await items.innerText(), exclude);
+    if (process.env.SHOTS) await page.screenshot({ path: "/tmp/tf-branch-" + tab + ".jpg" });
+  }
   await page.locator('.unit.blue[data-name^="Carrier"]').click();
   const key = page.locator("#rangeKey");
-  await key.waitFor();
+  await key.getByRole("button", { name: "Air strike, 13 hexes" }).waitFor();
   assert.deepEqual(
     await key
       .locator("button")

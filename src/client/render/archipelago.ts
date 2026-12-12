@@ -1416,7 +1416,22 @@ export function board(
         const f = clamp01((simTime - e.start) / e.duration);
         if (planning || f >= 1 || !visible(g, e.target)) continue;
         if (!e.lit) {
-          const child = objects.get("u" + e.source)?.children[0];
+          const hull = objects.get("u" + e.source);
+          const child = hull?.children[0];
+          // Short gunfire comes from the facing side mount, never the railgun.
+          if (hull && child?.name === "lance") {
+            const local = hull.worldToLocal(e.to.clone());
+            e.from.set(
+              local.x < 0 ? -0.108 : 0.108,
+              0.204,
+              local.z < -0.3 ? -0.566 : -0.029,
+            );
+            hull.localToWorld(e.from);
+            e.mesh.rotation.y = Math.atan2(
+              e.to.x - e.from.x,
+              e.to.z - e.from.z,
+            );
+          }
           if (child?.name === "mount")
             e.from.copy(child.localToWorld(new T.Vector3(0, 0.066, 0.337)));
           particles.emit(e.from.x, e.from.z, "spark");

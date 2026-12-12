@@ -14,6 +14,7 @@ export const matchups = {
   carrier: { surface: 25, land: 10, submarine: 0 },
   armor: { surface: 6, land: 12, submarine: 0 },
 } satisfies Record<Kind, Damage>;
+export const secondaryGun = { hexes: 2, damage: 6 };
 export const closeHit: Damage = { surface: 40, land: 0, submarine: 26 };
 export const inShallows = (u: Unit) =>
   u.kind === "submarine" && !!u.grid.nearest(u.x, u.z).littoral;

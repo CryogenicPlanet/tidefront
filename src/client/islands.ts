@@ -126,6 +126,7 @@ import {
   buildLock,
   unitDiscount,
   unitOrder,
+  unitBranch,
   recoveryTurns,
   attackRange,
   canCapture,
@@ -174,6 +175,7 @@ import {
   canHit,
   inShallows,
   matchups,
+  secondaryGun,
   closeHit,
   targetClass,
   type TargetClass,
@@ -246,9 +248,19 @@ export function mountGame(
       rows.push(
         ["Frigate", matchups.frigate, 2],
         [
-          "Battleship",
+          "Battleship · anti-sub",
+          { surface: 0, land: 0, submarine: matchups.battleship.submarine },
+          4,
+        ],
+        [
+          "Battleship · auto gun",
+          { surface: secondaryGun.damage, land: 0, submarine: 0 },
+          2,
+        ],
+        [
+          "Battleship · railgun",
           {
-            ...matchups.battleship,
+            submarine: 0,
             surface: shotValues.direct,
             land: shotValues.direct,
           },
@@ -280,7 +292,7 @@ export function mountGame(
     .join("")}</tbody></table>
   <h3>How cover works</h3>
   <p>Destroyers and carriers share protection with surface units within 3 hexes. AA damages attacking fighters. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
-  <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted. Surface to attack ships or blockade.</p><p>${expandedFleet ? "Capturing a port earns participating crews 20 XP. Veteran crews at 40 XP gain 1 move. At 100 XP, cruisers and battleships gain 2 range, frigates gain 2 vision and carriers repair aircraft faster. Legendary carriers at 200 XP have 4 fighter slots." : "Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra."}</p>`;
+  <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted.${expandedFleet ? " The battleship’s auto gun ignores all submarines. It fires within two hexes even while the railgun reloads. Hold fire silences it." : ""} Surface to attack ships or blockade.</p><p>${expandedFleet ? "Capturing a port earns participating crews 20 XP. Veteran crews at 40 XP gain 1 move. At 100 XP, cruisers and battleships gain 2 range, frigates gain 2 vision and carriers repair aircraft faster. Legendary carriers at 200 XP have 4 fighter slots." : "Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra."}</p>`;
     el("objective").textContent = missions[g.op.mode].goal;
     el("logo").querySelector("span")!.textContent = "Far Straits";
     if (contest) {
@@ -343,7 +355,9 @@ export function mountGame(
     depot: "3 turns of reserves",
     market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
     shipyard: "Ships −1 turn · +40 HP",
-    aviation: contest ? "Fighters ◆10 · ½ turn" : "Fighters ◆5 · ½ turn",
+    aviation: contest
+      ? "All aircraft −⅓ cost · ½ time"
+      : "Fighters ◆5 · ½ turn",
     factory: contest ? "+2 credits / turn" : "+3 credits / turn",
   };
   const benefit = (tile: number, k: keyof typeof benefits) =>
@@ -380,8 +394,8 @@ export function mountGame(
   };
   let until: number | null = null;
   function durationLabel(seconds: number) {
-    if (seconds === 5) return "½ turn";
-    if (seconds === 15) return "1½ turns";
+    if (seconds % 10 === 5)
+      return seconds === 5 ? "½ turn" : Math.floor(seconds / 10) + "½ turns";
     const turns = Math.ceil(seconds / 10 - 1e-7);
     return turns + (turns === 1 ? " turn" : " turns");
   }
@@ -392,6 +406,7 @@ export function mountGame(
     | { tag: "ordered"; id: number };
   type Production = "units" | "industry" | "defense";
   let production: Production = "units";
+  let branch: NonNullable<ReturnType<typeof unitBranch>> = "naval";
   let selected: Pick = { tag: "none" };
   /** A small HUD-style label for the route SVG, centred on (x, y). */
   const svgChip = (
@@ -1630,6 +1645,7 @@ export function mountGame(
       c && g.lanes?.has(c.tile),
       c?.buildings.join(","),
       production,
+      branch,
       c && contest?.rushed.has(c.tile),
       c?.jobs.map(rushCost),
       c?.jobs.map((j) => Math.ceil(j.remaining)),
@@ -1728,6 +1744,7 @@ export function mountGame(
         tabs.setAttribute("role", "group");
         tabs.setAttribute("aria-label", "City production");
         items.className = "productionItems";
+        if (contest && !buildings) items.dataset.branch = branch;
         group.append(tabs, items);
         row = items;
       }
@@ -1737,11 +1754,13 @@ export function mountGame(
           mode: Production,
           active: boolean,
           section: string,
+          nextBranch = branch,
         ) {
           const button = add(
             label,
             () => {
               production = mode;
+              branch = nextBranch;
               expires = 0;
               refresh();
             },
@@ -1758,6 +1777,16 @@ export function mountGame(
           buildings,
           "production",
         );
+        if (!buildings && contest && !training) {
+          for (const option of ["naval", "air", "land"] as const)
+            tab(
+              option[0].toUpperCase() + option.slice(1),
+              "units",
+              branch === option,
+              "category",
+              option,
+            );
+        }
         if (buildings) {
           if (contest) {
             tab("Industry", "industry", production === "industry", "category");
@@ -1917,7 +1946,11 @@ export function mountGame(
             )
               continue;
           }
-          if (buildings && kind !== "upgrade") continue;
+          if (
+            kind !== "upgrade" &&
+            (buildings || (contest && !training && unitBranch(kind) !== branch))
+          )
+            continue;
           if (!g.op && (kind === "submarine" || kind === "cruiser")) continue;
           if (kind === "fighter" && c.level < 2 && !contest) continue;
           if (kind === "awacs" && !contest) continue;
@@ -1954,7 +1987,9 @@ export function mountGame(
           if (kind === "frigate")
             choice.title = roles[kind] + " · 75 base capture strength";
           if (kind === "battleship")
-            choice.title = roles[kind] + " · Cannot capture ports";
+            choice.title =
+              roles[kind] +
+              ` · Auto gun hits ships for ${secondaryGun.damage} within ${secondaryGun.hexes} hexes, even during reload · Cannot capture ports`;
           if (kind === "interceptor")
             choice.title =
               "Automatic air defense · " +
@@ -2520,7 +2555,7 @@ export function mountGame(
         );
       if (u.kind === "battleship")
         return (
-          "Railgun targets a hex · Attack tracks a unit · " +
+          `Auto gun · ${secondaryGun.damage} damage within ${secondaryGun.hexes} hexes · Railgun targets a hex · ` +
           effectLabel +
           " · Mountains block the shot"
         );
@@ -2545,6 +2580,19 @@ export function mountGame(
       return expandedFleet
         ? "Restore supply before five turns of isolation or the city becomes neutral. Supply ships can relay a route."
         : "Cut off · Clear the yellow X to resume production, income and scoring.";
+    if (
+      c &&
+      contest &&
+      production === "units" &&
+      branch === "air" &&
+      !training &&
+      !recoveryTurns(g, c)
+    )
+      return c.level < 2
+        ? "Upgrade to level 2 to build aircraft."
+        : c.buildings.includes("aviation")
+          ? "Airfield works · All aircraft cost one third less and take half the time."
+          : "Build Airfield works under Buildings → Industry to cut aircraft costs and build time.";
     if (c && recoveryTurns(g, c) && production === "units")
       return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
     if (c && production !== "units") {
@@ -4211,6 +4259,12 @@ export function mountGame(
           const radius = sonarRadius * Math.sqrt(3) * view.scale;
           svg += `<ellipse data-sonar="${a.sonar ? "active" : "passive"}" ${a.sonar ? "" : 'stroke-dasharray="4 6"'} cx="${v.x}" cy="${v.y}" rx="${radius}" ry="${radius * 0.8}" stroke="#76ffda" stroke-width="2" fill="#76ffda14"/>`;
         }
+        if (a.kind === "battleship" && a.stance === "auto")
+          svg += ellipse(
+            a,
+            secondaryGun.hexes * Math.sqrt(3),
+            'data-reach="Auto gun" stroke="#ffc487" stroke-width="1.6" stroke-dasharray="3 4" fill="none"',
+          );
         const protecting =
           (guarding(g, a) ||
             (a.kind === "carrier" && !available(g, a.id).length)) &&

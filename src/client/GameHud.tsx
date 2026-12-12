@@ -413,13 +413,15 @@ function Rules({ format, trials }: Ruleset) {
                   one more turn, down to a minimum of one.
                 </li>
                 <li>
-                  Shipyards launch veteran ships (+1 move). Level 4 shipyards
-                  train visiting idle ships within three hexes (+20 XP per turn
-                  up to Veteran).
+                  Shipyards cut one turn from all ship builds, down to one turn.
+                  From level 3 they launch veteran ships (+1 move). Level 4
+                  shipyards train visiting idle ships within three hexes (+20 XP
+                  per turn up to Veteran).
                 </li>
                 <li>
-                  Airfield works repair idle aircraft by 60 HP per turn; at
-                  level 4 they fully restore them.
+                  Airfield works cut all aircraft costs by a third and halve
+                  build time. At level 3 they repair idle aircraft by 60 HP per
+                  turn. At level 4 they fully restore them.
                 </li>
                 <li>
                   Rush completes one job per city each turn for extra credits.

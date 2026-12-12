@@ -224,3 +224,33 @@ test("trial range stops two hexes short of a cruiser until elite",()=>{
  ship.xp=100;
  expect(attackRange(g,ship)).toBe(18*Math.sqrt(3));
 });
+
+test("auto gun covers nearby ships independently of a queued rail shot and its cooldown", () => {
+  const {g,ship,place,tile} = trial();
+  const close = place(1,"destroyer",28);
+  const far = place(1,"battleship",34);
+  ship.stance = "auto";
+  expect(ship.remaining).toBe(6);
+  expect(queueRail(g,ship,tile(34))).toBeTrue();
+  tick(g,.05,"turn");
+  expect(ship.reloadAt).toBe(14);
+  expect(far.hp).toBe(far.max-120);
+  expect(g.air.rounds.filter(r=>r.secondary).map(r=>r.to)).toEqual([close.id]);
+  for(let i=0;i<49;i++) tick(g,.05,"turn");
+  expect(close.hp).toBe(close.max-12);
+  expect(ship.reloadAt).toBe(14);
+  expect(far.hp).toBe(far.max-120);
+});
+
+test("automatic gun respects hold fire and stops at two hexes", () => {
+  const {g,ship,place,tile} = trial();
+  const target = place(1,"destroyer",31);
+  ship.reloadAt = 14;
+  tick(g,.05,"turn");
+  expect(g.air.rounds).toHaveLength(0);
+  ship.stance="auto";
+  target.x=tile(33).x;
+  g.time=3.95;
+  tick(g,.05,"turn");
+  expect(g.air.rounds).toHaveLength(0);
+});

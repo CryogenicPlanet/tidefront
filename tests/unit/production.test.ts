@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { world, match } from "../../src/multiplayer/duel";
-import { buy, canBuy, quote, rush, tick, recoveryTurns } from "../../src/game/isles";
+import { buildQuote, buy, canBuy, quote, rush, tick, recoveryTurns } from "../../src/game/isles";
 import { sources, liveChart } from "../../src/game/missions";
 function advance(g: ReturnType<typeof world>) {
   const round = g.op!.contest!.round;
@@ -85,4 +85,27 @@ test("a completed tower expands its owner's chart and uses one building slot", (
       .view(0)
       .cities.find((x) => x.tile === c.tile)!.own!.vision,
   ).toBe(9);
+});
+
+test("Airfield works halve all flight builds and stack with port discounts before rounding", () => {
+  const g = world(178,3), c = g.cities[0];
+  c.level = 4;
+  c.buildings.push("aviation");
+  for(const [kind,paid,duration] of [
+    ["fighter",9,5],["interceptor",15,10],["awacs",36,10],["bomber",51,15],
+  ] as const) {
+    expect(quote(g,c,kind)).toEqual({paid,duration});
+    expect(buildQuote(c,kind,true,1)).toEqual({paid,duration:duration+10});
+  }
+  expect(quote(g,c,"armor")).toEqual({paid:13,duration:10});
+  expect(quote(g,c,"carrier")).toEqual({paid:90,duration:20});
+});
+
+test("shipyards apply to every hull without discounting aircraft or land units", () => {
+  for(const kind of ["supply","landing","frigate","battleship","destroyer","carrier","cruiser","submarine","fighter","interceptor","awacs","bomber","armor"] as const) {
+    const base=buildQuote({level:3,buildings:[]},kind);
+    const yard=buildQuote({level:3,buildings:["shipyard"]},kind);
+    const ship=!["fighter","interceptor","awacs","bomber","armor"].includes(kind);
+    expect(yard.duration).toBe(ship?Math.max(10,base.duration-10):base.duration);
+  }
 });
