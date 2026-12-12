@@ -89,7 +89,7 @@ export const jobs = [
   "upgrade",
 ] as const;
 const id = Schema.Int;
-const Order = Schema.Union([
+export const Order = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("link"), id, base: id }),
   Schema.Struct({ kind: Schema.Literal("rebase"), id, base: id }),
   Schema.Struct({
@@ -132,13 +132,21 @@ const Order = Schema.Union([
 ]);
 export type Command = typeof Order.Type;
 const Request = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("leave") }),
+  Schema.Struct({
+    type: Schema.Literal("resume"),
+    code: Schema.String,
+    token: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("host"),
+    token: Schema.optional(Schema.String),
     map: Schema.optional(Schema.String),
     name: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("join"),
+    token: Schema.optional(Schema.String),
     name: Schema.optional(Schema.String),
     code: Schema.String,
   }),
@@ -164,11 +172,14 @@ export type Reply =
   | {
       type: "state";
       view: View;
+      locked?: boolean;
+      peerReady?: boolean;
       tracks?: Track[];
       replay?: TurnReplay;
       names: [string, string];
       failed: number[];
     }
+  | { type: "away" }
   | { type: "ready"; team: Team }
   | { type: "error" | "closed"; message: string };
 
@@ -179,14 +190,23 @@ export function world(
   options: MapOptions = defaults,
 ) {
   const g = create("domination", 13, { ...options, seed }, opponent);
-  g.air.roll = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
+  setDice(g, dice);
   return g;
 }
+export function setDice(g: State, value: number) {
+  g.dice = value;
+  g.air.roll = () => (g.dice = (g.dice! * 16807) % 2147483647) / 2147483647;
+}
 // Stable seat-local handles avoid revealing production through gaps in global IDs.
-function handles() {
+function handles(saved: number[] = []) {
   const ids = new Map<number, number>();
   const reverse = new Map<number, number>();
+  saved.forEach((id, i) => {
+    ids.set(id, i + 1);
+    reverse.set(i + 1, id);
+  });
   return {
+    keys: () => [...ids.keys()],
     public(id: number) {
       if (!ids.has(id)) {
         const key = ids.size + 1;
@@ -198,8 +218,9 @@ function handles() {
     internal: (key: number) => reverse.get(key),
   };
 }
-function seat() {
-  return { units: handles(), planes: handles() };
+type Keys = { units: number[]; planes: number[] };
+function seat(saved?: Keys) {
+  return { units: handles(saved?.units), planes: handles(saved?.planes) };
 }
 type Seat = ReturnType<typeof seat>;
 function project(g: State, team: Team, s: Seat) {
@@ -380,6 +401,7 @@ function project(g: State, team: Team, s: Seat) {
     points: [...d.points],
     occupation: [...d.occupation],
     winner: g.winner,
+    ...(g.winner === null ? {} : { history: d.history.turns }),
     controlled: controlled(g, d, team),
     cash: g.cash[team],
     income: income(g, team),
@@ -763,11 +785,11 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   }
   return actions;
 }
-export function match(g: State, record = false) {
+export function match(g: State, record = false, saved?: Keys[]) {
   const tracks: Track[][] = [[], []];
   const replays: TurnReplay[] = [];
   if (record) g.air.outcomes = new Map();
-  const seats = [seat(), seat()];
+  const seats = [seat(saved?.[0]), seat(saved?.[1])];
   const plans: ((() => boolean)[] | undefined)[] = [];
   const view = (t: Team) => project(g, t, seats[t]);
   const submit = (team: Team, round: number, orders: readonly Command[]) => {
@@ -860,5 +882,17 @@ export function match(g: State, record = false) {
     if (g.winner === null && d.round === round) return "timeout";
     return failed;
   };
-  return { view, submit, tracks, replays };
+  return {
+    view,
+    submit,
+    tracks,
+    replays,
+    checkpoint: () => ({
+      state: g,
+      keys: seats.map((s) => ({
+        units: s.units.keys(),
+        planes: s.planes.keys(),
+      })),
+    }),
+  };
 }

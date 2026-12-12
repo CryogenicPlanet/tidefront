@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <title>Tidefront • The Outer Isles</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="help" href="/llms.txt" title="AI agents · Join this invite and play through the turn API" />
     <link rel="icon" href="data:," />
     <script>
       // The lobby replaces this page's game markup once its script loads.
@@ -15,6 +16,7 @@
     <link rel="stylesheet" href="/src/multiplayer/duel.css" />
   </head>
   <body>
+    <noscript>Invited agents can play via the <a href="/llms.txt">Tidefront turn API</a> using the full invite URL including its fragment. Browser play requires JavaScript.</noscript>
     <svg id="uncharted" width="100%" height="100%" style="display: none">
       <defs>
         <linearGradient id="deep" x2="0.3" y2="1">
@@ -160,7 +162,12 @@
       ></button>
       <div id="events" hidden></div>
     </div>
-    <section id="damageGuide" popover aria-label="Damage per hit"></section>
+    <section
+      id="damageGuide"
+      popover
+      aria-label="Damage guide"
+      class="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden max-h-[calc(100vh-84px)] w-[min(400px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto rounded-xl bg-hull p-4 font-sans text-[13px] leading-relaxed text-mist [&:popover-open]:flex [&_h3]:m-0 [&_h3]:mt-1 [&_h3]:font-sans [&_h3]:text-[11.5px] [&_h3]:font-medium [&_h3]:tracking-[0.12em] [&_h3]:text-brass [&_h3]:uppercase [&_p]:m-0 [&_table]:w-full [&_table]:border-collapse [&_table]:tabular-nums [&_tbody_th]:text-[13px] [&_tbody_th]:text-foam [&_tbody_tr]:border-t [&_tbody_tr]:border-rule [&_td]:py-1.5 [&_td]:pl-2 [&_td]:text-right [&_td]:text-foam [&_td.guideRole]:pt-0 [&_td.guideRole]:pl-0 [&_td.guideRole]:text-left [&_td.guideRole]:text-[12px] [&_td.guideRole]:text-mist [&_td.none]:text-haze [&_th]:py-1.5 [&_th]:text-right [&_th]:font-medium [&_th:first-child]:text-left [&_thead_th]:text-[11.5px] [&_thead_th]:text-haze [&_tr:has(.guideRole)]:border-t-0"
+    ></section>
 
     <section
       id="briefing"
@@ -248,81 +255,128 @@
         </button>
       </footer>
     </section>
-    <section id="rules" popover>
-      <strong>Archipelago Domination</strong>
-      <p>
-        Teal littoral water costs ships 1½ moves per hex. Deep blue water costs
-        0.8. Ships launch up to 4 connected water hexes from a crowded port.
-        Amber routes are blocked. Covert blockade covers 1 hex. Area blockade
-        makes your sub public and closes routes within 3 hexes until an enemy
-        surface ship enters. Destroyers and subs within 2 hexes can spot a
-        blockading submarine. A dashed noise ring marks a possible contact. Only
-        confirmed contacts can be targeted. Moving several turns in a row,
-        firing and active sonar raise noise. Coastal water adds stealth. Snowy
-        ridges block surface vision. Aircraft see over them. Crossing a ridge
-        reduces cruiser and city missile range by 40%.
-      </p>
-      <p>
-        Send a destroyer or landed tank to a port. Stay uncontested for two
-        turns to capture it, or three with walls. Aircraft evacuate to the
-        nearest friendly airfield or carrier with space. Transfers take one
-        turn.
-      </p>
-      <p>
-        Pan with the arrow keys, zoom with + and −, and press Home to return to
-        your capital. Select a unit and press A to toggle Alert. It leaves the
-        ready queue until it spots a new enemy or comes under attack.
-      </p>
-      <p>
-        Press Enter to visit each ready unit or city once. Passing leaves orders
-        unchanged. Press Enter again to end the turn, or Shift + Enter to end
-        early. Rush completes one job per city each turn for extra credits.
-      </p>
-      <p>
-        EMCON switches ship radar off. Blue shows vision, amber shows ship
-        contact range. Quiet ships see 3 hexes. Radar adds 3 to the base contact
-        range of 3, active sonar adds 4 and a defense boost adds 2. Cities and
-        aircraft keep their own sight. Restored radar stays on for one turn.
-      </p>
-      <p>
-        The coral ring marks a fleet blockade. A carrier with one linked escort
-        within 3 hexes closes enemy routes within 4 hexes. Each extra escort in
-        formation adds 1. The carrier is visible to ships at least that far.
-        Silence the whole group to lift the blockade.
-      </p>
-      <p>
-        Each turn, 2 supplied stars earn 2 VP, 3 earn 5 VP, 4 earn 8 VP and 5
-        earn 11 VP. First to 100 VP wins.
-      </p>
-      <p>
-        Level 2 cities relay supplies from your capital. Select a city to see
-        its routes. One open path keeps it supplied. When all paths close, trade
-        stops first, then scoring and production stop as reserves run out.
-      </p>
-      <p>
-        Trade ports earn full partner bonuses through four connections, then one
-        more credit per two additional connections.
-      </p>
-      <p>
-        Cities see 4 hexes at level 1 and gain one hex per level. An Observation
-        tower adds 4 more. Ridges still block city vision. AWACS patrols can
-        move 14 hexes from their current position and stay within 28 of home.
-      </p>
-      <p>
-        Newly captured ports recover for two turns. Unit orders take one extra
-        turn and cannot be rushed during recovery. Buildings and upgrades run
-        normally. Level 2 unlocks submarines, cruisers and aircraft. Level 3
-        unlocks carriers after recovery, gives 5% off units and adds a second
-        build slot. Level 4 gives 10% off units and cuts ship production by one
-        more turn, down to a minimum of one. Shipyards launch veteran ships (+1
-        move) and airfield works repair idle aircraft by 60 HP per turn. Level 4
-        shipyards also train visiting idle ships within three hexes (+20 XP per
-        turn up to Veteran). Level 4 airfield works fully restore idle aircraft.
-      </p>
-      <p>
-        Or capture the enemy capital ♛ and keep it for three more turns. Losing
-        a flagship alone never ends this match.
-      </p>
+    <section
+      id="rules"
+      popover
+      aria-labelledby="rulesTitle"
+      class="hud-panel fixed inset-0 m-auto hidden max-h-[86vh] w-[min(880px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl bg-hull p-0 backdrop:bg-abyss/60 [&:popover-open]:grid"
+    >
+      <header
+        class="static flex items-center justify-between border-b border-rule px-6 py-4"
+      >
+        <div class="grid gap-1">
+          <span
+            class="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase"
+            >Full rules</span
+          >
+          <h2
+            id="rulesTitle"
+            class="m-0 font-display text-[28px] leading-none font-semibold text-foam"
+          >
+            Archipelago Domination
+          </h2>
+        </div>
+        <button
+          popovertarget="rules"
+          popovertargetaction="hide"
+          aria-label="Close"
+          class="hud-btn grid size-8 place-items-center rounded-lg text-[15px] text-mist hover:bg-deck hover:text-foam"
+        >
+          ✕
+        </button>
+      </header>
+      <div
+        class="overflow-y-auto px-6 pt-5 pb-1 font-sans text-[13.5px] leading-relaxed text-mist [&_b]:font-medium [&_b]:text-foam [&_h3]:m-0 [&_h3]:font-sans [&_h3]:text-[11.5px] [&_h3]:font-medium [&_h3]:tracking-[0.12em] [&_h3]:text-brass [&_h3]:uppercase [&_li]:relative [&_li]:pl-3.5 [&_li]:before:absolute [&_li]:before:top-[0.7em] [&_li]:before:left-0 [&_li]:before:size-1 [&_li]:before:rounded-full [&_li]:before:bg-rule-strong [&_ul]:m-0 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-1.5 [&_ul]:p-0"
+      >
+        <div class="columns-2 gap-x-8">
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Winning</h3>
+        <div class="flex flex-wrap gap-1.5" aria-label="VP per turn">
+          <span class="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">2★ +2 VP</span>
+          <span class="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">3★ +5 VP</span>
+          <span class="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">4★ +8 VP</span>
+          <span class="rounded-md border border-brass/40 bg-brass/10 px-2 py-1 font-sans text-[12.5px] font-medium text-brass-soft tabular-nums">5★ +11 VP</span>
+        </div>
+        <ul>
+          <li>Every turn, <b>supplied star cities</b> pay VP. <b>First to 100 VP</b> wins.</li>
+          <li>Or capture the enemy capital ♛ and <b>keep it for three more turns</b>.</li>
+          <li>Losing a flagship alone never ends this match.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Capturing ports</h3>
+        <ul>
+          <li>Send a <b>destroyer or landed tank</b> to a port. Stay uncontested for <b>two turns</b> to capture it, or three with walls.</li>
+          <li>Aircraft evacuate to the nearest friendly airfield or carrier with space. Transfers take one turn.</li>
+          <li>Newly captured ports <b>recover for two turns</b>: unit orders take one extra turn and cannot be rushed. Buildings and upgrades run normally.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Supply and trade</h3>
+        <ul>
+          <li><b>Level 2 cities relay supplies</b> from your capital. Select a city to see its routes. One open path keeps it supplied.</li>
+          <li>When all paths close, trade stops first, then scoring and production stop as reserves run out.</li>
+          <li>Trade ports earn full partner bonuses through four connections, then one more credit per two additional connections.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Cities and production</h3>
+        <ul>
+          <li><b>Level 2</b> unlocks submarines, cruisers and aircraft.</li>
+          <li><b>Level 3</b> unlocks carriers after recovery, gives 5% off units and adds a second build slot.</li>
+          <li><b>Level 4</b> gives 10% off units and cuts ship production by one more turn, down to a minimum of one.</li>
+          <li>Shipyards launch veteran ships (+1 move). Level 4 shipyards train visiting idle ships within three hexes (+20 XP per turn up to Veteran).</li>
+          <li>Airfield works repair idle aircraft by 60 HP per turn; at level 4 they fully restore them.</li>
+          <li>Rush completes one job per city each turn for extra credits.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Movement and terrain</h3>
+        <ul>
+          <li><b>Open sea is fast</b>: deep blue water costs ships 0.8 a hex. <b>Teal coastal water is slow</b>: 1.5 a hex.</li>
+          <li>Ships launch up to 4 connected water hexes from a crowded port. Amber routes are blocked.</li>
+          <li>Snowy ridges block surface vision; aircraft see over them. Crossing a ridge reduces cruiser and city missile range by 40%.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Sensors and vision</h3>
+        <ul>
+          <li><b>EMCON</b> switches ship radar off. Quiet ships see 3 hexes.</li>
+          <li>Blue shows vision, amber shows ship contact range. Base contact range is 3; <b>radar adds 3</b>, active sonar adds 4 and a defense boost adds 2.</li>
+          <li>Restored radar stays on for one turn. Cities and aircraft keep their own sight.</li>
+          <li>Cities see 4 hexes at level 1 and gain one hex per level. An Observation tower adds 4 more. Ridges still block city vision.</li>
+          <li>AWACS patrols can move 14 hexes from their current position and stay within 28 of home.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Submarines and blockades</h3>
+        <ul>
+          <li><b>Covert blockade</b> covers 1 hex. <b>Area blockade</b> makes your sub public and closes routes within 3 hexes until an enemy surface ship enters.</li>
+          <li>Destroyers and subs within 2 hexes can spot a blockading submarine.</li>
+          <li>A dashed noise ring marks a possible contact; only confirmed contacts can be targeted. Moving several turns in a row, firing and active sonar raise noise. Coastal water adds stealth.</li>
+          <li>The <b>coral ring</b> marks a fleet blockade: a carrier with one linked escort within 3 hexes closes enemy routes within 4 hexes. Each extra escort in formation adds 1. The carrier is visible to ships at least that far. Silence the whole group to lift it.</li>
+        </ul>
+      </section>
+      <section class="static mb-6 grid break-inside-avoid content-start gap-2.5">
+        <h3>Controls</h3>
+        <dl
+          class="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 [&_dd]:m-0 [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-rule-strong [&_kbd]:bg-deck [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-sans [&_kbd]:text-[11.5px] [&_kbd]:whitespace-nowrap [&_kbd]:text-foam"
+        >
+          <div class="contents"><dt><kbd>← ↑ → ↓</kbd></dt><dd>Pan the map</dd></div>
+          <div class="contents"><dt><kbd>+ / −</kbd></dt><dd>Zoom</dd></div>
+          <div class="contents"><dt><kbd>Home</kbd></dt><dd>Jump to your capital</dd></div>
+          <div class="contents"><dt><kbd>Enter</kbd></dt><dd>Visit the next ready unit or city, then end the turn</dd></div>
+          <div class="contents"><dt><kbd>Shift + Enter</kbd></dt><dd>End the turn early</dd></div>
+          <div class="contents"><dt><kbd>A</kbd></dt><dd>Toggle Alert on the selected unit</dd></div>
+          <div class="contents"><dt><kbd>Esc</kbd></dt><dd>Cancel, deselect, or open the menu</dd></div>
+        </dl>
+        <p class="m-0 text-[12.5px] text-haze">
+          Alerted units leave the ready queue until they spot a new enemy or come
+          under attack. Passing a unit with Enter leaves its orders unchanged.
+        </p>
+      </section>
+        </div>
+      </div>
     </section>
     <aside
       class="hud-panel absolute top-[68px] right-3 z-10 flex flex-col gap-0.5 rounded-xl p-1"

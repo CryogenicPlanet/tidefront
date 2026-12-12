@@ -21,6 +21,7 @@ function showLobby(failure?: string) {
         document.body.replaceChildren(game);
         void beginMatch(socket, firstState).catch((error: unknown) => {
           console.error(error);
+          socket.onclose = null;
           socket.close();
           showLobby(
             "The match could not load. Return to the lobby to try again.",

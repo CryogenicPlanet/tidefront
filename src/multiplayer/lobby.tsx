@@ -1,3 +1,4 @@
+import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -299,7 +300,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
 function Invite({ link }: { link: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState(
-    "Waiting for your opponent. Share this link privately.",
+    "Send this private link to a friend or an AI agent.",
   );
 
   async function copy() {
@@ -383,10 +384,20 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   // The room socket while connecting or waiting, so leaving can close it.
   const room = useRef<WebSocket | null>(null);
 
-  function closeRoom() {
+  const retry = useRef<number | undefined>(undefined);
+  function closeRoom(leave = false) {
+    clearTimeout(retry.current);
     const socket = room.current;
     room.current = null;
     if (!socket) return;
+    if (
+      leave &&
+      socket.readyState === WebSocket.OPEN &&
+      stage.kind === "waiting"
+    ) {
+      socket.send(JSON.stringify({ type: "leave" }));
+      localStorage.removeItem(seatKey(location.hash.slice(1)));
+    }
     socket.onclose = null;
     socket.onmessage = null;
     socket.close();
@@ -405,8 +416,14 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  useEffect(() => {
+    if (failure) return;
+    const saved = savedSeat(code);
+    if (saved) open(saved);
+  }, [code]);
+
   function backToMenu() {
-    closeRoom();
+    closeRoom(true);
     if (location.hash)
       history.replaceState(null, "", location.pathname + location.search);
     setCode("");
@@ -422,10 +439,23 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     } catch {
       // Private browsing may disable storage. Names still work for this match.
     }
+    const token = newToken();
+    if (code) localStorage.setItem(seatKey(code), token);
+    open(
+      code
+        ? { type: "join", name: player, code, token }
+        : { type: "host", name: player, map, token },
+    );
+  }
+  function open(request: {
+    type: "host" | "join" | "resume";
+    token: string;
+    code?: string;
+    map?: string;
+    name?: string;
+  }) {
     setStage({ kind: "connecting" });
-    const url = new URL("/domination", location.href);
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = connectRoom();
     room.current = socket;
     const timeout = window.setTimeout(() => socket.close(), 8000);
     const fail = (message: string) => {
@@ -435,27 +465,35 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       room.current = null;
       setStage({ kind: "failed", message });
     };
-    socket.onopen = () =>
-      socket.send(
-        JSON.stringify(
-          code
-            ? { type: "join", code, name: player }
-            : { type: "host", name: player, map },
-        ),
-      );
-    socket.onclose = () =>
-      fail("Connection lost. Start a new room to try again.");
+    socket.onopen = () => socket.send(JSON.stringify(request));
+    socket.onclose = () => {
+      clearTimeout(timeout);
+      if (room.current !== socket) return;
+      const next = request.type === "join" ? request : savedSeat();
+      if (next) {
+        setStage({ kind: "connecting" });
+        retry.current = window.setTimeout(() => open(next), 2500);
+      } else fail("Connection lost. Try hosting again.");
+    };
     socket.onmessage = (event) => {
       clearTimeout(timeout);
       const reply: Reply = JSON.parse(event.data);
       switch (reply.type) {
         case "closed":
         case "error":
+          if (
+            reply.type === "error" &&
+            request.code &&
+            savedSeat(request.code)?.token === request.token
+          )
+            localStorage.removeItem(seatKey(request.code));
           fail(reply.message);
           break;
         case "invite": {
           const invite = new URL(location.href);
           invite.hash = reply.code;
+          localStorage.setItem(seatKey(reply.code), request.token);
+          history.replaceState(null, "", invite.href);
           setStage({ kind: "waiting", invite: invite.href });
           break;
         }
@@ -554,8 +592,8 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
             stage.kind === "waiting" ? "text-brass/80" : "text-haze"
           }`}
         >
-          Keep this tab open while you play. Closing or refreshing it ends the
-          match.
+          Reopen the match link in this browser to reconnect. Rooms expire after
+          24 hours without a turn.
         </p>
       </div>
     );

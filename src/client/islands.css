@@ -315,43 +315,6 @@ h1 {
 body:not(.operation) #damageToggle {
   display: none;
 }
-#damageGuide {
-  inset: 126px auto auto 16px;
-  margin: 0;
-  width: min(370px, calc(100vw - 32px));
-  max-height: calc(100vh - 150px);
-  padding: 16px;
-  color: #fff6df;
-  background: #102738;
-  border: 1px solid #507289;
-  border-radius: 12px;
-  box-shadow: 0 8px 30px #00152766;
-  font-size: 14px;
-}
-#damageGuide strong {
-  font-size: 18px;
-  color: #ffda66;
-}
-#damageGuide table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 8px 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-#damageGuide th:first-child {
-  text-align: left;
-}
-#damageGuide th,
-#damageGuide td {
-  border-bottom: 1px solid #ffffff25;
-  padding: 6px 0;
-}
-#damageGuide p {
-  margin: 10px 0 0;
-  color: #bcd6df;
-  line-height: 1.35;
-}
 #actions .develop {
   background: #24534e;
   color: #adffe2;
@@ -360,26 +323,6 @@ body:not(.operation) #damageToggle {
 #selection .economy,
 #selection .experience {
   color: #ffdb70;
-}
-#rules {
-  max-width: min(400px, 90vw);
-  padding: 22px;
-  background: #102535;
-  color: #d7eef5;
-  border: 1px solid #7ea4b5;
-  border-radius: 14px;
-  line-height: 1.5;
-  font-size: 14px;
-}
-#rules strong {
-  color: #ffdc75;
-  font: 24px B;
-}
-#rules::backdrop {
-  background: #00152566;
-}
-#rulesButton {
-  color: #ffda66;
 }
 #selection .facilities {
   max-width: 235px;
@@ -403,11 +346,6 @@ body:not(.operation) #damageToggle {
 .domination .pin.neutral[data-text^="★"] {
   background: #ffdc72;
   border-color: #fff0bb;
-}
-#damageGuide .guideRole {
-  text-align: left;
-  color: #a7d2e7;
-  font-size: 12px;
 }
 #selection .protection {
   color: #92dcff;
@@ -767,10 +705,6 @@ body:not(.operation) #damageToggle {
 }
 .domination .pin.unit.blue.regrouping {
   box-shadow: inset 3px 0 #ffca67;
-}
-#rules {
-  max-height: 86vh;
-  overflow-y: auto;
 }
 #hangar:has(.supportRow) {
   width: min(370px, 90vw);

@@ -181,12 +181,14 @@ try {
     ),
   );
   for (const p of [a, b]) await turn(p, 3);
+  await b.reload();
+  await turn(b, 3);
   await b.close();
   await a
     .locator("#peerStatus")
     .filter({ hasText: /left|disconnected/i })
     .waitFor();
-  assert.equal(app.count(), 0);
+  assert.equal(app.count(), 1);
   const guest = await page(1);
   await join(guest);
   games[1].op!.contest!.points[1] = 100;
@@ -194,7 +196,20 @@ try {
   await submit(guest);
   await guest.locator("dialog h1").filter({ hasText: "Victory" }).waitFor();
   await a.locator("dialog h1").filter({ hasText: "Defeat" }).waitFor();
-  assert.equal(app.count(), 0);
+  for (const screen of [guest, a]) {
+    const report = screen.locator("dialog");
+    assert.equal(
+      await report.locator("[data-value='0']").innerText(),
+      screen === guest ? "100" : "0",
+    );
+    await report.locator('[data-stat="income"]').click();
+    await report.getByRole("slider").press("Home");
+    await report.getByText("Start", { exact: true }).first().waitFor();
+    await report.getByRole("slider").press("End");
+    assert.equal(await report.locator("polyline").count(), 2);
+    assert.equal(await report.locator("[data-stat]").count(), 10);
+  }
+  assert.equal(app.count(), 1);
   assert.deepEqual(errors, []);
   console.log(
     "PASS solo turn, private invite, independent Chrome contexts, both builds and moves, fog frames, disconnect, guest victory and cleanup",

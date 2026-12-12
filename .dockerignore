@@ -12,3 +12,5 @@ art-study
 *.test.ts
 *.smoke.ts
 service
+
+*.sqlite*

@@ -203,6 +203,11 @@ export function syncSeat(g: State, v: View): void {
       ports.filter((c) => c.own?.guardOnly).map((c) => cityBase(c.tile)),
     ),
   });
+  if (g.winner !== null && v.history)
+    contest.history.turns = v.history.map(({turn, sides}) => ({
+      turn,
+      sides: [sides[v.team], sides[1 - v.team]],
+    }));
   if (g.winner !== null)
     contest.reason = contest.occupation.some((n) => n >= 30)
       ? "Capital occupied for three turns."

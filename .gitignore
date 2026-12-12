@@ -16,3 +16,5 @@ solo-audit.json
 !/art-study/ui-reset/index.html
 !/art-study/ui-reset/src/
 /service/
+
+*.sqlite*

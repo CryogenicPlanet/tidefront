@@ -11,7 +11,9 @@ Capture ports, maintain supply routes and contest five star cities across a proc
 3. Select a unit on the map and click a destination. Choose an owned port for production.
 4. Both players end their turn. A blank plan passes. Orders lock until the other player submits.
 
-Keep both tabs connected. Reloading, disconnecting or deploying ends the session. Rooms expire after 30 minutes of inactivity. Anyone with an unused invite can take the second seat. No accounts or database are required.
+You can also send that same link to an [AI agent](docs/AGENTS.md). The first guest to join claims the seat. Keep the invitation private.
+
+After a connection drop or deploy, the browser automatically reconnects. After closing a tab, reopen the match link in the same browser profile. Submitted orders survive a reload. Unsubmitted edits live only in the tab. Leaving via Main menu ends a live match for both players. Rooms expire 24 hours after creation, joining or the last accepted submission.
 
 Solo and multiplayer share the 3D board and controls. Each player in a private match receives a separate fog-limited snapshot after both players submit their orders. See [multiplayer scope](docs/MULTIPLAYER.md) and [agent play](docs/ARENA.md).
 
@@ -48,4 +50,4 @@ The browser check needs Google Chrome. To test a live deployment, run `bun tests
 
 Deploy this directory with the Dockerfile to a single Railway replica with a generated public domain. The server uses PORT and RAILWAY_PUBLIC_DOMAIN. For another HTTPS proxy, set PUBLIC_ORIGIN to its exact origin without a trailing slash and preserve the Host and Origin headers. Health checks use /healthz. The image includes the server bundle and game assets only.
 
-Deploy manually with `railway up -s tidefront` from the linked project. Wait until matches have finished. Rooms and locked orders live in the server process and cannot move between replicas or survive a redeploy.
+Deploy manually with `railway up -s tidefront` from the linked project. Attach a persistent Railway volume at `/data` before deploying. SQLite stores one checkpoint per room. Keep one replica and one writer. Back up the volume before changing the snapshot format or Bun runtime.

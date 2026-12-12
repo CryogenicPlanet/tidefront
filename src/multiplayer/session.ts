@@ -1,16 +1,25 @@
+import { mountGame } from "../client/islands";
+import { connectRoom, savedSeat } from "./connection";
 import { playbackFrame, type ShowEffect } from "./playback";
 import type { Reply } from "./duel";
 import { seatState, syncSeat } from "./seat-state";
 import { seatOrders } from "./seat-orders";
 
 type Snapshot = Extract<Reply, { type: "state" }>;
-type Phase = "resolving" | "planning" | "waiting" | "closed" | "finished";
+type Phase =
+  "reconnecting" | "resolving" | "planning" | "waiting" | "closed" | "finished";
 
 function session(socket: WebSocket, first: Snapshot) {
   const state = seatState(first.view);
   let snapshot = first;
-  let phase: Phase = "planning";
-  let message = "";
+  let phase: Phase =
+    first.view.winner !== null
+      ? "finished"
+      : first.locked
+        ? "waiting"
+        : "planning";
+  let message = first.peerReady ? "Opponent ready" : "";
+  const seat = savedSeat();
   let changed = (_reset: boolean) => {};
   const restore = () => {
     syncSeat(state, snapshot.view);
@@ -21,10 +30,15 @@ function session(socket: WebSocket, first: Snapshot) {
   function finish(next: Snapshot) {
     playback = undefined;
     snapshot = next;
-    phase = next.view.winner === null ? "planning" : "finished";
+    phase =
+      next.view.winner !== null
+        ? "finished"
+        : next.locked
+          ? "waiting"
+          : "planning";
     message = next.failed.length
       ? "Orders unable to execute · " + next.failed.join(", ")
-      : peerReady
+      : peerReady || next.peerReady
         ? "Opponent ready"
         : "";
     peerReady = false;
@@ -38,9 +52,53 @@ function session(socket: WebSocket, first: Snapshot) {
     message = reason;
     changed(false);
   }
-  socket.onclose = () =>
-    close("Disconnected. Return to the menu to start a new match.");
-  socket.onmessage = (event) => {
+  let attempts = 0;
+  function retry() {
+    if (playback) finish(playback.next);
+    if (phase === "finished" || phase === "closed") return;
+    if (!seat) return close("Disconnected. No seat key saved.");
+    phase = "reconnecting";
+    message = "Reconnecting…";
+    changed(false);
+    window.setTimeout(
+      () => {
+        if (phase !== "reconnecting") return;
+        const next = connectRoom();
+        socket = next;
+        const timeout = window.setTimeout(() => next.close(), 10000);
+        next.onopen = () => next.send(JSON.stringify(seat));
+        next.onclose = () => {
+          clearTimeout(timeout);
+          retry();
+        };
+        next.onmessage = (event) => {
+          clearTimeout(timeout);
+          const result: Reply = JSON.parse(event.data);
+          if (result.type !== "state") {
+            close("Could not resume this match.");
+            next.close();
+            return;
+          }
+          attempts = 0;
+          next.onclose = retry;
+          next.onmessage = receive;
+          if (
+            result.view.round !== snapshot.view.round ||
+            result.locked ||
+            result.view.winner !== null
+          )
+            return finish(result);
+          // Still planning the same turn. Keep the editable local draft.
+          snapshot = result;
+          phase = "planning";
+          message = result.peerReady ? "Opponent ready" : "Reconnected";
+          changed(false);
+        };
+      },
+      Math.min(8000, 500 * 2 ** attempts++),
+    );
+  }
+  function receive(event: MessageEvent) {
     const reply: Reply = JSON.parse(event.data);
     switch (reply.type) {
       case "state":
@@ -64,14 +122,25 @@ function session(socket: WebSocket, first: Snapshot) {
         phase = "planning";
         message = reply.message;
         break;
+      case "away":
+        message = "Opponent disconnected · Waiting for return";
+        break;
       case "ready":
         if (phase === "planning") message = "Opponent ready";
         if (phase === "resolving") peerReady = true;
         break;
     }
     changed(false);
-  };
+  }
+  socket.onclose = retry;
+  socket.onmessage = receive;
+  if (socket.readyState === WebSocket.CLOSED) retry();
   return {
+    leave() {
+      phase = "closed";
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: "leave" }));
+    },
     state,
     frame(ms: number, show: ShowEffect) {
       if (!playback) return;
@@ -131,7 +200,7 @@ function session(socket: WebSocket, first: Snapshot) {
     },
     submit() {
       if (phase !== "planning") return;
-      if (socket.readyState !== WebSocket.OPEN) return close("Disconnected");
+      if (socket.readyState !== WebSocket.OPEN) return;
       const view = snapshot.view;
       try {
         const orders = seatOrders(seatState(view), state, view);
@@ -151,6 +220,6 @@ export type Session = ReturnType<typeof session>;
 
 export async function beginMatch(socket: WebSocket, first: Snapshot) {
   const match = session(socket, first);
-  const { mountGame } = await import("../client/islands");
+
   mountGame(match);
 }

@@ -1,3 +1,4 @@
+import { showReport as showMatchReport } from "./MatchReport";
 import { sensorPicker } from "./sensor-picker";
 import { projectileOverlay } from "../multiplayer/projectile-replay";
 import {
@@ -200,11 +201,15 @@ export function mountGame(match?: Session) {
       ["Per fighter", matchups.carrier, 0],
       ["Tank", matchups.armor, 2],
     ];
-    el("damageGuide").innerHTML = `<strong>Damage per hit</strong>
+    const hit = (n: number) =>
+      n ? `<td>${n}</td>` : '<td class="none">—</td>';
+    el("damageGuide").innerHTML =
+      `<header class="static flex items-center justify-between"><h2 class="m-0 font-display text-[22px] leading-none font-semibold text-foam">Damage guide</h2><button popovertarget="damageGuide" popovertargetaction="hide" aria-label="Close" class="hud-btn grid size-7 place-items-center rounded-md text-[14px] text-mist hover:bg-deck hover:text-foam">✕</button></header>
+  <h3>Damage per hit</h3>
   <table><thead><tr><th>Attacker</th><th>Ship</th><th>Land</th><th>Sub</th><th>Reload</th></tr></thead>
-  <tbody>${rows.map(([name, d, delay]) => `<tr><th scope="row">${name}</th><td>${d.surface}</td><td>${d.land || "—"}</td><td>${d.submarine || "—"}</td><td>${delay ? delay + "s" : "Flight"}</td></tr>`).join("")}</tbody></table>
-  <p>— Can't attack. Embarked tanks count as ships. Every ready fighter joins the strike. Damage scales with the number of fighters that get through.</p>
-  <strong>Fleet cover</strong><table><thead><tr><th>Ship</th><th>AA</th><th>Missile</th><th>Torpedo</th></tr></thead><tbody>${(
+  <tbody>${rows.map(([name, d, delay]) => `<tr><th scope="row">${name}</th>${hit(d.surface)}${hit(d.land)}${hit(d.submarine)}<td class="none">${delay ? delay + "s" : "Flight"}</td></tr>`).join("")}</tbody></table>
+  <p class="text-[12px] text-haze">— means it can't attack that target. Embarked tanks count as ships. Every ready fighter joins a strike, and damage scales with the fighters that get through.</p>
+  <h3>Fleet cover</h3><table><thead><tr><th>Ship</th><th>AA</th><th>Missile</th><th>Torpedo</th></tr></thead><tbody>${(
     ["destroyer", "carrier", "cruiser"] as const
   )
     .map((k) => {
@@ -212,6 +217,7 @@ export function mountGame(match?: Session) {
       return `<tr><th>${k[0].toUpperCase() + k.slice(1)}</th><td>${p.aa}</td><td>${p.missile}%</td><td>${p.torpedo}%</td></tr><tr><td colspan="4" class="guideRole">${roles[k]}</td></tr>`;
     })
     .join("")}</tbody></table>
+  <h3>How cover works</h3>
   <p>Destroyers and carriers share protection with surface units within 3 hexes. AA damages attacking fighters. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
   <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted. Surface to attack ships or blockade.</p><p>Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra.</p>`;
     el("objective").textContent = missions[g.op.mode].goal;
@@ -350,10 +356,7 @@ export function mountGame(match?: Session) {
         "size-2 shrink-0 rounded-full " + (team ? "bg-coral" : "bg-ally"),
         "",
       ),
-      part(
-        "truncate font-sans text-[12.5px] font-medium text-mist",
-        name,
-      ),
+      part("truncate font-sans text-[12.5px] font-medium text-mist", name),
       part("text-[22px] leading-none tabular-nums text-foam", String(points)),
       part("font-sans text-[11px] font-normal text-haze", "VP"),
       ...(stars === null
@@ -498,9 +501,15 @@ export function mountGame(match?: Session) {
   function missileNote(missiles: ReturnType<typeof fleetPreview>["missiles"]) {
     if (!missiles.length) return "";
     const times = missiles.map((m) =>
-      typeof m === "number" ? m + "s" : m === "ridge" ? "ridge limits range" : m,
+      typeof m === "number"
+        ? m + "s"
+        : m === "ridge"
+          ? "ridge limits range"
+          : m,
     );
-    return " · " + (times.length === 1 ? "Missile " : "Missiles ") + times.join(", ");
+    return (
+      " · " + (times.length === 1 ? "Missile " : "Missiles ") + times.join(", ")
+    );
   }
   function finishOrder(u: Unit, details: string) {
     skipped.add("unit" + u.id);
@@ -706,7 +715,11 @@ export function mountGame(match?: Session) {
     if (e.key === "Tab") tabNavigation = true;
     // Any shortcut dismisses the briefing and still runs.
     const briefing = el("briefing");
-    if (e.key !== "Escape" && e.key !== "Tab" && briefing.matches(":popover-open"))
+    if (
+      e.key !== "Escape" &&
+      e.key !== "Tab" &&
+      briefing.matches(":popover-open")
+    )
       briefing.hidePopover();
     if (e.key === "Escape") {
       if (document.querySelector(":popover-open,dialog[open]")) return;
@@ -1272,10 +1285,7 @@ export function mountGame(match?: Session) {
         const note = missileNote(fleetPreview(g, source, u).missiles);
         const ships = fleetAttack(g, source, u);
         if (!ships.length)
-          return notify(
-            "No fleet member can attack this turn" + note,
-            true,
-          );
+          return notify("No fleet member can attack this turn" + note, true);
         for (const ship of ships) skipped.add("unit" + ship.id);
         return finishOrder(
           ships.includes(source) ? source : ships[0],
@@ -1283,7 +1293,8 @@ export function mountGame(match?: Session) {
             ships.length +
             (ships.length === 1 ? " ship targeting " : " ships targeting ") +
             title(u) +
-            note + " · Formation held",
+            note +
+            " · Formation held",
         );
       }
       if (!canHit(source, u))
@@ -3635,7 +3646,11 @@ export function mountGame(match?: Session) {
       const stopAbove =
         later.length && terrainTip && terrainTip.y > point(now.at(-1) ?? a).y;
       if (terrainTip)
-        svg += svgChip(terrainTip.x, terrainTip.y + (stopAbove ? 30 : -30), terrainTip.hint);
+        svg += svgChip(
+          terrainTip.x,
+          terrainTip.y + (stopAbove ? 30 : -30),
+          terrainTip.hint,
+        );
       if (
         g.op &&
         (preview || path.length) &&
@@ -3711,7 +3726,12 @@ export function mountGame(match?: Session) {
           color +
           '"/>';
         if (later.length && a === focused && !running())
-          svg += svgChip(stop.x, stop.y + (stopAbove ? -26 : 26), "This turn", "mist");
+          svg += svgChip(
+            stop.x,
+            stop.y + (stopAbove ? -26 : 26),
+            "This turn",
+            "mist",
+          );
       }
     }
     layoutBadges();
@@ -3975,8 +3995,20 @@ export function mountGame(match?: Session) {
     }
     if (g.winner !== null) {
       const dialog = document.querySelector("dialog")!;
-      dialog.querySelector("h1")!.textContent =
+      const result =
         g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
+      if (contest?.history.turns.length) {
+        showMatchReport(dialog, {
+          turns: contest.history.turns,
+          names: match?.names ?? ["You", "Rival"],
+          result,
+          reason: contest.reason,
+          menu: back.href,
+          multiplayer: !!match,
+        });
+        return;
+      }
+      dialog.querySelector("h1")!.textContent = result;
       dialog.querySelector("p")!.textContent =
         g.time >= 300
           ? g.lanes
@@ -4011,9 +4043,13 @@ export function mountGame(match?: Session) {
       nav.hidePopover();
   });
   if (match) {
-    back.onclick = () =>
-      g.winner !== null ||
-      confirm("Leave this match? This ends the game for both players.");
+    back.onclick = () => {
+      if (g.winner !== null) return true;
+      if (!confirm("Leave this match? This ends the game for both players."))
+        return false;
+      match.leave();
+      return true;
+    };
     el("reset").hidden = true;
     const status = el("peerStatus");
     const reset = document.createElement("button");

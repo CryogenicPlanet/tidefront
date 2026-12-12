@@ -1,3 +1,4 @@
+import { recordLoss } from "./history";
 import type { CityStrike } from "./domination";
 import type { City } from "./isles";
 import { protection } from "./fleet";
@@ -357,6 +358,7 @@ function divert(g: State, f: Fighter, from: Point) {
 export function refreshBases(g: State) {
   const air = g.air;
   for (const f of air.fighters) {
+    const shotDown = f.hp <= 0;
     if (f.scout && g.time >= f.scout.start + 10 - 1e-6) f.scout = null;
     if (f.transit) {
       const journey = f.transit;
@@ -399,7 +401,10 @@ export function refreshBases(g: State) {
         divert(g, f, from);
       } else f.hp = 0;
     }
-    if (f.hp <= 0) air.losses.push(f);
+    if (f.hp <= 0) {
+      recordLoss(g, f.team, shotDown);
+      air.losses.push(f);
+    }
   }
   air.fighters = air.fighters.filter((f) => f.hp > 0);
   for (const [base, flight] of air.flights) {

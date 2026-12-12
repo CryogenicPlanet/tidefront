@@ -1,5 +1,7 @@
 import { optionsFrom } from "../game/archipelago-map";
-import { randomBytes, randomInt } from "node:crypto";
+import { agentApi } from "./agent-api";
+import { roomStore, type SavedRoom } from "./room-store";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -7,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Effect, Option } from "effect";
-import { decodeDuel, match, world, type Reply } from "./duel";
+import { decodeDuel, match, world, type Reply, type Command } from "./duel";
 import type { Team, State } from "../game/isles";
 
 function playerName(value: string | undefined, fallback: string) {
@@ -22,14 +24,7 @@ function playerName(value: string | undefined, fallback: string) {
       .join("") || fallback
   );
 }
-type Room = {
-  map?: string;
-  names: [string, string];
-  code: string;
-  players: WebSocket[];
-  game?: ReturnType<typeof match>;
-  active: number;
-};
+type Room = SavedRoom & { players: (WebSocket | undefined)[] };
 const send = (p: WebSocket, data: Reply) => {
   if (p.readyState !== 1) return;
   if (p.bufferedAmount > 1024 * 1024) return p.terminate();
@@ -61,18 +56,31 @@ export function openDuel({
   root = resolve(import.meta.dir, "../../dist"),
   create = generate,
   publicOrigin,
-  ttl = 30 * 60_000,
+  ttl = 24 * 60 * 60_000,
+  database = ":memory:",
   now = Date.now,
 }: {
   root?: string;
   publicOrigin?: string;
   create?: (map?: string) => State;
+  database?: string;
   ttl?: number;
   now?: () => number;
 } = {}) {
+  const store = roomStore(database);
+  store.expire(now() - ttl);
   const rooms = new Map<string, Room>();
   const http = createServer(async (req, res) => {
     const name = req.url?.split("?")[0];
+    if (name === "/llms.txt" || name?.startsWith("/api/agent")) {
+      try {
+        await agentApi(req, res, interact);
+      } catch {
+        if (!res.headersSent) res.writeHead(503);
+        res.end();
+      }
+      return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD")
       return res.writeHead(405).end();
     if (name === "/healthz")
@@ -123,17 +131,113 @@ export function openDuel({
       sockets.emit("connection", p, req),
     );
   });
+  function find(code: string): Room | undefined {
+    const room = rooms.get(code) ?? store.load(code);
+    if (!room || now() - room.active >= ttl) return;
+    if ("players" in room) return room as Room;
+    const restored: Room = { ...room, players: [] };
+    rooms.set(code, restored);
+    return restored;
+  }
   function finish(room: Room, message?: string) {
-    if (!rooms.delete(room.code)) return;
-    for (const p of room.players) {
-      if (message) send(p, { type: "closed", message });
-      p.close(1000);
+    store.remove(room.code);
+    rooms.delete(room.code);
+    for (const p of room.players)
+      if (p) {
+        if (message) send(p, { type: "closed", message });
+        p.close(1000);
+      }
+  }
+  function snapshot(
+    room: Room,
+    team: Team,
+    replay = false,
+  ): Extract<Reply, { type: "state" }> {
+    const game = room.game!;
+    return {
+      type: "state",
+      names: room.names,
+      view: game.view(team),
+      failed: room.failed[team],
+      locked: room.pending?.team === team,
+      peerReady: room.pending?.team === 1 - team,
+      ...(replay
+        ? { tracks: game.tracks[team], replay: game.replays[team] }
+        : {}),
+    };
+  }
+  function save(room: Room) {
+    room.active = now();
+    try {
+      store.save(room);
+    } catch (e) {
+      // Never acknowledge a board that diverged from the durable snapshot.
+      rooms.delete(room.code);
+      room.players.forEach((p) => p?.terminate());
+      throw e;
     }
   }
+  function publish(room: Room, replay: boolean) {
+    const states = [snapshot(room, 0, replay), snapshot(room, 1, replay)];
+    save(room);
+    room.players.forEach((p, i) => {
+      if (p) send(p, states[i]);
+    });
+    if (states[0].view.winner !== null) {
+      rooms.delete(room.code);
+      room.players.forEach((p) => p?.close(1000));
+    }
+  }
+  const unavailable = { type: "error", message: "Room unavailable" } as const;
+  const proof = (token: string) =>
+    createHash("sha256").update(token).digest("hex");
+  function join(room: Room, token: string, name?: string) {
+    room.names[1] = playerName(name, "East");
+    room.proofs.push(proof(token));
+    room.game = match(create(room.map), true);
+    publish(room, false);
+  }
+  function submit(
+    room: Room,
+    team: Team,
+    round: number,
+    orders: readonly Command[],
+  ): Reply | undefined {
+    const result = room.game!.submit(team, round, orders);
+    if (result === "timeout") {
+      finish(room, "Turn could not settle");
+      return unavailable;
+    }
+    if (typeof result === "string") {
+      if (result !== "waiting") return { type: "error", message: result };
+      room.pending = { team, round, orders };
+      save(room);
+      room.players.forEach((p) => {
+        if (p) send(p, { type: "ready", team });
+      });
+    } else {
+      room.failed = result;
+      room.pending = undefined;
+      publish(room, true);
+    }
+  }
+  const interact: Parameters<typeof agentApi>[2] = (code, token, action) => {
+    const room = find(code);
+    if (!room || !/^[a-f0-9]{64}$/.test(token)) return unavailable;
+    if (action.type === "join" && !room.game && proof(token) !== room.proofs[0])
+      join(room, token, action.name);
+    if (!room.game || room.proofs[1] !== proof(token)) return unavailable;
+    if (action.type === "submit") {
+      const error = submit(room, 1, action.round, action.orders);
+      if (error) return error;
+    }
+    return snapshot(room, 1);
+  };
   const alive = new Set<WebSocket>();
   function sweep() {
     for (const room of rooms.values())
       if (now() - room.active >= ttl) finish(room, "Room expired");
+    store.expire(now() - ttl);
     for (const p of sockets.clients) {
       if (!alive.delete(p)) p.terminate();
       else if (p.readyState === 1) p.ping();
@@ -151,75 +255,76 @@ export function openDuel({
     p.on("close", () => {
       clearTimeout(timeout);
       alive.delete(p);
-      if (room) finish(room, "Opponent disconnected");
+      if (room && room.players[team] === p) {
+        room.players[team] = undefined;
+        if (rooms.get(room.code) !== room) return;
+        const peer = room.players[1 - team];
+        if (peer) send(peer, { type: "away" });
+        else rooms.delete(room.code);
+      }
     });
     p.on("error", () => p.terminate());
     const error = (message: string) => send(p, { type: "error", message });
     function handle(raw: string) {
       const m = decodeDuel(raw);
       if (!m) return error("Invalid message");
+      if (room && (rooms.get(room.code) !== room || room.players[team] !== p))
+        return p.close();
+      if (m.type === "leave") {
+        if (room) finish(room, "Opponent left the match");
+        return;
+      }
+      if (m.type === "submit") {
+        if (!room?.game) return error("Room unavailable");
+        const issue = submit(room, team, m.round, m.orders);
+        if (issue) send(p, issue);
+        return;
+      }
+      if (room) return error("Already seated");
+      const token = m.token ?? randomBytes(32).toString("hex");
+      if (!/^[0-9a-f]{64}$/.test(token)) return error("Invalid seat key");
       if (m.type === "host") {
-        if (room || rooms.size >= 24) return error("Room unavailable");
+        if (store.count() >= 24) return error("Room unavailable");
         const code = randomBytes(16).toString("hex");
         room = {
-          map: m.map,
-          names: [playerName(m.name, "West"), "East"],
-          players: [p],
-          active: now(),
           code,
+          map: m.map,
+          active: now(),
+          players: [p],
+          proofs: [proof(token)],
+          names: [playerName(m.name, "West"), "East"],
+          failed: [[], []],
         };
+        save(room);
         rooms.set(code, room);
         return send(p, { type: "invite", code });
       }
-      if (m.type === "join") {
-        const found = rooms.get(m.code);
-        if (room || !found || found.game || found.players[0].readyState !== 1)
-          return error("Room unavailable");
+      const found = find(m.code);
+      if (!found) return error("Room unavailable");
+      if (
+        m.type === "join" &&
+        !found.game &&
+        found.proofs[0] !== proof(token)
+      ) {
         room = found;
         team = 1;
-        room.players.push(p);
-        room.names[1] = playerName(m.name, "East");
-        room.game = match(create(room.map), true);
-        room.active = now();
-        const game = room.game;
-        room.players.forEach((peer, i) =>
-          send(peer, {
-            type: "state",
-            names: found.names,
-            view: game.view(i ? 1 : 0),
-            failed: [],
-          }),
-        );
+        room.players[1] = p;
+        join(room, token, m.name);
         return;
       }
-      if (
-        !room?.game ||
-        !rooms.has(room.code) ||
-        room.players.some((peer) => peer.readyState !== 1)
-      )
+      const seat = found.proofs.indexOf(proof(token));
+      if (seat < 0 || (m.type === "join" && seat !== 1))
         return error("Room unavailable");
-      const game = room.game;
-      const result = game.submit(team, m.round, m.orders);
-      if (result === "timeout") return finish(room, "Turn could not settle");
-      if (typeof result === "string" && result !== "waiting")
-        return error(result);
-      room.active = now();
-      if (result === "waiting") {
-        for (const peer of room.players) send(peer, { type: "ready", team });
-        return;
+      room = found;
+      team = seat as Team;
+      const old = room.players[team];
+      room.players[team] = p;
+      if (old) {
+        send(old, { type: "closed", message: "Seat opened in another tab" });
+        old.close();
       }
-      const views = [game.view(0), game.view(1)];
-      room.players.forEach((peer, i) =>
-        send(peer, {
-          type: "state",
-          names: room!.names,
-          view: views[i],
-          tracks: game.tracks[i],
-          replay: game.replays[i],
-          failed: result[i],
-        }),
-      );
-      if (views[0].winner !== null) finish(room);
+      if (!room.game) return send(p, { type: "invite", code: room.code });
+      send(p, snapshot(room, team));
     }
     let window = now(),
       count = 0;
@@ -233,18 +338,22 @@ export function openDuel({
         Effect.try(() => handle(data.toString())).pipe(Effect.option),
       );
       if (Option.isNone(done)) {
-        if (room) finish(room, "Match failed");
-        else p.close(1011);
+        if (room) {
+          rooms.delete(room.code);
+          room.players.forEach((peer) => peer?.terminate());
+        }
+        p.close(1011);
       }
     });
   });
   return {
     http,
     sweep,
-    count: () => rooms.size,
+    count: () => store.count(),
     close() {
       clearInterval(timer);
       rooms.clear();
+      store.close();
       for (const p of sockets.clients) p.terminate();
       sockets.close();
       http.close();
@@ -275,7 +384,14 @@ if (import.meta.main) {
     if (!build.success) process.exit(1);
     return root;
   }
+  const mount = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+  if (process.env.RAILWAY_ENVIRONMENT_ID && !mount)
+    throw Error("Missing persistent Railway volume");
   const app = openDuel({
+    database: resolve(
+      mount ? resolve(mount, "rooms") : process.cwd(),
+      "tidefront.sqlite",
+    ),
     root: publicOrigin ? resolve(import.meta.dir, "dist") : localBuild(),
     publicOrigin,
   });

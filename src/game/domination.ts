@@ -1,3 +1,4 @@
+import { newHistory } from "./history";
 import type { MapOptions } from "./archipelago-map";
 import type { State, Unit, Team, City } from "./isles";
 import { supplied, type TradeRoute } from "./supply";
@@ -9,6 +10,7 @@ export type CityOrders = {
 export function createContest(cities: City[], options: MapOptions) {
   return {
     options,
+    history: newHistory(),
     network: {
       key: "",
       routes: [] as TradeRoute[],

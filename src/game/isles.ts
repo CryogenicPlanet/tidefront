@@ -9,6 +9,7 @@ import {
   formation,
 } from "./fleet";
 import { generateMap, defaults, mirror } from "./archipelago-map";
+import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
 import { canHit, closeAttack, inShallows } from "./matchups";
 import {
@@ -116,6 +117,7 @@ export type Unit = {
   targetMode: "pursue" | "formation" | "salvo";
 };
 export type State = {
+  dice?: number;
   remote?: {
     playbackTime?: number;
     planes?: import("../multiplayer/flight-replay").PlaneSample[];
@@ -484,6 +486,7 @@ export function create(
     }
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
     intel(g);
+    if (g.op.contest) recordTurnStats(g, g.op.contest, income);
     return g;
   }
   for (const t of [0, 1] as const) {
@@ -1436,7 +1439,10 @@ export function repairForecast(g: State, u: Unit) {
 function resolveLosses(g: State) {
   if (g.op)
     for (const u of g.units)
-      if (u.hp <= 0 && visible(g, u)) g.op.contacts.delete(u.id);
+      if (u.hp <= 0) {
+        recordLoss(g, u.team, true);
+        if (visible(g, u)) g.op.contacts.delete(u.id);
+      }
   g.units = g.units.filter((u) => u.hp > 0);
   for (const u of g.units)
     if (u.leader !== null && !g.units.some((v) => v.id === u.leader))
@@ -1772,6 +1778,8 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
     intel(g);
     if (boundary) for (const t of [0, 1] as const) g.cash[t] += income(g, t);
     outcome(g, dt);
+    if (g.op.contest && (boundary || g.winner !== null))
+      recordTurnStats(g, g.op.contest, income);
     return;
   }
   const counts = [0, 0];
