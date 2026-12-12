@@ -1,8 +1,8 @@
 import {
   create,
   income,
-  canSpecialize,
   quote,
+  type JobKind,
   setLeader,
   type Unit,
 } from "./isles";
@@ -15,7 +15,7 @@ import { formation } from "./fleet";
 
 export const lessons = [
   "First landfall",
-  "Build a port",
+  "Gold & production",
   "Lead a fleet",
   "Scout from the air",
   "Launch a strike",
@@ -48,16 +48,23 @@ export function trainingGame(index: number) {
     u.z = p.z;
   }
   g.units = [];
-  g.cash[0] = 100;
+  g.cash[0] = index === 1 ? 250 : 0;
   g.air.roll = () => 0.9;
   reef.star = true;
   contest.objectives = [reef, atlas];
   for (const city of g.cities) city.star = contest.objectives.includes(city);
-  if (index > 0) reef.team = 0;
-  if (index > 1) {
-    haven.level = 3;
-    haven.buildings.push("shipyard");
-  }
+  // Only the final exercise needs a supply network. Keep unrelated ports
+  // out of the map, turn queue and vision sources in every other lesson.
+  g.cities =
+    index === 0
+      ? [reef]
+      : index === 1
+        ? [haven]
+        : index === 5
+          ? [haven, reef, atlas]
+          : [];
+  contest.objectives = g.cities.filter((c) => c.star);
+  if (index === 5) reef.team = 0;
   if (index === 0 || index === 5) {
     g.units.push(ship);
     if (index === 0) place(ship, 17, 36);
@@ -113,7 +120,6 @@ export function trainingGame(index: number) {
   return {
     g,
     index,
-    trainingOrder: undefined as (typeof haven.jobs)[number] | undefined,
     haven,
     reef,
     atlas,
@@ -156,11 +162,14 @@ export function guidance(t: Training, ui: Controls): Guide {
   });
   const end = (
     title: string,
-    copy = "Choose End turn or press Shift + Enter. Enter alone visits units and cities still waiting for orders.",
+    copy = "Choose End turn or press Enter to carry out your orders.",
   ) => ({ title, copy, end: true });
   const select = (u: Unit, name: string) => ({
     title: "Select the " + name,
-    copy: "Click the blue ship or its label. Drag the sea or use the arrow keys to pan. Scroll to zoom.",
+    copy:
+      u.kind === "destroyer"
+        ? "Destroyers capture ports. Click the blue ship or its label to give it a course."
+        : "Carriers are mobile airfields. Select the flat-deck ship to command its aircraft and escorts.",
     marker: "u" + u.id,
   });
   if (ui.locked)
@@ -196,7 +205,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       copy:
         index === 5
           ? "Send the patrol to the ring. You’re looking for a second star port beyond Reef."
-          : "Click the gold ring east of your carrier, or choose another point inside the patrol circle.",
+          : "Click the mint ring east of your carrier, or choose another point inside the patrol circle.",
       tile: destination,
     };
   }
@@ -214,7 +223,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     if (ui.unit !== deck.id)
       return {
         title: "Find a second star",
-        copy: "Reef is supplied but scores nothing alone. Select the carrier to scout beyond the fleet.",
+        copy: "Open routes bring trade income and supply your stars. Reef alone earns no VP. Select the carrier to find a second star.",
         marker: "u" + deck.id,
       };
     const action = awacs?.orbit ? "Move" : "Patrol";
@@ -237,7 +246,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       return index === 0
         ? finish(
             "Reef is yours",
-            "The blue tag marks your port. Its dashed supply route connects it to Haven. One star alone earns no victory points.",
+            "Reef is blue now. You’ve captured your first port. Next, you’ll learn to build ships at your home port, Haven.",
           )
         : finish(
             "Two stars are scoring",
@@ -262,91 +271,111 @@ export function guidance(t: Training, ui: Controls): Guide {
       title: "Capture " + objective.name,
       copy:
         index === 0
-          ? "Click Reef’s gold city label to plot a course. The destroyer stops on the neighboring water."
+          ? "Click the star port Reef to plot a course. The destroyer stops on the neighboring water."
           : "Click Atlas. Moving this destroyer separately detaches it from the fleet. Keep it at Atlas until the port turns blue.",
       marker: "c" + objective.tile,
     };
   }
   if (index === 1) {
-    if (
-      t.trainingOrder?.remaining === 0 &&
-      !haven.jobs.includes(t.trainingOrder)
-    )
+    const queued = (kind: JobKind) =>
+      haven.jobs.some((job) => job.kind === kind);
+    const built = (kind: "destroyer" | "cruiser") =>
+      g.units.some((u) => !u.team && u.kind === kind);
+    if (built("destroyer") && built("cruiser"))
       return finish(
-        "Your first ship is ready",
-        "Haven can now run two jobs at once. Its shipyard cuts one turn from ship builds, down to a minimum of one.",
+        "Your first squadron",
+        "The destroyer can capture ports. The cruiser supports it from farther away but can’t capture. Next, put an escort alongside a carrier.",
       );
-    if (haven.jobs.length)
+    if (queued("upgrade"))
       return end(
-        "Finish production",
-        "The queue shows how many turns remain. End the turn to advance construction.",
+        "Finish the upgrade",
+        "You paid when you queued the upgrade. End the turn to collect gold at the new rate and unlock two parallel jobs.",
+      );
+    if (haven.jobs.length === 2)
+      return end(
+        "Both slots are busy",
+        queued("cruiser")
+          ? "End the turn. The destroyer will be ready first. The cruiser needs one more turn."
+          : "End the turn to finish both. In a full match, factories add +2 gold per turn and trade ports boost income from connected cities.",
       );
     if (ui.city !== haven.tile)
       return {
         title: "Select Haven",
-        copy: "Click the blue capital label. The city panel shows income, available buildings and production slots.",
+        copy: "Click Haven. Your ports earn gold (◆) every turn. Top right shows your balance and income. You start with 250 practice gold.",
         marker: "c" + haven.tile,
-      };
-    const needsYard = !haven.buildings.includes("shipyard");
-    if (needsYard && !canSpecialize(haven) && haven.level === 4)
-      return {
-        title: "No slots left",
-        copy: "Restart the lesson and reserve a building slot for the shipyard.",
-      };
-    const upgrade = haven.level < 3 || (needsYard && !canSpecialize(haven));
-    const price = quote(
-      g,
-      haven,
-      upgrade ? "upgrade" : needsYard ? "shipyard" : "destroyer",
-    ).paid;
-    if (g.cash[0] < price)
-      return end(
-        "Save for construction",
-        "End the turn to collect more credits. The next purchase costs " +
-          price +
-          ".",
-      );
-    if (upgrade && haven.level >= 3)
-      return {
-        title: "Add another building slot",
-        copy: "Upgrade Haven to level 4 to make space for the shipyard.",
-        action: "Upgrade",
       };
     if (haven.level < 3)
       return {
         title: "Upgrade to level 3",
-        copy: "Choose Upgrade. Each level adds a building slot. Level 3 also gives you a second production slot.",
+        copy: `Haven earns +${income(g, 0)} gold per turn. Choose Upgrade for ◆${quote(g, haven, "upgrade").paid}. Each port level adds 1 gold per turn and a building slot.`,
         action: "Upgrade",
       };
-    if (needsYard && ui.production === "defense")
-      return {
-        title: "Switch to Industry",
-        copy: "The shipyard is an industry building.",
-        action: "Industry",
-      };
-    if (needsYard)
-      return ui.production !== "units"
+    const yard = haven.buildings.includes("shipyard") || queued("shipyard");
+    const walls = haven.buildings.includes("walls") || queued("walls");
+    if (!yard || !walls) {
+      if (ui.production === "units")
+        return {
+          title: "Open Buildings",
+          copy: `Haven now earns +${income(g, 0)} per turn. Your balance is ◆${g.cash[0]}. Open Buildings to put both production slots to work.`,
+          action: "Buildings",
+        };
+      if (!yard)
+        return ui.production === "defense"
+          ? {
+              title: "Open Industry",
+              copy: "Choose Industry to find the shipyard.",
+              action: "Industry",
+            }
+          : {
+              title: "Queue a shipyard",
+              copy: "A shipyard takes one turn off ship builds. Put it in the first slot and keep the turn open.",
+              action: "Shipyard",
+            };
+      return ui.production !== "defense"
         ? {
-            title: "Build the shipyard",
-            copy: "Under Industry, choose Shipyard. The gold number is the cost in credits.",
-            action: "Shipyard",
+            title: "Open Defense",
+            copy: "The shipyard is queued. Switch to Defense to fill the second slot before ending the turn.",
+            action: "Defense",
           }
         : {
-            title: "Open Buildings",
-            copy: "Switch from Units to Buildings to specialize Haven.",
-            action: "Buildings",
+            title: "Queue walls",
+            copy: "Walls slow enemy capture and add coastal guns. Choose Walls to build alongside the shipyard.",
+            action: "Walls",
           };
-    return ui.production !== "units"
-      ? {
-          title: "Return to Units",
-          copy: "Choose the Units tab to commission a ship.",
-          action: "Units",
-        }
-      : {
-          title: "Build a destroyer",
-          copy: "Choose Destroyer. With the shipyard, this takes one turn instead of two.",
-          action: "Destroyer",
-        };
+    }
+    if (queued("shipyard") || queued("walls"))
+      return end(
+        "Finish construction",
+        "End the turn to finish the remaining building.",
+      );
+    if (built("destroyer") && queued("cruiser")) {
+      if (g.op!.contest!.rushed.has(haven.tile))
+        return end("Finish the cruiser");
+      return {
+        title: "Rush the cruiser",
+        copy: "The destroyer is in the water. Spend practice credits on Rush to finish the cruiser now. Each city can rush one job per turn.",
+        action: "Rush",
+      };
+    }
+    if (ui.production !== "units")
+      return {
+        title: "Return to Units",
+        copy: "Choose Units to put the shipyard to work.",
+        action: "Units",
+      };
+    if (!built("destroyer") && !queued("destroyer"))
+      return {
+        title: "Queue a destroyer",
+        copy: "Destroyers are your all-round escorts. They capture ports and hunt submarines. Queue one now.",
+        action: "Destroyer",
+      };
+    if (!built("cruiser") && !queued("cruiser"))
+      return {
+        title: "Add a cruiser",
+        copy: "Cruisers strike from long range but can’t capture ports. Put one in the other slot to support your destroyer.",
+        action: "Cruiser",
+      };
+    return end("Launch your ships");
   }
   if (index === 2) {
     if (
@@ -381,7 +410,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       };
     return {
       title: "Move the carrier",
-      copy: "Click the gold ring to move the whole group. The carrier sets the course and the escort adjusts around it.",
+      copy: "Click the mint ring to move the whole group. The carrier sets the course and the escort adjusts around it.",
       tile: destination,
     };
   }
@@ -437,7 +466,7 @@ export function guidance(t: Training, ui: Controls): Guide {
   if (!ui.attacking)
     return {
       title: "Order an air strike",
-      copy: "Your carrier is holding fire. Choose Air strike in the action bar. Scroll the bar sideways if necessary.",
+      copy: "Multirole fighters can scout, defend or strike. Choose Air strike to launch the ready wing from your carrier.",
       action: "Air strike",
     };
   return {

@@ -113,20 +113,82 @@
   top: 0;
   width: 42px;
   height: 42px;
-  border: 3px solid #ffe095;
+  border: 1.5px solid #adfff2;
   border-radius: 50%;
-  background: #ffcf662e;
+  background: radial-gradient(
+    circle,
+    #c4fff8 0 3px,
+    #12334a99 4px 6px,
+    #44e3d322 7px
+  );
   cursor: pointer;
-  box-shadow: 0 0 0 6px #ffd27a44;
+  box-shadow:
+    0 0 0 2px #052032a8,
+    inset 0 0 10px #72efdc55;
   pointer-events: auto;
 }
 #lesson-target[hidden] {
   display: none;
 }
-body [data-guide] {
-  outline: 2px solid #ffdc82 !important;
-  outline-offset: -2px;
-  box-shadow: 0 0 0 3px #ffcc6544 !important;
+#lesson-target::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1px solid #a0fff1;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: lesson-wave 2s ease-out infinite;
+}
+@keyframes lesson-wave {
+  from {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(1.52);
+    opacity: 0;
+  }
+}
+body button[data-guide] {
+  box-shadow:
+    0 0 0 1.5px #8bf4df,
+    0 0 0 4px #062536cc,
+    0 3px 14px #071c31aa !important;
+}
+#markers .pin[data-guide] {
+  background: #103d49 !important;
+  color: #e6fffa;
+  border-color: #87eadb !important;
+  z-index: 6;
+}
+#markers .pin[data-guide]::after {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: -17px;
+  width: 12px;
+  height: 7px;
+  margin-left: -6px;
+  clip-path: polygon(0 0, 50% 43%, 100% 0, 100% 46%, 50% 100%, 0 46%);
+  background: #adfff2;
+  pointer-events: none;
+  animation: lesson-point 1.6s ease-in-out infinite alternate;
+}
+#markers .pin.unit[data-guide]::after {
+  top: calc(100% + 9px);
+  rotate: 180deg;
+}
+@keyframes lesson-point {
+  to {
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lesson-target::before,
+  #markers .pin[data-guide]::after {
+    animation: none;
+  }
 }
 @media (max-height: 720px) {
   #training {
@@ -137,4 +199,40 @@ body [data-guide] {
   #training h2 {
     font-size: 22px;
   }
+}
+#markers .pin.unit[data-guide] {
+  overflow: visible;
+}
+body:has(#training) #minimap,
+body:has(#training) #recap {
+  display: none;
+}
+
+body:has([data-lesson]) .goal,
+body:has([data-lesson]:not([data-lesson="2"])) #cash,
+body:has([data-lesson]) .hubStatus,
+body:has([data-lesson]) #hangar .baseNote,
+body:has([data-lesson]) #hangar .planeRow:not(.supportRow),
+body:has([data-lesson]) #hangar .supportRow button:not([data-guide]),
+body:has([data-lesson]) #hangar > button {
+  display: none;
+}
+body:has([data-lesson="6"]) .goal {
+  display: flex;
+}
+body:has([data-lesson="2"]) #actions .productionItems > button {
+  flex: 0 1 auto;
+  min-width: 114px;
+}
+body:has([data-lesson="2"]) #actions button[data-guide] {
+  background: #164650;
+  border-color: #86e6d9;
+  box-shadow: inset 0 0 0 1px #86e6d9 !important;
+}
+body:has([data-lesson="2"]) #cash {
+  border-color:#83dfcb;
+}
+body:has([data-lesson="2"]) #cash span:last-child {
+  color:#9af4d8;
+  font-size:14px;
 }

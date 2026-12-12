@@ -111,7 +111,7 @@ small {
   padding: 4px 7px;
 }
 .pin.sel {
-  outline: 3px solid #ffcc44;
+  outline: 1.5px solid #a2eaff;
   outline-offset: 2px;
   z-index: 5;
 }
@@ -844,7 +844,7 @@ body:not(.operation) #damageToggle {
   border-color: #ffffff38;
 }
 #markers .pin.city.sel {
-  outline: 2px solid #ffd27a;
+  outline: 1.5px solid #a2eaff;
   outline-offset: 2px;
 }
 /* Star cities are the win condition: a brass chip that reads at a glance.
@@ -895,4 +895,68 @@ body:not(.operation) #damageToggle {
 }
 #hangar .escortAssignment:focus-visible {
   outline: 2px solid #ffd27a;
+}
+
+#mapInfo {
+  position:absolute;
+  top: 78px;
+  right: 77px;
+  z-index:9;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:6px;
+  max-height:calc(100vh - 230px);
+  pointer-events:none;
+}
+#mapInfo #hangar {
+  position:static;
+  pointer-events:auto;
+  min-height:0;
+}
+#rangeKey:not([hidden]) {
+  pointer-events:auto;
+  background:#0b1e2ef7;
+  border:1px solid #9acee22e;
+  border-radius:10px;
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  padding:5px 8px;
+  width:370px;
+  gap:1px 10px;
+  font:12px I;
+  color:#daecf5;
+}
+#rangeKey::before {
+  content:"Ranges · hexes";
+  grid-column:1/-1;
+  font-size:10px;
+  color:#a6c0cd;
+  letter-spacing:1px;
+  text-transform:uppercase;
+  padding:3px 4px;
+}
+#rangeKey button {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font:inherit;
+  background:none;
+  border:0;
+  padding:4px;
+  white-space:nowrap;
+}
+#rangeKey button:is(:hover,:focus-visible) { background:#31506a; }
+#rangeKey strong { margin-left:auto; font-variant-numeric:tabular-nums; color:#fff; }
+#rangeKey svg { position:static; width:24px; height:8px; flex:none; }
+#routes .mutedRange { opacity:.16; }
+#routes .litRange { stroke-width:4px; stroke-dasharray:none; fill-opacity:.9; }
+#mapInfo:has(+ #minimap:not([hidden]) #overview:not([hidden])) {
+  max-height: calc(100vh - 268px - clamp(94px, 8vw, 128px));
+}
+@media (max-width: 470px) {
+  #rangeKey:not([hidden]) {
+    width: min(200px, calc(100vw - 90px));
+    grid-template-columns: 1fr;
+  }
 }

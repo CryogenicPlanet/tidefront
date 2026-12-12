@@ -27,7 +27,11 @@ try {
     for (let n = 1; n <= 6; n++) {
       await page.waitForURL("**tutorial=" + n);
       await page.locator("#training").waitFor();
-      for (let i = 0; i < 18; i++) {
+      if (n === 1) {
+        assert.equal(await page.locator(".pin.city.blue").count(), 0);
+        assert.equal(await page.locator(".pin.city").count(), 1);
+      }
+      for (let i = 0; i < 24; i++) {
         await page.waitForFunction(
           () =>
             document.querySelector("#training h2")?.textContent !==
@@ -36,6 +40,25 @@ try {
         );
         const title = await page.locator("#training h2").innerText();
         console.log(n, i, title);
+        if (
+          n === 2 &&
+          (title === "Select Haven" || title === "Open Buildings")
+        ) {
+          const cash = page.locator("#cash");
+          await cash.waitFor();
+          assert.equal(
+            (await cash.innerText()).replace(/\s/g, ""),
+            title === "Select Haven" ? "◆250+4/turn" : "◆231+5/turn",
+          );
+        }
+        if (n === 2 && title === "Upgrade to level 3")
+          assert.equal(
+            await page
+              .locator("#actions .productionTabs")
+              .getByText("Buildings")
+              .count(),
+            0,
+          );
         if (process.env.SHOTS)
           await page.screenshot({ path: "/tmp/tut-" + n + "-" + i + ".jpg" });
         if (await page.locator(".lesson-next").count()) {
@@ -45,7 +68,23 @@ try {
         const btn = page
           .locator("[data-guide], #lesson-target:visible")
           .first();
-        await btn.click({ timeout: 2500 });
+        if (n === 1) {
+          const go = page.locator("#go");
+          assert.match(
+            await go.innerText(),
+            i === 0
+              ? /Select destroyer/
+              : i === 1
+                ? /Sail to Reef/
+                : /End turn/,
+          );
+          if (i === 0 || i === 3) await page.keyboard.press("Enter");
+          else await go.click();
+        } else {
+          if (title === "Both slots are busy")
+            assert.equal(await page.locator(".productionJob").count(), 2);
+          await btn.click({ timeout: 2500 });
+        }
         await page.waitForFunction(
           (prev) =>
             document.querySelector("#training h2")?.textContent !== prev,

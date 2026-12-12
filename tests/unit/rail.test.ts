@@ -1,3 +1,4 @@
+import { stageBattleships } from "../../tools/analysis/battleship-fixture";
 import {protection} from "../../src/game/fleet";
 import {unitVision} from "../../src/game/emissions";
 import {launchSurface} from "../../src/game/air";
@@ -18,6 +19,7 @@ import { expand } from "../../src/game/domination";
 
 function trial(rail: RailRule = "standard") {
   const g = create("domination", 13, { ...defaults, trials: true, rail });
+  stageBattleships(g);
   g.time = 1.95;
   const tile = (x: number) => g.grid.tiles[g.grid.id(x, 10)];
   const fleet = g.units;

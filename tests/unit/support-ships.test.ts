@@ -147,3 +147,40 @@ test("assisted crossings and sea travel agree with path and reach previews", () 
     expect(tank.remaining).toBeCloseTo(friendly ? 1 : 0);
   }
 });
+
+test("only solo trials replace a starting destroyer with a frigate on both sides", () => {
+  for (const opponent of ["human", "computer"] as const) {
+    for (const enabled of [false, true]) {
+      const g = create(
+        "domination",
+        13,
+        { ...defaults, trials: enabled },
+        opponent,
+      );
+      const expected: Unit["kind"][] = [
+        "armor",
+        "carrier",
+        "cruiser",
+        "destroyer",
+        enabled && opponent === "computer" ? "frigate" : "destroyer",
+        "submarine",
+      ];
+      for (const team of [0, 1]) {
+        const fleet = g.units.filter((u) => u.team === team);
+        expect(fleet.map((u) => u.kind).sort()).toEqual(expected);
+      }
+    }
+  }
+});
+
+test("solo trials unlock battleship production at level 4", () => {
+  const g = create("domination", 13, trials);
+  const home = g.cities[0];
+  g.cash[0] = 1000;
+  home.level = 3;
+  expect(buy(g, home.tile, "battleship")).toBeFalse();
+  home.level = 4;
+  expect(buy(g, home.tile, "battleship")).toBeTrue();
+  expect(rush(g, home, 0)).toBeTrue();
+  expect(g.units.at(-1)?.kind).toBe("battleship");
+});

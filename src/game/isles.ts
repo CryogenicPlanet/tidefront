@@ -560,25 +560,12 @@ export function create(
         commission(g, t, deck, "awacs");
         const place = (kind: Kind, x: number, y: number) =>
           fleet(kind, ...(t ? mirror(g.grid, x, y) : ([x, y] as const)));
-        place("destroyer", 15, y - 6);
+        const trials = options.trials && opponent === "computer";
+        place(trials ? "frigate" : "destroyer", 15, y - 6);
         place("destroyer", 15, y + 6);
         place("submarine", 17, y - 2);
         place("cruiser", 9, y + 5);
         place("armor", 5, y + 1);
-        if (options.trials && opponent === "computer") {
-          // Replace one duplicate escort and the cruiser. Keep both starting
-          // budgets and port progression intact for the opening comparison.
-          const group = g.units.filter((u) => u.team === t);
-          for (const [from, to] of [
-            ["destroyer", "frigate"],
-            ["cruiser", "battleship"],
-          ] as const) {
-            const ship = group.find((u) => u.kind === from)!;
-            ship.kind = to;
-            ship.hp = ship.max = stats[to].hp;
-            ship.remaining = moveLimit(ship);
-          }
-        }
         continue;
       }
       fleet("destroyer", x + (t ? -3 : 2), y - 4);

@@ -335,8 +335,8 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             defaultChecked
           />
           <p className="m-0 text-[13px] leading-relaxed text-mist">
-            Start with a frigate and a battleship. Unlock support ships and new
-            aircraft as your ports grow.
+            Start with a frigate, destroyer, carrier, cruiser and submarine.
+            Level 4 ports can build battleships.
           </p>
           {trials && (
             <SelectField

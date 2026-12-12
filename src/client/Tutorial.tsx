@@ -70,6 +70,19 @@ function Card({
   );
 }
 
+function lessonButton(t: Training, step: Guide, locked: boolean) {
+  if (locked) return "Resolving…";
+  if (step.end) return "End turn";
+  if (step.complete)
+    return t.index + 1 === lessons.length ? "Finish tutorial" : "Next lesson";
+  if (!step.marker) return "Show step";
+  if (step.marker === "u" + t.ship.id) return "Select destroyer";
+  if (step.marker === "u" + t.deck.id) return "Select carrier";
+  if (step.marker === "u" + t.rival.id) return "Target destroyer";
+  if (step.marker === "c" + t.haven.tile) return "Select Haven";
+  return "Sail to " + t.objective.name;
+}
+
 export function coach(
   t: Training,
   markers: Map<string, HTMLButtonElement>,
@@ -78,25 +91,51 @@ export function coach(
     project: (x: number, z: number) => { x: number; y: number };
   },
   target: (tile: number) => void,
+  go: HTMLButtonElement,
+  endTurn: () => void,
 ) {
   const host = document.createElement("div");
   const ring = document.createElement("button");
   ring.id = "lesson-target";
+  host.dataset.lesson = String(t.index + 1);
   ring.hidden = true;
   document.body.append(host, ring);
   const root = createRoot(host);
+  let step: Guide | undefined;
   const center = () => {
-    const point = t.g.grid.tiles[t.focus];
+    const id = Number(step?.marker?.slice(1));
+    const point =
+      (step?.marker?.startsWith("u")
+        ? t.g.units.find((u) => u.id === id)
+        : t.g.grid.tiles[step?.tile ?? id]) ?? t.g.grid.tiles[t.focus];
     view.center(point.x, point.z);
   };
   center();
   let last = "",
     highlight: HTMLElement | undefined;
-  return (ui: Controls) => {
+  go.onclick = () => {
+    if (step?.end) endTurn();
+    else if (step?.complete)
+      document
+        .querySelector<HTMLAnchorElement>("#training .lesson-next")
+        ?.click();
+    else if (step?.marker && highlight) highlight.click();
+    else {
+      center();
+      highlight?.focus({ preventScroll: true });
+    }
+  };
+  const update = (ui: Controls) => {
     const guide = guidance(t, ui);
     const signature = JSON.stringify(guide);
     if (signature !== last) {
       last = signature;
+      step = guide;
+      const label = lessonButton(t, guide, ui.locked);
+      go.disabled = ui.locked;
+      go.textContent = label + (ui.locked ? "" : "  ↵");
+      go.title = label;
+      go.setAttribute("aria-keyshortcuts", "Enter");
       if (guide.complete) {
         try {
           localStorage.setItem(
@@ -143,4 +182,5 @@ export function coach(
       ring.onclick = () => target(tile.id);
     }
   };
+  return { update, center };
 }

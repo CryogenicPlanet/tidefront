@@ -82,6 +82,7 @@ import {
   nearLane,
   setBlockade,
 } from "../game/supply";
+import { rangeKey } from "./rangeKey";
 import { hangar } from "./hangar";
 import {
   owner,
@@ -325,7 +326,7 @@ export function mountGame(
         if (!seen) requestAnimationFrame(() => el("briefing").showPopover());
       }
       el("home").hidden = false;
-      el("home").onclick = () => view.home();
+      el("home").onclick = () => homeView();
       el("logo").querySelector("span")!.textContent = "Archipelago";
     }
     document.title = "Tidefront · " + missions[g.op.mode].title;
@@ -900,7 +901,7 @@ export function mountGame(
     }
     if (e.key === "Home" || e.key === "+" || e.key === "=" || e.key === "-") {
       e.preventDefault();
-      if (e.key === "Home") view.home();
+      if (e.key === "Home") homeView();
       else view.magnify(e.key === "-" ? 1 / 1.3 : 1.3);
       hover = null;
       return;
@@ -917,10 +918,18 @@ export function mountGame(
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (e.repeat || !planning()) return;
+      if (e.repeat) return;
+      if (training) {
+        go.click();
+        return;
+      }
+      if (!planning()) return;
       if (e.shiftKey) resolveTurn();
       else advance(true);
-    } else if (e.key.toLowerCase() === "n" && !e.repeat) advance(false);
+    } else if (e.key.toLowerCase() === "n" && !e.repeat) {
+      if (training) homeView();
+      else advance(false);
+    }
   });
   function showReport(open: boolean) {
     el("events").hidden = !open;
@@ -1668,6 +1677,15 @@ export function mountGame(
       b.onclick = fn;
       b.className = dock ? style : ("hud-action " + style).trim();
       b.disabled = locked() || disabled;
+      if (training && u && !c && scouting === null) {
+        const action = label.split("<")[0];
+        if (
+          action !== "Move" &&
+          !(training.index === 2 && action === "Form fleet") &&
+          !(training.index === 4 && action.startsWith("Air strike"))
+        )
+          return b;
+      }
       row.append(b);
       return b;
     }
@@ -1713,7 +1731,7 @@ export function mountGame(
         group.append(tabs, items);
         row = items;
       }
-      if (g.op) {
+      if (g.op && (!training || (training.index === 1 && c.level >= 3))) {
         function tab(
           label: string,
           mode: Production,
@@ -1746,6 +1764,7 @@ export function mountGame(
             tab("Defense", "defense", production === "defense", "category");
           }
           for (const kind of specialties) {
+            if (training && kind !== "shipyard" && kind !== "walls") continue;
             if (
               !contest &&
               (kind === "tower" || kind === "battery" || kind === "walls")
@@ -1759,6 +1778,7 @@ export function mountGame(
             if (defensive !== (production === "defense")) continue;
             const { paid, duration } = quote(g, c, kind);
             const existing = reservedBuilding(c, kind);
+            if (training && existing) continue;
             const status = existing
               ? c.buildings.includes(kind)
                 ? "Built"
@@ -1775,7 +1795,7 @@ export function mountGame(
               () => {
                 if (!buy(g, c.tile, kind))
                   return notify("Cannot build here.", true);
-                production = "units";
+                if (!training) production = "units";
                 notify(
                   names[kind] +
                     " queued at " +
@@ -1835,6 +1855,9 @@ export function mountGame(
         );
         if (
           contest &&
+          (!training ||
+            (job.kind === "cruiser" &&
+              g.units.some((v) => v.kind === "destroyer"))) &&
           !contest.rushed.has(c.tile) &&
           job.remaining &&
           !changed
@@ -1881,6 +1904,19 @@ export function mountGame(
             : []),
           "upgrade",
         ] as const) {
+          if (training) {
+            if (training.index !== 1) continue;
+            if (
+              c.level < 3
+                ? kind !== "upgrade"
+                : !c.buildings.includes("shipyard") ||
+                  !c.buildings.includes("walls") ||
+                  (kind !== "cruiser" && kind !== "destroyer") ||
+                  g.units.some((v) => v.kind === kind) ||
+                  c.jobs.some((j) => j.kind === kind)
+            )
+              continue;
+          }
           if (buildings && kind !== "upgrade") continue;
           if (!g.op && (kind === "submarine" || kind === "cruiser")) continue;
           if (kind === "fighter" && c.level < 2 && !contest) continue;
@@ -1909,14 +1945,6 @@ export function mountGame(
             () => {
               if (!buy(g, c.tile, kind))
                 return notify("Cannot build here.", true);
-              if (
-                training?.index === 1 &&
-                c === training.haven &&
-                kind === "destroyer" &&
-                c.level >= 3 &&
-                c.buildings.includes("shipyard")
-              )
-                training.trainingOrder = c.jobs.at(-1);
               notify(names[kind] + " queued at " + c.name + " · " + duration);
               refresh();
             },
@@ -2008,7 +2036,7 @@ export function mountGame(
           "s reload";
         if (u.railTarget !== undefined) add("Cancel shot", () => cancelShot(u));
       }
-      if (contest && (hasRadar(u) || u.kind === "submarine")) {
+      if (!training && contest && (hasRadar(u) || u.kind === "submarine")) {
         const ships = u.kind === "carrier" ? [u, ...members] : [u];
         row.append(sensorPicker(g, ships, locked(), refresh));
       }
@@ -2789,7 +2817,13 @@ export function mountGame(
       (match?.view.income ?? income(g, 0)) +
       " / turn</span>";
     renderHangar(
-      aiming || scouting !== null || intent !== "move"
+      (training &&
+        (training.index < 3 ||
+          training.index === 4 ||
+          (training.index === 5 && g.op!.ports.has(training.atlas.tile)))) ||
+        aiming ||
+        scouting !== null ||
+        intent !== "move"
         ? null
         : c && (c.level >= 2 || (contest && c.buildings.includes("battery")))
           ? cityBase(c.tile)
@@ -3079,7 +3113,7 @@ export function mountGame(
       const readout = info.querySelector(".unitReadout");
       if (readout) readout.scrollLeft = scroll;
     }
-    alertButton.hidden = !contest || !u || scouting !== null;
+    alertButton.hidden = !!training || !contest || !u || scouting !== null;
     alertButton.disabled = !planning();
     const watching = !!u && alerts.active(u.id);
     alertButton.setAttribute("aria-pressed", String(watching));
@@ -3109,42 +3143,44 @@ export function mountGame(
         ? "Turn " + (contest.round + 1)
         : durationLabel(left) + " left") +
       "</small>";
-    const move = planning() ? nextMove() : null;
-    early.hidden = !move?.next;
-    const label = move?.next
-      ? (move.next.tag === "strike"
-          ? strikeLabel(move.next.kind)
-          : move.next.tag === "city"
-            ? "Next city"
-            : alerts.pending.has(move.next.id)
-              ? "View alert"
-              : "Next unit") +
-        " · " +
-        move.count
-      : locked()
-        ? match
-          ? "Locked"
-          : "Resolving…"
-        : "End turn";
-    const text = label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
-    if (go.textContent !== text) go.textContent = text;
-    if (move) go.setAttribute("aria-keyshortcuts", "Enter");
-    else go.removeAttribute("aria-keyshortcuts");
-    go.title = move?.next
-      ? move.next.tag === "strike"
-        ? "Enter · " +
-          city({ tag: "city", id: move.next.id })!.name +
+    if (!training) {
+      const move = planning() ? nextMove() : null;
+      early.hidden = !move?.next;
+      const label = move?.next
+        ? (move.next.tag === "strike"
+            ? strikeLabel(move.next.kind)
+            : move.next.tag === "city"
+              ? "Next city"
+              : alerts.pending.has(move.next.id)
+                ? "View alert"
+                : "Next unit") +
           " · " +
-          strikeLabel(move.next.kind) +
-          " · Choose a target"
-        : "Enter · Visit the next ready unit or city without changing orders"
-      : move
-        ? "Enter · Resolve both sides’ orders"
-        : "";
-    go.disabled =
-      (!!aiming && !strikeVisit) ||
-      locked() ||
-      (!!contest && scouting !== null);
+          move.count
+        : locked()
+          ? match
+            ? "Locked"
+            : "Resolving…"
+          : "End turn";
+      const text = label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
+      if (go.textContent !== text) go.textContent = text;
+      if (move) go.setAttribute("aria-keyshortcuts", "Enter");
+      else go.removeAttribute("aria-keyshortcuts");
+      go.title = move?.next
+        ? move.next.tag === "strike"
+          ? "Enter · " +
+            city({ tag: "city", id: move.next.id })!.name +
+            " · " +
+            strikeLabel(move.next.kind) +
+            " · Choose a target"
+          : "Enter · Visit the next ready unit or city without changing orders"
+        : move
+          ? "Enter · Resolve both sides’ orders"
+          : "";
+      go.disabled =
+        (!!aiming && !strikeVisit) ||
+        locked() ||
+        (!!contest && scouting !== null);
+    }
     document.body.classList.toggle("cityAim", !!aiming);
     el("message").textContent =
       training && expires <= performance.now() ? "" : hint();
@@ -3235,6 +3271,7 @@ export function mountGame(
     el("message").style.bottom =
       (bar.offsetHeight ? bar.offsetHeight + 24 : 20) + "px";
   }).observe(el("actionBar"));
+  const updateRanges = rangeKey(el("rangeKey"), el("routes"));
   let lastSvg = "";
   let chartSize = -1;
   function drawChart() {
@@ -3526,8 +3563,11 @@ export function mountGame(
           'data-emissions="" stroke="#ffc36e" stroke-width="2" stroke-dasharray="7 6" fill="none"',
         );
       }
+      const fleetHome =
+        focused?.kind === "carrier" ? focused.id : focused?.leader;
       for (const ally of g.units) {
         if (
+          ally.id === fleetHome ||
           ally.team ||
           !provider(ally) ||
           (!screening(g, ally) && (!u || !protects(ally, u)))
@@ -3557,7 +3597,7 @@ export function mountGame(
           svg += ellipse(
             carrier,
             escortRadius * Math.sqrt(3),
-            'data-fleet-radius="" stroke="#63ffdc" stroke-width="2.5" fill="#34eec916"',
+            `data-fleet-radius="" data-cover="${carrier.id}" stroke="#63ffdc" stroke-width="${screening(g, carrier) ? 4 : 2.5}" fill="${screening(g, carrier) ? "#34eec935" : "#34eec916"}"`,
           );
           for (const v of formation(g, carrier)) {
             const dest = projected(v);
@@ -4199,20 +4239,14 @@ export function mountGame(
             : intent === "attack" || a.target !== null
               ? "#ff795b"
               : "#fff6cb";
-        svg +=
-          '<ellipse cx="' +
-          v.x +
-          '" cy="' +
-          v.y +
-          '" rx="' +
-          r +
-          '" ry="' +
-          r * 0.8 +
-          '" fill="' +
-          stroke +
-          '12" stroke="' +
-          stroke +
-          '" stroke-width="1.6" stroke-dasharray="4 5"/>';
+        const reach = protecting
+          ? "Air defense"
+          : a.kind === "carrier"
+            ? "Air strike"
+            : a.kind === "battleship"
+              ? "Railgun"
+              : "Attack";
+        svg += `<ellipse data-reach="${reach}" cx="${v.x}" cy="${v.y}" rx="${r}" ry="${r * 0.8}" fill="${stroke}12" stroke="${stroke}" stroke-width="1.6" stroke-dasharray="4 5"/>`;
       }
       const enemy = g.units.find((e) => e.id === a.target);
       if (enemy && visible(g, enemy)) {
@@ -4242,7 +4276,7 @@ export function mountGame(
           view.scale * 1.35 +
           '" ry="' +
           view.scale +
-          '" stroke="#ffdc53" fill="#ffd44722" stroke-width="3"/>';
+          '" stroke="#a2eaff" fill="#64daff14" stroke-width="1.7"/>';
       let terrainTip: { x: number; y: number; hint: string } | undefined;
       if (
         contest &&
@@ -4390,6 +4424,10 @@ export function mountGame(
     layoutBadges();
     if (lastSvg !== svg) {
       el("routes").innerHTML = svg;
+      updateRanges(
+        view.scale,
+        !training && !!(focused || city() || scouting !== null),
+      );
       lastSvg = svg;
     }
   }
@@ -4400,7 +4438,13 @@ export function mountGame(
   let last = 0,
     acc = 0,
     lastUi = -100;
-  const updateLesson = training ? coach(training, marker, view, target) : null;
+  const lessonCoach = training
+    ? coach(training, marker, view, target, go, resolveTurn)
+    : null;
+  function homeView() {
+    if (lessonCoach) lessonCoach.center();
+    else view.home();
+  }
   function frame(ms: number) {
     const dt = Math.min(0.2, (ms - last) / 1000);
     last = ms;
@@ -4667,9 +4711,9 @@ export function mountGame(
       refresh();
       lastUi = ms;
     }
-    if (updateLesson) {
+    if (lessonCoach) {
       el("objective").textContent = "Training";
-      updateLesson({
+      lessonCoach.update({
         unit: unit()?.id,
         city: city()?.tile,
         scouting,

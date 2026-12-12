@@ -1,3 +1,4 @@
+import { stageBattleships } from "./battleship-fixture";
 // Offline fixture. The board, visibility check, order, hits and effects all
 // come from the game. Only the annotations and replay clock live here.
 import { board } from "../../src/client/render/archipelago";
@@ -10,6 +11,7 @@ const g = create("domination", 13, {
   trials: true,
   rail: "friendly",
 });
+stageBattleships(g);
 const pool = g.units;
 g.units = [];
 g.air.fighters = [];

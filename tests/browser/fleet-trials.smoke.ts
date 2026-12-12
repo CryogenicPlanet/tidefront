@@ -37,30 +37,42 @@ try {
   await page.keyboard.press("Escape");
   assert(page.url().includes("rail=friendly"));
   await page.screenshot({ path: "/tmp/tidefront-portraits/play.png" });
-  const bb = page.locator('[data-name^="Battleship"]').first();
-  await bb.click();
-  await page.getByRole("button", { name: /^Railgun/ }).click();
-  const ring = page.locator("[data-rail-range]");
-  const xy = async () =>
-    ring.evaluate((el) =>
-      ["cx", "cy", "rx"].map((key) => Number(el.getAttribute(key))),
-    );
-  const [x, y] = await xy();
-  await page.mouse.move(x, y);
-  await page.mouse.wheel(0, -650);
-  await page.waitForTimeout(550);
-  const [cx, cy, r] = await xy();
-  console.log(cx, cy, r);
-  const point = { x: cx + r * 0.25, y: cy - r * 0.115 };
-  await page.mouse.move(point.x, point.y);
-  await page.locator("[data-rail-preview]").waitFor();
-  await page.screenshot({ path: "/tmp/tidefront-portraits/aim.png" });
-  await page.mouse.click(point.x, point.y);
-  await page.getByRole("button", { name: "Cancel shot" }).first().click();
-  await page.getByRole("button", { name: /^Railgun/ }).click();
-  await page.mouse.click(point.x, point.y);
-  await page.getByRole("button", { name: "Cancel shot" }).first().waitFor();
-  await page.mouse.move(55, 300);
+  const fleet = page.locator("#markers .unit.blue");
+  await fleet.nth(5).waitFor({ state: "attached" });
+  assert.deepEqual(
+    await fleet.evaluateAll((pins) =>
+      pins.map((pin) => pin.getAttribute("data-name")?.split(" ")[0]).sort(),
+    ),
+    ["Carrier", "Cruiser", "Destroyer", "Frigate", "Submarine", "Tank"],
+  );
+  await page.locator('.unit.blue[data-name^="Carrier"]').click();
+  const key = page.locator("#rangeKey");
+  await key.waitFor();
+  assert.deepEqual(
+    await key
+      .locator("button")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label"))),
+    [
+      "Fleet cover, 3 hexes",
+      "Vision, 5 hexes",
+      "Enemy detects you, 6 hexes",
+      "Air strike, 13 hexes",
+    ],
+  );
+  await key.getByRole("button", { name: "Vision, 5 hexes" }).hover();
+  await page.locator("#routes [data-sight].litRange").waitFor();
+  assert.equal(
+    await page.locator("#routes [data-cover][data-fleet-radius]").count(),
+    1,
+  );
+  const deck = await page.locator("#hangar").boundingBox(),
+    map = await page.locator("#overview").boundingBox();
+  assert(deck && map && deck.y + deck.height <= map.y);
+  if (process.env.SHOTS) await page.screenshot({ path: "/tmp/rings.png" });
+  await page.locator('.unit.blue[data-name^="Cruiser"]').click();
+  assert.equal(await page.getByRole("button", { name: /^Railgun/ }).count(), 0);
+  await key.getByRole("button", { name: /^Attack,/ }).waitFor();
+  assert.doesNotMatch(await key.innerText(), /Air strike/);
   await page.keyboard.press("Shift+Enter");
   if (process.env.SHOTS) {
     for (let i = 0; i < 48; i++)

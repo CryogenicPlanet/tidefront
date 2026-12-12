@@ -1,3 +1,4 @@
+import { stageBattleships } from "../../tools/analysis/battleship-fixture";
 import { flightPoint } from "../../src/multiplayer/flight-replay";
 import { test, expect } from "bun:test";
 import { defaults } from "../../src/game/archipelago-map";
@@ -31,6 +32,7 @@ import { scout } from "../../src/game/missions";
 
 function trial() {
   const g = create("domination", 13, { ...defaults, trials: true });
+  stageBattleships(g);
   g.cash[0] = 1000;
   const home = g.cities[0];
   const base = cityBase(home.tile);

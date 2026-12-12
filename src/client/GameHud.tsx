@@ -583,7 +583,10 @@ function MapControls() {
           −
         </button>
       </aside>
-      <section id="hangar" hidden></section>
+      <div id="mapInfo">
+        <aside id="rangeKey" aria-label="Map ranges in hexes" hidden></aside>
+        <section id="hangar" hidden></section>
+      </div>
       <section
         id="minimap"
         hidden
