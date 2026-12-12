@@ -1,0 +1,140 @@
+#training {
+  position: fixed;
+  top: 82px;
+  left: 16px;
+  width: clamp(240px, 21vw, 314px);
+  z-index: 12;
+  border: 1px solid #496173;
+  border-radius: 14px;
+  background: #081d2cf5;
+  color: #faf4df;
+  padding: 16px 18px;
+  box-shadow: 0 10px 30px #03111f40;
+  font:
+    500 13px/1.5 Inter,
+    sans-serif;
+  pointer-events: auto;
+}
+#training .lesson-top,
+#training footer,
+#training nav {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  padding: 0;
+  margin: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  gap: 10px;
+}
+#training .lesson-top strong {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffd27a;
+}
+#training a,
+#training button {
+  font: inherit;
+  text-decoration: none;
+  color: #b9cfdc;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  min-height: 0;
+  height: auto;
+}
+#training a:hover,
+#training button:hover {
+  color: white;
+}
+#training nav {
+  gap: 5px;
+  margin: 5px 0 8px;
+}
+#training nav a {
+  flex: 1;
+  padding: 9px 0;
+}
+#training nav a:after {
+  content: "";
+  display: block;
+  height: 3px;
+  background: #365064;
+  border-radius: 4px;
+}
+#training nav a[data-done="true"]:after {
+  background: #70d4b9;
+}
+#training nav a[aria-current]:after,
+#training nav a:hover:after {
+  background: #ffd27a;
+}
+#training .lesson-name {
+  color: #9ab8ce;
+  font-size: 12px;
+}
+#training h2 {
+  font:
+    600 25px/1.1 "Barlow Condensed",
+    sans-serif;
+  margin: 4px 0 8px;
+  color: #fff6df;
+}
+#training p {
+  margin: 0;
+  color: #d3e2ea;
+  font: inherit;
+}
+#training footer {
+  font-size: 12px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #345063;
+}
+#training .lesson-next {
+  display: block;
+  margin-top: 14px;
+  background: #ffd27a;
+  border-radius: 7px;
+  text-align: center;
+  color: #0a2032;
+  padding: 9px;
+  font-weight: 600;
+}
+#lesson-target {
+  position: fixed;
+  z-index: 6;
+  left: 0;
+  top: 0;
+  width: 42px;
+  height: 42px;
+  border: 3px solid #ffe095;
+  border-radius: 50%;
+  background: #ffcf662e;
+  cursor: pointer;
+  box-shadow: 0 0 0 6px #ffd27a44;
+  pointer-events: auto;
+}
+#lesson-target[hidden] {
+  display: none;
+}
+body [data-guide] {
+  outline: 2px solid #ffdc82 !important;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 3px #ffcc6544 !important;
+}
+@media (max-height: 720px) {
+  #training {
+    top: 64px;
+    padding: 10px 14px;
+    font-size: 12px;
+  }
+  #training h2 {
+    font-size: 22px;
+  }
+}

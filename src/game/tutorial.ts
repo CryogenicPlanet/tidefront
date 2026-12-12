@@ -1,0 +1,448 @@
+import {
+  create,
+  income,
+  canSpecialize,
+  quote,
+  setLeader,
+  type Unit,
+} from "./isles";
+import { defaults } from "./archipelago-map";
+import { intel, visible } from "./missions";
+import { updateSupply } from "./supply";
+import { newHistory, recordTurnStats } from "./history";
+import { available, moveAwacs, patrolCenter, patrolIssue } from "./air";
+import { formation } from "./fleet";
+
+export const lessons = [
+  "First landfall",
+  "Build a port",
+  "Lead a fleet",
+  "Scout from the air",
+  "Launch a strike",
+  "Connect two stars",
+];
+export const lessonURL = (index: number) =>
+  `?mission=domination&tutorial=${index + 1}`;
+export function lessonIndex(query: URLSearchParams) {
+  const n = Number(query.get("tutorial"));
+  return Number.isInteger(n) && n >= 1 && n <= lessons.length ? n - 1 : null;
+}
+
+// Each checkpoint is a regular turn game with the opposing seat idle.
+// Rebuild intelligence after staging so removed units leave no ghost vision.
+export function trainingGame(index: number) {
+  const g = create("domination", 13, { ...defaults }, "human");
+  const op = g.op!,
+    contest = op.contest!;
+  const haven = g.cities[0],
+    reef = g.cities.find((c) => c.name === "Reef")!,
+    atlas = g.cities.find((c) => c.name === "Atlas")!;
+  const { tiles, id } = g.grid;
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const rival = g.units.find((u) => u.team && u.kind === "destroyer")!;
+  function place(u: Unit, x: number, y: number) {
+    const p = tiles[id(x, y)];
+    if (p.land) throw Error("Training station is on land");
+    u.x = p.x;
+    u.z = p.z;
+  }
+  g.units = [];
+  g.cash[0] = 100;
+  g.air.roll = () => 0.9;
+  reef.star = true;
+  contest.objectives = [reef, atlas];
+  for (const city of g.cities) city.star = contest.objectives.includes(city);
+  if (index > 0) reef.team = 0;
+  if (index > 1) {
+    haven.level = 3;
+    haven.buildings.push("shipyard");
+  }
+  if (index === 0 || index === 5) {
+    g.units.push(ship);
+    if (index === 0) place(ship, 17, 36);
+    else {
+      place(ship, 19, 32);
+      place(deck, 17, 32);
+      g.units.push(deck);
+      setLeader(g, ship, deck);
+    }
+  }
+  if (index >= 2 && index <= 4) {
+    g.units.push(deck);
+    place(deck, 15, 32);
+    if (index === 2) {
+      g.units.push(ship);
+      place(ship, 13, 32);
+    }
+    if (index === 4) {
+      place(rival, 20, 32);
+      rival.stance = "hold";
+      deck.stance = "hold";
+      g.units.push(rival);
+    }
+  }
+  g.air.fighters = g.air.fighters.filter((f) =>
+    g.units.some((u) => u.id === f.home),
+  );
+  if (index === 4) {
+    const f = g.air.fighters.find((f) => f.model === "awacs")!;
+    moveAwacs(g, f, id(22, 32));
+    f.orbit!.start = -10;
+    f.orbit!.patrol!.start = -10;
+  }
+  for (const memory of [op, op.eastIntel!]) {
+    memory.chart.clear();
+    memory.ports.clear();
+    memory.contacts.clear();
+  }
+  contest.network.key = "";
+  updateSupply(g, 0, tiles, g.grid.neighbors);
+  intel(g);
+  contest.history = newHistory();
+  recordTurnStats(g, contest, income);
+  const objective = index === 5 ? atlas : reef;
+  const focus = [
+    id(19, 36),
+    haven.tile,
+    id(16, 32),
+    id(19, 32),
+    id(18, 32),
+    id(22, 30),
+  ][index];
+  return {
+    g,
+    index,
+    trainingOrder: undefined as (typeof haven.jobs)[number] | undefined,
+    haven,
+    reef,
+    atlas,
+    objective,
+    ship,
+    deck,
+    rival,
+    focus,
+    destination: index === 2 ? id(18, 32) : id(25, 32),
+  };
+}
+export type Training = ReturnType<typeof trainingGame>;
+export type Controls = {
+  unit?: number;
+  city?: number;
+  scouting: number | null;
+  attacking: boolean;
+  production: "units" | "industry" | "defense";
+  locked: boolean;
+};
+export type Guide = {
+  title: string;
+  copy: string;
+  marker?: string;
+  action?: string;
+  tile?: number;
+  complete?: boolean;
+  end?: boolean;
+};
+export function guidance(t: Training, ui: Controls): Guide {
+  const { g, index, haven, objective, ship, deck, rival, destination } = t;
+  const missingPatrol = {
+    title: "Bring your AWACS back",
+    copy: "Transfer the AWACS back to the carrier and end the turn, or restart this lesson to restore the flight deck.",
+  };
+  const finish = (title: string, copy: string) => ({
+    title,
+    copy,
+    complete: true,
+  });
+  const end = (
+    title: string,
+    copy = "Choose End turn or press Shift + Enter. Enter alone visits units and cities still waiting for orders.",
+  ) => ({ title, copy, end: true });
+  const select = (u: Unit, name: string) => ({
+    title: "Select the " + name,
+    copy: "Click the blue ship or its label. Drag the sea or use the arrow keys to pan. Scroll to zoom.",
+    marker: "u" + u.id,
+  });
+  if (ui.locked)
+    return {
+      title: "Watch the turn unfold",
+      copy: "Both sides move together. Orders reopen once movement and flights finish.",
+    };
+  if (ui.scouting !== null) {
+    const plane = g.air.fighters.find((f) => f.id === ui.scouting);
+    if (plane?.model !== "awacs")
+      return {
+        title: "Return to the lesson",
+        copy: "Cancel the fighter scout or press Esc to continue.",
+        action: "Cancel scout",
+      };
+    const patrolStage =
+      (index === 3 || (index === 5 && !g.op!.ports.has(objective.tile))) &&
+      plane.home === deck.id;
+    if (!patrolStage)
+      return {
+        title: "Return to the lesson",
+        copy: "Cancel the patrol or press Esc to continue.",
+        action: "Cancel patrol",
+      };
+    const start = plane.orbit ? patrolCenter(plane.orbit, deck, g.time) : deck;
+    if (patrolIssue(start, deck, g.grid.tiles[destination]))
+      return {
+        title: "Move back toward the fleet",
+        copy: "The training waypoint is out of reach. Move your patrol closer to the carrier and end the turn, or restart this lesson.",
+      };
+    return {
+      title: index === 5 ? "Search northeast" : "Choose a patrol point",
+      copy:
+        index === 5
+          ? "Send the patrol to the ring. You’re looking for a second star port beyond Reef."
+          : "Click the gold ring east of your carrier, or choose another point inside the patrol circle.",
+      tile: destination,
+    };
+  }
+  if (index === 5 && !g.op!.ports.has(objective.tile)) {
+    const awacs = g.air.fighters.find(
+      (f) => f.model === "awacs" && f.home === deck.id,
+    );
+
+    if (!awacs || awacs.transit) return missingPatrol;
+    if (
+      awacs?.orbit?.patrol &&
+      g.time < awacs.orbit.patrol.start + awacs.orbit.patrol.duration
+    )
+      return end("Survey the coast");
+    if (ui.unit !== deck.id)
+      return {
+        title: "Find a second star",
+        copy: "Reef is supplied but scores nothing alone. Select the carrier to scout beyond the fleet.",
+        marker: "u" + deck.id,
+      };
+    const action = awacs?.orbit ? "Move" : "Patrol";
+    return {
+      title: "Locate Atlas",
+      copy:
+        "Choose " +
+        action +
+        " beside AWACS on the flight deck. Your destroyer is currently linked to the carrier.",
+      action,
+    };
+  }
+  if (index === 0 || index === 5) {
+    if (objective.team === 0) {
+      if (index === 5 && !g.op!.contest!.points[0])
+        return end(
+          "Collect your first points",
+          "A star must have supply to score. Check its route back to Haven, then end the turn.",
+        );
+      return index === 0
+        ? finish(
+            "Reef is yours",
+            "The blue tag marks your port. Its dashed supply route connects it to Haven. One star alone earns no victory points.",
+          )
+        : finish(
+            "Two stars are scoring",
+            "Two supplied stars earn 2 VP per turn. Three earn 5. Reach 100 VP or hold the enemy capital for three turns to win a full match.",
+          );
+    }
+    if (objective.progress > 0)
+      return end(
+        "Stay alongside · " + Math.round(objective.progress * 100) + "%",
+        "Leave the destroyer here and end the turn. A capture takes two full turns. Time spent sailing doesn’t count.",
+      );
+    if (ship.path.length && ship.waypoint === objective.tile)
+      return end("Sail to " + objective.name);
+    if (ui.unit !== ship.id) return select(ship, "destroyer");
+    if (ui.attacking)
+      return {
+        title: "Switch to movement",
+        copy: "Choose Move before setting a course to the port.",
+        action: "Move",
+      };
+    return {
+      title: "Capture " + objective.name,
+      copy:
+        index === 0
+          ? "Click Reef’s gold city label to plot a course. The destroyer stops on the neighboring water."
+          : "Click Atlas. Moving this destroyer separately detaches it from the fleet. Keep it at Atlas until the port turns blue.",
+      marker: "c" + objective.tile,
+    };
+  }
+  if (index === 1) {
+    if (
+      t.trainingOrder?.remaining === 0 &&
+      !haven.jobs.includes(t.trainingOrder)
+    )
+      return finish(
+        "Your first ship is ready",
+        "Haven can now run two jobs at once. Its shipyard cuts one turn from ship builds, down to a minimum of one.",
+      );
+    if (haven.jobs.length)
+      return end(
+        "Finish production",
+        "The queue shows how many turns remain. End the turn to advance construction.",
+      );
+    if (ui.city !== haven.tile)
+      return {
+        title: "Select Haven",
+        copy: "Click the blue capital label. The city panel shows income, available buildings and production slots.",
+        marker: "c" + haven.tile,
+      };
+    const needsYard = !haven.buildings.includes("shipyard");
+    if (needsYard && !canSpecialize(haven) && haven.level === 4)
+      return {
+        title: "No slots left",
+        copy: "Restart the lesson and reserve a building slot for the shipyard.",
+      };
+    const upgrade = haven.level < 3 || (needsYard && !canSpecialize(haven));
+    const price = quote(
+      g,
+      haven,
+      upgrade ? "upgrade" : needsYard ? "shipyard" : "destroyer",
+    ).paid;
+    if (g.cash[0] < price)
+      return end(
+        "Save for construction",
+        "End the turn to collect more credits. The next purchase costs " +
+          price +
+          ".",
+      );
+    if (upgrade && haven.level >= 3)
+      return {
+        title: "Add another building slot",
+        copy: "Upgrade Haven to level 4 to make space for the shipyard.",
+        action: "Upgrade",
+      };
+    if (haven.level < 3)
+      return {
+        title: "Upgrade to level 3",
+        copy: "Choose Upgrade. Each level adds a building slot. Level 3 also gives you a second production slot.",
+        action: "Upgrade",
+      };
+    if (needsYard && ui.production === "defense")
+      return {
+        title: "Switch to Industry",
+        copy: "The shipyard is an industry building.",
+        action: "Industry",
+      };
+    if (needsYard)
+      return ui.production !== "units"
+        ? {
+            title: "Build the shipyard",
+            copy: "Under Industry, choose Shipyard. The gold number is the cost in credits.",
+            action: "Shipyard",
+          }
+        : {
+            title: "Open Buildings",
+            copy: "Switch from Units to Buildings to specialize Haven.",
+            action: "Buildings",
+          };
+    return ui.production !== "units"
+      ? {
+          title: "Return to Units",
+          copy: "Choose the Units tab to commission a ship.",
+          action: "Units",
+        }
+      : {
+          title: "Build a destroyer",
+          copy: "Choose Destroyer. With the shipyard, this takes one turn instead of two.",
+          action: "Destroyer",
+        };
+  }
+  if (index === 2) {
+    if (
+      !formation(g, deck).length &&
+      Math.hypot(ship.x - deck.x, ship.z - deck.z) > 6 * Math.sqrt(3)
+    )
+      return {
+        title: "Bring the ships together",
+        copy: "Move within six hexes of the carrier and end the turn, or restart to return to the rendezvous.",
+      };
+    if (!formation(g, deck).length) {
+      if (ui.unit !== deck.id) return select(deck, "carrier");
+      return {
+        title: "Link your escort",
+        copy: "Choose Form fleet. Ships within six hexes can join. The destroyer will take a station two hexes from the carrier.",
+        action: "Form fleet",
+      };
+    }
+    if (g.grid.nearest(deck.x, deck.z).id === destination)
+      return finish(
+        "The escort follows",
+        "A nearby escort helps protect the group. Individual attacks keep the link. Moving the escort independently detaches it.",
+      );
+    if (deck.path.length && deck.waypoint === destination)
+      return end("Move the formation");
+    if (ui.unit !== deck.id) return select(deck, "carrier");
+    if (ui.attacking)
+      return {
+        title: "Switch to movement",
+        copy: "Choose Move before setting the group’s course.",
+        action: "Move",
+      };
+    return {
+      title: "Move the carrier",
+      copy: "Click the gold ring to move the whole group. The carrier sets the course and the escort adjusts around it.",
+      tile: destination,
+    };
+  }
+  if (index === 3) {
+    const awacs = g.air.fighters.find(
+      (f) => f.model === "awacs" && f.home === deck.id,
+    );
+    if (!awacs || awacs.transit) return missingPatrol;
+    if (awacs?.orbit?.patrol) {
+      if (g.time >= awacs.orbit.patrol.start + awacs.orbit.patrol.duration)
+        return finish(
+          "The chart has expanded",
+          "AWACS stays on patrol. Each move can cover 14 hexes and must stay within 28 of home. Fighters can scout for a single turn instead.",
+        );
+      return end(
+        "Fly the patrol",
+        "End the turn and watch the fog recede around the aircraft. A parked AWACS gives no extra vision.",
+      );
+    }
+
+    if (ui.unit !== deck.id) return select(deck, "carrier");
+    return {
+      title: "Send up your AWACS",
+      copy:
+        "In the flight deck on the right, find AWACS and choose " +
+        (awacs?.orbit ? "Move" : "Patrol") +
+        ". This lets you choose where it flies.",
+      action: awacs?.orbit ? "Move" : "Patrol",
+    };
+  }
+  if (!g.units.includes(rival) || rival.hp < rival.max)
+    return finish(
+      "Strike complete",
+      "Every ready fighter joins the strike. Fighters sent scouting or grounded for repairs can’t join. Idle fighters can intercept incoming aircraft.",
+    );
+  if (!available(g, deck.id).length)
+    return {
+      title: "No fighters ready",
+      copy: "End the turn to let scouts return or repairs finish. If you transferred your fighters away, restart to restore the flight deck.",
+      end: true,
+    };
+  if (deck.target === rival.id)
+    return end(
+      "Resolve the strike",
+      "End the turn. Watch the fighters fly out, attack the practice ship and return.",
+    );
+  if (ui.unit !== deck.id) return select(deck, "carrier");
+  if (!visible(g, rival))
+    return {
+      title: "Find the practice ship",
+      copy: "The target is east of your starting position. Restart this lesson to restore your patrol.",
+    };
+  if (!ui.attacking)
+    return {
+      title: "Order an air strike",
+      copy: "Your carrier is holding fire. Choose Air strike in the action bar. Scroll the bar sideways if necessary.",
+      action: "Air strike",
+    };
+  return {
+    title: "Choose the red ship",
+    copy: "Click the red destroyer. This practice target holds fire so you can follow the flight.",
+    marker: "u" + rival.id,
+  };
+}
