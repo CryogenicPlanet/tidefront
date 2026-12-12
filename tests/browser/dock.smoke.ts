@@ -19,7 +19,12 @@ try {
           return { x, y, width, height };
         };
         return {
-          fixed: ["footer", "#message", "#phase", "#go"].map(box),
+          // The turn card and the action bar's bottom edge never move.
+          fixed: ["#phase", "#go"].map(box),
+          barBottom: Math.round(
+            document.querySelector("#actionBar")!.getBoundingClientRect()
+              .bottom,
+          ),
           buttons: Array.from(
             document.querySelectorAll(
               "#actions > button,.productionItems button",
@@ -31,7 +36,7 @@ try {
           ),
           overflow: Array.from(
             document.querySelectorAll(
-              "footer,.unitOverview,#actions,.unitReadout",
+              ".unitOverview,#actions,.unitReadout",
             ),
             (el) => el.scrollHeight - el.clientHeight,
           ),
@@ -41,18 +46,23 @@ try {
         boxes.overflow.every((n) => n === 0),
         state + JSON.stringify(boxes),
       );
-      for (const button of boxes.buttons)
-        assert.deepEqual(button, { y: 732, height: 56 });
+      // Every action shares one baseline, at unit (44) or build (56) height.
+      assert.ok(
+        new Set(boxes.buttons.map((b) => Math.round(b.y + b.height))).size <=
+          1 && boxes.buttons.every((b) => [44, 56].includes(b.height)),
+        state + JSON.stringify(boxes.buttons),
+      );
       await page.screenshot({
-        clip: { x: 0, y: 635, width, height: 165 },
+        clip: { x: 0, y: 600, width, height: 200 },
         path: `/tmp/tf-dock-${width}-${state}.png`,
       });
-      return boxes.fixed;
+      return [boxes.fixed, boxes.barBottom];
     };
     await page.locator(".city.blue").first().click();
     const anchor = await layout("city");
     await page.keyboard.press("Escape");
-    assert.deepEqual(await layout("idle"), anchor);
+    // Idle hides the action bar; the turn card must still hold still.
+    assert.deepEqual((await layout("idle"))[0], anchor[0]);
     for (const name of [
       "Destroyer",
       "Submarine",
@@ -73,6 +83,7 @@ try {
     await action("Edit order").click();
     assert.deepEqual(await layout("editing"), anchor);
     await page.locator(".city.blue").first().click();
+    let dock: { width: number; height: number } | undefined;
     for (const tab of [
       "Units",
       "Buildings",
@@ -82,7 +93,7 @@ try {
       "Buildings",
     ]) {
       await action(tab).click();
-      const size = await page.locator("footer").evaluate((e) => ({
+      const size = await page.locator("#actionBar").evaluate((e) => ({
         width: e.clientWidth,
         height: e.getBoundingClientRect().height,
         tabHeights: Array.from(
@@ -98,8 +109,14 @@ try {
           (el) => el.scrollHeight - el.clientHeight,
         ),
       }));
-      assert.equal(size.width, width);
-      assert.equal(size.height, 118);
+      // The build dock fills the centre column and keeps one height per tab.
+      dock ??= { width: size.width, height: size.height };
+      assert.ok(size.width > width * 0.4, JSON.stringify(size));
+      assert.deepEqual(
+        { width: size.width, height: size.height },
+        dock,
+        tab + JSON.stringify(size),
+      );
       assert.deepEqual([...new Set(size.tabHeights)], [33]);
       assert.deepEqual([...new Set(size.actionHeights)], [56]);
       assert.deepEqual(size.overflow, [0, 0]);

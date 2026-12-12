@@ -27,7 +27,7 @@ export const missions = {
   domination: {
     title: "Archipelago Domination",
     goal: "First to 100 VP",
-    hint: "Select your carrier, then AWACS → Patrol east. Supply 2 ★ ports for +2 VP per turn.",
+    hint: "",
   },
   hunt: {
     title: "Carrier Hunt",

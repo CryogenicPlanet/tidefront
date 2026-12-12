@@ -5,6 +5,8 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" source("./");
 @source "../components";
+@source "../client";
+@source "../../islands.html";
 
 @font-face {
   font-family: "Barlow Condensed";
@@ -51,6 +53,10 @@
   --color-shoal: #3f9aa0;
   --color-isle: #9bb98a;
   --color-pine: #6f9471;
+  --color-ally: #8cc4ff;
+  --color-deck-hover: #1d3b4c;
+
+  --shadow-hud: 0 18px 40px -18px #000c, 0 2px 6px -2px #0006;
 
   --ease-tide: cubic-bezier(0.2, 0.8, 0.2, 1);
 
@@ -81,6 +87,105 @@ html.lobby-boot body {
 }
 html.lobby-boot body:not(.duel) > * {
   visibility: hidden;
+}
+
+/* Tailwind's preflight is off (it would restyle the game), so restore its
+   rule that keeps [hidden] hidden even when a display utility is present. */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none !important;
+}
+
+/* In-game HUD building blocks. islands.css styles bare buttons for the old
+   HUD; hud-btn neutralises that so utilities fully describe each control. */
+@utility hud-panel {
+  background: --alpha(var(--color-hull) / 92%);
+  border: 1px solid var(--color-rule);
+  box-shadow: var(--shadow-hud);
+  backdrop-filter: blur(12px);
+  color: var(--color-foam);
+}
+@utility hud-btn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    filter: none;
+  }
+  &:active {
+    transform: none;
+  }
+}
+@utility hud-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  width: 100%;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-foam);
+  font: 400 14px/1 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  &:hover,
+  &:focus-visible {
+    filter: none;
+    background: var(--color-deck-hover);
+  }
+}
+/* Unit actions in the bottom bar. State classes come from islands.ts. */
+@utility hud-action {
+  flex: none;
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--color-rule);
+  border-radius: 10px;
+  background: var(--color-deck);
+  color: var(--color-foam);
+  font: 600 16px/1 var(--font-display);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms;
+  &:enabled:hover {
+    filter: none;
+    background: var(--color-deck-hover);
+    border-color: var(--color-rule-strong);
+  }
+  &:active {
+    transform: translateY(1px);
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  &.active {
+    background: --alpha(var(--color-brass) / 14%);
+    border-color: --alpha(var(--color-brass) / 60%);
+    color: var(--color-brass-soft);
+  }
+  &:is(.attacking, .defending) {
+    background: --alpha(var(--color-coral) / 14%);
+    border-color: --alpha(var(--color-coral) / 55%);
+    color: #ffd2c6;
+  }
+  &.develop {
+    background: #1d4a45;
+    border-color: #3f8b7d;
+    color: #c4f5e2;
+  }
 }
 
 body.duel {

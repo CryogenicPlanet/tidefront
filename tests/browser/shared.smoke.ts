@@ -7,6 +7,7 @@ export async function checkBoard(page: Page, opponent: string) {
   await page.locator(".city.blue").first().waitFor();
   await page.locator('.unit.blue[data-name^="Carrier"]').first().waitFor();
   await page.locator("#overview").waitFor();
+  assert.match(await page.locator("#briefingFog").innerText(), /five star cities/);
   assert.equal(await page.locator(".city.red").count(), 0);
   assert.equal(await page.locator("#chart").count(), 0);
   // A connected socket and a populated HUD alone did not catch the blank

@@ -55,11 +55,6 @@ button:disabled {
   opacity: 0.49;
   cursor: default;
 }
-header,
-footer,
-nav,
-aside,
-#message,
 dialog {
   position: absolute;
   display: flex;
@@ -67,17 +62,6 @@ dialog {
   background: #102535f7;
   box-shadow: 0 4px 14px #12334340;
   gap: 10px;
-}
-header {
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 64px;
-  justify-content: space-between;
-  padding: 0 24px;
-}
-#logo {
-  font: 27px B;
 }
 i {
   color: #ffcb56;
@@ -87,107 +71,19 @@ small {
   color: #afc9d3;
   font: 12px I;
 }
-#logo span {
-  letter-spacing: 2px;
-  margin-left: 9px;
-}
-.goal {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  white-space: nowrap;
-}
-b {
-  background: #176bdd;
-  padding: 6px 14px;
-  border-radius: 6px;
-  font: 19px B;
-}
-#red {
-  background: #cd4738;
-}
-#cash {
-  font: 23px B;
-  color: #ffcf5e;
-}
-nav,
-aside {
-  border-radius: 10px;
-  padding: 5px;
-  gap: 3px;
-}
-nav {
-  top: 77px;
-  left: 16px;
-}
-nav button {
-  font-size: 12px;
-  padding: 8px 11px;
-  background: transparent;
-  border: 0;
-}
 .active {
   background: #fff2ce;
   color: #182b35;
-}
-aside {
-  right: 16px;
-  top: 77px;
-  flex-direction: column;
-}
-aside button {
-  font: 21px B;
-  width: 38px;
-  padding: 4px;
-}
-footer,
-#message {
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 13px;
-  white-space: nowrap;
-}
-footer {
-  bottom: 17px;
-  padding: 12px 16px;
-  gap: 18px;
-  min-width: min(880px, 96vw);
-}
-#selection,
-#phase {
-  font: 23px B;
 }
 small {
   display: block;
   line-height: 1.65;
 }
-#phase {
-  text-align: right;
-  margin-left: auto;
-}
-#actions {
-  display: flex;
-  gap: 6px;
-}
-#actions button {
-  font-size: 13px;
-}
-#go,
 #replay {
   background: #ffd059;
   color: #152934;
   font: 21px B;
   padding: 13px 21px;
-}
-#message {
-  bottom: 110px;
-  padding: 9px 17px;
-  font-size: 13px;
-  border-radius: 8px;
-  color: #fff4cd;
 }
 .pin {
   position: absolute;
@@ -250,41 +146,6 @@ h1 {
   font: 42px B;
   margin: 0;
 }
-@media (max-width: 1000px) {
-  #logo span {
-    display: none;
-  }
-  footer {
-    min-width: 0;
-    gap: 8px;
-    padding: 8px;
-  }
-  #actions button {
-    padding: 8px;
-  }
-  #selection,
-  #phase {
-    font-size: 18px;
-  }
-  #selection small {
-    max-width: 150px;
-    white-space: normal;
-  }
-  #message {
-    font-size: 12px;
-  }
-  .goal {
-    font-size: 12px;
-  }
-}
-#actions button {
-  padding: 9px 12px;
-  font-weight: bold;
-}
-#actions .active small {
-  color: #345367;
-}
-#actions .attacking,
 .aim .pin.unit.red.validTarget {
   background: #da452d;
   outline: 2px solid #ffd497;
@@ -296,32 +157,9 @@ h1 {
 .pin.unit.red:hover {
   outline: 3px solid #ffbb74;
 }
-#actions button:disabled {
-  opacity: 0.6;
-}
-@media (max-width: 920px) {
-  footer {
-    gap: 6px;
-    width: 98vw;
-  }
-  #actions button {
-    padding: 6px;
-    font-size: 11px;
-  }
-  #go {
-    font-size: 16px;
-    padding: 10px;
-  }
-  #selection small {
-    font-size: 10px;
-  }
-}
 #selection .budget {
   color: #83efdc;
   font-size: 12px;
-}
-#message {
-  bottom: 122px;
 }
 .pin.city {
   font: 20px B;
@@ -356,31 +194,6 @@ h1 {
 .pin.unit {
   font-size: 12px;
   padding: 4px 5px;
-}
-#actions .defending {
-  background: #18766b;
-  outline: 2px solid #63f4cd;
-}
-footer {
-  max-width: 98vw;
-}
-@media (max-width: 1100px) {
-  #actions button {
-    padding: 8px;
-    font-size: 12px;
-  }
-  #actions {
-    gap: 4px;
-  }
-  footer {
-    gap: 8px;
-    padding: 9px;
-    min-width: 0;
-  }
-  #go {
-    font-size: 18px;
-    padding: 12px;
-  }
 }
 #hangar {
   position: absolute;
@@ -459,24 +272,7 @@ footer {
 .pin.city {
   height: 43px;
 }
-nav,
-header,
-aside,
-footer,
-#message {
-  z-index: 8;
-}
 @media (max-width: 1100px) {
-  footer {
-    width: 98vw;
-    min-width: 0;
-  }
-  #actions {
-    flex-wrap: wrap;
-  }
-  #actions button {
-    padding: 7px 9px;
-  }
   #hangar {
     width: 230px;
   }
@@ -515,25 +311,6 @@ footer,
 }
 #hangar .scout {
   color: #ffdb66;
-}
-.operation footer {
-  max-width: 98vw;
-}
-.operation #actions button {
-  padding: 7px 9px;
-}
-.operation #selection,
-.operation #turnControls {
-  flex-shrink: 0;
-}
-.operation #logo span {
-  text-transform: uppercase;
-}
-.operation footer {
-  min-width: min(1040px, 98vw);
-}
-.operation #phase {
-  flex-shrink: 0;
 }
 body:not(.operation) #damageToggle {
   display: none;
@@ -627,23 +404,6 @@ body:not(.operation) #damageToggle {
   background: #ffdc72;
   border-color: #fff0bb;
 }
-@media (max-width: 1100px) {
-  .domination #logo span {
-    display: none;
-  }
-  .domination .goal {
-    gap: 5px;
-    font-size: 12px;
-  }
-  .domination .goal b {
-    font-size: 15px;
-    padding: 5px;
-  }
-}
-nav button[hidden],
-aside button[hidden] {
-  display: none;
-}
 #damageGuide .guideRole {
   text-align: left;
   color: #a7d2e7;
@@ -664,24 +424,6 @@ aside button[hidden] {
 #cycle button {
   font-size: 12px;
   padding: 7px 11px;
-}
-#turnControls {
-  display: grid;
-  gap: 4px;
-}
-.domination #go {
-  min-width: 154px;
-  padding: 10px 14px;
-}
-#endEarly {
-  font: 12px I;
-  padding: 4px 8px;
-  color: #d9eaf0;
-  background: transparent;
-  border-color: transparent;
-}
-#endEarly:hover {
-  background: #254957;
 }
 #events {
   position: absolute;
@@ -726,57 +468,6 @@ aside button[hidden] {
 /* Chart Room uses the live chart texture, while route clipping keeps the SVG path. */
 .domination #uncharted > g {
   display: none;
-}
-.domination header {
-  height: 52px;
-  background: linear-gradient(#061527dd, transparent);
-  box-shadow: none;
-  text-shadow: 0 1px 4px #041320;
-}
-.domination .goal {
-  font:
-    14px Georgia,
-    serif;
-  gap: 12px;
-}
-.domination .goal b {
-  font: 20px B;
-  background: none;
-  padding: 3px 7px;
-  color: #98cfff;
-  border-bottom: 2px solid #66adff;
-  border-radius: 0;
-}
-.domination .goal #red {
-  color: #ffab93;
-  border-color: #ff826b;
-}
-.domination aside {
-  top: 52px;
-  background: transparent;
-  box-shadow: none;
-}
-.domination footer {
-  min-width: 0;
-  background: #0b1d2ce8;
-  padding: 8px 12px;
-  gap: 12px;
-  border-radius: 3px;
-  border-top: 1px solid #dfbb76;
-}
-.domination #message {
-  font:
-    italic 15px Georgia,
-    serif;
-  background: #061626ad;
-  box-shadow: none;
-  bottom: 106px;
-}
-.domination #go {
-  background: #f1e5c9;
-  border-radius: 2px;
-  border-left: 4px solid #d7a34e;
-  padding: 8px 16px;
 }
 .domination .pin.city {
   font:
@@ -827,16 +518,6 @@ aside button[hidden] {
   box-shadow: none;
   font-size: 12px;
   color: #e4d3ad;
-}
-.domination #actions button {
-  padding: 6px 9px;
-}
-.domination #selection,
-.domination #phase {
-  font-size: 19px;
-}
-.domination .goal #red {
-  background: none;
 }
 .domination #cycle {
   top: 90px;
@@ -952,142 +633,9 @@ aside button[hidden] {
 }
 
 /* Shared geometry for every order, including receipts and resolution. */
-.operation footer {
-  --rim: #99c4d532;
-  inset: auto 0 0;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  transform: none;
-  border-radius: 0;
-  border-top: 1px solid #ceac70;
-  background: linear-gradient(115deg, #112b40, #0a1e30 34%, #091b2b);
-  display: grid;
-  grid-template-columns: clamp(190px, 17vw, 250px) minmax(0, 1fr) 166px;
-  grid-template-rows: 34px 56px;
-  column-gap: 16px;
-  row-gap: 6px;
-  padding: 9px 18px 12px;
-}
-.operation footer #selection,
-.operation footer .unitOverview {
-  grid-column: 1;
-  grid-row: 1 / 3;
-  min-width: 0;
-  overflow: hidden;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  padding-right: 12px;
-  border-right: 1px solid var(--rim);
-  font: 22px B;
-}
-.operation footer #selection small {
-  line-height: 1.4;
-  max-width: none;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 .operation footer #selection .economy {
   color: #ffda88;
-}
-.operation footer #phase {
-  grid-column: 3;
-  grid-row: 1;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 0;
-  font: 16px B;
-}
-.operation footer #turnControls {
-  grid-column: 3;
-  grid-row: 2;
-  align-self: start;
-  gap: 1px;
-  grid-template-rows: 36px 20px;
-}
-.operation footer #go {
-  padding: 6px;
-  min-width: 0;
-  font-size: 19px;
-}
-.operation footer #endEarly {
-  padding: 0;
-}
-
-.operation footer #selection:has(.unitOverview) {
-  display: contents;
-}
-.operation footer .unitReadout {
-  grid-area: 1 / 2;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  height: 100%;
-  border-bottom: 1px solid var(--rim);
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-#unitAlert {
-  grid-area: 1 / 2;
-  justify-self: end;
-  width: 80px;
-  height: 30px;
-  padding: 0;
-  border-radius: 4px;
-  font: 16px B;
-}
-#unitAlert[aria-pressed="true"] {
-  color: #ffda88;
-  background: #413824;
-  border-color: #dfbb76;
-}
-.operation footer:has(#unitAlert:not([hidden])) .unitReadout {
-  margin-right: 90px;
-}
-.operation footer .unitReadout small {
-  flex: none;
-}
-.operation footer #actions {
-  grid-area: 2 / 2;
-  max-width: none;
-  min-width: 0;
-  align-self: stretch;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #658298 transparent;
-}
-.operation footer #actions > button {
-  flex: none;
-  height: 56px;
-  min-width: 76px;
-  padding: 4px 12px;
-  border-radius: 4px;
-  font: 16px B;
-  text-align: left;
-  outline-offset: -2px;
-}
-.operation footer #actions > button small {
-  font-size: 12px;
-  line-height: 1.5;
-}
-.operation #message {
-  width: 100%;
-  height: 30px;
-  bottom: 118px;
-  padding: 0 12px;
-  border-radius: 0;
-  display: block;
-  text-align: center;
-  background: #081c30dc;
-  font: 13px/30px I;
-  text-overflow: ellipsis;
-  overflow: hidden;
 }
 .operation #hangar {
   max-height: calc(100vh - 234px);
@@ -1179,15 +727,9 @@ aside button[hidden] {
   border-color: #e7c784;
 }
 @media (max-width: 1100px) {
-  .operation footer {
-    grid-template-columns: 174px minmax(0, 1fr) 144px;
-    padding-inline: 10px;
-    column-gap: 10px;
-  }
   .productionItems {
     gap: 4px;
   }
-  .operation footer #actions > button,
   .operation .cityDock #actions .productionItems button {
     padding-inline: 5px;
     font-size: 15px;
@@ -1230,47 +772,6 @@ aside button[hidden] {
   max-height: 86vh;
   overflow-y: auto;
 }
-#minimap {
-  position: absolute;
-  z-index: 8;
-  bottom: 160px;
-  left: 14px;
-  width: clamp(160px, 15vw, 238px);
-  pointer-events: none;
-}
-#minimap button {
-  pointer-events: auto;
-  font: 14px B;
-  letter-spacing: 0.5px;
-  color: #ffe0a1;
-  background: #0a1e30;
-  border-radius: 4px 4px 0 0;
-  border-bottom: 0;
-  padding: 3px 10px;
-}
-#minimap div {
-  position: relative;
-  overflow: hidden;
-  border-radius: 0 4px 4px;
-  box-shadow: 0 3px 16px #02132370;
-}
-#minimap div:has(canvas[hidden]) {
-  display: none;
-}
-#overview:not([hidden]) {
-  display: block;
-  position: static;
-  width: 100%;
-  cursor: crosshair;
-  pointer-events: auto;
-  outline: 1px solid #b8dbe368;
-  outline-offset: -1px;
-}
-#minimap i {
-  position: absolute;
-  border: 1px solid #ffde90;
-  box-shadow: 0 0 0 500px #03111e30;
-}
 #hangar:has(.supportRow) {
   width: min(370px, 90vw);
 }
@@ -1280,782 +781,150 @@ aside button[hidden] {
 #hangar .supportRow button {
   padding-inline: 6px;
 }
-
-#logo {
+/* Sensor/fleet emission picker in the action bar. Matches .hud-action (44px). */
+#actions label.emissionPicker {
+  flex: none;
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 1px;
+  height: 44px;
+  min-width: 132px;
+  padding: 0 8px 0 12px;
+  border: 1px solid #20394a;
+  border-radius: 10px;
+  background: #132c3a;
+  cursor: pointer;
+}
+#actions label.emissionPicker:hover {
+  background: #1d3b4c;
+  border-color: #2f5266;
+}
+#actions label.emissionPicker:focus-within {
+  border-color: #92abb7;
+}
+#actions label.emissionPicker > span {
+  font: 400 11px/1.2 Inter, I, sans-serif;
+  color: #92abb7;
+}
+#actions :is(#emissionMode, #fleetEmissionMode) {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  padding: 0 20px 0 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%239bb3be' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    right 2px center / 12px no-repeat;
+  font: 600 16px/20px "Barlow Condensed", B, sans-serif;
+  letter-spacing: 0.01em;
+  color: #eee8d8;
+  color-scheme: dark;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#actions :is(#emissionMode, #fleetEmissionMode) option {
+  font: 400 14px Inter, I, sans-serif;
+  color: #eee8d8;
+  background: #0e212c;
+}
+#actions :is(#emissionMode, #fleetEmissionMode):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* City labels: quiet dark chips that match the HUD, with a team dot and a
+   muted level tag. #markers outranks the older .domination pin rules. */
+#markers .pin.city {
+  transform: translate(-50%, calc(-100% - 4px));
+  width: max-content !important;
+  height: 26px;
+  min-height: 0;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font:
-    29px/1 BL,
-    B,
-    sans-serif;
+  gap: 6px;
+  padding: 0 8px 0 8px;
+  border: 1px solid #ffffff1f;
+  border-radius: 7px;
+  background: #0e212ce8;
+  backdrop-filter: blur(6px);
+  box-shadow:
+    inset 0 1px 0 #ffffff0d,
+    0 4px 12px #0008;
+  color: #eee8d8;
+  font: 600 13px/1 Inter, I, sans-serif;
   letter-spacing: 0.01em;
-  padding: 5px 7px;
-  margin-left: -7px;
-  background: transparent;
-  border: 0;
-  color: #fff4da;
 }
-#logo svg {
-  position: static;
-  width: 28px;
-  height: 28px;
-  color: #ffda83;
-}
-#logo::after {
+#markers .pin.city::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  border: solid #c4dce8;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-  margin: 0 4px 4px 5px;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8cc4ff;
 }
-#logo:hover,
-#logo:has(+ :popover-open),
-body:has(#gameMenu:popover-open) #logo {
-  background: #ffffff16;
+#markers .pin.city.red::before {
+  background: #ff9078;
 }
-#gameMenu:not(:popover-open),
-#gameMenu [hidden],
-#logo span,
-#peerStatus:empty {
+#markers .pin.city.neutral::before {
+  background: #5f7c8a;
+}
+#markers .pin.city.neutral {
+  color: #c9d3d6;
+}
+#markers .pin.city[data-text^="★"],
+#markers .pin.city[data-text^="♛"] {
+  border-color: #ffd27a66;
+}
+#markers .pin.city strong {
+  margin: 0;
+  padding: 0 0 0 7px;
+  border-left: 1px solid #ffffff24;
+  border-radius: 0;
+  background: none;
+  color: #92abb7;
+  font: 500 11px/1 Inter, I, sans-serif;
+  letter-spacing: 0.04em;
+}
+#markers .pin.city em {
+  position: absolute;
+  left: 6px;
+  bottom: 2px;
+  height: 2px;
+  margin: 0;
+  background: #ffd27a;
+}
+#markers .pin.city::after {
   display: none;
 }
-#gameMenu {
-  position: fixed;
-  inset: 54px auto auto 18px;
-  margin: 0;
-  width: 206px;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  background: #0a2133fa;
-  color: #e1f1fa;
-  border: 1px solid #9acee333;
-  border-radius: 8px;
-  box-shadow: 0 14px 38px #02091166;
-  padding: 6px;
+#markers .pin.city:hover {
+  background: #132c3af2;
+  border-color: #ffffff38;
 }
-#gameMenu :is(button, a, select) {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  height: 38px;
-  text-decoration: none;
-  color: inherit;
-  font: 14px I;
-  text-align: left;
-  padding: 0 12px;
-  border-radius: 4px;
+#markers .pin.city.sel {
+  outline: 2px solid #ffd27a;
+  outline-offset: 2px;
 }
-#gameMenu :is(button, a):is(:hover, :focus-visible) {
-  background: #bddff018;
-  color: #ffda83;
+/* Star cities are the win condition: a brass chip that reads at a glance.
+   The dot still shows who holds it. */
+#markers .pin.city[data-text^="★"] {
+  height: 28px;
+  padding-inline: 9px 10px;
+  border-color: #ffd27a;
+  background:
+    linear-gradient(#ffd27a2e, #ffd27a14),
+    #0e212cf0;
+  box-shadow:
+    0 0 0 3px #ffd27a1f,
+    0 4px 14px #0009;
+  color: #ffe2a3;
+  font-size: 14px;
 }
-#gameMenu #backToMenu {
-  border-top: 1px solid #9acee333;
-  border-radius: 0;
-  margin-top: 4px;
-  color: #ffda83;
-}
-#peerStatus {
-  position: absolute;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 9;
-  color: #ffda83;
-  max-width: 55vw;
-  padding: 8px 13px;
-  background: #071e31ed;
-  border-radius: 5px;
-  text-align: center;
-}
-.goal b {
-  max-width: 20vw;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-
-/* ==========================================================================
-   HUD — one visual system for the in-game chrome, matching the lobby:
-   floating hull panels with hairline rims, Barlow Condensed for titles and
-   numbers, Inter for detail, brass only for the primary action.
-   Nested under html:not(.lobby-boot) so it outranks the older layered rules
-   above (base → .domination → .operation) without touching the lobby.
-   ========================================================================== */
-html:not(.lobby-boot) {
-  --hud-hull: #0e212ceb;
-  --hud-hull-solid: #0e212c;
-  --hud-deck: #16303f;
-  --hud-deck-hover: #1d3b4c;
-  --hud-rim: #2a4658;
-  --hud-rim-strong: #3a5c70;
-  --hud-foam: #eee8d8;
-  --hud-mist: #9bb3be;
-  --hud-haze: #6c8794;
-  --hud-brass: #ffd27a;
-  --hud-brass-soft: #ffe2a3;
-  --hud-ally: #8cc4ff;
-  --hud-rival: #ff9a85;
-  --hud-shadow: 0 18px 40px -18px #000c, 0 2px 6px -2px #0006;
-  --hud-title: 600 18px/1 "Barlow Condensed", B, sans-serif;
-  --hud-body: 400 13px/1.45 Inter, I, sans-serif;
-  --hud-gap: 12px;
-  --hud-dock: 118px;
-
-  /* --- Shared panel surface ------------------------------------------- */
-  #logo,
-  .goal,
-  #cash,
-  aside,
-  #gameMenu,
-  #minimap > div,
-  #minimap button,
-  footer,
-  #message,
-  #peerStatus,
-  #cycle,
-  #rules,
-  #damageGuide,
-  #hangar,
-  dialog {
-    background: var(--hud-hull);
-    border: 1px solid var(--hud-rim);
-    box-shadow: var(--hud-shadow);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--hud-foam);
-  }
-
-  /* --- Top bar: three floating pills, no slab ------------------------- */
-  header,
-  .domination header {
-    height: auto;
-    inset: var(--hud-gap) var(--hud-gap) auto;
-    width: auto;
-    padding: 0;
-    background: none;
-    border: 0;
-    box-shadow: none;
-    text-shadow: none;
-    align-items: flex-start;
-    pointer-events: none;
-  }
-  header > * {
-    pointer-events: auto;
-  }
-  #logo {
-    height: 40px;
-    margin: 0;
-    padding: 0 12px 0 10px;
-    gap: 8px;
-    border-radius: 10px;
-    font: 700 21px/1 "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.01em;
-    color: var(--hud-foam);
-  }
-  #logo svg {
-    width: 22px;
-    height: 22px;
-    color: var(--hud-brass);
-  }
-  #logo::after {
-    border-color: var(--hud-mist);
-    margin: 0 2px 4px 4px;
-  }
-  #logo:hover,
-  body:has(#gameMenu:popover-open) #logo {
-    background: var(--hud-deck);
-    border-color: var(--hud-rim-strong);
-  }
-
-  .goal,
-  .domination .goal {
-    top: 0;
-    height: 40px;
-    padding: 0 6px;
-    gap: 2px;
-    border-radius: 10px;
-    font: var(--hud-body);
-    color: var(--hud-mist);
-  }
-  .goal b,
-  .domination .goal b,
-  .domination .goal #red {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    font: 600 19px/1 "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.01em;
-    font-variant-numeric: tabular-nums;
-    color: var(--hud-foam);
-    max-width: 22vw;
-  }
-  .goal b::before {
-    content: "";
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    background: var(--hud-ally);
-    box-shadow: 0 0 0 3px #8cc4ff26;
-  }
-  .goal #red::before {
-    background: var(--hud-rival);
-    box-shadow: 0 0 0 3px #ff9a8526;
-  }
-  #objective {
-    padding: 0 10px;
-    border-inline: 1px solid var(--hud-rim);
-    line-height: 20px;
-    white-space: nowrap;
-  }
-
-  #cash {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    height: 40px;
-    padding: 0 14px;
-    line-height: 38px;
-    border-radius: 10px;
-    font: 600 21px/38px "Barlow Condensed", B, sans-serif;
-    color: var(--hud-brass);
-    font-variant-numeric: tabular-nums;
-  }
-  #cash span {
-    font: var(--hud-body);
-    color: var(--hud-mist);
-  }
-
-  /* --- Camera controls ------------------------------------------------ */
-  aside,
-  .domination aside {
-    top: calc(var(--hud-gap) + 52px);
-    right: var(--hud-gap);
-    padding: 4px;
-    gap: 2px;
-    border-radius: 10px;
-    background: var(--hud-hull);
-  }
-  aside button {
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    font: 600 19px/1 "Barlow Condensed", B, sans-serif;
-    color: var(--hud-foam);
-    background: transparent;
-    border: 0;
-    border-radius: 7px;
-  }
-  aside button:hover {
-    filter: none;
-    background: var(--hud-deck-hover);
-  }
-
-  /* --- Game menu (popover from the logo) ------------------------------ */
-  #gameMenu {
-    inset: calc(var(--hud-gap) + 46px) auto auto var(--hud-gap);
-    width: 220px;
-    padding: 6px;
-    border-radius: 12px;
-    background: var(--hud-hull-solid);
-  }
-  #gameMenu :is(button, a, select) {
-    height: 36px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    font: 400 14px Inter, I, sans-serif;
-    color: var(--hud-foam);
-  }
-  #gameMenu :is(button, a):is(:hover, :focus-visible) {
-    filter: none;
-    background: var(--hud-deck-hover);
-    color: var(--hud-foam);
-  }
-  #gameMenu #backToMenu {
-    margin-top: 5px;
-    border-top: 1px solid var(--hud-rim);
-    border-radius: 0 0 7px 7px;
-    color: var(--hud-brass);
-  }
-
-  /* --- Bottom dock ---------------------------------------------------- */
-  .operation footer {
-    inset: auto var(--hud-gap) var(--hud-gap);
-    width: auto;
-    border-radius: 14px;
-    border: 1px solid var(--hud-rim);
-    background: var(--hud-hull);
-    --rim: var(--hud-rim);
-    grid-template-columns: clamp(190px, 17vw, 240px) minmax(0, 1fr) 176px;
-    grid-template-rows: 30px 54px;
-    column-gap: 16px;
-    row-gap: 8px;
-    padding: 12px 14px 12px 18px;
-  }
-  .operation footer #selection,
-  .operation footer .unitOverview {
-    font: 600 22px/1.05 "Barlow Condensed", B, sans-serif;
-    color: var(--hud-foam);
-    border-right-color: var(--hud-rim);
-    padding-right: 14px;
-    gap: 3px;
-  }
-  footer small,
-  .operation footer #selection small,
-  .operation footer .unitReadout small {
-    font: var(--hud-body);
-    font-size: 12.5px;
-    color: var(--hud-mist);
-  }
-  .operation footer .unitReadout {
-    gap: 18px;
-    border-bottom: 0;
-    padding-right: 4px;
-  }
-  .operation footer .unitReadout small + small::before {
-    content: "";
-    display: inline-block;
-    width: 1px;
-    height: 12px;
-    margin: 0 18px -1px -18px;
-    background: var(--hud-rim);
-    visibility: hidden;
-  }
-  #selection .economy,
-  #selection .experience,
-  .operation footer #selection .economy {
-    color: var(--hud-brass);
-  }
-  #selection .protection {
-    color: var(--hud-ally);
-  }
-
-  .operation footer #actions {
-    gap: 6px;
-    align-items: stretch;
-  }
-  .operation footer #actions > button,
-  #actions button {
-    height: 54px;
-    padding: 6px 14px;
-    border: 1px solid var(--hud-rim);
-    border-radius: 9px;
-    background: var(--hud-deck);
-    color: var(--hud-foam);
-    font: 600 17px/1.1 "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.01em;
-  }
-  .operation footer #actions > button small,
-  #actions button small {
-    font: var(--hud-body);
-    font-size: 11.5px;
-    color: var(--hud-mist);
-  }
-  #actions button:enabled:hover {
-    filter: none;
-    background: var(--hud-deck-hover);
-    border-color: var(--hud-rim-strong);
-  }
-  #actions button.active,
-  .operation footer #actions > button.active {
-    background: #ffd27a1f;
-    border-color: #ffd27a99;
-    color: var(--hud-brass-soft);
-  }
-  #actions .active small,
-  #actions button.active small {
-    color: #ffe2a3b3;
-  }
-  #actions .develop {
-    background: #1d4a45;
-    border-color: #3f8b7d;
-    color: #c4f5e2;
-  }
-
-  #unitAlert {
-    height: 28px;
-    width: auto;
-    padding: 0 10px;
-    border: 1px solid var(--hud-rim);
-    border-radius: 7px;
-    background: var(--hud-deck);
-    color: var(--hud-mist);
-    font: 600 15px/1 "Barlow Condensed", B, sans-serif;
-  }
-  #unitAlert[aria-pressed="true"] {
-    color: var(--hud-brass);
-    background: #ffd27a1a;
-    border-color: #ffd27a80;
-  }
-
-  .operation footer #phase {
-    align-items: center;
-    font: 600 17px/1 "Barlow Condensed", B, sans-serif;
-    color: var(--hud-foam);
-  }
-  .operation footer #phase small,
-  .operation footer #phase span {
-    font: var(--hud-body);
-    color: var(--hud-mist);
-  }
-  .operation footer #turnControls {
-    grid-template-rows: 38px 16px;
-    gap: 2px;
-  }
-  #go,
-  .domination #go,
-  .operation footer #go,
-  #replay {
-    min-width: 0;
-    padding: 0 12px;
-    border: 0;
-    border-radius: 9px;
-    background: var(--hud-brass);
-    color: #0b1a22;
-    font: 600 20px/1 "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.01em;
-    box-shadow: 0 1px 0 #ffffff66 inset;
-  }
-  #go:enabled:hover,
-  #replay:hover {
-    filter: none;
-    background: var(--hud-brass-soft);
-  }
-  #endEarly,
-  .operation footer #endEarly {
-    padding: 0;
-    border: 0;
-    background: none;
-    font: 400 11.5px/16px Inter, I, sans-serif;
-    color: var(--hud-mist);
-  }
-  #endEarly:hover {
-    background: none;
-    color: var(--hud-foam);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  /* --- Hint toast: a pill above the dock, not a full-width strip ----- */
-  #message,
-  .operation #message,
-  .domination #message {
-    left: 50%;
-    right: auto;
-    bottom: calc(var(--hud-dock) + var(--hud-gap) + 10px);
-    width: auto;
-    max-width: min(760px, calc(100vw - 2 * var(--hud-gap)));
-    height: auto;
-    padding: 8px 16px;
-    transform: translateX(-50%);
-    border-radius: 999px;
-    font: 400 13px/1.4 Inter, I, sans-serif;
-    font-style: normal;
-    color: var(--hud-foam);
-    text-align: center;
-  }
-  #message:empty {
-    display: none;
-  }
-
-  /* --- Minimap -------------------------------------------------------- */
-  #minimap {
-    left: var(--hud-gap);
-    bottom: calc(var(--hud-dock) + var(--hud-gap) + 10px);
-    display: grid;
-    justify-items: start;
-    gap: 6px;
-  }
-  #minimap button {
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 7px;
-    font: 600 14px/1 "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.02em;
-    color: var(--hud-mist);
-  }
-  #minimap button:hover {
-    filter: none;
-    color: var(--hud-foam);
-  }
-  #minimap > div {
-    padding: 4px;
-    border-radius: 10px;
-    background: #081820ee;
-  }
-  #overview:not([hidden]) {
-    border-radius: 6px;
-    outline: 0;
-  }
-  #minimap i {
-    border-color: var(--hud-brass);
-    border-radius: 2px;
-  }
-
-  /* --- Status pills and popovers ------------------------------------- */
-  #peerStatus {
-    top: calc(var(--hud-gap) + 50px);
-    padding: 7px 14px;
-    border-radius: 999px;
-    font: 400 13px/1.4 Inter, I, sans-serif;
-    color: var(--hud-brass);
-  }
-  #cycle,
-  .domination #cycle {
-    top: calc(var(--hud-gap) + 50px);
-    left: var(--hud-gap);
-    padding: 3px;
-    border-radius: 9px;
-  }
-  #cycle button,
-  .domination #recap {
-    border: 0;
-    border-radius: 7px;
-    background: none;
-    font: 400 12.5px Inter, I, sans-serif;
-    color: var(--hud-mist);
-  }
-  #events {
-    background: var(--hud-hull-solid);
-    border: 1px solid var(--hud-rim);
-    border-radius: 10px;
-  }
-  #rules,
-  #damageGuide {
-    border-radius: 14px;
-    background: var(--hud-hull-solid);
-    font: 400 14px/1.55 Inter, I, sans-serif;
-    color: #d6e3e8;
-  }
-  #rules strong,
-  #damageGuide strong {
-    font: 600 24px/1.1 "Barlow Condensed", B, sans-serif;
-    color: var(--hud-foam);
-  }
-  #damageGuide :is(th, td) {
-    border-bottom-color: var(--hud-rim);
-  }
-  #hangar {
-    border-radius: 12px;
-    background: var(--hud-hull-solid);
-  }
-  #hangar button {
-    border-radius: 7px;
-    border-color: var(--hud-rim);
-    background: var(--hud-deck);
-  }
-  dialog {
-    border-radius: 16px;
-    background: var(--hud-hull-solid);
-  }
-  dialog h1 {
-    font: 700 44px/1 "Barlow Condensed", B, sans-serif;
-  }
-  button:focus-visible,
-  a:focus-visible {
-    outline: 2px solid var(--hud-foam);
-    outline-offset: 2px;
-  }
-
-  /* --- Emission picker: a select that sits in the action row ---------- */
-  #actions label.emissionPicker {
-    flex: none;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    align-content: center;
-    gap: 2px;
-    height: 54px;
-    min-width: 128px;
-    padding: 6px 8px 6px 12px;
-    border: 1px solid var(--hud-rim);
-    border-radius: 9px;
-    background: var(--hud-deck);
-    cursor: pointer;
-  }
-  #actions label.emissionPicker:hover {
-    background: var(--hud-deck-hover);
-    border-color: var(--hud-rim-strong);
-  }
-  #actions label.emissionPicker:focus-within {
-    border-color: var(--hud-mist);
-  }
-  #actions label.emissionPicker > span {
-    font: 400 11.5px/1.2 Inter, I, sans-serif;
-    color: var(--hud-mist);
-  }
-  #actions :is(#emissionMode, #fleetEmissionMode) {
-    appearance: none;
-    -webkit-appearance: none;
-    width: 100%;
-    min-width: 0;
-    height: 24px;
-    margin: 0;
-    padding: 0 22px 0 0;
-    border: 0;
-    border-radius: 0;
-    outline: 0;
-    background: transparent
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%239bb3be' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-      right 2px center / 12px no-repeat;
-    font: 600 17px/24px "Barlow Condensed", B, sans-serif;
-    letter-spacing: 0.01em;
-    color: var(--hud-foam);
-    color-scheme: dark;
-    cursor: pointer;
-    text-overflow: ellipsis;
-  }
-  #actions :is(#emissionMode, #fleetEmissionMode) option {
-    font: 400 14px Inter, I, sans-serif;
-    color: var(--hud-foam);
-    background: var(--hud-hull-solid);
-  }
-  #actions :is(#emissionMode, #fleetEmissionMode):disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  /* --- Narrow screens ------------------------------------------------- */
-  @media (max-width: 1100px) {
-    .operation footer {
-      grid-template-columns: 168px minmax(0, 1fr) 150px;
-      column-gap: 12px;
-      padding-inline: 12px;
-    }
-    #objective {
-      display: none;
-    }
-  }
-  @media (max-width: 760px) {
-    --hud-gap: 8px;
-    --hud-dock: 186px;
-
-    #logo {
-      width: 40px;
-      padding: 0;
-      justify-content: center;
-      font-size: 0;
-      gap: 0;
-    }
-    #logo::after {
-      display: none;
-    }
-    .goal,
-    .domination .goal {
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 0 3px;
-    }
-    .goal b,
-    .domination .goal b,
-    .domination .goal #red {
-      padding: 0 7px;
-      font-size: 16px;
-      max-width: 34vw;
-    }
-    #cash {
-      padding: 0 10px;
-      font-size: 18px;
-    }
-    #cash span {
-      display: none;
-    }
-
-    .operation footer {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: auto auto auto auto;
-      row-gap: 8px;
-      column-gap: 10px;
-      padding: 10px;
-      border-radius: 12px;
-    }
-    .operation footer #selection,
-    .operation footer .unitOverview {
-      grid-area: 1 / 1;
-      border-right: 0;
-      padding-right: 0;
-      font-size: 19px;
-    }
-    .operation footer #selection small {
-      white-space: normal;
-    }
-    .operation footer #phase {
-      grid-area: 1 / 2;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 2px;
-      font-size: 15px;
-    }
-    .operation footer .unitReadout {
-      grid-area: 2 / 1 / 3 / 3;
-      margin-right: 0;
-    }
-    .operation footer:has(#unitAlert:not([hidden])) .unitReadout {
-      margin-right: 0;
-    }
-    #unitAlert {
-      grid-area: 3 / 2;
-      align-self: center;
-    }
-    .operation footer #actions {
-      grid-area: 3 / 1;
-    }
-    .operation footer:has(#unitAlert[hidden]) #actions {
-      grid-column: 1 / 3;
-    }
-    .operation footer #actions > button,
-    #actions label.emissionPicker {
-      height: 46px;
-      padding: 4px 10px;
-      font-size: 15px;
-    }
-    #actions :is(#emissionMode, #fleetEmissionMode) {
-      font-size: 15px;
-    }
-    .operation footer #turnControls {
-      grid-area: 4 / 1 / 5 / 3;
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: 42px;
-      align-items: center;
-      gap: 12px;
-    }
-    #message,
-    .operation #message,
-    .domination #message {
-      top: calc(var(--hud-gap) + 50px);
-      bottom: auto;
-      left: var(--hud-gap);
-      right: calc(var(--hud-gap) * 2 + 44px);
-      transform: none;
-      max-width: none;
-      white-space: normal;
-      font-size: 12.5px;
-      padding: 7px 12px;
-      border-radius: 12px;
-    }
-    #minimap {
-      width: 112px;
-      left: auto;
-      right: var(--hud-gap);
-      bottom: auto;
-      top: calc(var(--hud-gap) + 176px);
-      justify-items: end;
-    }
-    aside,
-    .domination aside {
-      top: calc(var(--hud-gap) + 52px);
-    }
-  }
+#markers .pin.city[data-text^="★"] strong {
+  border-color: #ffd27a40;
+  color: #ffd27aa8;
 }

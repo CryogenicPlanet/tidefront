@@ -222,6 +222,22 @@ export function mountGame(match?: Session) {
       );
       document.body.classList.add("domination");
       el("rulesButton").hidden = false;
+      el("briefingButton").hidden = false;
+      // PvP only sends discovered objectives. The map always has five.
+      el("briefingFog").textContent = contest.options.markers
+        ? "Gold tags mark all five star cities on the map and minimap, even in fog."
+        : "Scout to find the five star cities hidden in the fog. Look for gold tags.";
+      if (contest.round === 0) {
+        const key = "tidefront.briefed";
+        let seen = false;
+        try {
+          seen = localStorage.getItem(key) === "1";
+          if (!seen) localStorage.setItem(key, "1");
+        } catch {
+          // Storage is optional. Keep the match playable in restricted browsers.
+        }
+        if (!seen) requestAnimationFrame(() => el("briefing").showPopover());
+      }
       el("home").hidden = false;
       el("home").onclick = () => view.home();
       el("logo").querySelector("span")!.textContent = "Archipelago";
@@ -284,6 +300,58 @@ export function mountGame(match?: Session) {
   type Production = "units" | "industry" | "defense";
   let production: Production = "units";
   let selected: Pick = { tag: "none" };
+  /** Unit card header: name, HP numbers and a colour-coded hull bar. */
+  const hullBar = (name: string, hp: number, max: number) => {
+    const ratio = Math.max(0, Math.min(1, hp / max));
+    const tone =
+      ratio > 0.6 ? "bg-[#7fd6a8]" : ratio > 0.3 ? "bg-brass" : "bg-coral";
+    return (
+      '<div class="flex items-baseline justify-between gap-3">' +
+      name +
+      '<span class="font-sans text-[13px] font-medium tabular-nums text-foam">' +
+      Math.ceil(hp) +
+      '<span class="text-[12px] font-normal text-haze"> / ' +
+      max +
+      " HP</span></span></div>" +
+      `<div role="meter" aria-label="Hull" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Math.ceil(hp)}" class="my-0.5 h-1.5 overflow-hidden rounded-full bg-deck">` +
+      `<div class="h-full rounded-full transition-[width] duration-300 ${tone}" style="width:${(ratio * 100).toFixed(1)}%"></div></div>`
+    );
+  };
+  /** Renders one side of the top scoreboard: dot, name, VP and held stars. */
+  const scoreSide = (
+    node: HTMLElement,
+    team: 0 | 1,
+    name: string,
+    points: number,
+    stars: number | null,
+  ) => {
+    const part = (cls: string, text: string) => {
+      const s = document.createElement("span");
+      s.className = cls;
+      s.textContent = text;
+      return s;
+    };
+    node.replaceChildren(
+      part(
+        "size-2 shrink-0 rounded-full " + (team ? "bg-coral" : "bg-ally"),
+        "",
+      ),
+      part(
+        "truncate font-sans text-[12.5px] font-medium text-mist",
+        name,
+      ),
+      part("text-[22px] leading-none tabular-nums text-foam", String(points)),
+      part("font-sans text-[11px] font-normal text-haze", "VP"),
+      ...(stars === null
+        ? []
+        : [
+            part(
+              "ml-1 font-sans text-[12px] font-medium text-brass",
+              stars + "★" + (payout(stars) ? " +" + payout(stars) : ""),
+            ),
+          ]),
+    );
+  };
   let selectionRound = -1;
   const unit = (p = selected) =>
     p.tag === "unit" ? g.units.find((u) => u.id === p.id) : undefined;
@@ -615,8 +683,19 @@ export function mountGame(match?: Session) {
   );
   window.addEventListener("keydown", (e) => {
     if (e.key === "Tab") tabNavigation = true;
+    // Any shortcut dismisses the briefing and still runs.
+    const briefing = el("briefing");
+    if (e.key !== "Escape" && e.key !== "Tab" && briefing.matches(":popover-open"))
+      briefing.hidePopover();
     if (e.key === "Escape") {
+      if (document.querySelector(":popover-open,dialog[open]")) return;
       if (aiming) return stopAiming();
+      if (selected.tag === "none") {
+        // Without preventDefault the same Escape press light-dismisses it.
+        e.preventDefault();
+        el("gameMenu").showPopover();
+        return;
+      }
       choose({ tag: "none" });
       return;
     }
@@ -1338,7 +1417,7 @@ export function mountGame(match?: Session) {
       const b = document.createElement("button");
       b.innerHTML = label;
       b.onclick = fn;
-      b.className = style;
+      b.className = dock ? style : ("hud-action " + style).trim();
       b.disabled = locked() || disabled;
       row.append(b);
       return b;
@@ -1938,7 +2017,7 @@ export function mountGame(match?: Session) {
       !receipt() &&
       contest.objectives.some((c) => g.op!.ports.has(c.tile))
     )
-      return "Send a destroyer or landed tank to a ★ port. Hold for 2 turns to capture it.";
+      return "Take the gold ★ star cities to score VP: send a destroyer or landed tank and hold for 2 turns.";
     if (c && hasStrike(c.tile))
       return "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
     if (g.op && !u && !c && !receipt()) return missions[g.op.mode].hint;
@@ -2232,27 +2311,33 @@ export function mountGame(match?: Session) {
       for (const t of [0, 1] as const) {
         const n =
           match && t === 0 ? match.view.controlled : controlled(g, contest, t);
-        el(t ? "red" : "blue").textContent =
-          (match ? match.names[t] + " · " : "") +
-          contest.points[t] +
-          (match && t === 1
-            ? " VP"
-            : " VP · " + n + "★" + (payout(n) ? " +" + payout(n) : ""));
+        scoreSide(
+          el(t ? "red" : "blue"),
+          t,
+          match ? match.names[t] : t ? "Rival" : "You",
+          contest.points[t],
+          match && t === 1 ? null : n,
+        );
       }
       const attacker = contest.occupation.findIndex((v) => v > 0);
+      el("objective").title =
+        "Supplied star ports pay VP every turn: 2★ +" +
+        payout(2) +
+        " · 3★ +" +
+        payout(3);
       el("objective").textContent =
         attacker < 0
           ? (controlled(g, contest, 0) === 1
-              ? "1 more ★ for +2"
-              : "2★ +2 · 3★ +5") + " · First to 100"
+              ? "1 more ★ for +" + payout(2) + " · "
+              : "") + "First to 100 VP"
           : contest.capitals[attacker ? 0 : 1].name +
             " falls in " +
             durationLabel(30 - contest.occupation[attacker]);
     }
     el("cash").innerHTML =
-      "◆ " +
+      '<span class="font-display text-[15px] text-brass/70">◆</span>' +
       g.cash[0] +
-      " <span>+" +
+      '<span class="font-sans text-[12px] font-normal text-mist">+' +
       (match?.view.income ?? income(g, 0)) +
       " / turn</span>";
     renderHangar(
@@ -2350,11 +2435,10 @@ export function mountGame(match?: Session) {
     const lead = u?.kind === "carrier" ? u : fleet?.[0];
     const zone = lead ? blockadeRadius(g, lead) : 0;
     const selectionHtml = u
-      ? (g.op ? '<div class="unitOverview">' : "") +
-        title(u) +
-        " · " +
-        Math.ceil(u.hp) +
-        (g.op ? " HP<small>AA " : " HP · AA ") +
+      ? (g.op
+          ? '<div class="unitOverview">' + hullBar(title(u), u.hp, u.max)
+          : title(u) + " · " + Math.ceil(u.hp)) +
+        (g.op ? "<small>AA " : " HP · AA ") +
         Math.max(airDefense[u.kind], cover?.aa ?? 0) +
         (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
         (repair
@@ -2372,7 +2456,8 @@ export function mountGame(match?: Session) {
         (u.kind === "armor"
           ? " points · " + (atSea(u) ? "2 per sea hex" : "1 per land hex")
           : contest
-            ? " points · 0.8 ocean / 1.5 coast"
+            ? " move points left</small>" +
+              '<small class="text-haze!">Faster offshore: 0.8 a hex vs 1.5 on the coast'
             : " hexes left") +
         (u.search
           ? "</small><small>Noise " +
@@ -2466,7 +2551,7 @@ export function mountGame(match?: Session) {
             "<small>" +
             (ordered.target !== null ? "Attack order" : "Move order") +
             "</small>"
-          : "Select a unit";
+          : "";
     if (lastSelection !== selectionHtml) {
       const info = el("selection");
       const scroll = info.querySelector(".unitReadout")?.scrollLeft ?? 0;
@@ -2617,10 +2702,11 @@ export function mountGame(match?: Session) {
     },
     { passive: false },
   );
-  if (!g.op)
-    new ResizeObserver(() => {
-      el("message").style.bottom = footer.offsetHeight + 25 + "px";
-    }).observe(footer);
+  new ResizeObserver(() => {
+    const bar = el("actionBar");
+    el("message").style.bottom =
+      (bar.offsetHeight ? bar.offsetHeight + 24 : 20) + "px";
+  }).observe(el("actionBar"));
   let lastSvg = "";
   let chartSize = -1;
   function drawChart() {
