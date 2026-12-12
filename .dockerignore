@@ -4,7 +4,7 @@
 .env*
 node_modules
 dist
-replays
+/replays
 public
 art-study
 *.log

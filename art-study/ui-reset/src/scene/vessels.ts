@@ -1,1 +1,1 @@
-export * from "../../../../chart-room/vessels";
+export * from "../../../../src/client/render/chart-room/vessels";

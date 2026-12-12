@@ -1,1 +1,1 @@
-export * from "../../../../chart-room/fog";
+export * from "../../../../src/client/render/chart-room/fog";

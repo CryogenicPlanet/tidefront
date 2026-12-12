@@ -1,0 +1,68 @@
+import type { State, Unit } from "../game/isles";
+import { sight, visible } from "../game/missions";
+
+function contacts(g: State, unit: Unit) {
+  const ids = new Set<number>();
+  const range = sight[unit.kind] * Math.sqrt(3) + 1e-6;
+  for (const other of g.units) {
+    if (other.team === unit.team || other.hp <= 0) continue;
+    if (
+      Math.hypot(other.x - unit.x, other.z - unit.z) <= range &&
+      visible(g, other, unit.team)
+    )
+      ids.add(other.id);
+  }
+  return ids;
+}
+
+// Attention belongs to the local player. It never changes simulation orders.
+export class UnitAlerts {
+  private readonly watching = new Map<
+    number,
+    { hp: number; contacts: Set<number> }
+  >();
+  readonly pending = new Map<number, "Under attack" | "New contact">();
+
+  active(id: number) {
+    return this.watching.has(id);
+  }
+
+  toggle(g: State, u: Unit) {
+    this.pending.delete(u.id);
+    if (!this.watching.delete(u.id))
+      this.watching.set(u.id, { hp: u.hp, contacts: contacts(g, u) });
+  }
+
+  update(g: State) {
+    if (!this.watching.size && !this.pending.size) return;
+    for (const id of this.pending.keys())
+      if (!g.units.some((u) => u.id === id && u.hp > 0))
+        this.pending.delete(id);
+    for (const [id, watch] of this.watching) {
+      const u = g.units.find((v) => v.id === id && v.hp > 0);
+      if (!u) {
+        this.watching.delete(id);
+        continue;
+      }
+      if (
+        u.hp < watch.hp ||
+        g.shots.some((s) => s.to === id) ||
+        g.air.rounds.some((r) => r.to === id) ||
+        g.strikes.some((s) => s.to === id) ||
+        g.air.saves.some((s) => s.target.id === id)
+      ) {
+        this.pending.set(id, "Under attack");
+      } else {
+        const nearby = contacts(g, u);
+        for (const enemy of nearby)
+          if (!watch.contacts.has(enemy)) {
+            this.pending.set(id, "New contact");
+            break;
+          }
+        watch.contacts = nearby;
+        watch.hp = u.hp;
+      }
+      if (this.pending.has(id)) this.watching.delete(id);
+    }
+  }
+}

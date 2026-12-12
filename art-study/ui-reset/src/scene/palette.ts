@@ -1,1 +1,1 @@
-export * from "../../../../chart-room/palette";
+export * from "../../../../src/client/render/chart-room/palette";

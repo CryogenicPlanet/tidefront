@@ -13,7 +13,18 @@ Capture ports, maintain supply routes and contest five star cities across a proc
 
 Keep both tabs connected. Reloading, disconnecting or deploying ends the session. Rooms expire after 30 minutes of inactivity. Anyone with an unused invite can take the second seat. No accounts or database are required.
 
-Multiplayer uses a 2D chart with private fog and simultaneous turns. Solo has the 3D view and additional controls. See [multiplayer scope](MULTIPLAYER.md) and [agent play](ARENA.md).
+Multiplayer uses a 2D chart with private fog and simultaneous turns. Solo has the 3D view and additional controls. See [multiplayer scope](docs/MULTIPLAYER.md) and [agent play](docs/ARENA.md).
+
+## Repository layout
+
+- `src/game/` contains the shared simulation, map generation, movement, supply and turn rules.
+- `src/client/` contains the solo game, controls, HUD and 3D renderer.
+- `src/multiplayer/` contains the WebSocket server, private match rules and browser chart.
+- `src/legacy/` contains the original real-time prototype.
+- `tests/unit/` and `tests/browser/` contain Bun tests and Playwright checks.
+- `tools/` contains the agent arena, balance experiments and replay generators.
+
+Run commands from the repository root. Vite serves the game through the root HTML entry points.
 
 ## Local development
 
@@ -29,10 +40,10 @@ Open the printed loopback URL. Use a separate browser profile for the other seat
 ```sh
 bun run check
 bun test
-bun duel.smoke.ts
+bun tests/browser/duel.smoke.ts
 ```
 
-The browser check needs Google Chrome. To test a live deployment, run `bun shared.smoke.ts https://tidefront-production.up.railway.app`. It opens a temporary room, copies its invite, submits three rounds in two browser contexts and closes the match.
+The browser check needs Google Chrome. To test a live deployment, run `bun tests/browser/shared.smoke.ts https://tidefront-production.up.railway.app`. It opens a temporary room, copies its invite, submits three rounds in two browser contexts and closes the match.
 
 ## Railway
 
