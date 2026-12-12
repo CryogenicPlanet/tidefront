@@ -1,4 +1,12 @@
 import { Schema, Option } from "effect";
+import {
+  blockadeRadius,
+  contactRange,
+  canSetEmcon,
+  emissions,
+  hasRadar,
+  unitVision,
+} from "../game/emissions";
 import { canHit, inShallows } from "../game/matchups";
 import { defaults } from "../game/archipelago-map";
 import {
@@ -7,6 +15,7 @@ import {
   order,
   engage,
   setStance,
+  setLeader,
   standGround,
   canCapture,
   canBuy,
@@ -35,7 +44,7 @@ import {
   orderCityStrike,
   setDefense,
 } from "../game/air";
-import { deploy, provider } from "../game/fleet";
+import { deploy, provider, canJoin, formation, stations } from "../game/fleet";
 import {
   visible,
   seen,
@@ -44,6 +53,7 @@ import {
   liveChart,
   setDive,
   setSonar,
+  setEmcon,
   scout,
   scoutPosition,
   scoutRange,
@@ -66,6 +76,7 @@ export const jobs = [
 ] as const;
 const id = Schema.Int;
 const Order = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("link"), id, base: id }),
   Schema.Struct({ kind: Schema.Literal("rebase"), id, base: id }),
   Schema.Struct({
     kind: Schema.Literals(["move", "scout", "patrol"]),
@@ -82,6 +93,7 @@ const Order = Schema.Union([
       "hold",
       "dive",
       "sonar",
+      "emcon",
       "guard",
       "blockade",
       "area",
@@ -89,7 +101,7 @@ const Order = Schema.Union([
     id,
     on: Schema.Boolean,
   }),
-  Schema.Struct({ kind: Schema.Literals(["boost", "stand"]), id }),
+  Schema.Struct({ kind: Schema.Literals(["boost", "stand", "unlink"]), id }),
   Schema.Struct({
     kind: Schema.Literal("buy"),
     id,
@@ -178,6 +190,26 @@ function project(g: State, team: Team, s: Seat) {
               hold: u.stance === "hold",
               blocked: u.blocked,
               sonar: u.sonar,
+              vision: unitVision(u),
+              leader: u.leader === null ? null : s.units.public(u.leader),
+              carriers:
+                u.kind === "destroyer" || u.kind === "cruiser"
+                  ? g.units
+                      .filter(
+                        (c) =>
+                          canJoin(u, c) &&
+                          formation(g, c).length < stations.length,
+                      )
+                      .map((c) => s.units.public(c.id))
+                  : [],
+              signal: hasRadar(u)
+                ? {
+                    ...emissions(g, u),
+                    range: contactRange(g, u),
+                    zone: blockadeRadius(g, u),
+                    locked: g.time < u.radarReady,
+                  }
+                : null,
               canPing: g.time >= u.sonarUntil,
               warning: passiveContact(g, u),
               dive: u.submerged,
@@ -338,6 +370,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
     arrivals.set(base, count);
     return true;
   }
+  const joining = new Map<number, number>();
   const plannedBlockade = new Map<number, boolean>();
   const plannedDepth = new Map<number, boolean>();
   for (const m of orders) {
@@ -357,7 +390,11 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
     const key =
       (m.kind === "rebase" || m.kind === "scout" || m.kind === "patrol"
         ? "plane"
-        : m.kind === "attack" || m.kind === "move" || m.kind === "stand"
+        : m.kind === "attack" ||
+            m.kind === "move" ||
+            m.kind === "stand" ||
+            m.kind === "link" ||
+            m.kind === "unlink"
           ? "course"
           : m.kind === "cancel"
             ? "buy"
@@ -457,6 +494,22 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
       default:
         if (!u) return;
         switch (m.kind) {
+          case "link": {
+            const carrier = g.units.find(
+              (v) => v.team === t && v.id === s.units.internal(m.base),
+            );
+            if (!carrier || !canJoin(u, carrier)) return;
+            const size =
+              (joining.get(carrier.id) ?? formation(g, carrier).length) + 1;
+            if (size > stations.length) return;
+            joining.set(carrier.id, size);
+            actions.push(() => setLeader(g, u, carrier, t));
+            break;
+          }
+          case "unlink":
+            if (u.leader === null) return;
+            actions.push(() => setLeader(g, u, null, t));
+            break;
           case "move":
             actions.push(() => order(g, u.id, m.tile, t));
             break;
@@ -489,6 +542,10 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           case "guard":
             if (u.kind !== "carrier") return;
             actions.push(() => setDefense(g, u, m.on, t));
+            break;
+          case "emcon":
+            if (!canSetEmcon(g, u, m.on, t)) return;
+            actions.push(() => setEmcon(g, [u], m.on, t));
             break;
           case "sonar":
             if (

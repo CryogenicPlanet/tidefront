@@ -1,11 +1,17 @@
 import type { State, Unit } from "../game/isles";
-import { sight, visible } from "../game/missions";
+import { unitVision, contactRange, hasRadar } from "../game/emissions";
+import { visible } from "../game/missions";
 
 function contacts(g: State, unit: Unit) {
   const ids = new Set<number>();
-  const range = sight[unit.kind] * Math.sqrt(3) + 1e-6;
+
   for (const other of g.units) {
     if (other.team === unit.team || other.hp <= 0) continue;
+    const reach =
+      g.op?.contest && unit.kind !== "armor" && hasRadar(other)
+        ? contactRange(g, other)
+        : unitVision(unit);
+    const range = reach * Math.sqrt(3) + 1e-6;
     if (
       Math.hypot(other.x - unit.x, other.z - unit.z) <= range &&
       visible(g, other, unit.team)

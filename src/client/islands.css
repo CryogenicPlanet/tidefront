@@ -1352,3 +1352,17 @@ aside button[hidden] {
 #hangar .supportRow button {
   padding-inline: 6px;
 }
+
+.signalReadout meter {
+  width: 48px;
+  height: 12px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.signalReadout meter::-webkit-meter-bar {
+  background: #253e52;
+  border: none;
+}
+.signalReadout meter::-webkit-meter-optimum-value {
+  background: #ffc36e;
+}

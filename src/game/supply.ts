@@ -1,3 +1,4 @@
+import { blockadeRadius, emissions } from "./emissions";
 import type { City, State, Team, Tile, Unit } from "./isles";
 
 export type Lane = {
@@ -177,20 +178,30 @@ export function updateSupply(
     if (!home) continue;
     lanes.delete(home.tile);
 
+    const zones = new Map<Unit, number>();
+    if (network)
+      for (const u of g.units) {
+        if (u.team === team || u.kind !== "carrier") continue;
+        const r = blockadeRadius(g, u);
+        if (r) zones.set(u, r);
+      }
     const raiders = g.units.filter(
       (u) =>
         ((u.kind === "submarine" && !u.submerged && u.blockading) ||
-          u.kind === "destroyer") &&
+          (u.kind === "destroyer" &&
+            (!network || (u.leader === null && emissions(g, u).total > 0)))) &&
+        u.hp > 0 &&
         u.team !== team &&
         !contested(g, u),
     );
     const closed = new Set<number>();
-    for (const u of raiders) {
+    for (const u of [...raiders, ...zones.keys()]) {
       const cell = g.grid.nearest(u.x, u.z).id;
-      if (u.blockading === "area") {
+      const radius = zones.get(u) ?? (u.blockading === "area" ? areaRadius : 0);
+      if (radius) {
         const col = cell % g.grid.width,
           row = Math.floor(cell / g.grid.width);
-        const r = areaRadius + 1;
+        const r = Math.ceil((radius * 2) / Math.sqrt(3)) + 1;
         for (
           let y = Math.max(0, row - r);
           y <= Math.min(g.grid.height - 1, row + r);
@@ -204,8 +215,7 @@ export function updateSupply(
             const p = tiles[g.grid.id(x, y)];
             if (
               !p.land &&
-              Math.hypot(u.x - p.x, u.z - p.z) <=
-                areaRadius * Math.sqrt(3) + 1e-6
+              Math.hypot(u.x - p.x, u.z - p.z) <= radius * Math.sqrt(3) + 1e-6
             )
               closed.add(p.id);
           }

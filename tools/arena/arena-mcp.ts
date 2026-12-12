@@ -17,6 +17,7 @@ import { Effect } from "effect";
 
 const id = z.number().int().nonnegative();
 const order = z.union([
+  z.strictObject({ kind: z.literal("link"), id, base: id }),
   z.strictObject({ kind: z.literal("rebase"), id, base: z.number().int() }),
   z.strictObject({
     kind: z.enum(["move", "scout", "patrol"]),
@@ -29,18 +30,26 @@ const order = z.union([
     target: id,
   }),
   z.strictObject({
-    kind: z.enum(["guard", "dive", "hold", "sonar", "blockade", "area"]),
+    kind: z.enum([
+      "guard",
+      "dive",
+      "hold",
+      "sonar",
+      "emcon",
+      "blockade",
+      "area",
+    ]),
     id,
     on: z.boolean(),
   }),
-  z.strictObject({ kind: z.enum(["boost", "stand"]), id }),
+  z.strictObject({ kind: z.enum(["boost", "stand", "unlink"]), id }),
   z.strictObject({ kind: z.literal("buy"), id, job: z.enum(jobs) }),
   z.strictObject({ kind: z.literal("cancel"), id, index: id }),
 ]);
 type StateReply = Extract<Reply, { type: "state" }>;
 type Solo = ReturnType<typeof match>;
 const rules = `Simultaneous Domination. Own 2/3/4/5 supplied stars for 2/5/8/11 VP each turn. Win at 100 VP or hold enemy capital 3 turns. Destroyers and tanks capture after 2 turns (3 with walls). Moving to a city tile routes ships to its coast. Routes persist. Littoral subs cannot dive and are surface targets when spotted. Adjacent destroyers can spot deep subs and deal half damage. Ships spend 0.8 moves per ocean hex and 1.5 per littoral hex. blockade covers 1 hex covertly. area broadcasts your sub and closes routes within 3 unless an enemy surface ship contests. Echoes are approximate and cannot be targeted. Destroyers and subs can see a blockading sub within 2 hexes. Ridges block surface sight and cut cruiser and city missile range by 40%. Aircraft see across ridges. Unknown terrain is navigable by destination, units auto-fire. Only visible enemies are addressable.
-rebase PLANE BASE uses a signed ID from bases and takes one turn. stand UNIT stops a destroyer or tank in place with auto fire and no pursuit. move UNIT TILE, attack UNIT ENEMY, hold|boost|guard|sonar|dive|blockade|area UNIT (toggles require on except boost), buy CITY_TILE JOB, cancel CITY_TILE INDEX, air|battery CITY_TILE ENEMY, scout FIGHTER TILE, patrol AWACS TILE (also deploys). Plan at most one move or attack per unit, one purchase per city; use offered jobs and total cash. City vision is 3 + level, plus 4 with a tower. Patrol within 14 of current position and 28 of home, scout within 14 of base, AWACS vision 13. Straight-line distance with odd rows offset right by half, rows spaced 0.866. Coordinates are (col,row). Tanks embark automatically on move across water. Capture needs 2 full turns on site, partial arrivals count. Only supplied ★ cities score, connected via open routes to the capital or using reserves. Offers show affordable items only. Prices and turns at first eligible level without buildings: ${jobs
+rebase PLANE BASE uses a signed ID from bases and takes one turn. stand UNIT stops a destroyer or tank in place with auto fire and no pursuit. move UNIT TILE, attack UNIT ENEMY, hold|boost|guard|sonar|emcon|dive|blockade|area UNIT (toggles require on except boost), buy CITY_TILE JOB, cancel CITY_TILE INDEX, air|battery CITY_TILE ENEMY, scout FIGHTER TILE, patrol AWACS TILE (also deploys). Plan at most one move or attack per unit, one purchase per city; use offered jobs and total cash. link UNIT CARRIER assigns an escort, unlink UNIT leaves. An emitting group closes opposing routes within 3 + escort count (within 3 of carrier). emcon UNIT on cuts radar and leaves 3 vision on surface warships. Restoring radar locks it on for a turn. Ship contact radius is 3 plus radar 3, active sonar 4, boost 2. City vision is 3 + level, plus 4 with a tower. Patrol within 14 of current position and 28 of home, scout within 14 of base, AWACS vision 13. Straight-line distance with odd rows offset right by half, rows spaced 0.866. Coordinates are (col,row). Tanks embark automatically on move across water. Capture needs 2 full turns on site, partial arrivals count. Only supplied ★ cities score, connected via open routes to the capital or using reserves. Offers show affordable items only. Prices and turns at first eligible level without buildings: ${jobs
   .filter((k) => k !== "upgrade")
   .map((k) => {
     const q = buildQuote({ level: 2, buildings: [] }, k);
@@ -114,6 +123,12 @@ export function brief(v: View, previous?: View) {
         `${u.own ? "u" : "enemy"}${u.id} ${u.kind}${u.depth ? " " + u.depth : ""} ${xy(loc(u))} hp${Math.ceil(u.hp)}${u.area ? " PUBLIC BLOCKADE" : ""}${u.own?.signature ? " noise " + u.own.signature.lastNoise + " stealth " + u.own.signature.stealth : ""}${
           u.own
             ? [
+                u.own.leader !== null ? "fleet" + u.own.leader : "",
+                u.own.carriers.length ? "join:" + u.own.carriers.join(",") : "",
+                u.own.signal?.zone ? "blockadeRange" + u.own.signal.zone : "",
+                u.own.signal
+                  ? `vision${u.own.vision} radar${u.own.signal.radar ? "On" : "Off"}${u.own.signal.locked ? "Locked" : ""} signalRange${u.own.signal.range}`
+                  : "",
                 u.own.waypoint != null ? "→" + u.own.waypoint : "",
                 ...Object.entries(u.own)
                   .filter(

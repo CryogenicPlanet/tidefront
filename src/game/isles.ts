@@ -83,6 +83,8 @@ export function isSpecialty(kind: JobKind): kind is Specialty {
 export type JobKind = Specialty | Kind | "upgrade" | "fighter" | "awacs";
 export type Kind = "submarine" | "cruiser" | "carrier" | "destroyer" | "armor";
 export type Unit = {
+  radarOff: boolean;
+  radarReady: number;
   screenReady: number;
   xp: number;
   submerged: boolean;
@@ -291,6 +293,8 @@ function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
     max = stats[kind].hp;
   g.units.push({
+    radarOff: false,
+    radarReady: 0,
     screenReady: 0,
     xp: 0,
     submerged: false,
@@ -429,6 +433,7 @@ export function create(
         sandbox && opponent === "human"
           ? { chart: new Set(), ports: new Map(), contacts: new Map() }
           : undefined,
+      visionVersion: 0,
       mode,
       flagships: [0, 0],
       progress: 0,
@@ -769,8 +774,18 @@ function movingWing(g: State, leader: Unit, goal: Tile) {
   }
   return wing;
 }
-export function setLeader(g: State, ship: Unit, carrier: Unit | null) {
-  if (!g.op || g.winner !== null || ship.team !== 0 || !g.units.includes(ship))
+export function setLeader(
+  g: State,
+  ship: Unit,
+  carrier: Unit | null,
+  team: Team = 0,
+) {
+  if (
+    !g.op ||
+    g.winner !== null ||
+    ship.team !== team ||
+    !g.units.includes(ship)
+  )
     return false;
   if (
     carrier
@@ -803,13 +818,16 @@ export function setLeader(g: State, ship: Unit, carrier: Unit | null) {
   ship.blocked = false;
   ship.waypoint = null;
   if (carrier) follow(g, ship, carrier);
+  if (g.op.contest) updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   return true;
 }
 export function order(g: State, id: number, tile: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
   if (g.winner !== null || !u || !assign(g, u, tile)) return false;
+  const detached = u.leader !== null;
   u.leader = null;
   u.station = -1;
+  if (detached) updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   return true;
 }
 // Finish a committed crossing, then stay on station without chasing contacts.
@@ -1367,7 +1385,7 @@ function resolveLosses(g: State) {
   g.units = g.units.filter((u) => u.hp > 0);
   for (const u of g.units)
     if (u.leader !== null && !g.units.some((v) => v.id === u.leader))
-      setLeader(g, u, null);
+      setLeader(g, u, null, u.team);
   for (const u of g.units)
     if (u.target !== null && !g.units.some((v) => v.id === u.target))
       clearPursuit(u);
@@ -1538,7 +1556,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
     ) {
       const leader = g.units.find((v) => v.id === u.leader);
       if (leader) follow(g, u, leader);
-      else setLeader(g, u, null);
+      else setLeader(g, u, null, u.team);
     }
     if (u.target !== null && u.targetMode === "pursue" && !transfer(u)) {
       const enemy = g.units.find((v) => v.id === u.target);

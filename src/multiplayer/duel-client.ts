@@ -155,7 +155,7 @@ function game(socket: WebSocket, initial: View) {
       "-" +
       (["patrol", "scout", "rebase"].includes(a.kind)
         ? "plane"
-        : ["move", "attack", "stand"].includes(a.kind)
+        : ["move", "attack", "stand", "link", "unlink"].includes(a.kind)
           ? "course"
           : a.kind === "area"
             ? "blockade"
@@ -241,6 +241,24 @@ function game(socket: WebSocket, initial: View) {
       ctx.fillRect(x - width / 2, y - 11, width, 22);
       ctx.fillStyle = active ? "#0a2030" : color;
       ctx.fillText(title, x, y + 5);
+    }
+    const focusShip = selected();
+    if (focusShip?.own?.signal) {
+      const { range, zone } = focusShip.own.signal;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      for (const [r, color] of [
+        [focusShip.own.vision, "#8be5ff"],
+        [range, "#ffc36e"],
+        [zone, "#ff866d"],
+      ] as const) {
+        if (!r) continue;
+        ctx.beginPath();
+        ctx.arc(...point(focusShip), r * Math.sqrt(3) * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     if (aim?.kind === "patrol") {
       const b = patrolBounds(aim.id);
@@ -413,6 +431,45 @@ function game(socket: WebSocket, initial: View) {
           (a.blocked ? " · Blocked" : "") +
           (a.warning ? " · Sonar contact" : ""),
       );
+      if (a.signal) {
+        const s = a.signal;
+        text(
+          details,
+          `Vision ${a.vision} · Ship contact ${s.range} hexes · Radar +${s.radar} · Sonar +${s.sonar} · Boost +${s.boost}`,
+        );
+        if (s.zone) text(details, "Fleet blockade · " + s.zone + " hexes");
+        if (a.leader !== null)
+          action("Leave fleet #" + a.leader, () =>
+            queue({ kind: "unlink", id }),
+          );
+        for (const base of a.carriers)
+          action("Join carrier #" + base, () =>
+            queue({ kind: "link", id, base }),
+          );
+        if (u.kind === "carrier") {
+          const wing = v.units.filter((x) => x.own?.leader === id);
+          const nearby = v.units.filter((x) => x.own?.carriers.includes(id));
+          if (nearby.length && wing.length < 6)
+            action("Form fleet", () => {
+              for (const x of nearby.slice(0, 6 - wing.length))
+                queue({ kind: "link", id: x.id, base: id });
+            });
+          if (wing.length) {
+            const ships = [u, ...wing];
+            const on = ships.some((x) => x.own?.signal?.radar);
+            if (ships.every((x) => !x.own?.signal?.locked))
+              action(on ? "Fleet radar off" : "Fleet radar on", () => {
+                for (const x of ships)
+                  if (!!x.own?.signal?.radar === on)
+                    queue({ kind: "emcon", id: x.id, on });
+              });
+          }
+        }
+        if (!s.locked)
+          action(s.radar ? "EMCON · Radar off" : "Restore radar", () =>
+            queue({ kind: "emcon", id, on: !!s.radar }),
+          );
+      }
       action(a.hold ? "Auto fire" : "Hold fire", () =>
         queue({ kind: "hold", id, on: !a.hold }),
       );

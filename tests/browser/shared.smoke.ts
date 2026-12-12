@@ -53,7 +53,28 @@ try {
       .filter({ hasText: "Build destroyer" })
       .click();
   }
+  for (const page of pages) {
+    await page
+      .locator("#fleet")
+      .getByText("carrier 1", { exact: true })
+      .click();
+    await page.getByText("Form fleet", { exact: true }).click();
+    await page.locator("#orders").getByText(/link/).first().waitFor();
+  }
   for (let round = 1; round <= 3; round++) {
+    if (round === 2) {
+      for (const page of pages)
+        await page.getByText("Fleet radar off", { exact: true }).click();
+    }
+    if (round === 3) {
+      for (const page of pages) {
+        await page.getByText("Fleet radar on", { exact: true }).waitFor();
+        await page
+          .locator("#details")
+          .getByText(/Ship contact 3 hexes/)
+          .waitFor();
+      }
+    }
     await pages[round % 2].locator("#submit button").click();
     await pages[1 - (round % 2)].getByText("Opponent ready").waitFor();
     await pages[1 - (round % 2)].locator("#submit button").click();
@@ -67,7 +88,7 @@ try {
   await host.getByText("Opponent disconnected").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS HTTPS invite copy, two independent seats, purchases, three simultaneous turns and disconnect",
+    "PASS HTTPS invite copy, two independent seats, purchases, fleet link, EMCON, three simultaneous turns and disconnect",
   );
 } finally {
   await browser.close();

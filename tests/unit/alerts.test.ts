@@ -40,3 +40,19 @@ test("Alert respects hidden enemies and wakes even on a blocked attack", () => {
   alerts.update(g);
   expect(alerts.pending.size).toBe(0);
 });
+
+test("a new signal wakes an alert beyond the ship's terrain vision", () => {
+  const g = create("domination"),
+    alerts = new UnitAlerts();
+  const ship = g.units[4],
+    enemy = g.units[7];
+  g.units = [ship, enemy];
+  ship.x = g.grid.tiles[20].x;
+  ship.z = g.grid.tiles[20].z;
+  enemy.x = g.grid.tiles[29].x;
+  enemy.z = ship.z;
+  alerts.toggle(g, ship);
+  enemy.sonar = true;
+  alerts.update(g);
+  expect(alerts.pending.get(ship.id)).toBe("New contact");
+});

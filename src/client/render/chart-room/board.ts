@@ -329,14 +329,20 @@ export function chartBoard(
     sea.mesh,
     fog.mesh,
   );
-  let charted = -1,
+  let visionVersion = -1,
+    charted = -1,
     lastTime = -1;
   return (time: number, x: number, z: number) => {
     sun.target.position.set(x, 0, z);
     sun.position.copy(sunDir).multiplyScalar(70).add(sun.target.position);
     sea.uniforms.uTime.value = fog.uniforms.uTime.value = time;
     const chart = g.op!.chart;
-    if (chart.size !== charted || lastTime !== g.time) {
+    if (
+      chart.size !== charted ||
+      lastTime !== g.time ||
+      visionVersion !== g.op!.visionVersion
+    ) {
+      visionVersion = g.op!.visionVersion;
       lastTime = g.time;
       charted = chart.size;
       for (const id of chart) data[id * 2] = 127;

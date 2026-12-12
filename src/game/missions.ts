@@ -1,8 +1,9 @@
+import { canSetEmcon, contactRange, hasRadar, unitVision } from "./emissions";
 import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows } from "./matchups";
 import type { City, State, Team, Unit, Kind } from "./isles";
-import { supplied, nearLane } from "./supply";
+import { supplied, nearLane, updateSupply } from "./supply";
 import {
   combatTime,
   patrolCenter,
@@ -41,6 +42,7 @@ type Point = { x: number; z: number };
 export type Operation = {
   // Present only when a second human replaces patrol and production AI.
   eastIntel?: Intelligence;
+  visionVersion: number;
   mode: Mission;
   contest: Contest | null;
   flagships: [number, number];
@@ -51,13 +53,7 @@ export type Operation = {
   ports: Map<number, { team: Team | -1; level: number }>;
   contacts: Map<number, Point & { kind: Kind; seen: number }>;
 };
-export const sight: Record<Kind, number> = {
-  carrier: 5,
-  destroyer: 6,
-  armor: 3,
-  submarine: 8,
-  cruiser: 4,
-};
+export { sight } from "./emissions";
 const hex = Math.sqrt(3);
 export const scoutRange = 14;
 export function scoutPosition(g: State, f: Fighter) {
@@ -112,7 +108,9 @@ export const cityVision = (c: City, domination: boolean) =>
     ? 3 + c.level + (c.buildings.includes("tower") ? towerBonus : 0)
     : 4;
 export function sources(g: State, team: Team) {
-  const list: Array<Point & { radius: number; airborne?: boolean }> = [];
+  const list: Array<
+    Point & { radius: number; airborne?: boolean; ship?: boolean }
+  > = [];
   for (const c of g.cities)
     if (c.team === team)
       list.push({
@@ -121,7 +119,12 @@ export function sources(g: State, team: Team) {
       });
   for (const u of g.units)
     if (u.team === team)
-      list.push({ x: u.x, z: u.z, radius: hex * sight[u.kind] });
+      list.push({
+        x: u.x,
+        z: u.z,
+        radius: hex * unitVision(u),
+        ship: u.kind !== "armor",
+      });
   for (const f of g.air.fighters)
     if (
       f.team === team &&
@@ -242,6 +245,31 @@ export function setSonar(g: State, id: number, on: boolean, team: Team = 0) {
     return false;
   u.sonar = on;
   if (on) u.sonarUntil = g.time + 10;
+  if (g.op.contest && hasRadar(u))
+    updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  intel(g);
+  return true;
+}
+// Turning radar back on commits it for a turn so a player cannot briefly
+// reveal the map and immediately return to quiet during the same planning phase.
+export function setEmcon(
+  g: State,
+  ships: readonly Unit[],
+  on: boolean,
+  team: Team = 0,
+) {
+  if (
+    !g.op ||
+    !ships.length ||
+    !ships.every((u) => g.units.includes(u) && canSetEmcon(g, u, on, team))
+  )
+    return false;
+  for (const u of ships) {
+    u.radarOff = on;
+    if (!on) u.radarReady = g.time + 10;
+  }
+  g.op.visionVersion++;
+  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   intel(g);
   return true;
 }
@@ -252,6 +280,14 @@ export function visible(g: State, u: Unit, team: Team = 0) {
     (u.search?.result.kind === "found" && g.time < u.search.result.until)
   )
     return true;
+  if (g.op.contest && hasRadar(u)) {
+    const range = contactRange(g, u) * hex;
+    return sources(g, team).some((s) =>
+      s.ship
+        ? inSight(g, { x: s.x, z: s.z, radius: range }, u)
+        : inSight(g, s, u),
+    );
+  }
   // Adjacent destroyers share a deep contact for as long as they stay alongside.
   if (u.submerged)
     return g.units.some(

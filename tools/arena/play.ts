@@ -30,14 +30,16 @@ function orders(line: string, width: number, height: number) {
         const [kind, n, value, extra] = o.trim().split(/\s+/);
         if (
           extra ||
-          (kind === "boost" || kind === "stand"
+          (kind === "boost" || kind === "stand" || kind === "unlink"
             ? value !== undefined
             : value === undefined)
         )
           throw Error("Invalid argument count");
         const id = Number(n);
-        if (kind === "boost" || kind === "stand") return { kind, id };
-        if (kind === "rebase") return { kind, id, base: Number(value) };
+        if (kind === "boost" || kind === "stand" || kind === "unlink")
+          return { kind, id };
+        if (kind === "rebase" || kind === "link")
+          return { kind, id, base: Number(value) };
         if (kind === "buy") return { kind, id, job: value };
         if (["on", "off"].includes(value))
           return { kind, id, on: value === "on" };

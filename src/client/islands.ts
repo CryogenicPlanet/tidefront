@@ -1,3 +1,11 @@
+import {
+  blockadeRadius,
+  contactRange,
+  emissions,
+  hasRadar,
+  unitVision,
+  sight,
+} from "../game/emissions";
 import { echoes, signature } from "../game/submarine-search";
 import { minimap } from "./minimap";
 import { UnitAlerts } from "./alerts";
@@ -26,7 +34,7 @@ import { controlled, payout } from "../game/domination";
 import { openWater } from "../game/grid";
 import {
   missions,
-  sight,
+  setEmcon,
   sonarRadius,
   launchWarningRadius,
   passiveContact,
@@ -44,6 +52,7 @@ import {
   scoutPosition,
 } from "../game/missions";
 import {
+  updateSupply,
   tradeRoutes,
   tradePartners,
   score,
@@ -1310,7 +1319,16 @@ function actions() {
           .slice(0, stations.length - members.length)
       : [];
   const key = [
-    members.map((v) => v.id),
+    members.map((v) => [
+      v.id,
+      v.radarOff,
+      v.sonar,
+      screening(g, v),
+      v.radarReady > g.time,
+    ]),
+    u?.radarOff,
+    u && u.radarReady > g.time,
+    u && blockadeRadius(g, u),
     candidates.map((v) => v.id),
     u?.leader,
     c && tradePartners(g, c),
@@ -1664,6 +1682,50 @@ function actions() {
         false,
         intent === "fleet" ? "attacking" : "",
       );
+    if (contest && hasRadar(u)) {
+      const toggle = (ships: Unit[]) => {
+        const fleet = ships.length > 1;
+        const active = ships.filter((v) => !v.radarOff);
+        const on = active.length > 0;
+        const change = on ? active : ships;
+        const held = change.some((v) => v.radarReady > g.time);
+        const label = fleet
+          ? on
+            ? "Fleet radar off"
+            : "Fleet radar on"
+          : on
+            ? "EMCON · Radar on"
+            : "EMCON · Radar off";
+        const sub = held
+          ? "Locked this turn"
+          : fleet
+            ? active.length + "/" + ships.length + " transmitting"
+            : on
+              ? "Go quiet · 3 vision"
+              : "Restore · " + sight[u.kind] + " vision";
+        const b = add(
+          label + "<small>" + sub + "</small>",
+          () => {
+            if (!setEmcon(g, change, on)) return;
+            const other = ships.some((v) => v.sonar || screening(g, v));
+            notify(
+              on
+                ? other
+                  ? "Radar off · Sonar or defense boost still emitting"
+                  : "Radar off · 3 vision · Cities and aircraft can still spot you"
+                : "Radar on · Full vision · Locked for one turn",
+            );
+            refresh();
+          },
+          held,
+          on ? "" : "defending",
+        );
+        b.title =
+          "Radar adds 3 hexes to ship contact range. Active sonar and defense boosts add their own signals.";
+      };
+      toggle([u]);
+      if (u.kind === "carrier" && members.length) toggle([u, ...members]);
+    }
     if (g.op && provider(u)) {
       const cooling = u.screenReady > g.time;
       const boost = add(
@@ -1678,6 +1740,7 @@ function actions() {
           "</small>",
         () => {
           if (!deploy(g, u)) return;
+          updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
           notify(
             "Defense boosted for 1 turn · +20 points to both block chances and +5 AA within 3 hexes.",
           );
@@ -1763,9 +1826,13 @@ function actions() {
           if (!setSonar(g, u.id, !u.sonar)) return;
           notify(
             u.sonar
-              ? u.submerged
-                ? "Deep · Active sonar exposes you only to enemy subs."
-                : `Active · Reveals subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
+              ? contest && hasRadar(u)
+                ? "Active sonar · +4 signal · Ship contact " +
+                  contactRange(g, u) +
+                  " hexes"
+                : u.submerged
+                  ? "Deep · Active sonar exposes you only to enemy subs."
+                  : `Active · Reveals subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
               : "Passive · Nearby subs give a warning without a map pin.",
           );
           refresh();
@@ -1999,7 +2066,11 @@ function hint() {
       return "18 hex range · 10.8 across mountains · Keep target visible · Cannot capture";
     if (u.kind === "destroyer")
       return u.sonar
-        ? "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers" +
+        ? (contest
+            ? "Active sonar · +4 signal · Ship contact " +
+              contactRange(g, u) +
+              " hexes"
+            : "Active sonar · 4 hex range · Visible at 8 hexes or 12 to subs and destroyers") +
             (g.time < u.sonarUntil
               ? " · Locked for " + durationLabel(u.sonarUntil - g.time)
               : "")
@@ -2072,7 +2143,7 @@ function hint() {
       if (underAttack)
         return (
           underAttack.name +
-          " blockaded · Bring a destroyer within 2 hexes of the raider or sink it."
+          " blockaded · Reopen a supply route or break the blockade."
         );
       return "Select a destroyer. Guard the blue route, cut the red route or capture Crown Bay.";
     }
@@ -2341,6 +2412,9 @@ function refresh() {
     fleet?.filter((v) =>
       inStation(u.kind === "carrier" ? v : u, u.kind === "carrier" ? u : v),
     ).length;
+  const signal = u && contest && hasRadar(u) ? emissions(g, u) : null;
+  const lead = u?.kind === "carrier" ? u : fleet?.[0];
+  const zone = lead ? blockadeRadius(g, lead) : 0;
   const selectionHtml = u
     ? (g.op ? '<div class="unitOverview">' : "") +
       title(u) +
@@ -2348,7 +2422,7 @@ function refresh() {
       Math.ceil(u.hp) +
       (g.op ? " HP<small>AA " : " HP · AA ") +
       Math.max(airDefense[u.kind], cover?.aa ?? 0) +
-      (g.op ? " · Vision " + sight[u.kind] + "</small>" : "") +
+      (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
       (repair
         ? repair.amount
           ? `<small class="healing">✚ +${repair.amount} HP ${u.stance === "hold" ? "at turn end" : "if idle"} · ${repair.site}</small>`
@@ -2374,6 +2448,9 @@ function refresh() {
           (signature(u).coast ? " · Coast" : "")
         : "") +
       (g.op ? '</small></div><div class="unitReadout">' : "</small>") +
+      (signal
+        ? `<small class="signalReadout" title="Ship contact starts at 3 hexes. Cities and aircraft use their own vision."><meter min="0" max="9" value="${signal.total}" aria-label="Signal"></meter> ${signal.total ? "Signal +" + signal.total : "Quiet"} · Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone : ""} · Radar +${signal.radar} · Sonar +${signal.sonar} · Boost +${signal.boost}</small>`
+        : "") +
       "<small>" +
       (queued
         ? progress(queued) +
@@ -2800,9 +2877,16 @@ function overlay(renderTime: number) {
     if (u && scouting === null)
       svg += ellipse(
         u,
-        sight[u.kind] * Math.sqrt(3),
+        unitVision(u) * Math.sqrt(3),
         'data-sight="" stroke="#8be5ff" stroke-width="1.6" stroke-dasharray="2 5" fill="none"',
       );
+    if (contest && u && hasRadar(u) && scouting === null) {
+      svg += ellipse(
+        u,
+        contactRange(g, u) * Math.sqrt(3),
+        'data-emissions="" stroke="#ffc36e" stroke-width="2" stroke-dasharray="7 6" fill="none"',
+      );
+    }
     for (const ally of g.units) {
       if (
         ally.team ||
@@ -2824,6 +2908,13 @@ function overlay(renderTime: number) {
           : g.units.find((v) => v.id === focused.leader);
       if (carrier) {
         const center = projected(carrier);
+        const radius = blockadeRadius(g, carrier);
+        if (radius)
+          svg += ellipse(
+            carrier,
+            radius * Math.sqrt(3),
+            'data-blockade="fleet" stroke="#ff866d" stroke-width="2" stroke-dasharray="12 4" fill="#ff866d10"',
+          );
         svg += ellipse(
           carrier,
           escortRadius * Math.sqrt(3),
@@ -3145,7 +3236,7 @@ function overlay(renderTime: number) {
           !lane.path.some(
             (i) =>
               Math.hypot(tiles[i].x - u.x, tiles[i].z - u.z) <=
-              sight[u.kind] * Math.sqrt(3),
+              unitVision(u) * Math.sqrt(3),
           )
         )
           continue;
@@ -3321,6 +3412,7 @@ function overlay(renderTime: number) {
         (a.kind === "cruiser" && !a.team && a.reloadAt > g.time
           ? " · " + Math.ceil(a.reloadAt - g.time) + "s"
           : "") +
+        (!a.team && a.radarOff ? " · RADAR OFF" : "") +
         (a.sonar
           ? " · SONAR"
           : !a.team && passiveContact(g, a)

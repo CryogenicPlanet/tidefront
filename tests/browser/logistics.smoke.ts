@@ -83,6 +83,12 @@ try {
   await ui("#go:enabled").waitFor();
   await ship("Carrier").click();
   assert.match(await ui(".fleetStatus").innerText(), /\+9 AA/);
+  await ui('[data-blockade="fleet"]').waitFor({ state: "attached" });
+  await action("Fleet radar off").click();
+  await ui('[data-blockade="fleet"]').waitFor({ state: "detached" });
+  assert.match(await ui(".signalReadout").innerText(), /Quiet/);
+  await action("Fleet radar on").click();
+  await ui('[data-blockade="fleet"]').waitFor({ state: "attached" });
   await page.screenshot({ path: "/tmp/tide-fleet-formed.png" });
   await awacs.getByText("Launch", { exact: true }).click();
   await ui("[data-awacs]").waitFor();
