@@ -45,6 +45,12 @@ try {
   const a = await page(0),
     b = await page(1);
   await a.goto(new URL("/", url).href);
+  const title = await a.locator("#lobbyTitle").elementHandle();
+  await a.getByText("Play a friend", { exact: true }).click();
+  await a.getByText("Host private match").click();
+  await a.locator("#invite").waitFor();
+  await a.getByText("Back to menu").click();
+  assert(await title!.evaluate((el) => el.isConnected));
   await a.getByText("Play solo", { exact: true }).click();
   await a.getByText("Start game", { exact: true }).click();
   await a.locator(".city.blue").first().waitFor();

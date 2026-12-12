@@ -10,16 +10,13 @@ function showLobby(failure?: string) {
   document.body.classList.add("duel");
   document.body.append(container);
   const root = createRoot(container);
-  // Opening an invite in a tab already on the menu only changes its hash.
-  const reloadLobby = () => location.reload();
-  window.addEventListener("hashchange", reloadLobby);
   root.render(
     <Lobby
       code={location.hash.slice(1)}
       failure={failure}
       onStart={(socket, firstState) => {
-        window.removeEventListener("hashchange", reloadLobby);
         root.unmount();
+        document.documentElement.classList.remove("lobby-boot");
         document.body.classList.remove("duel");
         document.body.replaceChildren(game);
         void beginMatch(socket, firstState).catch((error: unknown) => {

@@ -67,10 +67,10 @@ try {
   );
   assert.match(await ui("#phase").innerText(), /Turn 3/);
   await page.goto("https://tidefront.localhost");
-  await page.getByText("Local", { exact: true }).click();
-  await ui("#mapSetup [name=seed]").fill("178");
-  await ui("#mapSetup [name=markers]").check();
-  await ui("#mapSetup button[type=submit]").click();
+  await page.getByText("Play solo", { exact: true }).click();
+  await ui("#lobby form [name=seed]").fill("178");
+  await ui("#lobby form [name=markers]").check();
+  await ui("#lobby form button[type=submit]").click();
   await port("Atlas").waitFor();
   assert.equal(await ui('.city[data-text^="★"]').count(), 5);
   await ui("#logo").click();

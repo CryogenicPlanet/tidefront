@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { defaults } from "../game/archipelago-map";
 import type { Reply } from "./duel";
 import { TitleArt } from "./TitleArt";
@@ -153,9 +153,19 @@ function PanelHead({
   );
 }
 
-const backHref = () => location.pathname + location.search;
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onBack}
+      className={`${ui.link} cursor-pointer justify-self-start`}
+    >
+      Back to menu
+    </button>
+  );
+}
 
-function LocalSetup() {
+function LocalSetup({ onBack }: { onBack: () => void }) {
   const [seed, setSeed] = useState(randomSeed);
 
   return (
@@ -216,9 +226,7 @@ function LocalSetup() {
           Start game
         </button>
       </form>
-      <a href={backHref()} className={`${ui.link} justify-self-start`}>
-        Back to menu
-      </a>
+      <BackButton onBack={onBack} />
     </div>
   );
 }
@@ -298,13 +306,46 @@ function MenuChoice({
   );
 }
 
-export function Lobby({ code, onStart, failure }: LobbyProps) {
+export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   const [name, setName] = useState(storedName);
+  const [code, setCode] = useState(initialCode);
   const [stage, setStage] = useState<Stage>(
     failure
       ? { kind: "failed", message: failure }
-      : { kind: code ? "setup" : "home" },
+      : { kind: initialCode ? "setup" : "home" },
   );
+  // The room socket while connecting or waiting, so leaving can close it.
+  const room = useRef<WebSocket | null>(null);
+
+  function closeRoom() {
+    const socket = room.current;
+    room.current = null;
+    if (!socket) return;
+    socket.onclose = null;
+    socket.onmessage = null;
+    socket.close();
+  }
+
+  // Opening an invite link in a tab already on the menu only changes the hash.
+  useEffect(() => {
+    const onHash = () => {
+      const next = location.hash.slice(1);
+      if (!next) return;
+      closeRoom();
+      setCode(next);
+      setStage({ kind: "setup" });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  function backToMenu() {
+    closeRoom();
+    if (location.hash)
+      history.replaceState(null, "", location.pathname + location.search);
+    setCode("");
+    setStage({ kind: "home" });
+  }
 
   function connect(form: HTMLFormElement) {
     const map = code ? undefined : mapParams(form).toString();
@@ -319,11 +360,13 @@ export function Lobby({ code, onStart, failure }: LobbyProps) {
     const url = new URL("/domination", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
+    room.current = socket;
     const timeout = window.setTimeout(() => socket.close(), 8000);
     const fail = (message: string) => {
       clearTimeout(timeout);
       socket.onclose = null;
       socket.close();
+      room.current = null;
       setStage({ kind: "failed", message });
     };
     socket.onopen = () =>
@@ -351,6 +394,7 @@ export function Lobby({ code, onStart, failure }: LobbyProps) {
           break;
         }
         case "state":
+          room.current = null;
           onStart(socket, reply);
       }
     };
@@ -374,7 +418,7 @@ export function Lobby({ code, onStart, failure }: LobbyProps) {
         />
       </div>
     ) : stage.kind === "local" ? (
-      <LocalSetup />
+      <LocalSetup onBack={backToMenu} />
     ) : (
       <div className="grid gap-6">
         <PanelHead
@@ -437,9 +481,7 @@ export function Lobby({ code, onStart, failure }: LobbyProps) {
             {stage.message}
           </p>
         )}
-        <a href={backHref()} className={`${ui.link} justify-self-start`}>
-          Back to menu
-        </a>
+        <BackButton onBack={backToMenu} />
         <p
           className={`border-t border-rule pt-4 text-[12.5px] leading-normal ${
             stage.kind === "waiting" ? "text-brass/80" : "text-haze"
