@@ -21,14 +21,12 @@ try {
       await p.goto(new URL(path, origin).href);
       await p.getByRole("heading", { name: "Open on desktop" }).waitFor();
       assert.equal(await p.locator("canvas,#lobby,#actions").count(), 0);
-      assert(
-        await p
-          .locator("img")
-          .evaluate(
-            (img) =>
-              img instanceof HTMLImageElement && img.naturalWidth === 1200,
-          ),
-      );
+      const width = await p.locator("img").evaluate(async (img) => {
+        if (!(img instanceof HTMLImageElement)) return 0;
+        await img.decode();
+        return img.naturalWidth;
+      });
+      assert.equal(width, 1200);
     }
     await p.getByRole("button", { name: "Copy link" }).click();
     await p.getByText("Link copied").waitFor();
