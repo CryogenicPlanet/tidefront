@@ -8,7 +8,17 @@ export async function buildGame({
   profile = false,
   offline = false,
 } = {}) {
+  const quality = process.env.QUALITY ?? "ultra";
+  if (!["low", "high", "ultra"].includes(quality))
+    throw Error("Unknown quality");
   return build({
+    define: offline
+      ? {
+          "location.search": JSON.stringify(
+            "?mission=domination&quality=" + quality,
+          ),
+        }
+      : {},
     root,
     mode: "duel",
     configFile: false,
@@ -29,16 +39,39 @@ export async function buildGame({
       write: false,
       ...(offline ? { assetsInlineLimit: Infinity } : {}),
       ...(profile ? { minify: false } : {}),
-      rolldownOptions: { input: ["islands.html"] },
+      rolldownOptions: {
+        input: ["index.html"],
+        output: offline ? { codeSplitting: false } : {},
+      },
     },
     publicDir: false,
   });
 }
-// Also compile the complete HUD stylesheet for the standalone build.
-if (process.argv[2] === "--offline-css") {
-  const output = await buildGame({ candidate: true, offline: true });
-  for (const result of [output].flat())
-    for (const asset of result.output) {
-      if (asset.fileName.endsWith(".css")) process.stdout.write(asset.source);
-    }
+// Package the same React entry as a single file for local visual checks.
+if (process.argv[2] === "--offline") {
+  const game = await buildGame({ candidate: true, offline: true });
+  const files = [game].flat().flatMap((result) => result.output);
+  const script = files.find((item) => item.type === "chunk" && item.isEntry);
+  const styles = files.find((item) => item.fileName.endsWith(".css"));
+  const html = files.find((item) => item.fileName === "index.html");
+  if (!script || !styles || !html || files.length !== 3)
+    throw Error("Expected one JS, CSS and HTML asset");
+  const page = html.source
+    .replace(
+      /<script [^>]* src="[^"]+"><\/script>/,
+      () =>
+        '<script type="module">' +
+        script.code.replaceAll("</script", "<\\/script") +
+        "</script>",
+    )
+    .replace(
+      /<link rel="stylesheet"[^>]*>/,
+      () => "<style>" + styles.source + "</style>",
+    );
+  if (
+    page.includes("/" + script.fileName) ||
+    page.includes("/" + styles.fileName)
+  )
+    throw Error("Offline build contains external assets");
+  process.stdout.write(page);
 }

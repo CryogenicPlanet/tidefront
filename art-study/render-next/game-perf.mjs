@@ -1,4 +1,4 @@
-// Build the real islands entry, UI, shaders and rules in memory. All resource
+// Build the React entry, UI, shaders and rules in memory. All resource
 // requests are fulfilled by Playwright. No test server or gameplay hooks.
 import { buildGame } from "./game-build.mjs";
 import { chromium } from "playwright";
@@ -195,7 +195,7 @@ try {
   }, process.env.TRACE_GL === "1");
   console.log(report.renderer, report.hash);
   await page.goto(
-    "https://tidefront.invalid/islands.html?mission=domination&quality=" +
+    "https://tidefront.invalid/index.html?mission=domination&quality=" +
       (process.env.QUALITY ?? "ultra"),
   );
   await page.locator("canvas[data-chart-room]").waitFor();

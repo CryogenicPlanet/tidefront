@@ -13,7 +13,7 @@ bun check-flight.ts
 ../../node_modules/.bin/tsc -p tsconfig.json --noEmit
 ```
 
-Open `play.html` locally to play or `ports.html` to compare city levels and combinations. The standalone build uses committed HUD markup and script plus the working tree’s Tailwind stylesheet. It defaults to Domination and Ultra. The smoke test uses Chrome via Playwright.
+Open `play.html` locally to play or `ports.html` to compare city levels and combinations. The standalone build inlines the working tree’s React entry, HUD and Tailwind stylesheet. It defaults to Domination and Ultra. The smoke test uses Chrome via Playwright.
 
 ## Reproduce the captures
 
