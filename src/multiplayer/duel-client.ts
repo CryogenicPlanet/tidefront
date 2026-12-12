@@ -1,3 +1,4 @@
+import { mountLobby } from "./lobby";
 import { patrolRange, patrolLimit, patrolIssue } from "../game/air";
 import type { Command, Reply, View } from "./duel";
 import { buildQuote, buildLock, unitDiscount } from "../game/isles";
@@ -19,11 +20,7 @@ const text = (parent: HTMLElement, value: string) => {
 };
 function start() {
   document.body.className = "duel";
-  document.body.innerHTML = `<div id="lobby"><div class="eyebrow">TIDEFRONT / PRIVATE MATCH</div><h1>Archipelago Domination</h1>
- <p>Two commanders · simultaneous turns</p>
- <p>Supply two ★ ports for +2 VP per turn, three for +5. Reach 100 VP or hold the opposing capital for three turns.</p>
- <p>Keep this tab open. Leaving or refreshing ends the match.</p>
- <div id="inviteBox"></div><p id="notice"></p><a href="?mission=domination">Play solo</a></div>`;
+  mountLobby(location.hash.length > 1);
   const lobby = el("inviteBox");
   const code = location.hash.slice(1);
   const note = el("notice");
@@ -72,6 +69,7 @@ function start() {
         const input = document.createElement("input");
         input.readOnly = true;
         input.id = "invite";
+        input.setAttribute("aria-label", "Private invite link");
         input.value =
           location.origin + location.pathname + location.search + "#" + r.code;
         input.onclick = () => input.select();
