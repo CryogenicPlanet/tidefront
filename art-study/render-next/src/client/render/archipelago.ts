@@ -974,7 +974,16 @@ export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
         dz = prior.z + (u.z - prior.z) * alpha - pose.z;
       const seaPose =
         chart && u.kind !== "armor"
-          ? motion.move(u, pose, { x: pose.x + dx, z: pose.z + dz }, dt, time)
+          ? motion.move(
+              u,
+              pose,
+              { x: pose.x + dx, z: pose.z + dz },
+              dt,
+              time,
+              u.leader === null || u.team
+                ? undefined
+                : g.units.find((v) => v.id === u.leader),
+            )
           : undefined;
       if (!seaPose) {
         pose.x += dx * blend;

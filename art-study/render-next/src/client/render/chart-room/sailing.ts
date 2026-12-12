@@ -1,9 +1,10 @@
 import { angleDelta, smooth, clamp01, type Point } from "../../../game/motion";
+import { inStation, stations } from "../../../game/fleet";
 import { travelCost, type Unit } from "../../../game/isles";
 
 type Heading = Point & { yaw: number };
 type Leg = { start: Point; dir: Point; length: number; at: number };
-type Route = { ids: number[]; legs: Leg[] };
+type Route = { leader: number; ids: number[]; legs: Leg[] };
 type Course = {
   route?: Route;
   blockedFor: number;
@@ -39,7 +40,7 @@ function routeFor(u: Unit, p: Point): Route {
     if (budget < 1e-6) break;
     start = goal;
   }
-  return { ids: u.path.slice(), legs };
+  return { leader: u.id, ids: u.path.slice(), legs };
 }
 
 // Integrate a smoothstep blend between leg directions. The resulting curve
@@ -89,7 +90,14 @@ function rounded(route: Route, index: number, p: Point) {
 
 export function sailing() {
   const courses = new Map<number, Course>();
-  function move(u: Unit, pose: Heading, p: Point, dt: number, time: number) {
+  function move(
+    u: Unit,
+    pose: Heading,
+    p: Point,
+    dt: number,
+    time: number,
+    leader?: Unit,
+  ) {
     const state: Course = courses.get(u.id) ?? {
       blockedFor: 0,
       vx: 0,
@@ -99,21 +107,32 @@ export function sailing() {
     };
     const carrier = u.kind === "carrier",
       heavy = carrier || u.kind === "cruiser";
+    // The simulation translates a formed escort with its carrier and clears
+    // its path. Sample the same course in station space until it peels off.
+    const formed = leader && !u.team && !leader.team && inStation(u, leader);
+    const guide = formed ? leader : u;
+    const offset = formed ? stations[u.station] : undefined;
+    const relative = offset ? { x: p.x - offset.x, z: p.z - offset.z } : p;
     let bend;
-    state.blockedFor = u.blocked ? state.blockedFor + dt : 0;
+    state.blockedFor = guide.blocked ? state.blockedFor + dt : 0;
     // Remote/hostile vessels follow only positions already observed.
-    if (!u.team && u.path.length && u.remaining > 0) {
+    if (!u.team && guide.path.length && guide.remaining > 0) {
       const old = state.route;
-      const i = old ? old.ids.length - u.path.length : -1;
+      const i = old ? old.ids.length - guide.path.length : -1;
       if (
         !old ||
+        old.leader !== guide.id ||
         i < 0 ||
         !old.legs[i] ||
-        !u.path.every((id, j) => old.ids[i + j] === id)
+        !guide.path.every((id, j) => old.ids[i + j] === id)
       )
-        state.route = routeFor(u, p);
+        state.route = routeFor(guide, relative);
       const route = state.route!;
-      bend = rounded(route, route.ids.length - u.path.length, p);
+      bend = rounded(route, route.ids.length - guide.path.length, relative);
+      if (bend && offset) {
+        bend.x += offset.x;
+        bend.z += offset.z;
+      }
       if (bend && state.blockedFor > 0.25) {
         const weight = smooth((state.blockedFor - 0.25) / 0.7);
         bend.x += (p.x - bend.x) * weight;
@@ -125,7 +144,7 @@ export function sailing() {
     // Exact critical damping absorbs tick quantisation and eases both ends
     // of a move. Match the bow's response to the hull's response time.
     const target = bend ?? p;
-    const omega = carrier ? 9 : heavy ? 10 : 11.5;
+    const omega = guide.kind === "carrier" ? 9 : heavy ? 10 : 11.5;
     const decay = Math.exp(-omega * dt);
     const ex = pose.x - target.x,
       ez = pose.z - target.z;
@@ -144,7 +163,7 @@ export function sailing() {
       Math.hypot(dx, dz) > (bend ? 0.1 : 0.012)
         ? angleDelta(pose.yaw, Math.atan2(dx, dz))
         : 0;
-    const yawRate = carrier ? 1.05 : heavy ? 1.25 : 1.55;
+    const yawRate = guide.kind === "carrier" ? 1.05 : heavy ? 1.25 : 1.55;
     // Bring the helm over gently at rest. Once under way, the bow
     // and the course use the same response to avoid side-slip.
     const helm = 6.4 + (omega - 6.4) * smooth(speed / 0.65);
