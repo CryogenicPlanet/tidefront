@@ -1,0 +1,1186 @@
+import { sailing } from "./chart-room/sailing";
+import { rig, animateRig } from "./chart-room/rig";
+import { action } from "./chart-room/action";
+import { deckRun, parking, apron, parkedSize, stand } from "./chart-room/deck";
+import { effects as createEffects } from "./chart-room/effects";
+import { patrolAircraft } from "./chart-room/rotors";
+import { flightPoint, type PlaneSample } from "../../multiplayer/flight-replay";
+import { chartBoard, harbor } from "./chart-room/board";
+import { finishedHull as chartVessel } from "./chart-room/finish";
+import { buildVesselGeometry, type UnitKind } from "./fleet-models";
+import { closeAttack } from "../../game/matchups";
+import { trails } from "./trails";
+import { angleDelta, clamp01, smooth, type Point } from "../../game/motion";
+import { visible, seen } from "../../game/missions";
+import {
+  missileTime,
+  surfaceTime,
+  fighterPosition,
+  type Fighter,
+} from "../../game/air";
+import * as T from "three";
+import { type State, type Unit } from "../../game/isles";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+
+const box = new T.BoxGeometry(),
+  hex = new T.CylinderGeometry(1, 1, 1, 6),
+  cone = new T.ConeGeometry(1, 1, 6),
+  roof = new T.ConeGeometry(1, 1, 4),
+  sphere = new T.IcosahedronGeometry(1);
+const paint = new T.MeshStandardMaterial({
+  vertexColors: true,
+  flatShading: true,
+});
+const colors = ["#116eef", "#e84932", "#fff0c4"];
+const dummy = new T.Object3D();
+class Kit {
+  parts: T.BufferGeometry[] = [];
+  add(
+    shape: T.BufferGeometry,
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    a = 0,
+  ) {
+    const piece = shape.index ? shape.toNonIndexed() : shape.clone();
+    dummy.position.set(x, y, z);
+    dummy.scale.set(w, h, d);
+    dummy.rotation.y = a;
+    dummy.updateMatrix();
+    piece.applyMatrix4(dummy.matrix);
+    const tint = new T.Color(c),
+      n = piece.getAttribute("position").count,
+      attr = new T.Float32BufferAttribute(new Float32Array(n * 3), 3);
+    for (let i = 0; i < n; i++) attr.setXYZ(i, tint.r, tint.g, tint.b);
+    piece.setAttribute("color", attr);
+    this.parts.push(piece);
+  }
+  mesh() {
+    const m = new T.Mesh(mergeGeometries(this.parts), paint);
+    m.receiveShadow = m.castShadow = true;
+    this.parts = [];
+    return m;
+  }
+}
+function surveillancePlane(team: number) {
+  const k = new Kit(),
+    paint = colors[team];
+  k.add(sphere, "#f6f4da", 0, 0, 0, 0.25, 0.21, 1.14);
+  k.add(box, "#d1deec", 0, 0.03, 0.08, 2.8, 0.095, 0.41);
+  k.add(box, paint, 0, 0.09, -0.84, 1.15, 0.07, 0.26);
+  for (const side of [-1, 1]) {
+    k.add(box, paint, side * 1.33, 0.04, 0.08, 0.18, 0.11, 0.42);
+    k.add(box, paint, side * 0.46, 0.21, -0.82, 0.065, 0.42, 0.22);
+    k.add(sphere, "#455872", side * 0.49, -0.04, 0.2, 0.14, 0.13, 0.39);
+  }
+  k.add(hex, "#1a314b", 0, 0.35, -0.14, 0.58, 0.09, 0.58);
+  k.add(box, "#ffd76c", 0, 0.404, -0.14, 0.96, 0.015, 0.1);
+  return k.mesh();
+}
+const fleetScale = 0.56;
+const enamel = new T.MeshStandardMaterial({
+  vertexColors: true,
+  flatShading: true,
+  roughness: 0.52,
+  metalness: 0.15,
+});
+function neighborhoods(g: State) {
+  const used = new Set(g.cities.map((c) => c.tile));
+  const districts = new Map<number, number[]>();
+  for (const c of g.cities) {
+    const lots = g.grid.neighbors[c.tile]
+      .filter(
+        (i) =>
+          g.grid.tiles[i].land && !g.grid.tiles[i].mountain && !used.has(i),
+      )
+      .slice(0, 4);
+    lots.forEach((i) => used.add(i));
+    districts.set(c.tile, lots);
+  }
+  return { used, districts };
+}
+function terrain(g: State, used: Set<number>) {
+  const { tiles, neighbors } = g.grid;
+  let seed = g.op?.contest?.options.seed ?? 178;
+  function rnd() {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+  const kit = new Kit();
+  for (const p of tiles) {
+    const { x, z } = p;
+    const city = used.has(p.id);
+    if (!p.land) {
+      if (neighbors[p.id].some((i) => tiles[i].land))
+        kit.add(hex, "#46bec1", x, -0.105, z, 0.997, 0.16, 0.997);
+      if (rnd() < 0.35)
+        for (let j = 0; j < 2; j++)
+          kit.add(
+            box,
+            "#92e1e0",
+            x + rnd() * 0.6,
+            0.012,
+            z + 0.14 * j,
+            0.13 + rnd() * 0.34,
+            0.009,
+            0.03,
+          );
+      continue;
+    }
+    const edge = neighbors[p.id].some((i) => !tiles[i].land);
+    kit.add(hex, edge ? "#fae2a5" : "#997752", x, 0.09, z, 1, 0.32, 1);
+    const r = edge ? 0.915 : 0.995;
+    kit.add(
+      hex,
+      ["#93c36a", "#a4cb67", "#b0cf6a", "#94c667"][Math.floor(rnd() * 4)],
+      x,
+      0.273,
+      z,
+      r,
+      0.09,
+      r,
+    );
+    if (city || g.units.some((u) => u.x === x && u.z === z)) continue;
+    const biome = rnd();
+    if (
+      !edge &&
+      biome < 0.26 &&
+      !g.cities.some(
+        (c) => Math.hypot(tiles[c.tile].x - x, tiles[c.tile].z - z) < 2,
+      )
+    ) {
+      const h = 1.6 + rnd() * 1.2;
+      kit.add(cone, "#78858b", x, 0.31 + h / 2, z, 0.95, h, 0.95);
+      kit.add(cone, "#fffbed", x, 0.31 + h * 0.84, z, 0.33, h * 0.34, 0.33);
+      kit.add(cone, "#989c8d", x + 0.44, 0.91, z + 0.33, 0.55, 1.25, 0.55);
+    } else if (biome < 0.66) {
+      for (let i = 0; i < 4; i++) {
+        const a = i * 2.4,
+          l = 0.2 + rnd() * 0.43,
+          b = x + Math.cos(a) * l,
+          d = z + Math.sin(a) * l,
+          k = 0.65 + rnd() * 0.6;
+        kit.add(box, "#70574a", b, 0.45, d, 0.105, 0.31, 0.105);
+        kit.add(
+          cone,
+          "#226b59",
+          b,
+          0.42 + k * 0.32,
+          d,
+          k * 0.31,
+          k * 0.74,
+          k * 0.31,
+        );
+        kit.add(
+          cone,
+          i % 2 ? "#439558" : "#328458",
+          b,
+          0.45 + k * 0.59,
+          d,
+          k * 0.24,
+          k * 0.67,
+          k * 0.24,
+        );
+      }
+    } else if (biome < 0.81) {
+      for (let i = -2; i <= 2; i++)
+        kit.add(
+          box,
+          i % 2 ? "#e7b950" : "#f4d565",
+          x + i * 0.21,
+          0.35,
+          z,
+          0.18,
+          0.09,
+          1.07,
+        );
+    } else
+      for (let i = 0; i < 3; i++)
+        kit.add(
+          sphere,
+          "#b9b695",
+          x + rnd() - 0.5,
+          0.36,
+          z + rnd() - 0.5,
+          0.19,
+          0.15,
+          0.17,
+        );
+  }
+  return kit.mesh();
+}
+function town(team: number, level: number, blocks: { x: number; z: number }[]) {
+  const k = new Kit(),
+    accent = team < 0 ? "#bf633b" : colors[team];
+  const house = (
+    x: number,
+    z: number,
+    h: number,
+    size: number,
+    color: string,
+    flat = false,
+  ) => {
+    k.add(box, "#ffebcc", x, 0.35 + h / 2, z, size, h, size * 0.88);
+    if (flat) k.add(box, color, x, 0.38 + h, z, size * 1.06, 0.06, size * 0.98);
+    else
+      k.add(
+        roof,
+        color,
+        x,
+        0.35 + h + 0.058,
+        z,
+        size * 0.8,
+        0.15,
+        size * 0.8,
+        Math.PI / 4,
+      );
+    for (let y = 0.46; y < 0.35 + h - 0.04; y += 0.17)
+      k.add(box, "#40536a", x, y, z + size * 0.45, size * 0.7, 0.062, 0.015);
+  };
+  const road = (x: number, z: number, w: number, d: number, a = 0) =>
+    k.add(box, "#efdaac", x, 0.34, z, w, 0.035, d, a);
+  k.add(hex, "#edcd9e", 0, 0.335, 0, 0.93, 0.05, 0.93);
+  for (const [i, p] of blocks.entries()) {
+    road(p.x / 2, p.z / 2, 0.15, 1.78, Math.atan2(p.x, p.z));
+    road(p.x, p.z, 1.47, 0.12);
+    road(p.x, p.z, 0.125, 1.33);
+    const n = level === 1 ? 4 : 6;
+    for (let j = 0; j < n; j++) {
+      const a = (j * Math.PI) / 3 + 0.35,
+        x = p.x + 0.56 * Math.cos(a),
+        z = p.z + 0.56 * Math.sin(a);
+      house(
+        x,
+        z,
+        0.19 + 0.055 * ((j + i) % 3) + 0.045 * level,
+        0.292,
+        [accent, "#ce6843", "#465f76", accent, "#b35f41", "#627e8e"][
+          (i + j) % 6
+        ],
+        j === 3,
+      );
+    }
+  }
+  for (const x of [-0.49, 0, 0.49])
+    for (const z of [-0.39, 0.36]) {
+      const tall = x === 0 && z < 0;
+      house(
+        x,
+        z,
+        tall ? 0.77 + level * 0.19 : 0.32 + level * 0.08 + (x > 0 ? 0.12 : 0),
+        0.345,
+        tall || x === 0 ? accent : "#647486",
+        tall || z > 0,
+      );
+    }
+  if (level >= 2) {
+    k.add(box, "#40556a", 0, 0.386, 0, 1.68, 0.052, 0.235);
+    for (let i = -3; i <= 3; i++)
+      k.add(box, "#fff8dd", i * 0.22, 0.418, 0, 0.13, 0.018, 0.032);
+  }
+  const top = 1.12 + level * 0.19;
+  k.add(box, "#344962", 0, top + 0.36, -0.39, 0.052, 0.72, 0.052);
+  k.add(box, accent, 0.27, top + 0.57, -0.39, 0.52, 0.3, 0.055);
+  return k.mesh();
+}
+// Profiles run from stern to bow on local +Z. All parts bake into one mesh
+// per class and team, including the painted deck markings.
+// Normalize the sculpted hulls to the board scale. Parked aircraft are live entities.
+function vessel(
+  kind: UnitKind | "air" | "transport",
+  team: number,
+  diorama = false,
+) {
+  if (diorama && kind !== "armor") {
+    const model = kind === "air" ? "fighter" : kind;
+    const geometry = chartVessel(model, team === 0 ? 0 : 1);
+    const mesh = new T.Mesh(geometry, enamel);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return rig(mesh, kind);
+  }
+  if (kind !== "transport") {
+    const model = kind === "air" ? "fighter" : kind;
+    const geometry = buildVesselGeometry(model, team === 0 ? 0 : 1);
+    geometry.computeBoundingBox();
+    const size = geometry.boundingBox!.getSize(new T.Vector3());
+    const length = {
+      carrier: 3.5,
+      cruiser: 3.02,
+      destroyer: 2.55,
+      submarine: 2.4,
+      fighter: 1.82,
+      armor: 1.48,
+    }[model];
+    const k = length / size.z;
+    geometry.scale(k, model === "carrier" ? 2.85 : k, k);
+    const mesh = new T.Mesh(geometry, paint);
+    if (diorama && kind === "armor") {
+      // Keep the unit at its clickable hex. Pull its depth ahead of roofs and trees
+      // without lifting the model off the board or changing its projected position.
+      const material = paint.clone();
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\ngl_Position.z -= 0.055 * gl_Position.w;",
+        );
+      };
+      mesh.material = material;
+
+      const k = new Kit();
+      for (const side of [-1, 1]) {
+        k.add(box, "#44535e", 0.314 * side, 0.132, -0.068, 0.134, 0.15, 0.88);
+        k.add(box, "#192429", 0.311 * side, 0.079, -0.067, 0.133, 0.094, 0.92);
+        for (let i = 0; i < 7; i++)
+          k.add(
+            box,
+            i === 3 ? colors[team] : "#607079",
+            0.314 * side,
+            0.226,
+            -0.44 + i * 0.12,
+            0.152,
+            0.039,
+            0.1,
+          );
+        k.add(
+          box,
+          colors[team],
+          0.178 * side,
+          0.35,
+          -0.082,
+          0.063,
+          0.042,
+          0.255,
+        );
+        k.add(box, "#ffdd94", 0.265 * side, 0.195, 0.38, 0.058, 0.047, 0.042);
+      }
+      k.add(hex, "#3d5158", -0.079, 0.394, -0.097, 0.083, 0.04, 0.083);
+      for (let i = 0; i < 5; i++)
+        k.add(box, "#1c2c30", 0, 0.244, -0.47 + i * 0.04, 0.314, 0.036, 0.018);
+      const detail = k.mesh();
+      detail.material = material;
+      mesh.add(detail);
+    }
+    mesh.receiveShadow = mesh.castShadow = true;
+    return mesh;
+  }
+  const k = new Kit(),
+    c = colors[team],
+    grey = "#546679",
+    dark = "#233b54",
+    white = "#f5f1da";
+  const b = (
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) => k.add(box, color, x, y, z, w, h, d);
+  b(dark, 0, 0.1, 0, 1.38, 0.3, 2.1);
+  b(grey, 0, 0.28, 0, 1.35, 0.16, 2.06);
+  for (const side of [-1, 1]) {
+    b(c, side * 0.64, 0.46, 0, 0.13, 0.33, 2.1);
+    b(dark, side * 0.36, 0.5, 0, 0.24, 0.3, 1.16);
+    b(white, side * 0.64, 0.64, 0.57, 0.14, 0.05, 0.34);
+  }
+  b(c, 0, 0.68, 0, 0.82, 0.31, 1.07);
+  b(c, 0, 0.94, -0.08, 0.65, 0.29, 0.65);
+  b(dark, 0, 0.95, 0.59, 0.105, 0.12, 0.78);
+  b(white, 0, 0.54, -0.89, 1.22, 0.38, 0.2);
+  return k.mesh();
+}
+const ocean = new T.ShaderMaterial({
+  uniforms: { clock: { value: 0 }, offsetX: { value: 0 } },
+  vertexShader: `
+varying vec2 p;
+void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+`,
+  fragmentShader: `
+varying vec2 p;uniform float clock, offsetX;
+void main(){
+vec2 s=vec2(1.7320508,3.);
+vec2 a=mod(p-vec2(offsetX,0.)+.5*s,s)-.5*s;
+vec2 b=mod(p-vec2(offsetX,0.),s)-.5*s;
+vec2 q=abs(dot(a,a)<dot(b,b)?a:b);
+float d=max(q.x,dot(q,vec2(.5,.8660254)));
+float v=.5+.19*sin(.28*p.x+.32*p.y)+.12*sin(p.y*.51+clock*.38)+.05*cos(p.y*5.+p.x+clock);
+vec3 c=mix(vec3(.035,.17,.30),vec3(.06,.43,.55),v);
+c+=.10*smoothstep(.866-max(.026,fwidth(d)*1.3),.866,d);
+gl_FragColor=vec4(c,1.);
+}`,
+});
+export function board(g: State, quality: "low" | "high" | "ultra" = "high") {
+  const { tiles, nearest, width, height } = g.grid;
+  ocean.uniforms.offsetX.value =
+    tiles[g.grid.id((width - 1) / 2, (height - 1) / 2)].x;
+  const wide = width > 33;
+  const { used, districts } = neighborhoods(g);
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(
+    Math.min(
+      devicePixelRatio,
+      quality === "low" ? 1 : quality === "ultra" ? 2 : 1.65,
+    ),
+  );
+  renderer.shadowMap.enabled = true;
+  const canvas = renderer.domElement;
+  document.body.prepend(canvas);
+  const scene = new T.Scene(),
+    cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  const chart = g.op?.contest ? chartBoard(g, scene, renderer, quality) : null;
+  if (chart) canvas.dataset.chartRoom = "";
+  if (!chart) {
+    const light = new T.DirectionalLight("#fff2ce", 2.2);
+    light.position.set(-22, 43, 19);
+    light.castShadow = true;
+    Object.assign(light.shadow.camera, {
+      left: wide ? -70 : -38,
+      right: wide ? 70 : 38,
+      top: wide ? 60 : 35,
+      bottom: wide ? -60 : -35,
+    });
+    light.shadow.mapSize.set(2048, 2048);
+    light.shadow.normalBias = 0.035;
+    scene.add(
+      light,
+      new T.HemisphereLight("#fffdfa", "#add6ff", 1.65),
+      terrain(g, used),
+    );
+    const water = new T.Mesh(new T.PlaneGeometry(500, 500), ocean);
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -0.05;
+    scene.add(water);
+  }
+  const cache = new Map<string, T.Mesh>();
+  function asset(key: string, make: () => T.Mesh) {
+    if (!cache.has(key)) cache.set(key, make());
+    return cache.get(key)!.clone();
+  }
+  const objects = new Map<string, T.Mesh>();
+  function place(
+    id: string,
+    key: string,
+    make: () => T.Mesh,
+    x: number,
+    y: number,
+    z: number,
+  ) {
+    let obj = objects.get(id);
+    if (!obj || obj.name !== key) {
+      if (obj) {
+        scene.remove(obj);
+        // A port is unique to a tile. Retire its old geometry on growth or capture.
+        if (chart && id.startsWith("c")) {
+          cache.delete(obj.name);
+          obj.traverse((m) => {
+            if (m instanceof T.Mesh) m.geometry.dispose();
+          });
+        }
+      }
+      obj = asset(key, make);
+      obj.name = key;
+      objects.set(id, obj);
+      scene.add(obj);
+    }
+    obj.position.set(x, y, z);
+    return obj;
+  }
+  const start = g.remote
+    ? (g.units.find((u) => !u.team)?.x ?? 0)
+    : g.op?.contest
+      ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x
+      : 0;
+  const homeZ = g.op?.contest
+    ? (tiles[g.op.contest.capitals[0].tile]?.z ?? 0)
+    : 0;
+  let cx = start,
+    cz = homeZ,
+    zoom = g.op?.contest ? width / 25 : 1,
+    scale = 1;
+  function resize() {
+    renderer.setSize(innerWidth, innerHeight);
+    scale =
+      Math.min(
+        innerWidth / (wide ? width * 1.74 + 5 : 61),
+        (innerHeight - 195) / (wide ? height * 1.2 + 3 : 27),
+      ) * zoom;
+    scale = Math.max(wide ? 4 : 8, scale);
+    cam.right = innerWidth / 2 / scale;
+    cam.left = -cam.right;
+    cam.top = innerHeight / 2 / scale;
+    cam.bottom = -cam.top;
+    cam.updateProjectionMatrix();
+  }
+  resize();
+  addEventListener("resize", resize);
+  const pt = new T.Vector3(),
+    ray = new T.Raycaster(),
+    floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  function project(x: number, z: number, y = 0) {
+    pt.set(x, y, z).project(cam);
+    return {
+      x: ((1 + pt.x) * innerWidth) / 2,
+      y: ((1 - pt.y) * innerHeight) / 2,
+    };
+  }
+  function pick(x: number, y: number) {
+    ray.setFromCamera(
+      new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight),
+      cam,
+    );
+    ray.ray.intersectPlane(floor, pt);
+    return nearest(pt.x, pt.z);
+  }
+  function pan(dx: number, dy: number) {
+    cx = T.MathUtils.clamp(cx - dx / scale, -width * 0.86, width * 0.86);
+    cz = T.MathUtils.clamp(
+      cz - dy / scale / 0.8,
+      -height * 0.75,
+      height * 0.75,
+    );
+  }
+  function magnify(k: number, x = innerWidth / 2, y = innerHeight / 2) {
+    const old = scale;
+    zoom = T.MathUtils.clamp(zoom * k, 1, wide ? 8 : 4);
+    resize();
+    pan(
+      (x - innerWidth / 2) * (1 - scale / old),
+      (y - innerHeight / 2) * (1 - scale / old),
+    );
+    if (zoom === 1) cx = cz = 0;
+  }
+  // Keep the long ends of a newly placed hull over water, including in narrow ports.
+  function initialYaw(u: Unit) {
+    const preferred = u.team ? -1.95 : 1.18;
+    if (u.kind === "armor") return preferred;
+    const reach =
+      u.kind === "carrier" ? 1.85 : u.kind === "cruiser" ? 1.5 : 1.28;
+    for (const delta of [
+      0,
+      -0.39,
+      0.39,
+      -0.78,
+      0.78,
+      -1.18,
+      1.18,
+      Math.PI / 2,
+    ]) {
+      const yaw = preferred + delta,
+        dx = Math.sin(yaw),
+        dz = Math.cos(yaw);
+      if (
+        [-reach, reach].every((length) =>
+          [-0.27, 0.27].every(
+            (offset) =>
+              !nearest(
+                u.x + dx * length + dz * offset,
+                u.z + dz * length - dx * offset,
+              ).land,
+          ),
+        )
+      )
+        return yaw;
+    }
+    return preferred;
+  }
+  // Use the visible hull for direct clicks and keep the map's forgiving fallback for small units.
+  function pickHull(x: number, y: number) {
+    ray.setFromCamera(
+      new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight),
+      cam,
+    );
+    const candidates = g.units.filter(
+      (u) => visible(g, u) && objects.has("u" + u.id),
+    );
+    const hit = ray.intersectObjects(
+      candidates.map((u) => objects.get("u" + u.id)!),
+      true,
+    )[0];
+    if (hit)
+      return candidates.find((u) => {
+        const hull = objects.get("u" + u.id);
+        return hull === hit.object || hull === hit.object.parent;
+      });
+  }
+  const poses = new Map<number, { x: number; z: number; yaw: number }>();
+  const position = (u: Unit) => poses.get(u.id) ?? u;
+  const planes = new Map<number, T.Mesh>();
+  const ribbons = trails(scene);
+  const motion = sailing();
+  function berth(base: number, slot: number, time: number, home: Point) {
+    const strip = chart?.airfields.get(base);
+    if (strip) {
+      const s = Math.sin(strip.yaw),
+        c = Math.cos(strip.yaw);
+      return {
+        x: strip.x + s * stand(slot) + 0.324 * c,
+        z: strip.z + c * stand(slot) - 0.324 * s,
+        y: 0.359,
+        size: parkedSize,
+      };
+    }
+    if (base < 0)
+      return {
+        ...fighterPosition(undefined, home, base, slot, time),
+        size: 0.73,
+      };
+    const yaw = poses.get(base)?.yaw ?? 0;
+    const along = chart ? parking(slot) : (slot - 1) * 0.79 * fleetScale;
+    if (chart) {
+      const hull = objects.get("u" + base);
+      if (hull) {
+        const point = hull.localToWorld(
+          new T.Vector3(apron(slot), 0.195, along),
+        );
+        return { x: point.x, y: point.y, z: point.z, size: parkedSize };
+      }
+    }
+    return {
+      x:
+        home.x +
+        Math.sin(yaw) * along +
+        Math.cos(yaw) * (chart ? apron(slot) : 0.088 * fleetScale),
+      z:
+        home.z +
+        Math.cos(yaw) * along -
+        Math.sin(yaw) * (chart ? apron(slot) : 0.088 * fleetScale),
+      y: chart ? 0.195 : 0.589 * fleetScale,
+      size: chart ? parkedSize : 0.37,
+    };
+  }
+  // Preserve each berth across launches, losses and simultaneous rebases.
+  const berths = new WeakMap<
+    Fighter,
+    { base: number; slot: number; origin: number }
+  >();
+  function reserveBerths() {
+    const occupied = new Map<number, number>();
+    for (const f of g.air.fighters) {
+      const old = berths.get(f),
+        base = f.transit?.to ?? f.home;
+      if (f.model === "awacs" || f.hp <= 0) continue;
+      if (old?.base === base)
+        occupied.set(base, (occupied.get(base) ?? 0) | (1 << old.slot));
+    }
+    for (const f of g.air.fighters) {
+      const base = f.transit?.to ?? f.home,
+        old = berths.get(f);
+      if (old?.base === base) continue;
+      if (f.model === "awacs") {
+        berths.set(f, { base, slot: 0, origin: 0 });
+        continue;
+      }
+      const used = occupied.get(base) ?? 0;
+      let slot = 0;
+      while (used & (1 << slot)) slot++;
+      occupied.set(base, used | (1 << slot));
+      berths.set(f, { base, slot, origin: old?.slot ?? 0 });
+    }
+  }
+  const deckPose = (base: number) =>
+    poses.get(base) ?? chart?.airfields.get(base);
+  function localPoint(f: Fighter, time: number) {
+    const spot = berths.get(f)!;
+    const raw = (t: number) => flightPoint(g, f, t, spot, berth, deckPose);
+    const p = raw(time);
+    return chart && p
+      ? deckRun(
+          g,
+          f,
+          g.settling && (f.scout || f.transit || f.orbit) ? g.time : time,
+          p,
+          f.transit && time < f.transit.arrival - 5 ? spot.origin : spot.slot,
+          deckPose,
+          scale,
+          raw,
+          spot.origin,
+          spot.slot,
+        )
+      : p;
+  }
+  function drawPlane(
+    f: Pick<Fighter, "model" | "id" | "team">,
+    p: Omit<PlaneSample, "id" | "model" | "team">,
+    yaw: number,
+    pitchDelta: number,
+    speed: number,
+    dt: number,
+    clock: number,
+  ) {
+    let mesh = planes.get(f.id);
+    if (!mesh) {
+      mesh =
+        f.model === "awacs"
+          ? asset("awacs" + f.team, () =>
+              chart
+                ? patrolAircraft(f.team, enamel)
+                : surveillancePlane(f.team),
+            )
+          : asset("jet" + f.team, () => vessel("air", f.team, !!chart));
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.rotation.set(0, yaw, 0, "YXZ");
+      planes.set(f.id, mesh);
+      scene.add(mesh);
+    }
+
+    if (chart && f.model === "awacs") {
+      for (const child of mesh.children) {
+        if (child.name === "dish") child.rotation.y = clock * 1.63;
+        else child.rotation.z = clock * 21.7;
+      }
+    }
+    const error = angleDelta(mesh.rotation.y, yaw);
+    const bank = T.MathUtils.clamp(-error * 1.45, -0.98, 0.98) * p.lift;
+    const pitch =
+      T.MathUtils.clamp(-Math.atan2(pitchDelta, speed), -0.42, 0.37) * p.lift;
+    const ease = 1 - Math.exp(-dt * 26);
+    mesh.scale.setScalar(p.size * (chart ? 1 : fleetScale));
+    mesh.position.x += (p.x - mesh.position.x) * ease;
+    mesh.position.y += (p.y - mesh.position.y) * ease;
+    mesh.position.z += (p.z - mesh.position.z) * ease;
+    mesh.rotation.set(
+      mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
+      mesh.rotation.y +
+        T.MathUtils.clamp(error * (1 - Math.exp(-dt * 18)), -dt * 6, dt * 6),
+      mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
+      "YXZ",
+    );
+    if (p.lift > 0.28 && f.model !== "awacs")
+      ribbons.sample(
+        -1 - f.id,
+        {
+          x: mesh.position.x,
+          y: mesh.position.y,
+          z: mesh.position.z,
+          yaw: mesh.rotation.y,
+          time: clock,
+        },
+        true,
+        p.size,
+      );
+  }
+  const presented = new Set<number>();
+  function fighters(time: number, dt: number, clock: number) {
+    reserveBerths();
+    const replay = g.remote?.planes;
+    presented.clear();
+    if (replay) {
+      for (const p of replay) {
+        presented.add(p.id);
+        const mesh = planes.get(p.id);
+        const last = mesh?.position ?? p;
+        const dx = p.x - last.x,
+          dz = p.z - last.z;
+        const speed = Math.hypot(dx, dz);
+        const yaw =
+          speed > 0.0001 ? Math.atan2(dx, dz) : (mesh?.rotation.y ?? 0);
+        drawPlane(p, p, yaw, p.y - last.y, speed, dt, clock);
+      }
+    }
+    for (const f of g.air.fighters) {
+      if (
+        f.hp <= 0 ||
+        (f.grounded && (!chart || f.home < 0)) ||
+        presented.has(f.id)
+      )
+        continue;
+      if (replay && (f.team || f.scout || f.orbit || f.transit)) continue;
+      const p = localPoint(f, time);
+      if (!p || !p.size || (f.team === 1 && !seen(g, p))) continue;
+      presented.add(f.id);
+      const prev = localPoint(f, time - 0.045)!,
+        next = localPoint(f, time + 0.045)!;
+      const dx = next.x - prev.x,
+        dz = next.z - prev.z;
+      const speed = Math.hypot(dx, dz);
+      const deck =
+        f.transit && time > f.transit.arrival - 5 ? f.transit.to : f.home;
+      const heading = deckPose(deck)?.yaw ?? 0;
+      const tangent = speed > 0.0001 ? Math.atan2(dx, dz) : heading;
+      const yaw =
+        deck < 0 && !chart?.airfields.has(deck)
+          ? tangent
+          : heading +
+            angleDelta(heading, tangent) *
+              Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
+      drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
+    }
+    for (const [id, m] of planes) {
+      if (presented.has(id)) continue;
+      scene.remove(m);
+      planes.delete(id);
+    }
+  }
+  const focus = new Map<
+    number,
+    { target: Unit; x: number; z: number; until: number }
+  >();
+
+  const particles = createEffects(scene);
+  const orders = new Map<number, number>();
+  const display = action(g, particles, poses, planes, objects);
+  function burst(x: number, z: number, air: boolean) {
+    const hit = air ? undefined : display.impact(x, z);
+    if (hit === "torpedo") chart?.swell(x, z);
+    particles.emit(
+      x,
+      z,
+      air
+        ? "air"
+        : nearest(x, z).land
+          ? "land"
+          : hit === "torpedo"
+            ? "deep"
+            : hit === "missile"
+              ? "overhead"
+              : "water",
+    );
+  }
+  const effects: {
+    target: Unit;
+    duration: number;
+    source: number;
+    lit: boolean;
+    mesh: T.Mesh;
+    start: number;
+    from: T.Vector3;
+    to: T.Vector3;
+  }[] = [];
+  function shot(a: Unit, b: Unit) {
+    if (
+      a.kind === "carrier" ||
+      a.kind === "cruiser" ||
+      (a.kind === "submarine" && !closeAttack(a, b))
+    )
+      return;
+    focus.set(a.id, { target: b, x: b.x, z: b.z, until: g.time + 1.2 });
+    const origin = position(a);
+    const yaw = poses.get(a.id)?.yaw ?? 0;
+    const x = origin.x + 0.5 * Math.sin(yaw),
+      z = origin.z + 0.5 * Math.cos(yaw);
+    const delay = chart && a.kind === "destroyer" ? 0.155 : 0;
+    const mesh = asset(
+      "spark",
+      () =>
+        new T.Mesh(
+          new T.IcosahedronGeometry(0.092),
+          new T.MeshBasicMaterial({ color: 0xffce46 }),
+        ),
+    );
+    mesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    mesh.scale.set(0.39, 0.39, 2.21);
+    scene.add(mesh);
+    effects.push({
+      target: b,
+      duration: surfaceTime - delay,
+      source: a.id,
+      lit: false,
+      mesh,
+      start: g.time + delay,
+      from: new T.Vector3(x, 0.4, z),
+      to: new T.Vector3(b.x, 0.35, b.z),
+    });
+  }
+  const previous = new WeakMap<Unit, Point>();
+  function beforeStep() {
+    for (const u of g.units) {
+      let p = previous.get(u);
+      if (!p) {
+        p = { x: u.x, z: u.z };
+        previous.set(u, p);
+      }
+      p.x = u.x;
+      p.z = u.z;
+    }
+  }
+  function draw(time: number, dt: number, simTime: number, planning: boolean) {
+    const blend = 1 - Math.exp(-dt * 16);
+    const alpha = clamp01(1 - (g.time - simTime) / 0.05);
+    const offset = 19 / scale;
+    cam.position.set(cx, 64, cz + 48 + offset);
+    cam.lookAt(cx, 0, cz + offset);
+    cam.updateMatrixWorld();
+    if (chart) chart.update(time, cx, cz, cam, scale);
+    else ocean.uniforms.clock.value = time;
+    for (const city of g.cities) {
+      const c = g.op ? g.op.ports.get(city.tile) : city;
+      if (!c) continue;
+      const p = tiles[city.tile];
+      const buildings =
+        chart && c.team === 0 && city.team === 0 ? city.buildings : [];
+      const yaw = chart?.angles.get(city.tile) ?? 0;
+      const plan = chart?.plans.get(city.tile) ?? [];
+      place(
+        "c" + city.tile,
+        "city" +
+          city.tile +
+          "-" +
+          c.team +
+          "-" +
+          c.level +
+          "-" +
+          buildings.join("-") +
+          "-" +
+          yaw +
+          "-" +
+          plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
+        () =>
+          chart
+            ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw)
+            : town(
+                c.team,
+                c.level,
+                districts
+                  .get(city.tile)!
+                  .map((i) => ({ x: tiles[i].x - p.x, z: tiles[i].z - p.z })),
+              ),
+        p.x,
+        0,
+        p.z,
+      );
+    }
+    for (const [id, m] of objects)
+      if (
+        id.startsWith("u") &&
+        !g.units.some((u) => "u" + u.id === id && visible(g, u))
+      ) {
+        scene.remove(m);
+        objects.delete(id);
+      }
+    for (const u of g.units) {
+      if (!visible(g, u)) continue;
+      const pose = poses.get(u.id) ?? {
+        x: u.x,
+        z: u.z,
+        yaw: initialYaw(u),
+      };
+
+      if (chart && u.team === 0) {
+        const dest = u.path.at(-1);
+        if (dest === undefined) orders.delete(u.id);
+        else if (orders.get(u.id) !== dest) {
+          orders.set(u.id, dest);
+          if (planning && g.op!.chart.has(dest))
+            particles.emit(tiles[dest].x, tiles[dest].z, "order");
+        }
+      }
+      const prior = previous.get(u) ?? u;
+      const dx = prior.x + (u.x - prior.x) * alpha - pose.x,
+        dz = prior.z + (u.z - prior.z) * alpha - pose.z;
+      const seaPose =
+        chart && u.kind !== "armor"
+          ? motion.move(u, pose, { x: pose.x + dx, z: pose.z + dz }, dt, time)
+          : undefined;
+      if (!seaPose) {
+        pose.x += dx * blend;
+        pose.z += dz * blend;
+      }
+      const underway = Math.hypot(dx, dz) > 0.002;
+      const next = tiles[u.path[0]],
+        after = tiles[u.path[1]];
+      const tracking = focus.get(u.id);
+      const moving =
+        next &&
+        !u.blocked &&
+        (u.remaining > 0 ||
+          (u.crossing && Math.hypot(next.x - u.x, next.z - u.z) < 1.7));
+      const facing =
+        moving && underway
+          ? next
+          : u.kind === "armor" && tracking && tracking.until > simTime
+            ? tracking.target
+            : underway
+              ? u
+              : null;
+      let turn = 0;
+      if (facing && !seaPose) {
+        let x = facing.x,
+          z = facing.z;
+        if (next && moving && after) {
+          const lead =
+            Math.max(0, 1 - Math.hypot(x - pose.x, z - pose.z) / 1.25) * 0.66;
+          x += (after.x - x) * lead;
+          z += (after.z - z) * lead;
+        }
+        turn = angleDelta(pose.yaw, Math.atan2(x - pose.x, z - pose.z));
+        pose.yaw +=
+          turn *
+          (1 -
+            Math.exp(
+              -dt * (u.kind === "armor" ? 15 : u.kind === "carrier" ? 7 : 10),
+            ));
+      }
+      if (chart && !underway && u.kind === "destroyer") {
+        const assigned =
+          u.target === null
+            ? undefined
+            : g.units.find((v) => v.id === u.target && visible(g, v));
+        const look =
+          assigned ??
+          (tracking && tracking.until > simTime ? tracking : undefined);
+        if (look) {
+          const delta = angleDelta(
+            pose.yaw,
+            Math.atan2(look.x - pose.x, look.z - pose.z),
+          );
+          const excess = Math.max(0, Math.abs(delta) - 1.12);
+          const step =
+            Math.sign(delta) *
+            Math.min(dt * 2.8, excess * (1 - Math.exp(-dt * 6)));
+          const yaw = pose.yaw + step;
+          if (
+            [-0.68, 0.68].every(
+              (d) =>
+                !nearest(pose.x + d * Math.sin(yaw), pose.z + d * Math.cos(yaw))
+                  .land,
+            )
+          ) {
+            pose.yaw = yaw;
+            turn = step * 5;
+          }
+        }
+      }
+      poses.set(u.id, pose);
+      const land = nearest(pose.x, pose.z).land;
+      const kind = u.kind === "armor" && !land ? "transport" : u.kind;
+      const obj = place(
+        "u" + u.id,
+        kind + u.team,
+        () => vessel(kind, u.team, !!chart),
+        pose.x,
+        land ? 0.34 : (seaPose?.y ?? 0.014 * Math.sin(time * 2 + u.id)),
+        pose.z,
+      );
+      obj.scale.setScalar(
+        kind === "armor" ? (chart ? 0.81 : 0.68) : chart ? 1 : fleetScale,
+      );
+      const roll = land
+        ? 0
+        : T.MathUtils.clamp(-turn * 0.12, -0.105, 0.105) +
+          Math.sin(time * 1.55 + u.id) * 0.018;
+      obj.rotation.set(
+        land ? 0 : (seaPose?.pitch ?? 0.016 * Math.cos(time * 2 + u.id)),
+        pose.yaw,
+        obj.rotation.z + ((seaPose?.roll ?? roll) - obj.rotation.z) * blend,
+        "YXZ",
+      );
+      if (chart && (kind === "cruiser" || kind === "destroyer")) {
+        const round =
+          kind === "cruiser" &&
+          g.air.rounds.find((r) => r.from === u.id && r.missile);
+        animateRig(
+          obj,
+          pose.yaw,
+          simTime,
+          tracking,
+          round ? round.arrival - missileTime : undefined,
+        );
+      }
+      if (u.kind === "submarine") {
+        obj.scale.y *= u.submerged ? 0.38 : 1;
+        obj.castShadow = !u.submerged;
+      }
+      if (!land && !u.submerged)
+        ribbons.sample(
+          u.id,
+          { ...pose, y: -0.015, time },
+          false,
+          kind === "carrier"
+            ? 1.46
+            : kind === "submarine"
+              ? 0.81
+              : kind === "cruiser"
+                ? 1.22
+                : 1,
+        );
+    }
+    for (const [id] of poses)
+      if (!objects.has("u" + id)) {
+        poses.delete(id);
+        focus.delete(id);
+        orders.delete(id);
+      }
+    motion.prune(poses);
+    fighters(simTime, dt, time);
+    ribbons.draw(time);
+
+    particles.draw(dt, () => {
+      if (chart) display.draw(simTime, time);
+      for (const e of effects) {
+        if (simTime < e.start) continue;
+        const f = clamp01((simTime - e.start) / e.duration);
+        if (planning || f >= 1 || !visible(g, e.target)) continue;
+        if (!e.lit) {
+          const child = objects.get("u" + e.source)?.children[0];
+          if (child?.name === "mount")
+            e.from.copy(child.localToWorld(new T.Vector3(0, 0.066, 0.337)));
+          particles.emit(e.from.x, e.from.z, "spark");
+          e.lit = true;
+        }
+        const at = (u: number) => {
+          const v = e.from.clone().lerp(e.to, u);
+          v.y += Math.sin(Math.PI * u) * 0.81;
+          return v;
+        };
+        particles.line(at(f), at(Math.max(0, f - 0.115)), "gold", 1);
+        particles.head(at(f), 0, "gold");
+      }
+    });
+    for (let i = effects.length - 1; i >= 0; i--) {
+      const e = effects[i],
+        f = Math.max(0, simTime - e.start) / e.duration;
+      e.mesh.visible = simTime >= e.start;
+      if (planning || f >= 1 || !visible(g, e.target)) {
+        scene.remove(e.mesh);
+        effects.splice(i, 1);
+        continue;
+      }
+      e.to.set(e.target.x, 0.35, e.target.z);
+      e.mesh.position.lerpVectors(e.from, e.to, f);
+      e.mesh.position.y += Math.sin(Math.PI * f) * 0.81;
+    }
+    chart?.reflect(cam);
+    renderer.render(scene, cam);
+  }
+  return {
+    draw,
+    beforeStep,
+    burst,
+    position,
+    planePosition: (id: number) => planes.get(id)?.position,
+    project,
+    pick,
+    pickHull,
+    pan,
+    magnify,
+    recenter(x: number, z: number) {
+      cx = x;
+      cz = z;
+    },
+    center(x: number, z: number) {
+      cx = x;
+      cz = z;
+      zoom = Math.max(
+        zoom,
+        width > 65 ? width / (g.op?.contest ? 25 : 49) : 1.7,
+      );
+      resize();
+    },
+    home() {
+      cx = start;
+      cz = homeZ;
+      zoom = width / 25;
+      resize();
+    },
+    canvas,
+    shot,
+    get scale() {
+      return scale;
+    },
+  };
+}
