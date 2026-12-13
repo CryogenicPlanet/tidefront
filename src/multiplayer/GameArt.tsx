@@ -41,7 +41,7 @@ export const fleetShots = [
   { kind: "carrier", name: "Carrier", src: "/assets/game/ship-carrier.webp" },
   { kind: "destroyer", name: "Destroyer", src: "/assets/game/ship-destroyer.webp" },
   { kind: "frigate", name: "Frigate", src: "/assets/game/ship-frigate.webp" },
-  { kind: "cruiser", name: "Cruiser", src: "/assets/game/ship-cruiser.webp" },
+  { kind: "cruiser", name: "Missile cruiser", src: "/assets/game/ship-cruiser.webp" },
   { kind: "submarine", name: "Submarine", src: "/assets/game/ship-submarine.webp" },
   { kind: "battleship", name: "Battleship", src: "/assets/game/ship-battleship.webp" },
 ] as const;

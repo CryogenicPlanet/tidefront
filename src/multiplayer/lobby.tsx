@@ -1,5 +1,4 @@
 import { lessonURL, lessons } from "../game/tutorial";
-import { bomberRange } from "../game/air";
 import { completedLessons } from "../client/Tutorial";
 import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -806,28 +805,35 @@ function CombatReel() {
 }
 
 /** The main fleet: art first, a few words each. Not every unit, just the core. */
-const hulls = [
+// On phones the last card takes a full row, so the battleship goes last.
+const hulls: ReadonlyArray<{
+  kind: (typeof fleetShots)[number]["kind"];
+  role: string;
+  short?: string;
+}> = [
   { kind: "carrier", role: "Mobile airfield" },
-  { kind: "battleship", role: "Railgun line shots" },
   { kind: "destroyer", role: "Hunts submarines" },
-  { kind: "cruiser", role: "Longest guns at sea" },
-  { kind: "submarine", role: "Cuts trade lanes" },
-] as const;
+  { kind: "cruiser", role: "Cruise missiles" },
+  { kind: "submarine", role: "Hunter-killer" },
+  { kind: "battleship", role: "Railgun line shots (AOE)", short: "Railgun (AOE)" },
+];
 
 const wing = [
   { kind: "fighter", role: "Scout, strike, intercept" },
   { kind: "interceptor", role: "Escorts and air cover" },
-  { kind: "bomber", role: `Strikes from ${bomberRange} hexes` },
+  { kind: "bomber", role: "Long-range strategic strike" },
 ] as const;
 
 function UnitCard({
   name,
   role,
+  short,
   src,
   wide = false,
 }: {
   name: string;
   role: string;
+  short?: string | undefined;
   src: string;
   wide?: boolean;
 }) {
@@ -854,7 +860,16 @@ function UnitCard({
         >
           {name}
         </h3>
-        <p className="m-0 truncate text-[13px] text-parch/75">{role}</p>
+        <p className="m-0 truncate text-[12px] text-parch/75 sm:text-[13px]">
+          {short ? (
+            <>
+              <span className="sm:hidden">{short}</span>
+              <span className="max-sm:hidden">{role}</span>
+            </>
+          ) : (
+            role
+          )}
+        </p>
       </div>
     </li>
   );
@@ -877,7 +892,7 @@ function Fleet() {
           const ship = fleetShots.find((s) => s.kind === hull.kind);
           return (
             ship && (
-              <UnitCard key={hull.kind} name={ship.name} role={hull.role} src={ship.src} />
+              <UnitCard key={hull.kind} name={ship.name} role={hull.role} short={hull.short} src={ship.src} />
             )
           );
         })}
