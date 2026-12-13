@@ -43,6 +43,13 @@ export const fleetShots = [
   { kind: "frigate", name: "Frigate", src: "/assets/game/ship-frigate.webp" },
   { kind: "cruiser", name: "Cruiser", src: "/assets/game/ship-cruiser.webp" },
   { kind: "submarine", name: "Submarine", src: "/assets/game/ship-submarine.webp" },
+  { kind: "battleship", name: "Battleship", src: "/assets/game/ship-battleship.webp" },
+] as const;
+
+// Aircraft cut from the game's own cinematic renders.
+export const airShots = [
+  { kind: "fighter", name: "Fighters", src: "/assets/game/air-fighter.webp" },
+  { kind: "bomber", name: "Stealth bombers", src: "/assets/game/air-bomber.webp" },
 ] as const;
 
 export const turnShots = [

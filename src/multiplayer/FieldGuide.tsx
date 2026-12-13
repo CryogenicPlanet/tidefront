@@ -297,40 +297,75 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
       aria-labelledby={`${id}-title`}
       className="scroll-mt-0 border-t border-parch/10 bg-sea-deep text-parch"
     >
-      <div className="mx-auto max-w-[1440px] px-2 pt-16 sm:px-8">
-        <div className="relative h-[clamp(240px,44svh,480px)] w-full overflow-hidden rounded-xl border border-parch/12 bg-sea">
-          <img
-            src={shots.strait.src}
-            width={2400}
-            height={1350}
-            alt={shots.strait.alt}
-            loading="lazy"
-            decoding="async"
-            className="absolute inset-0 block size-full object-cover object-[50%_50%]"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-sea-deep/90 via-sea-deep/10 to-transparent"
-          />
-          <header className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-6 px-5 pb-7 sm:px-10">
-            <div className="grid gap-2">
-              <p className="m-0 text-[14px] text-parch/75">Field guide</p>
-              <h2
-                id={`${id}-title`}
-                className="m-0 font-serif text-[clamp(40px,6vw,72px)] leading-[0.95] font-light tracking-[-0.02em] text-parch [text-shadow:0_2px_24px_#07121a]"
-              >
-                {mode.title}
-              </h2>
-            </div>
-            <button
-              type="button"
-              className="h-9 cursor-pointer rounded-md border border-parch/25 bg-sea-deep/70 px-3.5 text-[13.5px] font-medium text-parch backdrop-blur-sm transition-colors hover:border-parch/50"
-              onClick={() => document.getElementById("lobby")?.scrollIntoView()}
-            >
-              Back to menu
-            </button>
-          </header>
+      <div className="mx-auto grid max-w-[1440px] gap-6 px-2 pt-16 sm:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4 px-3 sm:px-0">
+          <h2
+            id={`${id}-title`}
+            className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
+          >
+            Game modes
+          </h2>
+          <button
+            type="button"
+            className="cmd h-9 [--cmd:var(--color-parch)]"
+            onClick={() => document.getElementById("lobby")?.scrollIntoView()}
+          >
+            Back to menu
+          </button>
         </div>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)]">
+          <div className="relative h-[clamp(240px,44svh,480px)] overflow-hidden bg-sea">
+            <img
+              src={shots.strait.src}
+              width={2400}
+              height={1350}
+              alt={shots.strait.alt}
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 block size-full object-cover object-[50%_50%]"
+            />
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-sea-deep/90 via-sea-deep/10 to-transparent"
+            />
+            <div className="absolute inset-x-0 bottom-0 grid gap-2 px-5 pb-7 sm:px-10">
+              <p className="m-0 flex items-center gap-2.5 text-[12px] font-semibold tracking-[0.2em] text-star uppercase">
+                <span aria-hidden="true" className="size-1.5 bg-star" />
+                Live now
+              </p>
+              <h3 className="m-0 font-display text-[clamp(36px,5vw,68px)] leading-[0.9] font-bold text-parch uppercase [text-shadow:0_2px_24px_#07121a]">
+                {mode.title}
+              </h3>
+              <p className="m-0 max-w-[48ch] text-[15px] leading-relaxed text-parch/80 [text-shadow:0_1px_14px_#07121a]">
+                Hold supplied star ports to score each turn. {mode.goal} wins.
+              </p>
+            </div>
+          </div>
+          <div className="relative grid min-h-[200px] place-content-center overflow-hidden border border-dashed border-parch/20 bg-sea p-8 text-center">
+            <img
+              src={shots.east.src}
+              width={2400}
+              height={1350}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 block size-full object-cover opacity-25 blur-[2px] grayscale-[60%]"
+            />
+            <div className="relative grid gap-2">
+              <p className="m-0 text-[12px] font-semibold tracking-[0.2em] text-slate uppercase">
+                In the fog
+              </p>
+              <p className="m-0 font-display text-[clamp(30px,3vw,44px)] leading-[0.95] font-bold text-parch/85 uppercase">
+                More modes
+                <br />
+                coming soon
+              </p>
+            </div>
+          </div>
+        </div>
+        <p className="m-0 px-3 text-[12px] font-semibold tracking-[0.2em] text-star uppercase sm:px-0">
+          {mode.title} · Field guide
+        </p>
       </div>
       <div className="mx-auto max-w-[1440px] px-5 py-12 sm:px-8 lg:px-10 lg:pb-24">
         <div className="grid gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-[1.15fr_0.85fr_1.2fr]">

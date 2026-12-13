@@ -28,7 +28,7 @@ import {
 import { localModes, formats, type Format } from "../game/experiments";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
-import { GameShot, fleetShots, turnShots, type Shot } from "./GameArt";
+import { GameShot, airShots, fleetShots, turnShots, type Shot } from "./GameArt";
 
 type FirstState = Extract<Reply, { type: "state" }>;
 type LobbyProps = {
@@ -813,12 +813,13 @@ function TurnStrip() {
           id="turnTitle"
           className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
         >
-          Plan in secret.
+          Both fleets
           <br />
-          <span className="text-star">Strike together.</span>
+          <span className="text-star">move at once.</span>
         </h2>
         <p className="m-0 max-w-[34ch] text-[15px] leading-relaxed text-parch/70">
-          Both admirals give orders at once. Then the whole turn plays out.
+          Lock in your orders. Then the whole turn plays out, yours and theirs
+          together.
         </p>
       </div>
       <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
@@ -846,49 +847,87 @@ function TurnStrip() {
   );
 }
 
-/** The four hulls of a Domination fleet: art first, three words each. */
+/** The main fleet: art first, a few words each. Not every unit, just the core. */
 const hulls = [
-  { kind: "carrier", role: "Strikes from the horizon" },
+  { kind: "carrier", role: "Launches the air wing" },
+  { kind: "battleship", role: "Railgun. Needs a spotter." },
   { kind: "destroyer", role: "Takes ports, hunts subs" },
   { kind: "cruiser", role: "The longest guns" },
   { kind: "submarine", role: "Unseen. Cuts trade." },
 ] as const;
 
+const wing = [
+  { kind: "fighter", role: "Scout, strike or intercept" },
+  { kind: "bomber", role: "Long-range strikes from island airfields" },
+] as const;
+
+function UnitCard({
+  name,
+  role,
+  src,
+  wide = false,
+}: {
+  name: string;
+  role: string;
+  src: string;
+  wide?: boolean;
+}) {
+  return (
+    <li className="relative overflow-hidden bg-sea-deep">
+      <img
+        src={src}
+        alt={`${name} in Tidefront`}
+        width={800}
+        height={600}
+        loading="lazy"
+        decoding="async"
+        className={`block h-auto w-full object-cover ${wide ? "aspect-[16/9]" : "aspect-[4/5] sm:aspect-[4/3]"}`}
+      />
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)]"
+      />
+      <div className="absolute inset-x-4 bottom-3.5 grid gap-0.5">
+        <h3
+          className={`m-0 font-display leading-none font-bold tracking-[0.03em] text-parch uppercase ${wide ? "text-[clamp(28px,2.6vw,38px)]" : "text-[clamp(22px,1.9vw,28px)]"}`}
+        >
+          {name}
+        </h3>
+        <p className="m-0 text-[13px] text-parch/75">{role}</p>
+      </div>
+    </li>
+  );
+}
+
 function Fleet() {
+  const label =
+    "m-0 text-[12px] font-semibold tracking-[0.2em] text-star uppercase";
   return (
     <section aria-labelledby="fleetTitle" className="grid gap-6">
       <h2
         id="fleetTitle"
         className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
       >
-        Your fleet
+        The main fleet
       </h2>
-      <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
+      <p className={label}>At sea</p>
+      <ul className="m-0 -mt-3 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-5">
         {hulls.map((hull) => {
           const ship = fleetShots.find((s) => s.kind === hull.kind);
           return (
             ship && (
-              <li key={hull.kind} className="relative overflow-hidden bg-sea-deep">
-                <img
-                  src={ship.src}
-                  alt={`A ${ship.name.toLowerCase()} at sea`}
-                  width={400}
-                  height={300}
-                  loading="lazy"
-                  decoding="async"
-                  className="block aspect-[4/5] h-auto w-full object-cover sm:aspect-[4/3]"
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)]"
-                />
-                <div className="absolute inset-x-4 bottom-3.5 grid gap-0.5">
-                  <h3 className="m-0 font-display text-[28px] leading-none font-bold tracking-[0.03em] text-parch uppercase">
-                    {ship.name}
-                  </h3>
-                  <p className="m-0 text-[13px] text-parch/75">{hull.role}</p>
-                </div>
-              </li>
+              <UnitCard key={hull.kind} name={ship.name} role={hull.role} src={ship.src} />
+            )
+          );
+        })}
+      </ul>
+      <p className={label}>In the air</p>
+      <ul className="m-0 -mt-3 grid list-none gap-3 p-0 sm:grid-cols-2">
+        {wing.map((plane) => {
+          const art = airShots.find((a) => a.kind === plane.kind);
+          return (
+            art && (
+              <UnitCard key={plane.kind} name={art.name} role={plane.role} src={art.src} wide />
             )
           );
         })}
