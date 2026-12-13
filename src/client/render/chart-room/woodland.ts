@@ -195,3 +195,62 @@ export function cypress(): T.BufferGeometry {
   tuft([0.037, 0.809, 0.018], 0.085, 0.232, 0.085, "#78974b");
   return build();
 }
+
+// Arched, folded blades share a lean with the last segment of the trunk.
+export function palm(detailed = true): T.BufferGeometry {
+  const kit = new SculptKit();
+  const crown = new T.Vector3(0.29, 0.82, 0);
+  const trunk = new T.QuadraticBezierCurve3(
+    new T.Vector3(0, -0.055, 0),
+    new T.Vector3(0.026, 0.5, 0),
+    crown,
+  );
+  kit.add(new T.TubeGeometry(trunk, 5, 0.021, 5, false), "#aa7446");
+  const steps = detailed ? 8 : 3;
+  for (let j = 0; j < 11; j++) {
+    const a = j * 2.4,
+      dx = Math.cos(a),
+      dz = Math.sin(a),
+      r = 0.43 - 0.013 * j + 0.036 * Math.sin(j * 4);
+    const blade = (v: number, side: number): Point => {
+      const w = side * Math.sin(Math.PI * v) * 0.068;
+      return [
+        crown.x + dx * r * v - dz * w,
+        crown.y + v * (0.43 + 0.031 * j) - 0.64 * v * v - Math.abs(w) * 0.68,
+        dz * r * v + dx * w,
+      ];
+    };
+    const pos: number[] = [];
+    for (let k = 0; k < steps; k++) {
+      const u = k / steps,
+        v = (k + 1) / steps;
+      for (const sign of [-1, 1]) {
+        const a = blade(u, 0),
+          b = blade(v, 0),
+          c = blade(u, detailed && k % 3 !== 0 ? sign * 0.43 : sign),
+          d = blade(v, sign);
+        pos.push(
+          ...a,
+          ...b,
+          ...c,
+          ...c,
+          ...b,
+          ...d,
+          ...a,
+          ...c,
+          ...b,
+          ...c,
+          ...d,
+          ...b,
+        );
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    kit.add(
+      geo,
+      ["#18493f", "#28583d", "#507439", "#88a444"][Math.floor(j / 3)],
+    );
+  }
+  return kit.buildGeometry();
+}

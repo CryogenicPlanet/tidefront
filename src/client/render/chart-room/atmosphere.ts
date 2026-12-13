@@ -12,12 +12,31 @@ export function groundFinish(
     shader.uniforms.airTime = clock;
     shader.uniforms.grain = { value: noise };
     shader.vertexShader =
-      "varying vec3 wp;uniform float airTime;\n" +
+      `
+    #ifndef FOLIAGE
+      attribute vec2 relief;
+      varying vec2 rangeMask;
+      varying vec3 incline;
+    #else
+      attribute vec3 rimNormal;
+      varying float facing;
+    #endif
+    varying vec3 wp;
+    uniform float airTime;
+    ` +
       shader.vertexShader
         .replace(
           "#include <begin_vertex>",
           `
     #include <begin_vertex>
+    #ifndef FOLIAGE
+      rangeMask=relief;
+      incline=normal;
+    #else
+      mat3 axes=mat3(instanceMatrix);
+      vec3 rim=axes*(rimNormal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
+      facing=dot(rim,rim)>.0000001 ? (normalMatrix*normalize(rim)).z : 1.;
+    #endif
     #ifdef USE_INSTANCING
       // Distant rocks and trunks stay rooted while the tips bend.
       float tip=smoothstep(.31,1.03,position.y);
@@ -39,7 +58,17 @@ export function groundFinish(
   `,
         );
     shader.fragmentShader =
-      "varying vec3 wp;uniform sampler2D grain;uniform float airTime;\n" +
+      `
+    #ifndef FOLIAGE
+      varying vec2 rangeMask;
+      varying vec3 incline;
+    #else
+      varying float facing;
+    #endif
+    varying vec3 wp;
+    uniform sampler2D grain;
+    uniform float airTime;
+    ` +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -50,28 +79,67 @@ export function groundFinish(
     vec4 detail=texture2D(grain,planar*.22);
     float tufts=texture2D(grain,planar*.72).b;
     float grainMask=clamp(.96+.21*(tufts-.5)+.26*(detail.b-.5)+.24*(detail.a-.5),.42,1.37);
-    diffuseColor.rgb*=grainMask*mix(vec3(.27,.52,.82),vec3(1.44,1.21,.8),smoothstep(.21,.6,weather.a+.23*(weather.b-.5)));
+    float clearSky=smoothstep(.366,.405,weather.a+.23*(weather.b-.5)+.037*(detail.a-.5));
+    vec3 cloud=mix(vec3(.062,.30,.51),vec3(1.18,1.09,.91),clearSky);
+    diffuseColor.rgb*=grainMask*cloud;
     // Split the painted greens into contiguous patches, with broken
     // limestone seams on steep faces rather than uniform grass noise.
     float dab=.6*detail.a+.29*detail.b+.11*tufts;
-    diffuseColor.rgb*=.58+.45*smoothstep(.39,.42,dab)+.42*smoothstep(.59,.61,dab);
+    diffuseColor.rgb*=.82+.19*smoothstep(.38,.41,dab)+.15*smoothstep(.6,.62,dab);
     #ifdef FOLIAGE
+      float falloff=max(.035,fwidth(facing));
+      float ink=1.-smoothstep(.03,.075+falloff*.82,facing);
+      float flecks=texture2D(grain,planar*2.2).b;
       float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),normalize(vec3(-13.,19.,-19.)));
-      diffuseColor.rgb=mix(vec3(.019,.061,.06),diffuseColor.rgb*vec3(1.49,1.22,.78),smoothstep(.13,.24,lit+.38*(dab-.5)));
-      diffuseColor.rgb+=vec3(.108,.112,.028)*smoothstep(.71,.79,lit+.52*(dab-.5));
+      diffuseColor.rgb=mix(vec3(.019,.061,.06),diffuseColor.rgb*vec3(1.06,1.13,.86),smoothstep(.13,.24,lit+.38*(dab-.5)+.7*(flecks-.5)));
+      diffuseColor.rgb+=vec3(.059,.066,.018)*clearSky*smoothstep(.71,.79,lit+.52*(dab-.5)+.54*(flecks-.5));
     #else
       vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
       float rock=(1.-smoothstep(.41,.8,abs(face.y)))*(1.-smoothstep(.6,.98,wp.y));
       float seam=texture2D(grain,wp.xz*.34+wp.y*.031).b;
       vec3 chalk=mix(vec3(.045,.078,.108),vec3(.51,.367,.23),smoothstep(.32,.42,seam));
-      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,rock*.47);
-      float alpine=smoothstep(.51,1.09,wp.y+.15*(dab-.5));
-      float sun=dot(face,normalize(vec3(-.73,1.,-.4)));
-      float drift=pigment.r+.24*(detail.b-.5)+.16*(tufts-.5);
-      vec3 strata=mix(vec3(.044,.073,.103),vec3(.119,.246,.326),smoothstep(.013,.126,drift));
-      vec3 stonePaint=mix(strata,pigment,smoothstep(.13,.37,drift));
-      vec3 paint=stonePaint*mix(vec3(.36,.53,.71),vec3(1.12,1.01,.92),smoothstep(.08,.16,sun+.3*(detail.b-.5)));
-      diffuseColor.rgb=mix(diffuseColor.rgb,paint*grainMask,alpine);
+      float fracture=smoothstep(.38,.44,seam+.11*(tufts-.5)+.045*sin(wp.y*32.));
+      chalk=mix(vec3(.033,.057,.078),mix(chalk,pigment,.48),fracture);
+      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,rock*.74);
+      // Keep flat sand in larger washes than grass, with a wet ochre edge.
+      float shore=wp.y+.036*(dab-.5);
+      float beach=(1.-smoothstep(.114,.129,shore)) * smoothstep(.28,.46,pigment.r) * (1.-rock);
+      float meadow=smoothstep(.03,.09,pigment.g-pigment.r+.084)*(1.-rock);
+      vec3 undergrowth=mix(vec3(.047,.135,.093),vec3(.215,.305,.154),smoothstep(.169,.209,pigment.g+.11*(dab-.5)));
+      undergrowth=mix(undergrowth,vec3(.45,.389,.177),smoothstep(.25,.39,pigment.r+.09*(dab-.5)));
+      undergrowth*=mix(vec3(.06,.39,.57),vec3(1.),clearSky);
+      diffuseColor.rgb=mix(diffuseColor.rgb,undergrowth,meadow*.69);
+      vec3 sand=mix(vec3(.88,.44,.22),vec3(1.,.8,.52),smoothstep(.044,.063,wp.y+.024*(dab-.5)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,sand*(.89+.16*smoothstep(.49,.52,dab))*mix(vec3(.22,.29,.58),vec3(1.),clearSky),beach*.93);
+      // Broad canopy shadows span triangles. The scarp breaks into small
+      // warm exposures on the sunward side and cool slate in the gullies.
+      float mountain=smoothstep(.16,.74,rangeMask.x+.38*(dab-.5));
+      vec3 n=normalize(incline);
+      float sun=dot(n,normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
+      float dry=rangeMask.y;
+      float lit=smoothstep(.31,.44,sun);
+      float edge=smoothstep(.72,.84,sun+.28*(detail.b-.5));
+      vec3 dark=mix(vec3(.021,.056,.067),vec3(.025,.085,.082),smoothstep(.15,.22,sun));
+      vec3 canopy=mix(vec3(.065,.23,.15),vec3(.21,.345,.16),edge);
+      canopy=mix(canopy,vec3(.34,.335,.135),dry*.35);
+      vec3 paint=mix(dark,canopy,lit);
+      float cut=n.y+.13*(seam-.5)+.06*(tufts-.5)+.04*(detail.b-.5);
+      float summit=smoothstep(.99,1.37,wp.y+.17*(dab-.5));
+      float rockLine=cut-.04*dry-.65-.115*summit;
+      float aa=clamp(.55*fwidth(rockLine),.026,.12);
+      float crag=1.-smoothstep(-aa,aa,rockLine);
+      float rim=1.-smoothstep(0.,aa*1.38,abs(rockLine));
+      vec3 basalt=mix(vec3(.03,.052,.081),vec3(.115,.19,.25),smoothstep(.24,.29,sun));
+      basalt=mix(basalt,vec3(.61,.41,.28),smoothstep(.47,.52,sun+.06*dry));
+      basalt=mix(basalt,vec3(.8,.65,.48),smoothstep(.7,.75,sun+.2*(tufts-.5)));
+      paint=mix(paint,basalt,crag);
+      paint*=1.-.41*rim;
+      float lip=abs(shore-.046);
+      float contour=1.-smoothstep(.001,.002+.65*fwidth(shore),lip);
+      diffuseColor.rgb*=1.-beach*contour*.65;
+      float snow=smoothstep(1.73,1.81,wp.y+.19*(dab-.5)-.65*dry)*smoothstep(.77,.85,n.y);
+      paint=mix(paint,vec3(.88,.86,.72),snow)*mix(vec3(.57,.72,.87),vec3(1.),clearSky);
+      diffuseColor.rgb=mix(diffuseColor.rgb,paint*grainMask,mountain);
     #endif
   `,
       );
@@ -79,9 +147,11 @@ export function groundFinish(
       "#include <opaque_fragment>",
       `
     #ifdef FOLIAGE
-      outgoingLight=max(outgoingLight, pigment*.44);
+      outgoingLight=max(outgoingLight, pigment*mix(vec3(.07,.21,.27),vec3(.34),clearSky));
+      outgoingLight=mix(outgoingLight,vec3(.003,.012,.017),ink*.83);
     #else
-      outgoingLight=mix(outgoingLight,paint*.87,alpine*.61);
+      outgoingLight=mix(outgoingLight,paint*grainMask*.91,mountain*.8);
+      outgoingLight*=mix(vec3(.82,.96,.99),vec3(1.),clearSky);
     #endif
     #include <opaque_fragment>
     `,

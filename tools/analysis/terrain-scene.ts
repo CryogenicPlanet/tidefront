@@ -14,20 +14,19 @@ const scene = new T.Scene();
 const g = create("domination", 13);
 const board = chartBoard(g, scene, renderer, "high");
 const camera = new T.OrthographicCamera();
+// Fixed camera targets on seed 13 for same-map art comparisons.
+const views: Record<string, [number, number, number]> = {
+  ridge: [2963, 10, 5.2],
+  woods: [1173, 4, 5.2],
+  coast: [4108, 13, 3.8],
+  beach: [3408, 6, 4.6],
+  massif: [3044, 9, 4.5],
+  map: [3044, 21, 10.6667],
+};
 function render(name: string) {
   if (name === "summit") return summit();
-  const target =
-    g.grid.tiles[
-      name === "ridge"
-        ? 2963
-        : name === "woods"
-          ? 1173
-          : name === "map"
-            ? 3044
-            : 4108
-    ];
-  const width =
-    name === "map" ? 21 : name === "woods" ? 4 : name === "coast" ? 13 : 10;
+  const [tile, width, altitude] = views[name];
+  const target = g.grid.tiles[tile];
   const y = name === "ridge" ? 1 : 0.35;
   for (const t of g.grid.tiles)
     if (Math.hypot(t.x - target.x, t.z - target.z) < 18) g.op!.chart.add(t.id);
@@ -35,11 +34,7 @@ function render(name: string) {
   u.x = target.x;
   u.z = target.z;
   g.time++;
-  camera.position.set(
-    target.x,
-    y + (name === "map" ? 10.6667 : name === "coast" ? 3.8 : 5.2),
-    target.z + 8,
-  );
+  camera.position.set(target.x, y + altitude, target.z + 8);
   camera.lookAt(target.x, y, target.z);
   Object.assign(camera, {
     left: -width / 2,

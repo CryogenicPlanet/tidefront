@@ -1,3 +1,4 @@
+import { isPeak } from "./relief";
 import { logHit } from "./damage-log";
 import type { State, Unit, Tile } from "./isles";
 import { seen, visible } from "./missions";
@@ -24,7 +25,7 @@ export function footprint(g: State, u: Unit, id: number) {
   const m = g.grid,
     origin = m.nearest(u.x, u.z),
     end = m.tiles[id];
-  if (!end || origin === end || end.mountain) return;
+  if (!end || origin === end || isPeak(end)) return;
   const x = end.x - origin.x,
     z = end.z - origin.z,
     d = Math.hypot(x, z);
@@ -37,7 +38,7 @@ export function footprint(g: State, u: Unit, id: number) {
     if (tile !== origin && tile !== end) line.add(tile.id);
   }
   const splash = m.neighbors[id].filter(
-    (i) => !m.tiles[i].mountain && i !== origin.id,
+    (i) => !isPeak(m.tiles[i]) && i !== origin.id,
   );
   const cells = [...new Set([...line, id, ...splash])];
   return { from: origin.id, to: id, cells, splash };

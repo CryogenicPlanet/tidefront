@@ -163,7 +163,13 @@ export function syncSeat(g: State, v: View): void {
     v.winner === null || v.winner === -1 ? v.winner : side(v, v.winner);
   op.visionVersion++;
   op.chart = new Set(v.chart);
-  for (const t of map.tiles) t.land = t.mountain = t.littoral = false;
+  for (const t of map.tiles) {
+    t.land = t.mountain = t.littoral = false;
+    t.elevation = undefined;
+  }
+  for (const [id, height] of v.elevations ?? []) {
+    map.tiles[id].elevation = height;
+  }
   for (const i of v.land) map.tiles[i].land = true;
   for (const i of v.mountains) map.tiles[i].mountain = true;
   for (const i of v.littoral) map.tiles[i].littoral = true;

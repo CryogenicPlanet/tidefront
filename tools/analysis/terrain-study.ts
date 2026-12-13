@@ -26,7 +26,15 @@ try {
     type: "module",
   });
   await page.waitForFunction(() => "terrainStudy" in window);
-  for (const name of ["ridge", "woods", "coast", "map", "summit"]) {
+  for (const name of [
+    "ridge",
+    "woods",
+    "coast",
+    "map",
+    "beach",
+    "massif",
+    "summit",
+  ]) {
     console.log(name, await page.evaluate((n) => window.terrainStudy(n), name));
     if (errors.length) throw new Error(errors.join("\n"));
     await page.screenshot({ path: resolve(destination, name + ".png") });

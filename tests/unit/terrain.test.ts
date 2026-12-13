@@ -134,6 +134,11 @@ test("unknown terrain stays off both private charts", () => {
     m = match(g);
   for (const t of [0, 1] as const) {
     const v = m.view(t);
+    expect(v.elevations).toEqual(
+      v.chart
+        .filter((i) => g.grid.tiles[i].elevation !== undefined)
+        .map((i) => [i, g.grid.tiles[i].elevation!] as const),
+    );
     expect(v.mountains).toEqual(
       v.chart.filter((id) => g.grid.tiles[id].mountain),
     );
@@ -254,8 +259,74 @@ test("regional uplift keeps ports clear, mirrors ranges and favours mountain str
           ),
         ),
       ).toBeTrue();
+      expect(
+        map.islands.every(
+          (t) => t.elevation === map.nearest(-t.x, -t.z).elevation,
+        ),
+      ).toBeTrue();
       counts[sea] += peaks.length;
     }
   }
   expect(counts.ridges).toBeGreaterThan(counts.banks * 2);
+});
+
+test("a gentle flank reaches the same hillside as a blocked direct climb", () => {
+  const g = field(),
+    m = g.grid;
+  const tank = g.units.find((u) => u.kind === "armor" && !u.team)!;
+  g.units = [tank];
+  g.air.fighters = [];
+  const start = m.tiles[m.id(5, 10)],
+    hill = m.tiles[m.id(6, 10)],
+    flank = m.tiles[m.id(5, 9)];
+  start.land = hill.land = flank.land = true;
+  hill.mountain = flank.mountain = true;
+  hill.elevation = 80;
+  flank.elevation = 40;
+  Object.assign(tank, { x: start.x, z: start.z, remaining: 4, path: [] });
+  expect(route(tank, hill.id, g)).toEqual([flank.id, hill.id]);
+  expect(reachable(g, tank)).toContain(hill);
+  expect(splitRoute(g, tank, [hill.id]).now).toHaveLength(1);
+  tank.path = [hill.id];
+  tank.waypoint = hill.id;
+  tick(g, 0.05, "turn");
+  expect(tank.path).toEqual([flank.id, hill.id]);
+  for (let i = 0; i < 190; i++) tick(g, 0.05, "turn");
+  expect(tank.x).toBeCloseTo(hill.x);
+  expect(tank.z).toBeCloseTo(hill.z);
+  expect(route(tank, start.id, g)).toEqual([flank.id, start.id]);
+  flank.elevation = 98;
+  expect(route(tank, flank.id, g)).toEqual([]);
+});
+
+test("landing checks the grade even for a queued transfer", () => {
+  const g = field(),
+    m = g.grid;
+  const tank = g.units.find((u) => u.kind === "armor" && !u.team)!;
+  g.units = [tank];
+  g.air.fighters = [];
+  const start = m.tiles[m.id(4, 10)],
+    slope = m.tiles[m.id(5, 10)];
+  Object.assign(tank, { x: start.x, z: start.z, remaining: 4 });
+  Object.assign(slope, { land: true, mountain: true, elevation: 64 });
+  expect(order(g, tank.id, slope.id)).toBeFalse();
+  tank.path = [slope.id];
+  tank.crossing = { to: slope.id, mode: "landing" };
+  tick(g, 0.05, "turn");
+  expect(tank.crossing).toBeNull();
+  expect(tank.x).toBe(start.x);
+  slope.elevation = 63;
+  expect(order(g, tank.id, slope.id)).toBeTrue();
+});
+
+test("overlapping shoulders can form a peak outside a marked ridge", () => {
+  const g = field(),
+    m = g.grid;
+  const tank = g.units.find((u) => u.kind === "armor")!;
+  const start = m.tiles[m.id(5, 10)],
+    peak = m.tiles[m.id(6, 10)];
+  Object.assign(start, { land: true, elevation: 72 });
+  Object.assign(peak, { land: true, elevation: 106 });
+  Object.assign(tank, { x: start.x, z: start.z });
+  expect(route(tank, peak.id, g)).toEqual([]);
 });

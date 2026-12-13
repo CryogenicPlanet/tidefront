@@ -416,6 +416,10 @@ function project(g: State, team: Team, s: Seat) {
     planes,
     sight: sources(g, team).map(({ x, z, radius }) => ({ x, z, radius })),
     lit: [...liveChart(g, team)].filter((i) => chart.has(i)),
+    elevations: [...chart].flatMap((id) => {
+      const t = tiles[id];
+      return t.elevation === undefined ? [] : [[id, t.elevation] as const];
+    }),
     mountains: [...chart].filter((i) => tiles[i].mountain),
     littoral: [...chart].filter((i) => tiles[i].littoral),
     land: [...chart].filter((i) => tiles[i].land),

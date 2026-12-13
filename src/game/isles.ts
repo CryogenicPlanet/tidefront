@@ -1,3 +1,4 @@
+import { isPeak, steepEdge } from "./relief";
 import { productionRate, trialCapture, updateIsolation } from "./capture";
 import {
   railBaseRange,
@@ -71,6 +72,7 @@ export type Tile = {
   z: number;
   land: boolean;
   mountain?: boolean;
+  elevation?: number; // ridge height in hundredths of a world unit
   littoral?: boolean;
   lock?: City;
 };
@@ -316,7 +318,7 @@ export function attackRange(
   if (u.kind === "battleship") {
     if (
       target &&
-      (g.grid.nearest(target.x, target.z).mountain ||
+      (isPeak(g.grid.nearest(target.x, target.z)) ||
         acrossRidge(g.grid, from, target))
     )
       return 0;
@@ -336,11 +338,11 @@ function sailingCost(tile: Tile, waters?: ReadonlySet<number>) {
   return tile.littoral === undefined ? 1 : tile.littoral ? 1.5 : 0.8;
 }
 function terrainBlocked(armor: boolean, tile: Tile) {
-  return armor ? !!tile.mountain : tile.land;
+  return armor ? isPeak(tile) : tile.land;
 }
 export function travelCost(u: Unit, t: Tile, g?: State) {
   if (u.kind !== "armor") return sailingCost(t, fastWaters(g, u.team));
-  if (t.mountain) return Infinity;
+  if (isPeak(t)) return Infinity;
   if (t.land) return 1;
   return logisticsAt(g, u, "landing", t) ? 1 : 2;
 }
@@ -726,7 +728,7 @@ function targetBlocked(g: State, u: Unit, target: number) {
     for (let k = 0; k < nbrs.length; k++) {
       const nb = nbrs[k];
       const nbTile = tiles[nb];
-      if (terrainBlocked(isArmor, nbTile) || gateClosed(nbTile, u.team)) continue;
+      if (terrainBlocked(isArmor, nbTile) || gateClosed(nbTile, u.team) || (isArmor && steepEdge(nbTile,tile))) continue;
       const from = nb === start ? u : nbTile;
       if (clear(ships, u, from, tile)) {
         anyEntry = true;
@@ -926,7 +928,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
     for (let k = 0; k < nbrs.length; k++) {
       const j = nbrs[k];
       const b = tiles[j];
-      if (terrainBlocked(isArmor, b) || gateClosed(b, u.team)) continue;
+      if (terrainBlocked(isArmor, b) || gateClosed(b, u.team) || (isArmor && steepEdge(a,b))) continue;
 
       let assisted = false;
       if (landCount > 0) {
@@ -1040,7 +1042,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
 }
 export function route(u: Unit, tile: number, g?: State) {
   const { nearest, tiles } = u.grid;
-  if (!tiles[tile] || (u.kind === "armor" && tiles[tile].mountain)) return [];
+  if (!tiles[tile] || (u.kind === "armor" && isPeak(tiles[tile]))) return [];
   const course = search(
     u,
     g,
@@ -1629,7 +1631,8 @@ function launchTile(g: State, city: City, kind: Kind, team: Team) {
         if (
           visited.has(i) ||
           tiles[i].land !== land ||
-          tiles[i].mountain ||
+          isPeak(tiles[i]) ||
+          (land && steepEdge(tiles[from],tiles[i])) ||
           gateClosed(tiles[i], team)
         )
           continue;
@@ -2369,7 +2372,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       }
     }
     const goal = tiles[u.crossing?.to ?? u.path[0]];
-    if (goal && (gateClosed(goal, u.team) || (u.kind === "armor" && goal.mountain))) {
+    if (goal && (gateClosed(goal, u.team) || (u.kind === "armor" && (isPeak(goal) || steepEdge(nearest(u.x,u.z),goal))))) {
       // A queued route can predate a lock change or the mountain rule.
       u.crossing = null;
       u.path = route(u, u.waypoint ?? destination(u), g);
@@ -2580,6 +2583,9 @@ export function splitRoute(g: State, u: Unit, path: number[]) {
     const a = points[i - 1],
       b = tiles[path[i - 1]],
       length = dist(a, b);
+    if (u.kind === "armor" && (isPeak(b) || steepEdge(i===1 ? nearest(u.x,u.z) : tiles[path[i-2]],b))) {
+      return {now:points.slice(0,i),later:points.slice(i-1)};
+    }
     const crossing =
       u.kind === "armor" &&
       (land !== b.land || (i === 1 && u.crossing?.to === b.id));

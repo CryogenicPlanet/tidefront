@@ -1,3 +1,4 @@
+import {uplift, assignElevations} from "./relief";
 import { grid, type Grid } from "./grid";
 import type { City } from "./isles";
 
@@ -87,27 +88,6 @@ const extra =
   "Alder Aluna Ardent Ashby Aurora Basalt Beacon Bellport Beryl Birch Bluebell Bracken Breaker Brine Cairn Cape Cascara Cinder Clove Cloudbank Coast Copper Crest Crown Cypress Dapple Deepwell Dune Estuary Falls Finch Fjord Foam Frost Glass Granite Gull Harbor Heath Indigo Iris Isle Ivory Juniper Kelpie Kestrel Lagoon Larch Lark Laurel Lotus Mako Marble Moss Nacre Narrows Navy Nimbus Oak Orchid Osprey Oyster Palm Pelican Pepper Pike Pilot Quartz Rain Raven Reach Ripple Rose Rowan Salt Sapphire Shoal Slate Sound Spruce Steel Storm Summit Swan Teal Umber Vale Violet Willow Wren Zephyr".split(
     " ",
   );
-// A separate noise field keeps sea routes and port placement stable. Sample
-// both halves of the map together so a range can cross the central meridian.
-function uplift(seed: number, x: number, z: number) {
-  const ix = Math.floor(x),
-    iz = Math.floor(z);
-  const dot = (i: number, j: number) => {
-    let h =
-      Math.imul(i, 0x27d4eb2d) ^
-      Math.imul(j, 0x165667b1) ^
-      Math.imul(seed, 0x9e3779b1);
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-    const angle = (h ^ (h >>> 13)) * (Math.PI / 2147483648);
-    return (x - i) * Math.cos(angle) + (z - j) * Math.sin(angle);
-  };
-  const fade = (v: number) => v * v * v * (v * (v * 6 - 15) + 10);
-  const u = fade(x - ix),
-    v = fade(z - iz);
-  const row = (j: number) => dot(ix, j) * (1 - u) + dot(ix + 1, j) * u;
-  return row(iz) * (1 - v) + row(iz + 1) * v;
-}
-
 function shapeRanges(
   map: Grid,
   cities: City[],
@@ -492,6 +472,7 @@ export function generateMap(opts: MapOptions) {
         map.islands.push(p);
       }
     shapeRanges(map, cities, ridges, opts, coast);
+    assignElevations(map,opts.seed);
     const depths = new Uint8Array(map.tiles.length);
     const queue = map.islands.map((t) => t.id);
     for (const i of queue) {

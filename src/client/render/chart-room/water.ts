@@ -156,7 +156,7 @@ export function createPelagicOcean(opts: {
     float farDetail=smoothstep(8.,44.,uScale);
     vec2 slope=.19*groundswell.rg+.28*swell.rg+.26*wind.rg+.17*chop.rg+.10*grain.rg-.5;
     slope+=.046*vec2(sin(dot(p,vec2(1.51,4.88))-t*1.8+groundswell.a*6.),cos(dot(p,vec2(-2.41,9.12))+t*2.25+swell.a*4.));
-    float d=(texture2D(uBathymetry,(p+.0625)/256.+.5).r*255.-32.)/55.;
+    float d=(texture2D(uBathymetry,p/256.+.5+.5/vec2(textureSize(uBathymetry,0))).r*255.-32.)/55.;
     float pressure=0.;
     if(t-uPulse[3].z<=1.97)for(int i=0;i<4;i++){
       float age=t-uPulse[i].z;
@@ -189,6 +189,10 @@ export function createPelagicOcean(opts: {
     vec3 water=mix(deep,bank,shelf);
     float shallows=1.-smoothstep(.08,2.21,reef+.86*(wash.b-.5));
     vec3 lagoon=mix(vec3(.052,.39,.449),vec3(.274,.656,.619),smoothstep(.3,.69,geology.a+.24*(paint-.5)));
+    // Sand bars on the shelf show through in broken turquoise bands.
+    float shoal=reef+.24*(brush.a-.5)+.12*(grain.b-.5);
+    float sandbar=(1.-smoothstep(.52,.64,shoal))*.42+(1.-smoothstep(.91,1.06,shoal))*.25;
+    lagoon=mix(lagoon,vec3(.28,.78,.73),sandbar*(.62+.38*sunPatch));
     water=mix(water,lagoon,shallows);
     water+=vec3(.037,.080,.106)*(lightBand-.94*shadowBand)*(.58+.42*farDetail);
     water+=vec3(.044,.092,.073)*smoothstep(.59,.62,brush.b*.53+wash.a*.47)*(.4+shallows);
@@ -232,13 +236,13 @@ export function createPelagicOcean(opts: {
     // Breakers arrive in sets. A glassy ridge catches light before a thin
     // white lip curls over and fragments into receding patches of foam.
     float crest=d+.105*(wind.b-.5)+.046*(chop.r-.5);
-    float surf=1.-smoothstep(.086,.19,crest);
+    float surf=1.-smoothstep(.095,.215,crest);
     float phase=fract(crest*1.43+.207*t+.44*swell.a+.22*geology.b);
     float lace=smoothstep(.55,.9,phase)*(1.-smoothstep(.9,1.,phase));
     float lip=smoothstep(.8,.93,phase)*(1.-smoothstep(.93,.99,phase));
-    float breakers=(.64*lace+lip)*(1.-smoothstep(.13,.94,crest))*smoothstep(.17,.69,wind.b*.48+chop.b*.52);
+    float breakers=(.48*lace+lip)*(1.-smoothstep(.2,1.07,crest))*smoothstep(.32,.61,wind.b*.48+chop.b*.52);
     float froth=smoothstep(.28,.72,grain.b*.6+wind.b*.4);
-    water=mix(water,vec3(1.,.918,.787),clamp(surf*(.45+.54*froth)+breakers*1.26,0.,.99)*(.64+.36*shadow));
+    water=mix(water,vec3(1.,.918,.787),clamp(surf*(.51+.48*froth)+breakers*1.58,0.,.99)*(.64+.36*shadow));
     // Broken swash lines wrap around exposed points and fade in sheltered coves.
     float fringe=abs(crest-.128-.084*(brush.b-.5)-.053*(grain.a-.5));
     float spray=(1.-smoothstep(.009,.033,fringe))*smoothstep(.39,.51,.54*wind.b+.46*wash.a);

@@ -1,3 +1,4 @@
+import { isPeak } from "../game/relief";
 import type { Damage, Participant } from "../game/damage-log";
 import {
   railDamage,
@@ -1461,8 +1462,8 @@ export function mountGame(
         c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
     );
     if (!order(g, u.id, tile)) {
-      if (u.kind === "armor" && tiles[tile]?.mountain && (!g.op || g.op.chart.has(tile)))
-        return notify("Tanks cannot cross mountains. Choose a route around the ridge.", true);
+      if (u.kind === "armor" && tiles[tile] && isPeak(tiles[tile]) && (!g.op || g.op.chart.has(tile)))
+        return notify("Tanks cannot cross peaks. Try a lower pass.", true);
       if (dest && (u.kind === "destroyer" || u.kind === "frigate")) {
         const p = tiles[dest.tile];
         if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
@@ -4652,9 +4653,9 @@ export function mountGame(
           ? hover.lock.team === 1
             ? "Twin Locks · Closed to your fleet"
             : "Twin Locks · Passage open"
-          : hover.mountain
+          : hover.mountain || (a.kind === "armor" && !!hover.elevation)
             ? a.kind === "armor"
-              ? "Mountain · Impassable to tanks"
+              ? isPeak(hover) ? "Peak · Impassable to tanks" : "Hillside · Tanks can climb up to 20°"
               : "Mountain · Blocks surface sight"
             : hover.land
               ? "Land"
