@@ -195,6 +195,16 @@ try {
   for (const p of [a, b]) await turn(p, 3);
   await b.reload();
   await turn(b, 3);
+  for (const p of [a, b]) {
+    await p.locator("#recap").click();
+    const hit = p.locator(".damageEntry").first();
+    assert.match(await hit.innerText(), /Cruiser #.*Missile/i);
+    assert.match(await hit.innerText(), /Destroyer #/i);
+    const amount = await hit.locator(p === a ? ".dealt" : ".taken").innerText();
+    assert.match(amount, /−[1-9]\d* HP/);
+    await hit.click();
+    assert(await p.locator("#events").isHidden());
+  }
   await b.close();
   await a
     .locator("#peerStatus")

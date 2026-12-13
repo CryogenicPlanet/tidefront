@@ -1,3 +1,4 @@
+import { logHit } from "./damage-log";
 import { wallHP } from "./capture";
 import { logisticsAt } from "./logistics";
 import { recordLoss } from "./history";
@@ -1090,6 +1091,7 @@ function intercept(
   g: State,
   fighter: Fighter,
   interceptor: Fighter,
+  point: Point,
   target?: Unit,
 ) {
   const defender = aircraft[interceptor.model],
@@ -1097,14 +1099,20 @@ function intercept(
   const evasion =
     fighter.model === "bomber" && target && !awacsCovers(g, target) ? 0.15 : 0;
   const stopped = !g.op || g.air.roll() < defender.interception - evasion;
-  interceptor.hp = Math.max(
-    0,
-    interceptor.hp - (g.op ? attacker.returnDamage + (stopped ? -2 : 4) : 8),
+  const counter = g.op ? attacker.returnDamage + (stopped ? -2 : 4) : 8;
+  const hit = g.op ? (stopped ? defender.defenseDamage : 6) : 16;
+  logHit(
+    g,
+    fighter,
+    interceptor,
+    point,
+    counter,
+    interceptor.hp,
+    "Return fire",
   );
-  fighter.hp = Math.max(
-    0,
-    fighter.hp - (g.op ? (stopped ? defender.defenseDamage : 6) : 16),
-  );
+  logHit(g, interceptor, fighter, point, hit, fighter.hp, "Interception");
+  interceptor.hp = Math.max(0, interceptor.hp - counter);
+  fighter.hp = Math.max(0, fighter.hp - hit);
   return stopped;
 }
 function challengeScouts(g: State) {
@@ -1211,7 +1219,34 @@ export function launchSurface(
     close,
   });
 }
-function impact(g: State, u: Unit, damage: number, from: number) {
+function impact(
+  g: State,
+  u: Unit,
+  damage: number,
+  from: number,
+  shot?: AirState["rounds"][number],
+) {
+  if (shot && g.damageLog) {
+    const city =
+      from < 0 ? g.cities.find((c) => cityBase(c.tile) === from) : undefined;
+    // The launch team still owns the hit if its port changed hands or ship sank in flight.
+    const source = city
+      ? { ...city, team: shot.team }
+      : (g.units.find((v) => v.id === from) ??
+        (shot.source !== "walls" && from >= 0
+          ? { lost: shot.source, team: shot.team, id: from }
+          : undefined));
+    const method = shot.missile
+      ? "Missile"
+      : shot.torpedo
+        ? "Torpedo"
+        : shot.source === "walls"
+          ? "Coastal guns"
+          : shot.secondary
+            ? "Secondary gun"
+            : "Guns";
+    logHit(g, source, u, u, damage, u.hp, method);
+  }
   if (g.op) {
     const ship = g.units.find((v) => v.id === from);
     if (ship && ship.kind !== "armor")
@@ -1280,6 +1315,7 @@ export function advanceAir(g: State) {
                     ]
                   : stats[s.source].hit,
       s.from,
+      s,
     );
     return resolve("hit");
   });
@@ -1293,9 +1329,13 @@ export function advanceAir(g: State) {
       if ((scout?.scout || scout?.orbit) && p && defender) {
         f.aim = p;
         if (now >= f.start + f.leg - 1e-6) {
-          const stopped = scout.orbit ? false : intercept(g, scout, defender);
-          if (scout.orbit) scout.hp = Math.max(0, scout.hp - 50);
-          else if (stopped && scout.scout)
+          const stopped = scout.orbit
+            ? false
+            : intercept(g, scout, defender, p);
+          if (scout.orbit) {
+            logHit(g, defender, scout, p, 50, scout.hp, "Interception");
+            scout.hp = Math.max(0, scout.hp - 50);
+          } else if (stopped && scout.scout)
             scout.scout.returning = { ...p, start: g.time };
           air.events.push({
             ...p,
@@ -1371,19 +1411,31 @@ export function advanceAir(g: State) {
     let damage = target.jammedUntil
       ? Math.floor(airDefense[target.kind] / 2)
       : airDefense[target.kind];
-    for (const unit of g.units)
-      if (unit.team === target.team && near(unit))
-        damage = Math.max(
-          damage,
-          unit.jammedUntil
-            ? Math.floor(airDefense[unit.kind] / 2)
-            : airDefense[unit.kind],
-        );
-    if (
-      g.cities.some((c) => c.team === target.team && near(g.grid.tiles[c.tile]))
-    )
+    let aaSource: Unit | City | "defense" = target;
+    for (const unit of g.units) {
+      if (unit.team !== target.team || !near(unit)) continue;
+      const power = unit.jammedUntil
+        ? Math.floor(airDefense[unit.kind] / 2)
+        : airDefense[unit.kind];
+      if (power > damage) {
+        damage = power;
+        aaSource = unit;
+      }
+    }
+    const port = g.cities.find(
+      (c) => c.team === target.team && near(g.grid.tiles[c.tile]),
+    );
+    if (port) {
       damage = airDefense.city;
-    if (g.op) damage = Math.max(damage, protection(g, target).aa);
+      aaSource = port;
+    }
+    if (g.op) {
+      const cover = protection(g, target).aa;
+      if (cover > damage) {
+        damage = cover;
+        aaSource = "defense";
+      }
+    }
     const defense = guard?.[1].ids ?? [];
     let inflicted = 0,
       blocked = 0;
@@ -1394,7 +1446,7 @@ export function advanceAir(g: State) {
     for (const [i, id] of escorts.entries()) {
       const screen = air.fighters.find((f) => f.id === id);
       const defender = air.fighters.find((f) => f.id === defense[i]);
-      if (screen && defender) intercept(g, screen, defender);
+      if (screen && defender) intercept(g, screen, defender, guard![1].aim);
     }
     strike.ids
       .filter((id) => !escorts.includes(id))
@@ -1406,18 +1458,40 @@ export function advanceAir(g: State) {
         );
         let stopped = false;
         if (interceptor) {
-          stopped = intercept(g, fighter, interceptor, target);
+          stopped = intercept(g, fighter, interceptor, guard![1].aim, target);
           if (stopped) blocked++;
         }
-        if (!stopped || !g.op) fighter.hp = Math.max(0, fighter.hp - damage);
+        if (!stopped || !g.op) {
+          logHit(
+            g,
+            aaSource,
+            fighter,
+            strike.aim,
+            damage,
+            fighter.hp,
+            "Anti-air",
+          );
+          fighter.hp = Math.max(0, fighter.hp - damage);
+        }
         if (!stopped && fighter.hp > 0) {
           const profile =
             fighter.model === "bomber" ? bomberDamage : matchups.carrier;
-          if (fighter.model === "bomber" && target.kind === "battleship")
-            inflicted += bomberHeavyBonus;
-          inflicted += g.op
-            ? profile[targetClass(target)]
-            : legacyFighterDamage;
+          const bonus =
+            fighter.model === "bomber" && target.kind === "battleship"
+              ? bomberHeavyBonus
+              : 0;
+          const hit =
+            bonus + (g.op ? profile[targetClass(target)] : legacyFighterDamage);
+          logHit(
+            g,
+            fighter,
+            target,
+            target,
+            hit,
+            target.hp - inflicted,
+            "Air strike",
+          );
+          inflicted += hit;
         }
       });
     if (guard)

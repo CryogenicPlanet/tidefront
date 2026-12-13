@@ -1,3 +1,4 @@
+import { seatDamage } from "../game/damage-log";
 import { recordTurn, type TurnReplay } from "./turn-replay";
 import { Schema, Option } from "effect";
 import {
@@ -389,6 +390,11 @@ function project(g: State, team: Team, s: Seat) {
     width,
     height,
     round: d.round,
+    damage: seatDamage(
+      g.damageLog?.[team] ?? [],
+      s.units.public,
+      s.planes.public,
+    ),
     time: g.time,
     routes: [...tradeRoutes(g)]
       .filter((r) => r.team === team)
@@ -818,6 +824,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
     }
     plans[team] = plan;
     if (!plans[0] || !plans[1]) return "waiting";
+    g.damageLog = [[], []];
     const following = record
       ? ([0, 1] as const).flatMap((team) => {
           tracks[team] = [];

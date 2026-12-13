@@ -1,3 +1,4 @@
+import { logHit } from "./damage-log";
 import type { State, Unit, Tile } from "./isles";
 import { seen, visible } from "./missions";
 import { acrossRidge } from "./grid";
@@ -118,10 +119,22 @@ export function release(
     let earned = 0;
     for (const { ship, damage, credit } of hits) {
       if (credit) earned += Math.min(damage, Math.max(0, ship.hp));
+      logHit(g, u, ship, ship, damage, ship.hp, "Railgun");
       ship.hp -= damage;
     }
     u.xp += Math.min(40, earned);
-    for (const c of walls) damageWalls(c, c.tile === id ? 60 : 20);
+    for (const c of walls) {
+      const hp = wallHP(c);
+      logHit(
+        g,
+        u,
+        c,
+        g.grid.tiles[c.tile],
+        damageWalls(c, c.tile === id ? 60 : 20),
+        hp,
+        "Railgun",
+      );
+    }
     for (const v of affected) {
       if (v.jammedUntil === undefined) v.resumeSonar = v.sonar;
       v.jammedUntil = g.time + 6;

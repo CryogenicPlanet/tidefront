@@ -1,3 +1,4 @@
+import type { Participant } from "../game/damage-log";
 import { jobs, type View } from "./duel";
 import { buildQuote } from "../game/isles";
 import { grid } from "../game/grid";
@@ -20,6 +21,16 @@ const coordinates = (() => {
     return cached;
   };
 })();
+function participant(p: Participant | null) {
+  if (!p) return "unknown";
+  const side = p.own ? "own " : "enemy ";
+  if (p.kind === "port") return side + p.name;
+  if (p.kind === "defense") return side + "fleet defense";
+  const id =
+    p.id === undefined ? "" : (p.kind === "plane" ? "p" : "u") + p.id + " ";
+  return side + id + p.model;
+}
+
 export function brief(v: View, previous?: View) {
   const lost = [
     ...(previous?.units ?? [])
@@ -69,6 +80,17 @@ export function brief(v: View, previous?: View) {
         )
         .concat(Array(Math.max(0, 5 - stars.length)).fill("?"))
         .join(" · "),
+    ...(v.damage ?? []).map(
+      (hit) =>
+        participant(hit.source) +
+        (hit.method ? " " + hit.method : "") +
+        " → " +
+        participant(hit.target) +
+        " −" +
+        hit.amount +
+        " HP" +
+        (hit.destroyed ? " destroyed" : ""),
+    ),
     ...(lost.length ? ["Lost last turn: " + lost.join(", ")] : []),
     ...v.cities.map(
       (c) =>

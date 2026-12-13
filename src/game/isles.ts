@@ -158,6 +158,10 @@ export type Unit = {
   targetMode: "pursue" | "formation" | "salvo";
 };
 export type State = {
+  damageLog?: [
+    import("./damage-log").Damage[],
+    import("./damage-log").Damage[],
+  ];
   flashes?: Flash[];
   dice?: number;
   remote?: {

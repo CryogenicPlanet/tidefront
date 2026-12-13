@@ -1,3 +1,4 @@
+import type { Damage, Participant } from "../game/damage-log";
 import {
   railDamage,
   railBaseRange,
@@ -1014,6 +1015,53 @@ export function mountGame(
     };
   }
   let previousTurn: ReturnType<typeof snapshot> | undefined;
+  function damageName(p: Participant | null) {
+    if (!p) return "Unknown attacker";
+    const side = p.own ? "Your " : "Enemy ";
+    if (p.kind === "defense") return side + "fleet defense";
+    if (p.kind === "port") return p.name;
+    const model = p.model === "multirole" ? "fighter" : p.model;
+    return side + names[model] + (p.id === undefined ? "" : " #" + p.id);
+  }
+  function showDamage(hits: Damage[]) {
+    const events = el("events");
+    if (match) events.replaceChildren();
+    for (const hit of hits) {
+      const row = document.createElement("button");
+      row.className = "damageEntry";
+      const target = hit.target;
+      const source = document.createElement("strong");
+      source.textContent =
+        damageName(hit.source) + (hit.method ? " · " + hit.method : "");
+      const victim = document.createElement("span");
+      victim.textContent =
+        "→ " +
+        damageName(target) +
+        (target.kind === "port" ? " walls" : "") +
+        (hit.destroyed ? " · destroyed" : "");
+      const amount = document.createElement("b");
+      amount.textContent = "−" + hit.amount + " HP";
+      amount.className = target.own ? "taken" : "dealt";
+      row.append(source, victim, amount);
+      row.title = "Show impact on map";
+      row.onclick = () => {
+        view.center(hit.x, hit.z);
+        choose(
+          target.own &&
+            target.kind === "unit" &&
+            g.units.some((u) => !u.team && u.id === target.id)
+            ? { tag: "unit", id: target.id }
+            : { tag: "none" },
+        );
+      };
+      events.append(row);
+    }
+    events.scrollTop = 0;
+    const count = events.childElementCount;
+    el("recap").hidden = !count;
+    el("recap").textContent = "Log";
+    el("recap").title = "Turn " + contest?.round + " · " + count + " events";
+  }
   function recap() {
     const before = previousTurn;
     if (!before || !contest) return;
@@ -1054,18 +1102,25 @@ export function mountGame(
       else if (c.level !== old.level || old.buildings !== c.buildings.length)
         entry(c.name + " upgraded", p, pick);
     });
+    const hits = g.damageLog?.[0] ?? [];
+    const taken = new Map<number, number>();
+    for (const { target, amount } of hits) {
+      if (target.own && target.kind === "unit")
+        taken.set(target.id, (taken.get(target.id) ?? 0) + amount);
+    }
     for (const { u, hp } of before.fleet.values()) {
-      if (!g.units.includes(u)) entry(names[u.kind] + " lost", u);
-      else if (u.hp > hp)
-        entry(
-          names[u.kind] + " repaired +" + Math.round(u.hp - hp) + " HP",
-          u,
-          {
-            tag: "unit",
-            id: u.id,
-          },
-        );
-      else if (u.hp < hp || u.blocked)
+      const damage = taken.get(u.id) ?? 0;
+      if (!g.units.includes(u)) {
+        if (!damage) entry(names[u.kind] + " lost", u);
+        continue;
+      }
+      const repaired = u.hp + damage - hp;
+      if (repaired > 0)
+        entry(names[u.kind] + " repaired +" + Math.round(repaired) + " HP", u, {
+          tag: "unit",
+          id: u.id,
+        });
+      if ((!damage && u.hp < hp) || u.blocked)
         entry(
           names[u.kind] +
             (u.blocked ? " blocked" : " −" + Math.ceil(hp - u.hp) + " HP"),
@@ -1091,7 +1146,17 @@ export function mountGame(
             point,
           );
       }
-      if (f.home && !g.air.fighters.some((v) => v.id === f.id))
+      if (
+        f.home &&
+        !g.air.fighters.some((v) => v.id === f.id) &&
+        !hits.some(
+          (h) =>
+            h.destroyed &&
+            h.target.own &&
+            h.target.kind === "plane" &&
+            h.target.id === f.id,
+        )
+      )
         entry(
           (f.model === "awacs" ? "AWACS " : "Fighter ") + f.id + " lost · Base",
           f.home,
@@ -1105,10 +1170,7 @@ export function mountGame(
       if (reason)
         entry(names[u.kind] + " · " + reason, u, { tag: "unit", id: u.id });
     }
-    const count = events.childElementCount;
-    el("recap").hidden = !count;
-    el("recap").textContent = "Log";
-    el("recap").title = "Turn " + contest.round + " · " + count + " events";
+    showDamage(hits);
   }
   function resolveTurn() {
     if (locked() || g.winner !== null || (aiming && !strikeVisit)) return;
@@ -1121,6 +1183,7 @@ export function mountGame(
       match.submit();
       return;
     }
+    if (contest) g.damageLog = [[], []];
     previousTurn = contest ? snapshot() : undefined;
     until = (Math.floor(g.time / 10) + 1) * 10;
     tone(320, 0.38, 0.09, 800);
@@ -5021,10 +5084,13 @@ export function mountGame(
     nav.insertBefore(reset, back);
     el("replay").onclick = () => location.assign(back.href);
     el("replay").textContent = "Back to menu";
+    showDamage(match.view.damage ?? []);
     const update = (sync: boolean) => {
       status.textContent = match.status;
       reset.disabled = match.locked;
       if (sync) {
+        showReport(false);
+        showDamage(match.view.damage ?? []);
         selected = { tag: "none" };
         skipped.clear();
         aiming = null;

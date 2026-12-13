@@ -992,3 +992,32 @@ body.compactOrders #selection .unitReadout {
   outline: 2px solid #93f4dd;
   outline-offset: 3px;
 }
+
+#events:has(.damageEntry) {
+  width: min(390px, 90vw);
+  overscroll-behavior: contain;
+}
+#cycle #events .damageEntry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  align-items: center;
+  padding: 9px 11px;
+  color: #cee0ed;
+  font: 500 12px/1.4 Inter, sans-serif;
+}
+.damageEntry strong {
+  color: #fff;
+  font-weight: 600;
+}
+.damageEntry span {
+  grid-column: 1;
+}
+.damageEntry b {
+  grid-area: 1 / 2 / 3 / 3;
+  font-variant-numeric: tabular-nums;
+  color: #91e6cb;
+}
+.damageEntry b.taken {
+  color: #ff9d89;
+}
