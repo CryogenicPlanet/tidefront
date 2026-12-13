@@ -52,11 +52,11 @@ test("Trials unlock production by level and count specialists against the five c
   expect(buy(g, home.tile, "bomber")).toBeTrue();
   expect(slotCount(g, base)).toBe(3);
   for (let i = 0; i < 600; i++) tick(g, 0.05, "turn");
-  expect(stationed(g, base).map((f) => f.model).sort()).toEqual([
-    "bomber",
-    "interceptor",
-    "multirole",
-  ]);
+  expect(
+    stationed(g, base)
+      .map((f) => f.model)
+      .sort(),
+  ).toEqual(["bomber", "interceptor", "multirole"]);
   expect(buy(g, home.tile, "interceptor")).toBeTrue();
   expect(buy(g, home.tile, "bomber")).toBeTrue();
   expect(slotCount(g, base)).toBe(5);
@@ -142,7 +142,7 @@ test("Fighter and bomber orders have separate ranges, targets, cancellations and
   expect(heavy.hp).toBe(heavy.max);
   g.time = 7.02;
   advanceAir(g);
-  expect(heavy.max - heavy.hp).toBe(60);
+  expect(heavy.max - heavy.hp).toBe(75);
   expect(flightFor(g, fighter)).toBeUndefined();
   expect(flightFor(g, bomber)?.role).toBe("strike");
 });
@@ -169,7 +169,7 @@ test("A city can concentrate both strikes or leave either wing at home", () => {
     g.time = 5.2;
     advanceAir(g);
     expect(target.max - target.hp).toBe(
-      fighterDamage + (cancel === "bomber" ? 0 : 60),
+      fighterDamage + (cancel === "bomber" ? 0 : 75),
     );
   }
 });
@@ -308,7 +308,7 @@ test("Defending AWACS removes bomber evasion and a dedicated interceptor gets fi
     advanceAir(g);
     return target.max - target.hp;
   }
-  expect(strike(false, 0.8)).toBe(60);
+  expect(strike(false, 0.8)).toBe(75);
   expect(strike(true, 0.8)).toBe(0);
   expect(strike(false, 0.7)).toBe(0);
 });
@@ -431,4 +431,27 @@ test("At long range the defending jet meets the assigned plane, then returns hom
     expect(returned.x).toBeCloseTo(enemy.x);
     expect(returned.z).toBeCloseTo(enemy.z);
   }
+});
+
+test("only specialist interceptors contest a high bomber pass", () => {
+  const { g, base, home } = trial();
+  const p = g.grid.tiles[home.tile];
+  const carrier = g.units.find((u) => u.team && u.kind === "carrier")!;
+  carrier.x = p.x + 4;
+  carrier.z = p.z;
+  g.air.fighters = [];
+  commission(g, 0, base, "bomber");
+  commission(g, 1, carrier.id, "multirole");
+  const [bomber, defender] = g.air.fighters;
+  expect(orderCityStrike(g, home, "bomber", carrier.id)).toBeTrue();
+  autoCities(g);
+  g.air.roll = () => 0;
+  g.time = 1;
+  advanceAir(g);
+  expect(flightFor(g, defender)).toBeUndefined();
+  g.time = 5.2;
+  advanceAir(g);
+  expect(bomber.hp).toBe(aircraftHP);
+  expect(carrier.max - carrier.hp).toBe(55);
+  expect(g.air.impacts[0]?.heavy).toBeTrue();
 });

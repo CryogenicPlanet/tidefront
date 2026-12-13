@@ -19,14 +19,24 @@ type Flight = {
   id: number;
   team: Team;
   model: PlaneSample["model"];
-  path: [...Position, size: number, lift: number][];
+  path: [
+    ...Position,
+    size: number,
+    lift: number,
+    ...([] | [x: number, z: number, left: number]),
+  ][];
 };
 export type TurnReplay = {
   ticks: number;
   losses: { at: number; id: number }[];
   shots: Shot[];
   flights: Flight[];
-  effects: { at: number; x: number; z: number; kind: "hit" | "air" }[];
+  effects: {
+    at: number;
+    x: number;
+    z: number;
+    kind: "hit" | "air" | "heavy";
+  }[];
 };
 const round = (n: number) => Math.round(1000 * n) / 1000;
 
@@ -43,6 +53,7 @@ export function recordTurn(
     effects: [],
   };
   const flights = new Map<number, Flight>();
+  const releasing = new Set<number>();
   const ids = new Map<object, number>();
   const shots = new Map<number, Shot>();
   function id(round: object) {
@@ -59,13 +70,22 @@ export function recordTurn(
           flights.set(p.id, f);
           replay.flights.push(f);
         }
-        f.path.push([
+        const pose: [...Position, number, number] = [
           round(p.x),
           round(p.z),
           round(p.y),
           round(p.size),
           round(p.lift),
-        ]);
+        ];
+        // Never restart the same pass if the aircraft or aim went dark.
+        if (
+          p.release &&
+          (!releasing.has(p.id) || f.path.at(-1)?.length === 8)
+        ) {
+          const { x, z, left } = p.release;
+          f.path.push([...pose, round(x), round(z), round(left)]);
+          releasing.add(p.id);
+        } else f.path.push(pose);
         replay.ticks = Math.max(replay.ticks, at + 2);
       }
     }
@@ -108,7 +128,12 @@ export function recordTurn(
           !(kind === "hit" && "team" in p && p.team === team)
         )
           continue;
-        replay.effects.push({ at, x: p.x, z: p.z, kind });
+        replay.effects.push({
+          at,
+          x: p.x,
+          z: p.z,
+          kind: "heavy" in p && p.heavy ? "heavy" : kind,
+        });
         replay.ticks = Math.max(replay.ticks, at + 1);
       }
     }

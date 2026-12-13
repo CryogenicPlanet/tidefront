@@ -104,6 +104,8 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
     vec3 bone=vec3(1.,.86,.61), navy=vec3(.009,.026,.054);
     vec3 signal=panel.w<0.?vec3(1.,.066,.018):vec3(.012,.27,.83);
     float style=abs(panel.w), x=abs(panel.x), z=panel.z;
+    bool sub=abs(style-1.)<.0005;
+    if(sub){x*=.84/.71; z*=1.02/1.14;}
 
     bool carrier=style>1.5 && style<2.5;
     bool capital=carrier || (style>7.5 && style<8.5);
@@ -134,35 +136,222 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
         }
       }
     } else if(style>.5 && style<1.5){
-      float h=panel.y;
+      float h=sub?panel.y*.88/.78:panel.y;
       vec2 uv=vec2(z*11.+floor(h*28.)*.44,h*28.+x*6.);
       float seam=1.-smoothstep(.01,.08,min(fract(uv.x),fract(uv.y)));
-      enamel*=1.-.24*seam+.115*sin(dot(floor(uv),vec2(73.,12.)));
-      if(style<1.0005){
-        // The cream reflection is broken up where the curved back rises to the sail.
-        float crown=abs(panel.x+.017+.006*sin(23.*z));
-        float edge=.049-.028*smoothstep(-.18,-.012,z)+.025*smoothstep(.17,.29,z);
-        if(h<.134 && h>.056 && crown<edge && enamel.g>.03)
-          enamel=mix(enamel,vec3(.77,.68,.52),.91);
-        if(h<-.024)enamel=vec3(.166,.044,.03);
-        if(abs(h+.013)<.0018 && x>.064)enamel=navy;
-        if(x<.033 && h>.105 && h<.134 && z<-.02)enamel=vec3(.56,.49,.365);
-        if(abs(h-.042)<.002 && z<-.11 && z>-.21)enamel=bone;
-        if(h>.022 && h<.133){
+      if(abs(style-1.011)>.0005 || h<.178)enamel*=1.-.24*seam+.115*sin(dot(floor(uv),vec2(73.,12.)));
+      if(sub){
+        // Carry the light over the curved deck, leaving the sail in silhouette.
+        float crown=abs(panel.x*.84/.71+.017+.003*sin(23.*z));
+        float edge=.050-.03*smoothstep(-.18,-.012,z)+.025*smoothstep(.17,.29,z);
+        bool deck=h<.134 && h>.056 && crown<edge && enamel.g>.03;
+        if(deck)enamel=mix(enamel,vec3(.72,.62,.48),.92);
+        if(h<-.024)enamel=vec3(.112,.029,.02);
+        if(abs(h+.013)<.0014 && x>.064)enamel=navy;
+        if(abs(h-.041)<.0013 && z<-.115 && z>-.198)enamel=bone;
+        float fine=1.-smoothstep(.002,.009,fwidth(z));
+        vec3 pen=vec3(.003,.007,.009);
+        if(h>.001 && h<.133 && x<.109){
           float joinLine=abs(fract(z*9.+.22)-.5);
-          if(joinLine<.014 || abs(h-.027)<.001) enamel*=.24;
-          if(abs(h-.051)<.005 && fract(z*42.)<.58 && sin(z*27.)>-.55)enamel=navy;
-          if(abs(z-.159)<.008 && fract(h*174.)<.49)enamel=navy;
+          bool seam=joinLine<.009 || abs(h-.027)<.0009;
+          bool mark=false;
+          if(x>.061){
+            // Vary the spacing and height in each bank of openings.
+            float row=h-.054-.009*step(.185,z);
+            if(abs(row)<.005 && fract(z*72.)<.46 && sin(z*28.)>-.46) mark=true;
+            if(abs(z-.159)<.008 && h>.035 && h<.106 && fract(h*165.)<.43) mark=true;
+            if(abs(z+.05)<.038 && abs(h-.079)<.009)
+              mark=fract(z*112.)<.72 && fract(h*220.)<.79;
+            vec2 cover=abs(vec2(fract(z*12.)-.5,h-.016))-vec2(.36,.008);
+            if(z>.067 && z<.33 && abs(max(cover.x*.08,cover.y))<.001)seam=true;
+            if(joinLine>.025 && joinLine<.045 && fract(h*132.)<.24 && h<.049)seam=true;
+            if(z>.54 && abs(h-.036)<.001)seam=true;
+          }
+          if(deck){
+            // Inset covers and short paired runs of fasteners beside the spine.
+            if(x<.019 && (abs(z+.408)<.022 || abs(z+.296)<.022 ||
+                          abs(z-.347)<.022 || abs(z-.469)<.022))seam=false;
+            if(abs(x-.034)<.0009 && (z<-.14 || z>.26))seam=true;
+            vec2 hatch=abs(vec2(x-.021,fract(z*13.+.3)/13.-.038))-vec2(.006,.009);
+            if(abs(max(hatch.x,hatch.y))<.0011 && sin(37.*z)>.0)seam=true;
+            if(abs(x-.03)<.0016 && fract(z*110.)<.32 && sin(54.*z)>.03)mark=true;
+          }
+          if(seam || mark)enamel=mix(enamel,pen,fine*(mark?.95:.72));
         }
-        if(h>.133 && h<.18 && abs(z-.044)<.012)enamel=fleet;
-        if(h>.025 && h<.064 && abs(z+.41)<.022)enamel=fleet;
-      } else if(abs(style-1.017)<.0005 || abs(style-1.08)<.0005){
-        bool fast=style<1.04;
-        float stripe=fast?z+.54-.66*h: z+.16-.36*h-.54*x;
-        if(h>.023 && h<(fast?.198:.25) && abs(abs(stripe)-.035)<.015)enamel=fleet;
-        if(h>.024 && h<.14 && x>.064 && abs(z-.37-.55*h)<.019)enamel=bone;
-        if(h>.027 && h<.12 && abs(fract(19.*z)-.5)<.25 && abs(h-(fast?.042:.067))<.005)
-          enamel=sin(z*47.)>.81 ? vec3(.98,.42,.12) : navy;
+        if(z<-.51 && x<.026 && h>.042 && h<.12 && abs(z+.573)<.006 &&
+           fract(h*144.)<.41)enamel=mix(enamel,pen,fine);
+        if(h>.133 && h<.184){
+          if(abs(z-.044)<.009)enamel=fleet;
+          if(h>.161 && h<.169 && z>.109 && fract(z*82.)<.64)enamel=pen;
+          if(abs(h-.177)<.001 || abs(fract(z*21.)-.5)<.018)enamel*=.42;
+        }
+        if(h>.184 && h<.192 && abs(fract(z*45.)-.5)<.044)enamel*=.35;
+        if(h>.024 && h<.062 && abs(z+.41)<.015 && x>.054)enamel=fleet;
+      } else if(abs(style-1.018)<.0005){
+        if(h>.2145 && h<.2155 && z<-.394){
+          vec2 pad=vec2(panel.x,z+.605);
+          float r=length(pad);
+          if(abs(r-.131)<.004 || (abs(x-.034)<.006 && abs(pad.y)<.064) ||
+             (x<.034 && abs(pad.y)<.006)) enamel=bone;
+          if(abs(r-.152)<.008 && min(x,abs(pad.y))<.016)enamel=fleet;
+        }
+        if(h>.03 && h<.211 && x>.162){
+          if(abs(abs(z+.65-.5*h)-.039)<.019)enamel=fleet;
+          if(h>.153 && abs(fract(z*5.6-3.*h)-.5)<.012)enamel*=.34;
+          if(h<.153 && abs(fract(z*5.6)-.5)<.009)enamel*=.43;
+          if(abs(h-.132)<.005 && abs(z+.045)<.076 && fract(z*46.)<.53)enamel=navy;
+          vec2 id=vec2(z-.575,h-.072);
+          if(abs(id.x+.023)<.004 && abs(id.y)<.024)enamel=bone;
+          vec2 eight=abs(id-vec2(.009,0.));
+          if(eight.x<.014 && eight.y<.024 && (eight.x>.008 || eight.y>.018 || eight.y<.003))enamel=bone;
+        }
+        if(h>.214 && h<.216 && abs(z-.74)<.064 && x<.123 &&
+           abs(z-.774+.38*x)<.009)enamel=bone;
+        if(z>.80 && x<.125 && h<.04 && abs(x-.082)<.027 && fract(z*72.)<.38)enamel*=.42;
+      } else if(abs(style-1.08)<.0005){
+        // Weathered flight deck with a large broken circle, centerline and
+        // touchdown bars. Correct the printed rings for the long hull scale.
+        enamel=mix(diffuseColor.rgb,enamel,.28);
+        vec3 chalk=vec3(.84,.76,.58);
+        if(h<-.029) enamel=vec3(.19,.041,.02);
+        if(h>.13 && h<.1306 && z<-.26){
+          vec2 d=vec2(panel.x*.806,z+.619);
+          float r=length(d);
+          float ring=abs(r-.111);
+          float index=abs(fract(atan(d.y,d.x)*1.27324+.5)-.5);
+          bool stencil=ring<.0025 && index>.064;
+          stencil=stencil || (ring<.01 && index<.042);
+          stencil=stencil || (abs(x-.026)<.006 && abs(d.y)<.032)
+                          || (x<.026 && abs(d.y)<.005);
+          vec2 pad=abs(vec2(x,z+.394))-vec2(.068,.05);
+          stencil=stencil || abs(max(pad.x,pad.y))<.002;
+          stencil=stencil || (x<.002 && z>-.782 && fract(z*44.)<.6 && ring>.12);
+          stencil=stencil || (abs(length(vec2(panel.x*.806,z+.247))-.078)<.002);
+          stencil=stencil || (abs(z+.763)<.002 && x<.126 && fract(x*40.)>.3);
+          if(abs(x-.16)<.0013 || abs(x-.166)<.0008 || abs(z+.787)<.001)enamel*=.28;
+          if(abs(x-.149)<.003 && fract(z*24.)<.12)enamel=navy;
+          if(ring<.005 || abs(max(pad.x,pad.y))<.004)enamel*=.33;
+          if(stencil)enamel=chalk;
+        }
+        // Keep the projecting louvres and stern bays free of striping.
+        if(h>.062 && h<.112 && x>.175 && abs(z+.537)<.007)enamel=mix(enamel,fleet,.45);
+        if(z<-.12 && z>-.46 && h>.065 && h<.126 && x>.184){
+          float rib=abs(fract(8.*z-2.1*h)-.5);
+          if(rib<.014 || abs(h-.107)<.001)enamel*=.49;
+        }
+        // Two sunlit service panels on the sloped aft face of the island.
+        if(h>.134 && h<.211 && z<-.12 && x<.105){
+          float frame=max(x+.31*(h-.134)-.094,abs(h-.171)-.032);
+          if(frame<.001)enamel=frame>-.002 || x<.002 ? navy : mix(enamel,bone,.61);
+          if(abs(x-.041)<.009 && abs(h-.192)<.004)enamel=navy;
+        }
+        if(h>.139 && h<.237 && z>-.12 && z<.182 && x>.069){
+          float bay=fract((z-.29*h)*12.);
+          if(bay<.023 || abs(h-.156)<.001)enamel*=.28;
+          if(z<.07 && bay>.32 && bay<.62 && abs(h-.183)<.009)enamel*=bay<.38 || abs(h-.183)>.006?.22:.73;
+        }
+        if(h>-.027 && h<.156 && z>-.806 && x>.04){
+          float sill=.06+.02*smoothstep(.04,.22,z);
+          float station=(z-.26*h)*7.8;
+          float bay=fract(station);
+          float section=mod(floor(station),5.);
+          float line=max(abs(bay-.5)*.128-.045,abs(h-sill+.027)-.018);
+          if(bay<.013 || abs(h-sill)<.001)enamel*=.46;
+          if((section==0. || section==3.) && abs(line)<.0011)enamel*=.39;
+          if(section==0. && line<-.004 && bay<.39 && abs(h-sill+.022)<.003)enamel*=.32;
+          if(h>sill+.014 && h<sill+.033 && fract(z*11.)<.58 && z<-.36)
+            enamel=fract(z*112.)<.73?navy:enamel*.55;
+          if(h>sill+.01 && h<sill+.063 && z>-.36 && z<.465){
+            float door=max(abs(bay-.48)*.128-.031,abs(h-sill-.036)-.018);
+            if((section==2. && abs(door)<.0012) || abs(h-sill-.057)<.001)enamel*=.36;
+            if(section!=1. && door<-.006 && bay<.39 && h>sill+.041)enamel=navy;
+          }
+        }
+        // Pennant 80 on both bow facets.
+        if(z>.48 && z<.62 && h>.092 && x>.053){
+          vec2 n=vec2(abs(z-.55)-.028,h-.123);
+          if(abs(n.x)<.021 && abs(n.y)<.024 &&
+             (abs(n.x)>.014 || abs(n.y)>.018 || ((z-.55)*panel.x>0. && abs(n.y)<.003)))enamel=chalk;
+        }
+      } else if(abs(style-1.017)<.0005){
+        enamel*=vec3(.55,.78,.86);
+        if(h<-.022)enamel=vec3(.12,.028,.021);
+        if(h>.146 && h<.305 && x>.048){
+          if(abs(fract(z*19.)-.5)<.014)enamel*=.57;
+          if(abs(h-.166)<.001 || abs(h-.218)<.0012)enamel*=.49;
+        }
+        if(h>0. && h<.092){
+
+          if(abs(h-.029)<.00075 || abs(h-.085)<.001)enamel*=.41;
+          float port=fract(z*24.)-.5;
+          if(abs(z+.096)>.052 && z<.61 && z>-.668 &&
+             length(vec2(port*.039,h-.064))<.0047)
+            enamel=sin(z*47.)>.89 ? vec3(.84,.34,.12) : navy;
+          // Cut stencil with a narrow break in each bar, and a painted shadow.
+          for(int pass=0;pass<2;pass++){
+            vec2 n=vec2(-sign(panel.x)*(z+.096),h-.048)+float(1-pass)*vec2(.003,.002);
+            vec2 d=abs(vec2(abs(n.x)-.018,n.y));
+            if(x>.1 && d.x<.014 && d.y<.029 &&
+               ((d.x>.008 && (n.x<0. || n.x>.018)) ||
+                ((d.y>.023 || d.y<.003) && d.x>.0015)))
+              enamel=pass==0?navy:bone;
+          }
+          vec2 hawse=vec2(z-.631,h-.07);
+          if(length(hawse)<.011 || abs(length(hawse)-.014)<.0018)enamel=navy;
+        }
+        if(h>.112 && h<.144 && abs(fract(z*39.)-.5)<.06 && x>.079)
+          enamel*=.51;
+        if(h>.101 && h<.102 && z<-.57 && x<.09){
+          float chevron=abs(z+.619-.42*x);
+          if(abs(chevron-.025)<.012)enamel=fleet;
+        }
+        if((abs(z+.197)<.058 && abs(h-.273)<.011) ||
+           (abs(z+.335)<.057 && abs(h-.228)<.011)){
+          if(x<.049)enamel=mix(navy,fleet,.32);
+        }
+        if(abs(h-.209)<.004 && abs(z)<.104 && x>.062 && fract(z*36.)<.43)enamel=navy;
+        if(h>.277 && h<.281 && z>-.13 && z<.13)enamel=fleet;
+        if(h>.501 && h<.532 && fract((panel.x+z)*73.)<.21)enamel*=2.5;
+      } else if(abs(style-1.07)<.0005){
+        // Unbroken red shoes, a painted sheer line and paired ports above it.
+        if(h<.161 && enamel.r>.18 && enamel.g<.17)enamel.r*=1.13;
+        if(abs(h-.161)<.0017 || abs(h-.049)<.001)enamel*=.28;
+        if(h>.163 && h<.195){
+          if(z>.33)enamel=mix(enamel,bone,.73);
+          vec2 port=vec2(fract(z*10.)-.5,(h-.179)*10.);
+          if(length(port)<.045 || length(port-vec2(.16,0.))<.028)enamel=navy;
+        }
+        if(h>.208 && h<.3){
+          float joint=z+.35-.98*(h-.21);
+          if(abs(joint)<.004 || abs(h-.219)<.001)enamel*=.32;
+          if(abs(joint-.054)<.021)enamel=fleet;
+          if(abs(joint-.086)<.005)enamel=bone;
+          if(abs(h-.263)<.005 && abs(z)<.126 && fract(z*23.)<.39)enamel=navy;
+        }
+      } else if(abs(style-1.011)<.0005){
+        if(h>.2 && enamel.r<.67 && enamel.g>.045){
+          // Resolve a few sewn panels up close and fade the stitching at map zoom.
+          float yard=panel.x*.838+z*.56;
+          bool aft=z-.53*panel.x<-.128;
+          float tier=(h-.2052)/(aft?.0912:.1064);
+          float seam=abs(fract((yard+(aft?.15:0.))*10.8+.5)-.5);
+          float detail=1.-smoothstep(.002,.007,fwidth(yard));
+          float stitch=1.-smoothstep(.012,.024,seam);
+          float reef=1.-smoothstep(.007,.02,abs(fract(tier)-.66));
+          enamel*=1.-detail*(.41*stitch+.19*reef);
+        } else if(h<.16){
+          if(h<-.013) enamel=vec3(.52,.085,.047);
+          else if(h<.012) enamel=vec3(.083,.129,.153);
+          if(abs(h-.014)<.002) enamel=navy;
+          if(h>.019 && h<.077){
+            float stripe=z+.29+.52*h;
+            if(abs(stripe)<.037) enamel=fleet;
+            if(abs(stripe+.049)<.006) enamel=bone;
+            if(abs(abs(z+.405)-.014)<.0036 && abs(h-.043)<.018) enamel=bone;
+            if(z>-.25 && z<.46 && abs(h-.044)<.005 && fract(31.*z)<.29 && sin(z*63.)>-.58) enamel=navy;
+            if(abs(z-.48-h*.7)<.011 && abs(h-.05)<.011) enamel=navy;
+          }
+        }
       } else if(h<.15){
         float sash=z+.285+.46*h+.23*x;
         if(sash>-.04 && sash<.048) enamel=fleet;
@@ -202,27 +391,81 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       }
       if(panel.y>=0. && !(z<-.35 && x<.155 && panel.y<.05)) enamel=skin;
     } else if(style>5.5 && style<6.5){
-      float sweep=x+.48*z;
-      if(x>.31 && z>-.18){
-        if(sweep>.425)enamel=fleet;
-        if(sweep>.49 && sweep<.504)enamel=bone;
-        if(sweep>.59)enamel=navy;
-        if(sweep>.645)enamel=vec3(.92,.19,.045);
-        if(abs(z+.06)<.003 || abs(x-.378)<.003)enamel*=.37;
+      float h=100.*panel.y, u=x*100., v=z*100.;
+      vec3 scarlet=vec3(.76,.071,.027);
+      float grain=sin(13.*u+17.*v+11.*h)*sin(29.*v-31.*h);
+      if(u>6. && h>6.96 && h<9.2){
+        // Rib spacing, slats, paired flap lines and dark hinge sockets.
+        float flap=v+max(7.+.12*u,2.75+.25*u);
+        float lead=v+.457*u-21.57;
+        float rib=mod(u+2.,8.);
+        enamel=vec3(.744,.673,.489);
+        enamel*=.94+.07*sin(floor(u*.125)*13.+floor(flap*.17)*9.);
+        if(flap<4.)enamel*=.82;
+        if(abs(flap-4.)<.23 || abs(flap-3.22)<.11 || abs(lead+2.8)<.13)enamel=navy;
+        if(rib<.14 || abs(flap-6.)<.075)enamel*=.39;
+        if(flap<4. && rib<.31)enamel=navy;
+        if(abs(flap-4.)<.78 && mod(u,4.)<.45)enamel=navy;
+        if(length(vec2(rib-2.,flap-7.2))<.31)enamel=navy;
+        if(u>66.8)enamel=scarlet;
+        if(abs(u-66.8)<.15)enamel=navy;
+        vec2 crest=vec2(u-48.,v+6.8+.34*(u-48.));
+        float r=length(crest);
+        if(r<3.44 || (abs(crest.x)<7.1 && abs(crest.y)<1.18))enamel=bone;
+        if(r<3.1 || (abs(crest.x)<6.8 && abs(crest.y)<.9))enamel=fleet;
+        float arm=mod(atan(crest.x,crest.y)+.62832,1.25664)-.62832;
+        if(r*cos(1.25664-abs(arm))<.82)enamel=bone;
+      } else if(v< -37. && h>8.5){
+        if(h>25.95){
+          if(u>23.)enamel=scarlet;
+          float elevator=v+62.1+.28*u;
+          if(abs(elevator)<.16 || (elevator<0. && mod(u,7.)<.19))enamel=navy;
+          if(u<1.5 && h>27.2)enamel=mix(enamel,bone,.42);
+        } else {
+          float hinge=v+52.+.43*h;
+          if(abs(hinge)<.21 || abs(h-11.)<.13)enamel=navy;
+          if(hinge<0.)enamel*=.68;
+          vec2 badge=vec2(v+51.,h-17.75);
+          float arm=mod(atan(badge.x,badge.y)+.62832,1.25664)-.62832;
+          float star=length(badge)*cos(1.25664-abs(arm))-1.22;
+          if(star<.16)enamel=bone;
+          if(star<0.)enamel=fleet*.65;
+          if(abs(h-12.75)<.91 && abs(v+48.)<5.1 &&
+             (mod(v,1.3)<.44 || abs(h-13.4)<.2))enamel=navy;
+        }
+      } else if(u>12. && h<6.){
+        float station=v-(u<32.?8.:-1.);
+        if(station< -12. && station> -16. && mod(station,.93)<.38)enamel=navy;
+        if(abs(station+7.)<.16 || abs(station-2.)<.13)enamel=navy;
+        if(abs(station-3.)<.55)enamel=fleet;
+        if(abs(station+3.)<1.83 && abs(h-1.)<.67 && mod(station,.85)<.4)enamel=navy;
+      } else if(u<9.){
+        float join=mod(v+.23*h,10.);
+        if(join<.16 || abs(h+.9+.085*min(0.,v+18.))<.14)enamel*=.39;
+        if(v< -4. && h>9. && mod(h,3.5)<.24)enamel*=.36;
+        if(h< -2.2-.085*min(0.,v+18.))enamel=mix(enamel,bone,.57);
+        if(h>8.1 && v>12. && v<34. && u<5.2)enamel=mix(enamel,bone,.66);
+        vec2 port=vec2(v+29.,h-3.1);
+        if(length(port)<3.24 || (port.x> -7. && port.x<0. && abs(port.y)<1.1))enamel=bone;
+        if(length(port)<3. || (port.x> -6.8 && port.x<0. && abs(port.y)<.91))enamel=fleet*.65;
+        vec2 hatch=abs(vec2(v+(v<0.?19.:-26.),h-3.4))-vec2(1.5,2.65);
+        if(abs(length(max(hatch,0.))-.57)<.16 || (hatch.x< -.61 && abs(h-5.)<.66))enamel=navy;
+        if(v>28. && v<36. && u>5.){
+          vec2 digits=vec2(abs(v-32.)-1.66,h-1.);
+          if(abs(length(digits*vec2(1.,.54))-1.)<.26)enamel=navy;
+        }
+        if(abs(h-3.8)<.55 && v< -38. && mod(v,5.)<1.65)enamel=navy;
       }
-      if(z<-.35 && panel.y>.12)enamel=panel.y>.166?bone:fleet;
-      if(z>.405)enamel=navy;
+      enamel*=1.+.056*grain;
     } else if(style>8.5){
-      // A rising sun and a broken horizon rotate with the dish.
-      float r=length(panel.xz);
-      enamel=navy;
-      if(panel.y>.001){
-        if(z>.018 && r<.214)enamel=fleet;
-        if(length(panel.xz-vec2(.064,.041))<.088 && z>.018)enamel=bone;
-        if(abs(z)<.008 || abs(r-.215)<.004)enamel=bone;
-        if(z<-.024 && z>-.049 && abs(panel.x)<.164)enamel=fleet;
-        if(abs(z+.077)<.004 && x<.104)enamel=bone;
-      }
+      float band=abs(z+.37*panel.x);
+      float radius=length(panel.xz);
+      enamel=vec3(.014,.026,.031);
+      if(panel.y>.002 && (band<.039 || abs(band-.049)<.0025))enamel=vec3(.82,.72,.54);
+      if(panel.y<.002 && panel.y>-.006)enamel=vec3(.062,.091,.103);
+      if(abs(radius-.199)<.0015 || abs(radius-.044)<.0014)enamel*=.38;
+      if(radius<.026)enamel=vec3(.085,.134,.156);
+      if(band<.039 && mod(panel.x-.37*z,.026)<.0017)enamel*=.67;
     } else if(style>6.5 && style<7.5){
       vec2 cellId=floor(vec2(panel.x*9.+z*4.,z*10.-panel.y*6.));
       float camo=sin(dot(cellId,vec2(35.,57.)));

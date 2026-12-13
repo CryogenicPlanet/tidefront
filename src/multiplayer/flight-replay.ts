@@ -9,7 +9,7 @@ import {
   type Fighter,
   type Flight,
 } from "../game/air";
-import { seen } from "../game/missions";
+import { seen, visible } from "../game/missions";
 import type { State, Team } from "../game/isles";
 
 type RestingPose = Point & { y: number; size: number };
@@ -19,6 +19,7 @@ export type PlaneSample = RestingPose & {
   model: Fighter["model"];
   team: Team;
   lift: number;
+  release?: Point & { left: number };
 };
 
 // Casualties prune simulation ids at impact. Keep the original wing slots,
@@ -331,7 +332,7 @@ export function flightPoint(
   // Blend out of the assigned deck spot, then return to the moving base.
   const blend = smooth(Math.min(t, 1 - t) / 0.095);
   const altitude =
-    (travel ? 3.7 : s ? 2.85 : 2.55) +
+    (f.model === "bomber" ? 5.05 : travel ? 3.7 : s ? 2.85 : 2.55) +
     Math.sin(Math.PI * t * 2) * 0.32 +
     slot * 0.16 +
     (mission?.escorts?.includes(f.id) ? 0.44 : 0);
@@ -397,7 +398,7 @@ export function sampleFlights(
     if (f.team !== team && (!shown.lift || !seen(g, shown, team))) continue;
     // Explicitly allowlist presentation fields. Home can be an entire Unit.
     const { x, y, z, size, lift } = shown;
-    samples.push({
+    const sample: PlaneSample = {
       id: id(f.id),
       model: f.model,
       team: f.team === team ? 0 : 1,
@@ -406,7 +407,28 @@ export function sampleFlights(
       z,
       size,
       lift,
-    });
+    };
+    samples.push(sample);
+    if (flight?.role !== "strike" || flight.escorts?.includes(f.id)) continue;
+    const left = flight.start + flight.leg - time;
+    const rank = flight.ids.indexOf(f.id);
+    if (left <= 0 || left > Math.min(flight.leg * 0.5, 1.32 - rank * 0.055))
+      continue;
+
+    // A lit tile alone does not mean a hidden unit can be disclosed. Only
+    // send the visible point, never the target id or the flight object.
+    const target = g.units.find((u) => u.id === flight.target);
+    if (
+      target &&
+      target.hp > 0 &&
+      visible(g, target, team) &&
+      seen(g, flight.aim, team) &&
+      g.strikes.some(
+        (s) => g.air.flights.get(s.from) === flight && s.to === target.id,
+      )
+    ) {
+      sample.release = { x: flight.aim.x, z: flight.aim.z, left };
+    }
   }
   return samples;
 }

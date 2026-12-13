@@ -5,11 +5,13 @@ const close = wing === "recoil";
 const encounter = wing === "pair" || wing === "escort" || wing === "defense";
 const result = await Bun.build({
   entrypoints: [
-    encounter
-      ? "tools/analysis/intercept-scene.ts"
-      : wing && !close && wing !== "realtime"
-        ? "tools/analysis/wing-scene.ts"
-        : "tools/analysis/salvo-scene.ts",
+    wing === "pass"
+      ? "tools/analysis/bomber-pass.ts"
+      : encounter
+        ? "tools/analysis/intercept-scene.ts"
+        : wing && !close && wing !== "realtime"
+          ? "tools/analysis/wing-scene.ts"
+          : "tools/analysis/salvo-scene.ts",
   ],
   target: "browser",
 });
@@ -33,20 +35,26 @@ try {
   await p.waitForFunction(() => "paint" in window, undefined, {
     timeout: 3000,
   });
-  if (process.env.CLEAN) await p.addStyleTag({content: "canvas:last-of-type:not(:only-of-type){display:none}"});
+  if (process.env.CLEAN)
+    await p.addStyleTag({
+      content: "canvas:last-of-type:not(:only-of-type){display:none}",
+    });
   for (const i of process.env.DRAFT
     ? encounter
       ? [0, 69, 104, 146, 184, 217, 248, 266, 274, 286, 322, 357, 398, 445, 499]
       : [0, 50, 77, 84, 146]
     : Array.from(
         {
-          length: encounter
-            ? 500
-            : wing === "bomber"
-              ? 349
-              : wing === "interceptor"
-                ? 337
-                : 198,
+          length:
+            wing === "pass"
+              ? 410
+              : encounter
+                ? 500
+                : wing === "bomber"
+                  ? 349
+                  : wing === "interceptor"
+                    ? 337
+                    : 198,
         },
         (_, i) => i,
       )) {

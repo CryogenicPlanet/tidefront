@@ -1,3 +1,4 @@
+import { recordTurn } from "../../src/multiplayer/turn-replay";
 import { test, expect } from "bun:test";
 import { match, world } from "../../src/multiplayer/duel";
 import { launch } from "../../src/game/air";
@@ -52,4 +53,62 @@ test("a late wing has a return leg after the impact, with seat-relative colors",
       /"home"|"target"|"attacker"|"defender"/,
     );
   }
+});
+
+test("visible releases follow the authorized path for both seats and stop at impact", () => {
+  for (const replay of play("carrier", 0.99)) {
+    const hit = replay.effects.find((e) => e.kind === "hit")!;
+    const at = (t: number) =>
+      playbackFrame(replay, -1, t, () => {}).planes.filter((p) => p.release);
+    expect(at(hit.at - 12)).not.toHaveLength(0);
+    expect(at(hit.at - 11)[0].release!.left).toBeCloseTo(0.55);
+    expect(at(hit.at)).toHaveLength(0);
+  }
+});
+
+test("bomber release is never sampled into fog or restarted after a visibility gap", () => {
+  const g = world(178, 37);
+  const ship = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const target = g.units.find((u) => u.team && u.kind === "destroyer")!;
+  const jet = g.air.fighters.find(
+    (f) => f.home === ship.id && f.model === "multirole",
+  )!;
+  jet.model = "bomber";
+  g.units = [ship, target];
+  const hidden = { x: target.x, z: target.z };
+  target.x = ship.x + 3;
+  target.z = ship.z;
+  const aim = { x: target.x, z: target.z };
+  g.air.flights.set(ship.id, {
+    ids: [jet.id],
+    start: 0,
+    leg: 5.2,
+    target: target.id,
+    role: "strike",
+    aim,
+  });
+  g.strikes.push({ from: ship.id, to: target.id, arrival: 5.2 });
+  const { sample, replay } = recordTurn(g, 0, (id) => id);
+  function pose(tick: number) {
+    g.time = 4 + tick / 20;
+    sample(tick);
+    return playbackFrame(replay, -1, tick, () => {}).planes.find(
+      (p) => p.id === jet.id,
+    )!;
+  }
+  Object.assign(aim, hidden);
+  expect(pose(0).release).toBeUndefined();
+  aim.x = target.x;
+  aim.z = target.z;
+  expect(pose(2).release!.x).toBeCloseTo(target.x);
+  target.x += 0.2;
+  aim.x = target.x;
+  expect(pose(4).release!.x).toBeCloseTo(target.x);
+  expect(
+    playbackFrame(replay, 2, 3, () => {}).planes[0].release!.x,
+  ).toBeCloseTo(target.x - 0.1);
+  Object.assign(target, hidden);
+  expect(pose(6).release).toBeUndefined();
+  Object.assign(target, aim);
+  expect(pose(8).release).toBeUndefined();
 });

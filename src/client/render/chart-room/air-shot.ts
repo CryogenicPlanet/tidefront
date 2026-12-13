@@ -46,3 +46,43 @@ export function advanceJetShot(shot: JetShot, target: Vector3, time: number) {
   if (shot.trail.length > 12) shot.trail.shift();
   return false;
 }
+
+// Start the graphic on the aircraft's tangent before it banks away. The
+// oblique camera can project a descending path backwards even when its
+// ground track is forward, particularly when flying towards the top edge.
+export function surfacePass(
+  jet: Object3D,
+  aim: { x: number; z: number },
+  start: number,
+) {
+  const origin = jet.localToWorld(new Vector3(0, -0.075, 0.25));
+  const forward = jet.getWorldDirection(new Vector3());
+  const end = new Vector3(aim.x, 0.19, aim.z);
+  const delta = end.clone().sub(origin);
+  const screenY = (v: Vector3) => 0.6 * v.y - 0.8 * v.z;
+  const span = Math.hypot(delta.x, screenY(delta));
+  const pitch = Math.hypot(forward.x, screenY(forward));
+  const alignment = delta.x * forward.x + screenY(delta) * screenY(forward);
+  if (
+    span < 0.65 ||
+    pitch < 0.25 ||
+    alignment < 0.35 * span * pitch ||
+    delta.x * forward.x + delta.z * forward.z <= 0
+  )
+    return;
+
+  // Ease into the descent along one continuous curve. Limit its handle
+  // in both projections so the tip can't loop on a foreshortened pass.
+  const reach = Math.min(
+    (0.49 * span) / pitch,
+    0.55 * Math.hypot(delta.x, delta.z),
+  );
+  const control = origin.clone().addScaledVector(forward, reach);
+  const at = (t: number) =>
+    origin
+      .clone()
+      .multiplyScalar((1 - t) ** 2)
+      .addScaledVector(control, 2 * t * (1 - t))
+      .addScaledVector(end.set(aim.x, 0.19, aim.z), t * t);
+  return { start, at };
+}

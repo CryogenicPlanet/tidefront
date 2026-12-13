@@ -4849,7 +4849,7 @@ export function mountGame(
         notify("Aircraft ready at airfield");
       const hits = g.air.impacts.map((hit) => hit.id);
       for (const hit of g.air.impacts)
-        if (seen(g, hit)) view.burst(hit.x, hit.z, false);
+        if (seen(g, hit)) view.burst(hit.x, hit.z, false, hit.heavy);
       for (const event of g.air.events) {
         const friendly = owner(g, event.attacker) === 0;
         if (!g.op && !seen(g, event)) continue;
@@ -4995,7 +4995,7 @@ export function mountGame(
         });
         tone(340, 0.1);
       } else {
-        view.burst(x, z, kind === "air");
+        view.burst(x, z, kind === "air", kind === "heavy");
         tone(kind === "air" ? 260 : 96, 0.16);
       }
     });

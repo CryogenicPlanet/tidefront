@@ -2,7 +2,7 @@ import type { TurnReplay } from "./turn-replay";
 import type { PlaneSample } from "./flight-replay";
 import type { ProjectileSample } from "./projectile-replay";
 
-type Effect = "hit" | "air" | "blocked" | "miss";
+type Effect = "heavy" | "hit" | "air" | "blocked" | "miss";
 export type ShowEffect = (x: number, z: number, kind: Effect) => void;
 
 // Interpolate only within each server-authorized interval.
@@ -20,8 +20,8 @@ export function playbackFrame(
     const i = Math.floor(t),
       a = path[i],
       b = path[i + 1] ?? a;
-    const mix = (k: number) => a[k] + (b[k] - a[k]) * (t - i);
-    planes.push({
+    const mix = (k: 0 | 1 | 2 | 3 | 4) => a[k] + (b[k] - a[k]) * (t - i);
+    const plane: PlaneSample = {
       id,
       model,
       team,
@@ -30,7 +30,17 @@ export function playbackFrame(
       y: mix(2),
       size: mix(3),
       lift: mix(4),
-    });
+    };
+    planes.push(plane);
+    if (a.length === 8) {
+      const left = a[7] - (t - i) * 0.1;
+      if (left > 0)
+        plane.release = {
+          x: b.length === 8 ? a[5] + (b[5] - a[5]) * (t - i) : a[5],
+          z: b.length === 8 ? a[6] + (b[6] - a[6]) * (t - i) : a[6],
+          left,
+        };
+    }
   }
   replay.shots.forEach(({ at, path, kind, warningOnly, outcome }, id) => {
     const t = tick - at;

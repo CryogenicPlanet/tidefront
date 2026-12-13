@@ -1,3 +1,4 @@
+import {hulls} from "./scale";
 import * as T from "three";
 import { seaNoise } from "./water";
 
@@ -9,6 +10,8 @@ type Kind =
   | "order"
   | "spark"
   | "deep"
+  | "heavy"
+  | "heavyLand"
   | "overhead"
   | "breakup";
 type Event = { x: number; z: number; age: number; kind: Kind; phase: number };
@@ -279,7 +282,8 @@ export function effects(scene: T.Scene) {
     for (let i = pending.length - 1; i >= 0; i--) {
       const event = pending[i],
         { x, z, kind, phase } = event;
-      const age = event.age;
+      const heavy = kind === "heavy" || kind === "heavyLand";
+      const age = event.age * (heavy ? .78 : 1);
       event.age += dt;
       if (age > (kind === "order" ? 0.79 : kind === "spark" ? 0.28 : 2.26)) {
         pending.splice(i, 1);
@@ -369,7 +373,7 @@ export function effects(scene: T.Scene) {
       }
       const air = kind === "air",
         deep = kind === "deep",
-        wet = kind === "water" || deep || kind === "overhead";
+        wet = kind === "heavy" || kind === "water" || deep || kind === "overhead";
       const y = air
         ? 3.1
         : deep
@@ -380,6 +384,22 @@ export function effects(scene: T.Scene) {
               ? 0.29
               : 0.55;
       const flash = Math.exp(-age * 9);
+      if (heavy) {
+        const wave = .8 + 6.5*Math.sqrt(age);
+        if (wet) stamp(x,.03,z,wave,wave,phase,Surf,1,.91,.78,.98*Math.exp(-age*1.65));
+        stamp(x,y+.26,z,6.2,2.5,0,Glow,1,.47,.09,flash);
+        // A delayed crown rises above the initial flash and rolls outward.
+        for (let i=0;i<9;i++) {
+          const t=age-.05-.025*(i%4);
+          if(t<=0)continue;
+          const a=phase+i*2.4, r=Math.sqrt(t)*(.68+.36*(i%3));
+          const h=y+.3+Math.sqrt(t)*(i%3===0?2.2:1.3);
+          const px=x+r*Math.cos(a), pz=z+r*Math.sin(a);
+          const size=.64+Math.sqrt(t)*1.12;
+          stamp(px,h,pz,size,size*1.19,a,Smoke,Math.exp(-t*3),0,0,Math.min(.94,1.68-t));
+          if(t<.73)stamp(px,h-.13,pz,size,size*1.25,a,Flame,1-t*1.35,0,0,Math.min(1,(.73-t)*4));
+        }
+      }
       if (!deep && age < 0.26) {
         const burst = (1 - age / 0.26) ** 2;
         const span = 1.1 + 2.8 * Math.sqrt(age * 4);
@@ -604,7 +624,7 @@ export function effects(scene: T.Scene) {
   function line(
     a: Spot,
     b: Spot,
-    kind: "foam" | "vapor" | "gold",
+    kind: "foam" | "vapor" | "gold" | "release",
     strength: number,
   ) {
     const x = (a.x + b.x) / 2,
@@ -615,6 +635,10 @@ export function effects(scene: T.Scene) {
     const length = Math.hypot(dx, dy);
     if (length < 0.0001) return;
     const rot = Math.atan2(dy, dx);
+    if (kind === "release") {
+      stamp(x,y,z,length*2.1,.062*strength+.025,rot,Streak,.75,.93,1,strength);
+      return;
+    }
     if (kind === "gold")
       stamp(
         x,
@@ -671,8 +695,8 @@ export function effects(scene: T.Scene) {
   ) {
     const { x, y, z } = p;
     if (kind === "drop") {
-      stamp(x, y, z, 0.215, 0.096, angle, Streak, 0.07, 0.09, 0.12, 1);
-      stamp(x, y, z, 0.151, 0.044, angle, Streak, 0.84, 0.78, 0.63, 0.96);
+      stamp(x, y, z, 0.32, 0.134, angle, Streak, 0.07, 0.09, 0.12, 1);
+      stamp(x, y, z, 0.235, 0.065, angle, Streak, 1, 0.97, 0.81, 1);
       stamp(x, 0.01, z, 0.23, 0.145, angle, Glow, 0, 0.03, 0.076, 0.73);
       return;
     }
@@ -750,36 +774,7 @@ export function effects(scene: T.Scene) {
     strength: number,
   ) {
     material.uniforms.tide.value = time;
-    const length =
-      kind === "battleship"
-        ? 2.12
-        : kind === "landing" || kind === "supply"
-          ? 1.82
-          : kind === "frigate"
-            ? 1.12
-            : kind === "carrier"
-              ? 2.04
-              : kind === "cruiser"
-                ? 1.61
-                : kind === "transport"
-                  ? 1.19
-                  : kind === "destroyer" ? 1.43 : 1.39;
-    const width =
-      kind === "battleship"
-        ? 0.43
-        : kind === "landing" || kind === "supply"
-          ? 0.4
-          : kind === "frigate"
-            ? 0.26
-            : kind === "carrier"
-              ? 0.47
-              : kind === "cruiser"
-                ? 0.35
-                : kind === "transport"
-                  ? 0.43
-                  : kind === "submarine"
-                    ? 0.26
-                    : 0.43;
+    const { length, width } = hulls[kind] ?? { length: 1.19, width: .43 };
     stamp(
       x,
       -0.033,

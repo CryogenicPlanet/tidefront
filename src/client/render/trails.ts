@@ -9,6 +9,8 @@ type Sample = {
   z: number;
   yaw: number;
   time: number;
+  wingtip?: boolean;
+  hullLength?: number;
   outlets?: [T.Vector3, T.Vector3];
 };
 type WakePoint = Sample & { speed: number; run: number; taper: number };
@@ -55,6 +57,15 @@ export function trails(scene: T.Scene, prime = false) {
       vec4 n=texture2D(noiseTex,p*.25+clock*vec2(.01,-.016));
       float side=v.x,alpha=v.z;
       float mist=1.-smoothstep(.0,1.,abs(side));
+      if(v.w<-.5){
+        float age=v.y;
+        float spiral=abs(side+.51*sin(17.*age+clock*3.)*age+.29*(n.b-.5));
+        float feather=clamp(fwidth(spiral),.025,.43);
+        float filament=1.-smoothstep(.025,.21+feather*.5,spiral);
+        float veil=1.-smoothstep(.07,.91,spiral);
+        gl_FragColor=vec4(mix(vec3(.55,.84,.93),vec3(1.,.98,.89),filament),
+          alpha*(.69*filament+.41*veil)*(.65+.62*n.b));return;
+      }
       if(v.w<.5){
         float curl=abs(side+.31*v.y*(n.b-.5));
         float streak=1.-smoothstep(.07,.47,curl);
@@ -130,7 +141,10 @@ export function trails(scene: T.Scene, prime = false) {
         positions.setXYZ(
           n,
           outlet ? outlet.x + cos * edge * width : p.x - sin * back + cos * out,
-          outlet?.y ?? p.y,
+          outlet
+            ? outlet.y +
+                (p.wingtip ? 0.21 * age * Math.sin(age * 14 + offset) : 0)
+            : p.y,
           outlet ? outlet.z - sin * edge * width : p.z - cos * back - sin * out,
         );
         params.setXYZW(n++, edge, age, strength, mode);
@@ -141,7 +155,11 @@ export function trails(scene: T.Scene, prime = false) {
         tracks.delete(id);
         continue;
       }
-      const life = air ? 0.83 : 2.18 + 0.32 * power;
+      const life = samples[0]?.wingtip
+        ? 1.28
+        : air
+          ? 0.83
+          : 2.18 + 0.32 * power;
       while (samples.length && time - samples[0].time > life) samples.shift();
       if (tip) samples.push(tip);
       // Start at the youngest end so capacity pressure shortens old wakes.
@@ -158,10 +176,13 @@ export function trails(scene: T.Scene, prime = false) {
                 p,
                 0.25 * power,
                 side * 0.31 * power,
-                (0.04 + 0.062 * age + 0.023 * (1 - smooth(age / 0.12))) * power,
+                p.wingtip
+                  ? (0.095 + 0.24 * age) * power
+                  : (0.04 + 0.062 * age + 0.023 * (1 - smooth(age / 0.12))) *
+                      power,
                 age,
                 speed * (1 - age) ** 1.43 * 0.82,
-                0,
+                p.wingtip ? -1 : 0,
               );
             else
               section(
@@ -180,7 +201,7 @@ export function trails(scene: T.Scene, prime = false) {
             const age = (time - p.time) / life;
             section(
               p,
-              0.501 * power,
+              p.hullLength ? p.hullLength * 0.39 : 0.501 * power,
               0,
               (0.232 * power + 0.45 * age) * p.taper,
               age,
@@ -192,13 +213,15 @@ export function trails(scene: T.Scene, prime = false) {
             // The wave leaves the hull at the center of the sampled path.
             // A stern offset would swing it across the path on tight bends.
             // Match both edges and opacity of the youngest trailing section.
-            const bow = power < 0.9 ? 0.72 : 0.66;
+            const bow = b.hullLength
+              ? b.hullLength * 0.485
+              : power * (power < 0.9 ? 0.72 : 0.66);
             for (const side of [-1, 1])
               for (let j = 0; j < 6; j++)
                 for (const f of [j / 6, (j + 1) / 6]) {
                   section(
                     b,
-                    power * bow * (f - 1),
+                    bow * (f - 1),
                     side * power * (0.015 + 0.146 * Math.sqrt(f)),
                     power * (0.027 + 0.091 * Math.sqrt(f)) * b.taper,
                     0,

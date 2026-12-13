@@ -5,6 +5,7 @@ import { Object3D, Vector3 } from "three";
 import {
   advanceJetShot,
   releaseJetShot,
+  surfacePass,
 } from "../../src/client/render/chart-room/air-shot";
 import {
   bankedPass,
@@ -139,4 +140,100 @@ test("a visibility gap cannot replay the launch and a new sortie can launch agai
   g.air.flights.set(red.id, { ...intercept, start: 7 });
   display.draw(8.9, 8.9);
   expect(starts).toHaveLength(2);
+});
+
+test("surface graphics leave along the nose, keep moving on screen and finish at the original mark", () => {
+  for (const yaw of [0, 0.8, Math.PI, -2.1]) {
+    const jet = new Object3D();
+    jet.position.set(-9, 2.55, 5);
+    jet.scale.setScalar(0.72);
+    jet.rotation.set(0.12, yaw, -0.91, "YXZ");
+    const forward = jet.getWorldDirection(new Vector3());
+    const mark = jet.position.clone().addScaledVector(forward, 6);
+    mark.x += 1.3 * Math.cos(yaw);
+    mark.z -= 1.3 * Math.sin(yaw);
+    const pass = surfacePass(jet, mark, 0)!;
+    const origin = pass.at(0);
+    expect(jet.worldToLocal(origin.clone()).z).toBeCloseTo(0.25);
+    expect(pass.at(0.001).sub(origin).normalize().dot(forward)).toBeGreaterThan(
+      0.999,
+    );
+    const project = (v: Vector3) => new Vector3(v.x, v.y * 0.6 - v.z * 0.8, 0);
+    const line = project(pass.at(1)).sub(project(origin));
+    for (let i = 1; i <= 60; i++) {
+      const step = project(pass.at(i / 60)).sub(project(pass.at((i - 1) / 60)));
+      expect(step.dot(line)).toBeGreaterThan(0);
+    }
+    expect(pass.at(1)).toEqual(new Vector3(mark.x, 0.19, mark.z));
+    expect(
+      surfacePass(jet, jet.position.clone().addScaledVector(forward, -4), 0),
+    ).toBeUndefined();
+  }
+  const jet = new Object3D();
+  jet.position.y = 2.55;
+  jet.rotation.y = Math.PI;
+  expect(surfacePass(jet, { x: 0, z: -1.5 }, 0)).toBeUndefined();
+});
+
+test("the surface pass draws a connected taper without a smoke stamp or a second release after fog", () => {
+  const g = create("domination", 13, { ...defaults, trials: true });
+  const base = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const target = g.units.find((u) => u.team && u.kind === "carrier")!;
+  target.x = base.x;
+  target.z = base.z + 1;
+  const jet = new Mesh();
+  jet.position.set(base.x, 2.55, base.z - 5);
+  const planes = new Map([[41, jet]]);
+  g.air.flights.set(base.id, {
+    ids: [41],
+    role: "strike",
+    start: 0,
+    leg: 3.2,
+    aim: target,
+    target: target.id,
+  });
+  g.strikes.push({ from: base.id, to: target.id, arrival: 3.2 });
+  const lines: { a: Vector3; b: Vector3; kind: string; strength: number }[] =
+    [];
+  const fx = {
+    line(a: Vector3, b: Vector3, kind: string, strength: number) {
+      lines.push({ a, b, kind, strength });
+    },
+    head() {},
+  };
+  const display = action(
+    g,
+    fx as unknown as Parameters<typeof action>[1],
+    new Map(),
+    planes,
+    new Map(),
+  );
+  display.draw(1.95, 1.95);
+  lines.length = 0;
+  display.draw(2.2, 2.2);
+  expect(lines).toHaveLength(5);
+  for (const [i, line] of lines.entries()) {
+    expect(line.kind).toBe("release");
+    if (!i) continue;
+    expect(line.a).toEqual(lines[i - 1].b);
+    expect(line.strength).toBeLessThan(lines[i - 1].strength);
+  }
+  lines.length = 0;
+  planes.clear();
+  display.draw(2.23, 2.23);
+  planes.set(41, jet);
+  display.draw(2.26, 2.26);
+  expect(lines).toHaveLength(0);
+});
+
+test("the pass follows a moving visible mark without moving the release point", () => {
+  const jet = new Mesh();
+  jet.position.y = 5;
+  const aim = { x: 0, z: 7 };
+  const pass = surfacePass(jet, aim, 0)!;
+  const origin = pass.at(0);
+  aim.x += 1.2;
+  aim.z += 0.75;
+  expect(pass.at(0)).toEqual(origin);
+  expect(pass.at(1)).toEqual(new Vector3(aim.x, 0.19, aim.z));
 });

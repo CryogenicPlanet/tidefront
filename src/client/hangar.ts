@@ -249,7 +249,7 @@ export function hangar(
     if (hasBombers)
       line(
         "baseNote",
-        `Bombers · ${bomberRange} hexes · +${bomberHeavyBonus} vs battleships. Stealth reduces interception outside AWACS cover.`,
+        `Bombers · ${bomberRange} hexes · +${bomberHeavyBonus} vs battleships. Only interceptors can engage. AWACS cancels stealth evasion.`,
       );
     if (!wing.length)
       line(

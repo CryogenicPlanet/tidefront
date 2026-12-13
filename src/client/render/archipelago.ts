@@ -1,3 +1,4 @@
+import {hulls} from "./chart-room/scale";
 import { SonicPass } from "./chart-room/sonic";
 import { inkFinish, markCreases } from "./chart-room/ink";
 import { lances } from "./chart-room/lance";
@@ -635,18 +636,7 @@ export function board(
   function initialYaw(u: Unit) {
     const preferred = u.team ? -1.95 : 1.18;
     if (u.kind === "armor") return preferred;
-    const reach =
-      u.kind === "battleship"
-        ? 1.98
-        : u.kind === "landing" || u.kind === "supply"
-          ? 1.82
-          : u.kind === "frigate"
-            ? 1.12
-            : u.kind === "carrier"
-              ? 1.85
-              : u.kind === "cruiser"
-                ? 1.5
-                : 1.28;
+    const reach = hulls[u.kind]?.length ?? 1.28;
     for (const delta of [
       0,
       -0.39,
@@ -839,16 +829,11 @@ export function board(
               ),
             );
       // Aerial silhouettes already cast a sun shadow. Keep the entire
-      // aircraft, including its propellers, out of the planar sea mirror.
+      // aircraft, including its rotating dish, out of the planar sea mirror.
       if (chart) mesh.traverse((part) => part.layers.set(1));
       if (chart && f.team === 0) {
         mesh.traverse((part) => {
           if (!(part instanceof T.Mesh)) return;
-          if (part.name === "propeller") {
-            // Preserve the translucent shutter shader above the airframe.
-            part.renderOrder = fogOrder + 2;
-            return;
-          }
           part.material = friendlyAir;
           part.renderOrder = fogOrder + 1;
         });
@@ -862,9 +847,9 @@ export function board(
     if (chart && f.model === "awacs") {
       for (const child of mesh.children) {
         if (child.name === "dish") child.rotation.y = clock * 1.63;
-        else child.rotation.z = clock * 8.7;
       }
     }
+    mesh.userData.highWing = f.model === "bomber";
     const error = angleDelta(mesh.rotation.y, yaw);
     const heavy = f.model === "bomber",
       agile = f.model === "interceptor";
@@ -907,8 +892,8 @@ export function board(
     if (p.lift > 0.28 && f.model !== "awacs") {
       // Sample both outlets after banking so the hot strokes stay attached
       // through a tight roll. The older samples linger as condensation.
-      const offset = heavy ? 0.115 : agile ? 0.112 : 0.049;
-      const back = heavy ? 0.3 : agile ? 0.403 : 0.412;
+      const offset = heavy ? 0.694 : agile ? 0.112 : 0.049;
+      const back = heavy ? 0.24 : agile ? 0.403 : 0.412;
       const exhaust = (side: number) =>
         new T.Vector3(side * offset, agile ? 0.03 : 0.01, -back)
           .multiplyScalar(mesh.scale.x)
@@ -922,6 +907,7 @@ export function board(
           z: mesh.position.z,
           yaw: mesh.rotation.y,
           time: trailTime,
+          wingtip: heavy,
           outlets: chart ? [exhaust(-1), exhaust(1)] : undefined,
         },
         true,
@@ -1009,7 +995,12 @@ export function board(
   const drawLances = g.op?.contest?.options.trials
     ? lances(g, objects, particles)
     : undefined;
-  function burst(x: number, z: number, air: boolean) {
+  function burst(x: number, z: number, air: boolean, heavy = false) {
+    if (heavy) {
+      if (!nearest(x,z).land) chart?.swell(x,z);
+      particles.emit(x,z, nearest(x,z).land ? "heavyLand" : "heavy");
+      return;
+    }
     const hit = air ? undefined : display.impact(x, z);
     if (hit === "torpedo") chart?.swell(x, z);
     particles.emit(
@@ -1281,11 +1272,9 @@ export function board(
       obj.scale.setScalar(
         kind === "armor" ? (chart ? 0.64 : 0.68) : chart ? 1 : fleetScale,
       );
-      if (u.kind === "supply") obj.scale.multiplyScalar(1.16);
-      if (u.kind === "landing") obj.scale.multiplyScalar(1.08);
-      if (variant === "frigate") obj.scale.multiplyScalar(0.93);
+      const hull = hulls[variant ?? kind];
+      if (chart && hull) obj.scale.set(...hull.scale);
       if (variant === "battleship") {
-        obj.scale.multiplyScalar(1.06);
         // Keep the transient firing heel out of the sailing integrator.
         obj.rotation.z -= obj.userData.salvoHeel ?? 0;
         obj.userData.salvoHeel = 0;
@@ -1360,15 +1349,9 @@ export function board(
       if (!land && !u.submerged)
         ribbons.sample(
           u.id,
-          { ...pose, y: -0.015, time: trailTime },
+          { ...pose, y: -0.015, time: trailTime, hullLength: hull?.length },
           false,
-          kind === "carrier"
-            ? 1.46
-            : kind === "submarine"
-              ? 0.81
-              : kind === "cruiser"
-                ? 1.22
-                : 1,
+          hull ? Math.max(.68, hull.width / .322) : 1,
         );
     }
     for (const [id] of poses)

@@ -1,6 +1,11 @@
 import { airPair, formation } from "../../../multiplayer/flight-replay";
 import * as T from "three";
-import { releaseJetShot, advanceJetShot, type JetShot } from "./air-shot";
+import {
+  releaseJetShot,
+  advanceJetShot,
+  surfacePass,
+  type JetShot,
+} from "./air-shot";
 import {
   sampleProjectiles,
   type ProjectileSample,
@@ -39,7 +44,12 @@ export function action(
     return ids.get(key)!;
   }
   const tracks = new Map<number, Track>();
-  const departure = new Map<number, { from: Spot; start: number }>();
+  const departure = new Map<
+    number,
+    NonNullable<ReturnType<typeof surfacePass>> & {
+      aim: { x: number; z: number };
+    }
+  >();
   const contacts = new Map<number, { until: number; kind: string }>();
   let clock = 0;
   const defending = new Set<number>();
@@ -55,7 +65,10 @@ export function action(
     const dx = p.x - from.x,
       dz = p.z - from.z;
     if (guard) {
-      const yaw = Math.atan2(dx, dz) - ship.rotation.y - (guard.position.z < 0 ? Math.PI : 0);
+      const yaw =
+        Math.atan2(dx, dz) -
+        ship.rotation.y -
+        (guard.position.z < 0 ? Math.PI : 0);
       guard.rotation.y = yaw;
     }
     defending.add(id);
@@ -108,14 +121,15 @@ export function action(
         const duration = local.torpedo?.duration ?? missileTime;
         const t = clamp01(1 - (local.arrival - time) / duration);
         const a = local.torpedo?.from ?? local.missile!;
-        const h = missile ? 0.422 : 0.624;
+        const scale = objects.get("u" + local.from)?.scale;
+        const h = (missile ? 0.422 : 0.624) * (scale?.z ?? 1);
         const u = missile ? smooth((t - 0.203) / 0.298) : smooth(t / 0.15);
         p.x = mix(a.x + h * Math.sin(pose.yaw), p.x, u);
         p.z = mix(a.z + h * Math.cos(pose.yaw), p.z, u);
         if (missile) {
           if (t < 0.137) continue;
           p.y = mix(
-            0.176 + 9.57 * (t - 0.137),
+            0.176 * (scale?.y ?? 1) + 9.57 * (t - 0.137),
             p.y,
             smooth((t - 0.137) / 0.27),
           );
@@ -176,6 +190,46 @@ export function action(
   const released = new WeakMap<object, Set<number>>();
   const jetShots = new Map<number, JetShot>();
   const exchanges = new Map<number, { at: number; pos: Spot }>();
+  function drawRelease(
+    key: number,
+    a: T.Mesh,
+    point: { x: number; z: number },
+    time: number,
+    left: number,
+    flight?: object,
+  ) {
+    let pass = departure.get(key);
+    if (!pass) {
+      if (left < 0.22 || (flight && released.get(flight)?.has(key))) return;
+      const aim = { x: point.x, z: point.z };
+      const curve = surfacePass(a, aim, time);
+      if (!curve) return;
+      if (flight) {
+        if (!released.has(flight)) released.set(flight, new Set());
+        released.get(flight)!.add(key);
+      }
+      pass = { ...curve, aim };
+      departure.set(key, pass);
+    }
+    pass.aim.x = point.x;
+    pass.aim.z = point.z;
+    const t = clamp01((time - pass.start) / (time + left - pass.start));
+    const head = pass.at(t);
+    // A single short vapor sprite balloons into a detached cloud at
+    // tactical zoom. Sample the last stretch of the same curve instead.
+    let front = head;
+    for (let j = 1; j <= 5; j++) {
+      const tail = pass.at(Math.max(0, t - j * 0.025));
+      fx.line(front, tail, "release", (6 - j) * 0.195);
+      front = tail;
+      if (t <= j * 0.025) break;
+    }
+    fx.head(
+      head,
+      angle(pass.at(Math.min(1, t + 0.005)), pass.at(Math.max(0, t - 0.005))),
+      "drop",
+    );
+  }
   function air(time: number) {
     for (const [id, hit] of exchanges) {
       const age = time - hit.at;
@@ -207,6 +261,12 @@ export function action(
       }
     }
     const alive = new Set<number>();
+    for (const p of g.remote?.planes ?? []) {
+      const a = planes.get(p.id);
+      if (!p.release || !a) continue;
+      alive.add(p.id);
+      drawRelease(p.id, a, p.release, time, p.release.left);
+    }
     for (const [base, f] of g.air.flights) {
       const left = f.start + f.leg - time;
       if (left < -1.08 || left > 1.38 || f.role === "returning") continue;
@@ -320,9 +380,7 @@ export function action(
           fx.head(shot.head, angle(shot.head, previous), "vapor");
           continue;
         }
-        const end = { x: f.aim.x, y: 0.19, z: f.aim.z };
-        if (left > 1.19) continue;
-        if (attack && ship) {
+        if (attack && ship && !a.userData.highWing && left <= 1.19) {
           defense(ship.id, a.position, time);
           for (const escort of g.units) {
             if (
@@ -335,25 +393,10 @@ export function action(
               defense(escort.id, a.position, time);
           }
         }
-        const duration = Math.min(f.leg * 0.57, 0.46 - i * 0.043);
-        if (left > duration) continue;
         alive.add(key);
-        if (!departure.has(key)) {
-          const from = a.localToWorld(a.position.clone().set(0, -0.14, 0.16));
-          departure.set(key, { from, start: time });
+        if (left <= Math.min(f.leg * 0.5, 1.32 - i * 0.055)) {
+          drawRelease(key, a, f.aim, time, left, f);
         }
-        const { from, start } = departure.get(key)!;
-        const t = clamp01(
-          (time - start) / Math.max(0.001, left + time - start),
-        );
-        const at = (v: number) => ({
-          ...point(from, end, v),
-          y: mix(from.y, end.y, v * v),
-        });
-        const p = at(t),
-          q = at(Math.max(0, t - 0.038));
-        fx.head(p, angle(p, q), "drop");
-        fx.line(p, q, "vapor", 0.43);
       }
     }
     for (const key of jetShots.keys())

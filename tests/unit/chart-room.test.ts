@@ -1,5 +1,12 @@
+import { rig, animateRig } from "../../src/client/render/chart-room/rig";
+import { patrolAircraft } from "../../src/client/render/chart-room/rotors";
 import { expect, test } from "bun:test";
-import { Scene, type Mesh, type InstancedBufferGeometry } from "three";
+import {
+  Scene,
+  Mesh,
+  MeshStandardMaterial,
+  type InstancedBufferGeometry,
+} from "three";
 import { action } from "../../src/client/render/chart-room/action";
 import { effects } from "../../src/client/render/chart-room/effects";
 import { Raycaster, Vector3 } from "three";
@@ -91,4 +98,47 @@ test("PvP trails advance in settlement and break across hidden frames", () => {
   expect(frame(203, true)).toBe(0);
   expect(batch.visible).toBeFalse();
   expect(frame(204)).toBe(head);
+});
+
+test("cruiser deck markings sit on a flat stern and the forward hatch clears the deck", () => {
+  const cruiser = rig(new Mesh(finishedHull("cruiser", 0)), "cruiser");
+  const ray = new Raycaster();
+  const surface = (z: number) => {
+    ray.set(new Vector3(0, 1, z), new Vector3(0, -1, 0));
+    return ray.intersectObject(cruiser, true)[0]!.point.y;
+  };
+  cruiser.updateMatrixWorld(true);
+  // The shader paints the landing circle and the equipment pad on this plane.
+  for (const z of [-0.67, -0.61, -0.55, -0.43, -0.35])
+    expect(surface(z)).toBeCloseTo(0.13022, 4);
+  const closed = surface(0.422);
+  animateRig(cruiser, 0, 0.3, undefined, 0);
+  cruiser.updateMatrixWorld(true);
+  expect(surface(0.422)).toBeLessThan(closed);
+  animateRig(cruiser, 0, 1, undefined, 0);
+  cruiser.updateMatrixWorld(true);
+  expect(surface(0.422)).toBeCloseTo(closed, 5);
+});
+
+test("the rotating AWACS dish clears the tail throughout a full revolution", () => {
+  const aircraft = patrolAircraft(0, new MeshStandardMaterial());
+  const dish = aircraft.getObjectByName("dish") as Mesh;
+  const geometry = aircraft.geometry.getAttribute("position");
+  dish.geometry.computeBoundingBox();
+  const envelope = dish.geometry.boundingBox!;
+  const radius = Math.max(envelope.max.x, envelope.max.z);
+  let nearest = Infinity;
+  for (let i = 0; i < geometry.count; i++) {
+    if (
+      geometry.getY(i) < dish.position.y + envelope.min.y ||
+      geometry.getZ(i) > -0.36
+    )
+      continue;
+    nearest = Math.min(
+      nearest,
+      Math.hypot(geometry.getX(i), geometry.getZ(i) - dish.position.z),
+    );
+  }
+  expect(Number.isFinite(nearest)).toBeTrue();
+  expect(nearest).toBeGreaterThan(radius);
 });

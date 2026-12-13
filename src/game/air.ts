@@ -31,7 +31,7 @@ export function coverHexes(g: State, base?: Base) {
 export const strikeHexes = (g: State) => (g.op ? 13 : 5);
 export const bomberRange = 26;
 export const bomberHeavyBonus = 20;
-export const bomberDamage = { surface: 40, land: 45, submarine: 0 };
+export const bomberDamage = { surface: 55, land: 60, submarine: 0 };
 const aircraft = {
   interceptor: { interception: 0.9, defenseDamage: 32, returnDamage: 9 },
   bomber: { interception: 0, defenseDamage: 0, returnDamage: 5 },
@@ -119,7 +119,14 @@ type AirState = {
     torpedo: { from: Point; end: Point; duration: number } | null;
   }[];
   saves: { target: Unit; threat: "missile" | "torpedo" }[];
-  impacts: { x: number; z: number; damage: number; id: number; team: Team }[];
+  impacts: {
+    x: number;
+    z: number;
+    damage: number;
+    id: number;
+    team: Team;
+    heavy?: boolean;
+  }[];
   defense: Set<number>;
   nextSortie?: number;
   flights: Map<number, Flight>;
@@ -1022,7 +1029,7 @@ function committedToStrike(g: State, f: Fighter) {
     )
   );
 }
-function defendingBase(g: State, team: Team, aim: Point) {
+function defendingBase(g: State, team: Team, aim: Point, high = false) {
   // In trials each available aircraft can cover a separate incoming wing.
   const candidates = [
     ...g.units
@@ -1060,6 +1067,7 @@ function defendingBase(g: State, team: Team, aim: Point) {
     // entire base would let one interceptor extend every multirole's range.
     const wing = interceptors(g, base).filter(
       (f) =>
+        (!high || f.model === "interceptor") &&
         !committedToStrike(g, f) &&
         distance <=
           (f.model === "interceptor" ? interceptorRange : coverHexes(g)) *
@@ -1155,7 +1163,12 @@ function scramble(
     )
   )
     return;
-  const escort = defendingBase(g, team, aim);
+  // Balance trial: only dedicated interceptors can contest high bomber wings.
+  const incoming = g.air.flights.get(base);
+  const high = incoming?.ids.some((id) =>
+    g.air.fighters.some((f) => f.id === id && f.model === "bomber"),
+  );
+  const escort = defendingBase(g, team, aim, high);
   if (escort === undefined) return;
   dispatch(g, escort.base, {
     ids: escort.wing
@@ -1225,6 +1238,7 @@ function impact(
   damage: number,
   from: number,
   shot?: AirState["rounds"][number],
+  heavy = false,
 ) {
   if (shot && g.damageLog) {
     const city =
@@ -1253,7 +1267,14 @@ function impact(
       ship.xp += Math.min(damage, Math.max(0, u.hp));
   }
   u.hp -= damage;
-  g.air.impacts.push({ x: u.x, z: u.z, id: u.id, team: u.team, damage });
+  g.air.impacts.push({
+    x: u.x,
+    z: u.z,
+    id: u.id,
+    team: u.team,
+    damage,
+    ...(heavy ? { heavy } : {}),
+  });
 }
 export function advanceAir(g: State) {
   const now = combatTime(g);
@@ -1437,6 +1458,7 @@ export function advanceAir(g: State) {
       }
     }
     const defense = guard?.[1].ids ?? [];
+    let heavyHit = false;
     let inflicted = 0,
       blocked = 0;
     // Escorts occupy the first defenders. They fly with the strike but
@@ -1461,7 +1483,7 @@ export function advanceAir(g: State) {
           stopped = intercept(g, fighter, interceptor, guard![1].aim, target);
           if (stopped) blocked++;
         }
-        if (!stopped || !g.op) {
+        if (fighter.model !== "bomber" && (!stopped || !g.op)) {
           logHit(
             g,
             aaSource,
@@ -1491,6 +1513,7 @@ export function advanceAir(g: State) {
             target.hp - inflicted,
             "Air strike",
           );
+          heavyHit ||= fighter.model === "bomber";
           inflicted += hit;
         }
       });
@@ -1505,7 +1528,8 @@ export function advanceAir(g: State) {
         z: guard[1].aim.z,
         blocked,
       });
-    if (inflicted) impact(g, target, inflicted, strike.home ?? s.from);
+    if (inflicted)
+      impact(g, target, inflicted, strike.home ?? s.from, undefined, heavyHit);
     return false;
   });
 }
