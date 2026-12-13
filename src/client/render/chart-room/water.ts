@@ -331,6 +331,23 @@ export function createPelagicOcean(opts: {
         water=mix(water,mix(vec3(.43,.65,.73),vec3(.91,.93,.82),gap),.24*fog);
       }
     }
+    if(uMoving){
+      // Swell strokes laid into distinct cobalt, blue-green and ivory planes.
+      float facetValue=.52*wash.b+.28*brush.b+.14*wind.b+.06*chop.b+.13*slope.y;
+      float fw=clamp(.52*fwidth(facetValue),.006,.042);
+      float faceLight=smoothstep(.505-fw,.505+fw,facetValue);
+      float lipLight=smoothstep(.625-fw,.625+fw,facetValue);
+      vec3 strokeWater=mix(water*vec3(.78,.88,1.05),water*vec3(.78,1.13,1.04)+vec3(.0,.058,.045),faceLight);
+      strokeWater=mix(strokeWater,vec3(.55,.83,.84),lipLight*.39*shadow);
+      water=mix(water,strokeWater,.62*smoothstep(.12,.85,d));
+      vec2 reef=p*vec2(.26,.37)+.052*wind.rg+.04*swell.rg;
+      vec2 reefDx=dFdx(reef),reefDy=dFdy(reef);
+      if(d<2.6){
+        vec4 web=textureGrad(uNoise,reef+vec2(.008,-.013)*t,reefDx,reefDy);
+        float glimmer=1.-smoothstep(.008,.05,abs(web.b+.19*(chop.b-.5)-.50));
+        water+=vec3(.062,.128,.085)*glimmer*shadow*smoothstep(.09,.47,d)*(1.-smoothstep(.8,2.6,d));
+      }
+    }
     if(uLighting){
       // Trace reflected rays against spherical fire volumes. Widen the
       // silhouette into broken amber strokes on rough water.

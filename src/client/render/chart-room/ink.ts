@@ -1,4 +1,4 @@
-import { chartKey, firelight } from "./firelight";
+import { chartKey, daylight, firelight } from "./firelight";
 import { deckPaint, flightPaint } from "./livery";
 import * as T from "three";
 import type { VesselKind, Variant } from "./vessels";
@@ -497,6 +497,7 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       bool hull=capital || (style>.5 && style<1.5);
       outgoingLight+=(skylight+(hull?seaLight:vec3(0.)))*(1.-key)*(.56+.44*facing);
     }
+    ${daylight}
     ${firelight}
     vec3 stepSize = fwidth(edgeDistance);
     vec3 stroke = (1.-smoothstep(vec3(.0),vec3(1.34),edgeDistance/max(stepSize,vec3(.0001))))

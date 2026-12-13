@@ -24,3 +24,14 @@ export const chartKey = `
     }
   #endif
 `;
+
+// Keep painted steel and masonry in the same daylight palette before local firelight.
+export const daylight = `
+    if(skyFill>0.){
+      float planeValue=dot(normal,chartKey);
+      float litPlane=smoothstep(.20,.235,planeValue);
+      float chalkPlane=smoothstep(.57,.62,planeValue);
+      outgoingLight*=mix(vec3(.69,.93,1.24),vec3(1.19,1.13,.97),litPlane);
+      outgoingLight+=vec3(.006,.021,.047)*(1.-litPlane)+vec3(.084,.070,.039)*chalkPlane;
+    }
+`;

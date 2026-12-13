@@ -185,6 +185,10 @@ export function groundFinish(
       float edgeGold=smoothstep(.18,.57,keyLight+.22*(dab-.5))*clearSky;
       outgoingLight*=mix(vec3(1.),mix(vec3(.65,.78,.94),vec3(1.46,1.06,.72),edgeGold),dusk);
       outgoingLight+=vec3(.11,.067,.018)*dusk*edgeGold*smoothstep(.43,.72,dab);
+      float plane=keyLight*.69+.27*clearSky+.29*(detail.a-.5)+.12*(tufts-.5);
+      float body=smoothstep(.32,.46,plane),glaze=smoothstep(.65,.685,plane);
+      vec3 tint=mix(vec3(.68,.9,1.18),vec3(1.04,1.09,.89),body);
+      outgoingLight=outgoingLight*tint+vec3(.006,.017,.038)*(1.-body)+vec3(.154,.115,.039)*glaze;
     }
     #include <opaque_fragment>
     `,

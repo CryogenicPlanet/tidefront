@@ -1,4 +1,4 @@
-import { chartKey, firelight } from "./firelight";
+import { chartKey, daylight, firelight } from "./firelight";
 import * as T from "three";
 
 // SculptKit emits non-indexed triangles. On a rectangular face the longest
@@ -65,6 +65,7 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
     outgoingLight+=vec3(1.,.46,.085)*glass*evening*detail*.43*smoothstep(.58,.63,grit);
     vec3 bounce=mix(vec3(.004,.048,.059),vec3(.027,.048,.073),smoothstep(.0,.57,site.y));
     outgoingLight+=bounce*skyFill*(1.-sun)*(.92-.4*abs(worldN.y));
+    ${daylight}
     ${firelight}
     vec3 pixel=fwidth(seam);
     vec3 edge=(1.-smoothstep(vec3(0.),max(vec3(.0001),pixel)*1.13,seam))
