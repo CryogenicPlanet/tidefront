@@ -6,6 +6,11 @@
 @import "tailwindcss/utilities.css" source("./");
 @source "../components";
 @source "../client";
+/* Phones: a touch screen that is narrow, or short when held sideways. */
+@custom-variant phone {
+  @media (pointer: coarse) and (max-width: 759px) { @slot; }
+  @media (pointer: coarse) and (max-height: 500px) { @slot; }
+}
 
 @font-face {
   font-family: "Barlow Condensed";
@@ -433,6 +438,14 @@ body.duel {
   outline: none;
   filter: none;
   transform: none;
+}
+/* Phones: keep the lit row's detail on solid paint, clear of the fade. */
+@media (pointer: coarse) and (max-width: 759px) {
+  .cmd-row-detail { padding-right: 14%; }
+  .cmd-row:is(:hover, :focus-visible),
+  .cmd-list:not(:hover, :focus-within) .cmd-row-lit {
+    background: linear-gradient(90deg, #f1c36b 0 86%, #f1c36b00);
+  }
 }
 .cmd-row:is(:hover, :focus-visible) .cmd-row-detail,
 .cmd-list:not(:hover, :focus-within) .cmd-row-lit .cmd-row-detail {

@@ -2,7 +2,7 @@ import { lessonURL, lessons } from "../game/tutorial";
 import { completedLessons } from "../client/Tutorial";
 import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, Monitor } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import {
@@ -1117,6 +1117,18 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
                 Plot your orders while your rival plots theirs, then watch every
                 move play out together across a fogged archipelago. First to 100
                 points takes the sea.
+              </p>
+              {/* Phones get a gentle pointer to the bigger screen. Play stays
+                  one tap away. */}
+              <p
+                id="desktopNudge"
+                className="m-0 hidden max-w-[46ch] items-center gap-3 border-l-2 border-star/70 py-0.5 pl-3 text-[13.5px] leading-snug text-parch/75 phone:flex"
+              >
+                <Monitor aria-hidden className="static size-[18px] shrink-0 text-star" strokeWidth={1.7} />
+                <span>
+                  <strong className="font-semibold text-parch">Best on a desktop.</strong>{" "}
+                  Big maps and full orders suit a larger screen. Phone play works too.
+                </span>
               </p>
             </div>
           )}

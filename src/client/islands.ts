@@ -546,6 +546,7 @@ export function mountGame(
     const income =
       contest?.options.format === "trade" ||
       contest?.options.format === "crown";
+    node.toggleAttribute("data-income", income);
     const pay = stars === null || income ? 0 : payout(stars);
     const perTurn =
       stars === null
@@ -1329,6 +1330,32 @@ export function mountGame(
     priority: number;
   };
   const badges: Badge[] = [];
+  // Touch screens keep ship names clear of the score bar and the map rail
+  // (home, minimap, log). Measure them outside the per-frame marker loop.
+  let scoreBounds: DOMRect | undefined;
+  let railBounds: DOMRect | undefined;
+  const scorePanel = document.querySelector<HTMLElement>("#root > header")!;
+  const railParts = [
+    el("home").parentElement!,
+    el("minimap").querySelector("button")!,
+    el("cycle"),
+  ];
+  const measureChrome = () => {
+    scoreBounds = scorePanel.getBoundingClientRect();
+    const boxes = railParts
+      .map((part) => part.getBoundingClientRect())
+      .filter((box) => box.width && box.height);
+    railBounds = boxes.length
+      ? new DOMRect(
+          Math.min(...boxes.map((b) => b.left)),
+          Math.min(...boxes.map((b) => b.top)),
+          Math.max(...boxes.map((b) => b.right)) - Math.min(...boxes.map((b) => b.left)),
+          Math.max(...boxes.map((b) => b.bottom)) - Math.min(...boxes.map((b) => b.top)),
+        )
+      : undefined;
+  };
+  const measureScore = new ResizeObserver(measureChrome);
+  [scorePanel, ...railParts, el("root")].forEach((part) => measureScore.observe(part));
   function fits(a: Reserved, b: Reserved, margin = 3) {
     return (
       Math.abs(a.x - b.x) >= a.w + b.w + margin ||
@@ -1455,6 +1482,21 @@ export function mountGame(
     const width = innerWidth;
     if (x > -half && x < width + half && width > 2 * half + 12)
       x = Math.min(Math.max(x, half + 6), width - half - 6);
+    if (touch.matches && scoreBounds && isUnit &&
+        x + half > scoreBounds.left && x - half < scoreBounds.right &&
+        y < scoreBounds.bottom + 6) {
+      // Keep nearby names below the strip. Farther offscreen, leave the
+      // label out of view until its ship comes into the viewport.
+      y = y < scoreBounds.top ? -50 : scoreBounds.bottom + 6;
+    }
+    // Ship names hang below their hull, port tags float above the port.
+    const [top, bottom] = isUnit ? [y + 7, y + 23] : [y - 34, y - 10];
+    if (touch.matches && railBounds &&
+        x + half > railBounds.left - 4 && x - half < railBounds.right &&
+        top < railBounds.bottom && bottom > railBounds.top) {
+      // Slide the tag left of the map rail rather than under it.
+      x = railBounds.left - half - 6;
+    }
     const center = y + (isUnit ? 15 : -22);
     if (isUnit)
       badges.push({
@@ -3296,7 +3338,10 @@ export function mountGame(
       (!selectedUnit &&
         !(c && (c.level >= 2 || c.buildings.includes("battery"))));
     details.setAttribute("aria-expanded", String(showDetails));
-    details.textContent = showDetails ? "Fewer orders" : "More orders";
+    // The phone's quick-order rail has room for one short word.
+    el("orderCaption").textContent = touch.matches
+      ? showDetails ? "Fewer" : "More"
+      : showDetails ? "Fewer orders" : "More orders";
     details.title = showDetails
       ? "Back to movement and basic orders"
       : c
@@ -3604,7 +3649,7 @@ export function mountGame(
     alertButton.disabled = !planning();
     const watching = !!u && alerts.active(u.id);
     alertButton.setAttribute("aria-pressed", String(watching));
-    alertButton.textContent = (watching ? "Alert on" : "Alert") + (touch.matches ? "" : " · A");
+    el("alertCaption").textContent = (watching ? "Alert on" : "Alert") + (touch.matches ? "" : " · A");
     el("selection").title = c
       ? c.buildings
           .map((k) =>

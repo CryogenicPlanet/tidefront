@@ -1,3 +1,4 @@
+import { Bell, ChartNoAxesColumn, ChevronUp, Ellipsis, House, Map as MapIcon, X } from "lucide-react";
 import { formats, type Format } from "../game/experiments";
 import "./illustrated.css";
 import "./phone.css";
@@ -634,9 +635,10 @@ function MapControls({ touch }: { touch: boolean }) {
           title="Center on home port (Home)"
           aria-keyshortcuts="Home"
           hidden
+          aria-label="Center on home port"
           className="hud-btn grid size-9 place-items-center rounded-lg text-[17px] text-foam hover:bg-deck"
         >
-          ⌂
+          {touch ? <House aria-hidden className="mapGlyph" /> : "⌂"}
         </button>
         <button
           id="plus"
@@ -663,9 +665,17 @@ function MapControls({ touch }: { touch: boolean }) {
         <button
           aria-expanded={!touch}
           aria-controls="overview"
+          aria-label={touch ? "Minimap" : undefined}
           className="hud-btn hud-panel pointer-events-auto h-7 rounded-lg px-2.5 font-sans text-[12px] text-mist hover:text-foam"
         >
-          {touch ? "Map +" : "Map −"}
+          {touch ? (
+            <>
+              <MapIcon aria-hidden className="mapGlyph" />
+              <span className="mapCaption">Map</span>
+            </>
+          ) : (
+            "Map −"
+          )}
         </button>
         <div className="hud-panel pointer-events-auto relative w-full overflow-hidden rounded-xl has-[canvas[hidden]]:hidden">
           <canvas
@@ -709,11 +719,11 @@ function CommandDock({ touch }: { touch: boolean }) {
                 aria-expanded="false"
                 aria-controls="actionBar mapInfo"
               >
-                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
-                  <path d="M3.5 10 8 5.5 12.5 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <ChevronUp aria-hidden className="sheetGlyph" />
               </button>
-              <button id="sheetDismiss" aria-label="Clear selection">×</button>
+              <button id="sheetDismiss" aria-label="Clear selection">
+                <X aria-hidden className="sheetGlyph" />
+              </button>
             </div>
           )}
           <div
@@ -729,7 +739,8 @@ function CommandDock({ touch }: { touch: boolean }) {
                 hidden
                 aria-expanded="false"
               >
-                More orders
+                <Ellipsis className="orderGlyph" aria-hidden />
+                <span id="orderCaption">More orders</span>
               </button>
               <button
                 id="unitAlert"
@@ -739,7 +750,8 @@ function CommandDock({ touch }: { touch: boolean }) {
                 title="Skip this unit until it spots a new enemy or comes under attack"
                 className="hud-action"
               >
-                Alert
+                <Bell className="orderGlyph" aria-hidden />
+                <span id="alertCaption">Alert</span>
               </button>
               <button
                 type="button"
@@ -755,7 +767,8 @@ function CommandDock({ touch }: { touch: boolean }) {
                   );
                 }}
               >
-                Stats
+                <ChartNoAxesColumn className="orderGlyph" aria-hidden />
+                <span>Stats</span>
               </button>
             </div>
           </div>

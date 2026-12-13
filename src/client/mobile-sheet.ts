@@ -58,14 +58,16 @@ function attach(sheet: HTMLElement): () => void {
     );
   }
 
+  let motion: Animation | undefined;
   function show(next: Detent, from = sheet.offsetHeight) {
+    motion?.cancel();
     sheet.style.height = "";
     sheet.classList.toggle("folded", next === "folded");
     sheet.classList.toggle("expanded", next === "full");
     label();
     const to = sheet.offsetHeight;
     if (!from || !to || from === to || reducedMotion()) return;
-    sheet.animate([{ height: from + "px" }, { height: to + "px" }], {
+    motion = sheet.animate([{ height: from + "px" }, { height: to + "px" }], {
       duration: 240,
       easing: "cubic-bezier(.2,.8,.2,1)",
     });
@@ -151,6 +153,7 @@ function attach(sheet: HTMLElement): () => void {
       if (!drag.moved) {
         if (Math.abs(dy) < 8) return;
         drag.moved = true;
+        motion?.cancel();
         sheet.setPointerCapture(drag.id);
         sheet.classList.add("dragging");
         // Let the next detent's content lay out while the finger moves.

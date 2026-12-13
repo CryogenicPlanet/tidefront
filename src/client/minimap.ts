@@ -139,7 +139,9 @@ export function minimap(
   toggle.onclick = () => {
     canvas.hidden = !canvas.hidden;
     toggle.setAttribute("aria-expanded", String(!canvas.hidden));
-    toggle.textContent = canvas.hidden ? "Map +" : "Map −";
+    // Touch layouts show an icon; aria-expanded carries the state there.
+    if (!toggle.querySelector("svg"))
+      toggle.textContent = canvas.hidden ? "Map +" : "Map −";
     last = -Infinity;
   };
   return draw;

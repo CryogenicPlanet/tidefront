@@ -296,7 +296,7 @@
      grab handle. */
   #root :is(#sheetExpand, #sheetDismiss) {
     position: absolute;
-    top: 18px;
+    top: 20px;
     display: grid;
     place-items: center;
     padding: 0;
@@ -317,10 +317,17 @@
     background: #efe6d259;
   }
   #sheetToggle::after { content: none; }
-  #sheetExpand { color: var(--color-mist); display: grid; place-items: center; }
-  #sheetExpand svg { position: static; transition: rotate .2s; }
-  #sheetExpand[aria-expanded=true] svg { rotate: 180deg; }
-  #sheetDismiss { font-size: 24px; line-height: 44px; color: var(--color-mist); }
+  #sheetExpand, #sheetDismiss { color: var(--color-mist); }
+  #root .sheetGlyph {
+    position: static;
+    display: block;
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.8;
+  }
+  #sheetExpand .sheetGlyph { transition: rotate .2s; }
+  #sheetExpand[aria-expanded=true] .sheetGlyph { rotate: 180deg; }
+  :is(#sheetExpand, #sheetDismiss):active { color: var(--color-foam); }
   :is(#sheetToggle, #sheetExpand, #sheetDismiss):focus-visible {
     outline: 2px solid #f1c36b99;
     outline-offset: -3px;
@@ -334,13 +341,27 @@
     font-size: 17px;
   }
   #root #unitWindow #selection .unitOverview { row-gap: 6px; }
-  #root #unitWindow #selection .unitOverview > :first-child { font-size: 18px; }
+  #root #unitWindow #selection .unitOverview > :first-child,
+  #root #unitWindow #selection:not(:has(.unitOverview)) { font-size: 18px; line-height: 24px; }
   #root #unitWindow #selection:not(:has(.unitOverview)) { padding-right: 104px; }
   #root #unitWindow #selection .unitOverview > :first-child > span { margin-right: 0; }
   #root #unitWindow #selection .unitOverview { grid-template-columns: minmax(0, 1fr) minmax(92px, auto); }
   #root #unitWindow #selection small { font-size: 12px; line-height: 1.35; }
   #root #unitWindow:not(.expanded, .folded) #selection small:not(.economy) { display: none; }
-  #unitWindow .emissionPicker { top: 40px; }
+  /* Sensors: a labelled row above the orders, like Stance below them. */
+  #root #unitWindow.expanded .emissionPicker {
+    position: static;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 40px;
+    padding: 0 var(--pad) 0 var(--edge);
+    border-top: 1px solid var(--hud-line);
+    font: 400 13px/1 Inter, I, sans-serif;
+    color: var(--color-mist);
+  }
+  #root #unitWindow.expanded .emissionPicker::before { content: "Sensors"; }
+  #root #unitWindow .stancePicker { padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow button { min-height: 40px; }
   #unitWindow .productionJob { min-height: 40px; }
   #unitWindow { scroll-padding-top: 40px; }
@@ -360,17 +381,16 @@
   #root #unitWindow.folded #selection { padding-bottom: 10px; padding-right: 104px; font-size: 15px; }
   #root #unitWindow.folded #selection .unitOverview > :first-child > span { grid-row: 1; }
 
-  /* Peek: the orders become one swipeable row of chips. Stance, sensors and
+  /* Peek: the orders share one swipeable row. Stance, sensors and
      the flight deck wait in the full sheet. */
   #root #unitWindow:not(.expanded, .folded) {
-    --chip: 40px;
     overflow-y: hidden;
   }
   #unitWindow:not(.expanded, .folded) :is(.emissionPicker, .stancePicker, #mapInfo, .productionJob + .productionJob, .productionItems ~ div) { display: none; }
   #unitWindow:not(.expanded, .folded) #actionBar {
     display: flex;
-    gap: 6px;
-    padding: 8px var(--pad) 10px var(--edge);
+    gap: 0;
+    padding: 0;
     overflow-x: auto;
     scroll-snap-type: x proximity;
     scrollbar-width: none;
@@ -381,13 +401,12 @@
   #unitWindow:not(.expanded, .folded) :is(#actions > .flex-col > button, .cmd-window-foot .hud-action, .productionItems > button, .cityUpgrade) {
     flex: none;
     width: auto;
-    height: var(--chip);
-    min-height: var(--chip);
+    min-height: 44px;
     padding: 0 14px;
     gap: 8px;
-    border: 1px solid var(--hud-line);
-    border-radius: 999px;
-    background: #efe6d20d;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     scroll-snap-align: start;
     font: 500 13.5px/1 Inter, I, sans-serif;
     color: var(--color-foam);
@@ -402,15 +421,15 @@
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action { color: var(--color-mist); }
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action[hidden] { display: none; }
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .cmd-details { margin-left: 0; }
-  /* Ports in peek: tabs, the first job, then the build list as chips. */
+  /* Ports in peek: tabs, the first job, then the build list. */
   #unitWindow:not(.expanded, .folded) .productionTabs { height: 44px; padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow:not(.expanded, .folded) .productionTabs .production { height: 44px; }
   #unitWindow:not(.expanded, .folded) .productionJob { padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow:not(.expanded, .folded) .productionJob:first-of-type { min-height: 36px; }
   #unitWindow:not(.expanded, .folded) .productionItems {
     flex-direction: row;
-    gap: 6px;
-    padding: 8px var(--pad) 10px var(--edge);
+    gap: 0;
+    padding: 0;
     overflow-x: auto;
     scroll-snap-type: x proximity;
     scrollbar-width: none;
@@ -418,14 +437,14 @@
   }
   #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) .cmd-window-foot { display: none; }
 
-  /* Hint toast: smaller and two lines at most. Vertical borders, not
-     padding, so the clamp hides the third line. */
+  /* Hint toast: smaller and three lines at most. Vertical borders, not
+     padding, so the clamp hides any fourth line. */
   #root #message {
     padding: 0 10px;
     border-block: 5px solid transparent;
     font-size: 12.5px;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     overflow: hidden;
@@ -528,4 +547,242 @@
   #root .goal #objective { padding: 0 2px; }
   #root .goal #objective[data-short]::before { content: attr(data-short); letter-spacing: 0.06em; }
   #root #cash { padding: 0 7px; gap: 4px; }
+}
+
+.orderGlyph, .mapCaption { display: none; }
+@media (pointer: coarse) {
+  /* Quick-order rail (peek): icon over a one-word caption, every button
+     the same height with its glyph and caption on shared centre lines.
+     Standard orders share the width; longer lists scroll sideways and
+     all orders stay in the full sheet. */
+  #root #unitWindow:not(.expanded,.folded) .cmd-window-foot .hud-action:not([hidden]) {
+    display: flex;
+  }
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action) {
+    flex: 1 0 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+    min-width: max-content;
+    height: 58px;
+    margin: 0;
+    color: #c6d6dc;
+    font: 500 12px/12px Inter, I, sans-serif;
+    letter-spacing: 0;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action) :is(span, .truncate) {
+    overflow: visible;
+    font: inherit;
+    line-height: 12px;
+  }
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action) > :is(span, svg) { flex: none; }
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button, .cmd-window-foot .hud-action) > .orderGlyph {
+    display: block;
+    position: static;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.7;
+    color: inherit;
+  }
+  /* Pressing lights the button in place; nothing in the rail shifts. */
+  #root #unitWindow :is(button, .hud-action):active,
+  #root :is(#logo, #home, #minimap > button, #recap, #go, #endEarly):active { transform: none; }
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action):active {
+    background: #efe6d20f;
+  }
+  #root #unitWindow:not(.expanded,.folded) #actions > .flex-col > button.active,
+  #root #unitWindow:not(.expanded,.folded) .hud-action:is([aria-pressed=true],[aria-expanded=true]) {
+    background: linear-gradient(#f1c36b1c,transparent);
+    color: var(--color-brass);
+    box-shadow: inset 0 2px var(--color-brass);
+  }
+  #root #unitWindow:not(.expanded,.folded) #actions > .flex-col > button.attacking {
+    background: linear-gradient(#ef7a5224,transparent);
+    color: #ffab94;
+    box-shadow: inset 0 2px #ef7a52;
+  }
+  /* Full sheet footer: plain captions on one baseline. */
+  #root #unitWindow:is(.expanded,.folded) .cmd-window-foot .hud-action:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font: 400 13px/1 Inter, I, sans-serif;
+  }
+
+  /* Ports in peek: two build options side by side, each with its name
+     over its cost, so neither is ever cut short. More scroll sideways. */
+  #root #unitWindow:not(.expanded,.folded) .productionItems > button {
+    flex: 0 0 50%;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    height: 52px;
+    padding: 0 12px 0 var(--edge);
+    border-right: 1px solid var(--hud-line);
+  }
+  #root #unitWindow:not(.expanded,.folded) .productionItems > button:last-child { border-right: 0; }
+  #root #unitWindow:not(.expanded,.folded) .productionItems > button > span:nth-child(2) > span:first-child {
+    overflow: visible;
+    font: 500 14px/1 Inter, I, sans-serif;
+  }
+  #root #unitWindow:not(.expanded,.folded) .productionItems > button > span:last-child:not(:first-child) {
+    font: 400 12px/1 Inter, I, sans-serif;
+    color: var(--color-mist);
+  }
+  #root .goal #objective[data-short] { flex: none; }
+  #root .goal:has([data-income]) #objective[data-short]::before { content: attr(data-short); }
+
+  /* Map rail: home, minimap and log as one column of square buttons. */
+  #root > aside:has(#home), #root #minimap > button, #root #cycle {
+    border: 1px solid var(--hud-line);
+    border-radius: 0;
+    background: #0a1d29eb;
+    box-shadow: 0 6px 16px -8px #02080c99;
+    backdrop-filter: blur(10px);
+  }
+  #root > aside:has(#home) { padding: 0; border-radius: 12px 12px 0 0; }
+  #root #home, #root #minimap > button, #root #recap {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--color-foam);
+    font: 500 12px/1 Inter, I, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #root :is(#home, #minimap > button, #recap):active { background: #efe6d214; }
+  #root #minimap > button[aria-expanded=true], #root #recap[aria-expanded=true] { color: var(--color-brass); }
+  #root .mapGlyph { position: static; display: block; width: 20px; height: 20px; stroke-width: 1.7; }
+  #root #minimap > button {
+    width: 46px;
+    border-top-width: 0;
+    border-radius: 0 0 12px 12px;
+  }
+  #root:has(#home[hidden]) #minimap > button { border-top-width: 1px; border-radius: 12px; }
+  #root:has(#cycle:not([hidden])) #minimap > button { border-radius: 0; }
+  #root:has(#home[hidden]):has(#cycle:not([hidden])) #minimap > button { border-radius: 12px 12px 0 0; }
+  #root #minimap { top: calc(var(--phone-top) + 96px); gap: 8px; }
+  #root:has(#home[hidden]) #minimap { top: calc(var(--phone-top) + 52px); }
+  #root #cycle {
+    top: calc(var(--phone-top) + 140px);
+    padding: 0;
+    border-top-width: 0;
+    border-radius: 0 0 12px 12px;
+  }
+  #root #cycle #recap { width: 44px; }
+  #cycle button { min-width: 44px; }
+}
+@media (pointer: coarse) and (max-width: 475px) {
+  #root .goal #objective[data-short]::before { content: attr(data-short); }
+  #root .goal :is(#blue,#red):has(.score-points) { padding: 0 6px; gap: 4px; }
+  #root .goal #objective { padding: 0 2px; }
+  #root .goal [data-income] .score-stars { display: none; }
+}
+@media (pointer: coarse) and (max-width: 415px) {
+  #root .goal .score-pay { display: none; }
+}
+
+/* Portrait phones: the board sits between two flush bars. The score bar
+   runs edge to edge under the status bar; the turn dock and the order
+   sheet run edge to edge above the home indicator. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 759px) {
+  :root { --phone-bar: calc(env(safe-area-inset-top) + 47px); }
+  #root > header {
+    top: 0;
+    left: 0;
+    right: 0;
+    gap: 0;
+    height: var(--phone-bar);
+    padding: env(safe-area-inset-top) max(2px, env(safe-area-inset-right)) 0 max(2px, env(safe-area-inset-left));
+    align-items: stretch;
+    border-bottom: 1px solid var(--hud-line);
+    background: #091c28;
+    pointer-events: auto;
+  }
+  #root > header > :is(#logo, .goal, #cash) {
+    height: 46px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  #root > header #logo { min-width: 46px; }
+  #root > header #logo:active { background: #efe6d214; }
+  #root > header .goal { border-inline: 1px solid var(--hud-line); }
+  #root > header .goal::before { inset: auto 0 0; border-radius: 0; }
+  #root > header .goal :is(#blue, #red):has(.score-points)::after {
+    left: 0;
+    width: calc(50% * var(--race, 0));
+    max-width: 50%;
+    border-radius: 0;
+  }
+  #root > header .goal #red:has(.score-points)::after { left: auto; right: 0; }
+  #root > header #cash { padding: 0 10px 0 8px; }
+  #root > aside:has(#home), #root #minimap, #root #cycle { right: var(--phone-right); }
+  #root > aside:has(#home) { top: calc(var(--phone-bar) + 8px); }
+  #root #minimap { top: calc(var(--phone-bar) + 52px); }
+  #root:has(#home[hidden]) #minimap { top: calc(var(--phone-bar) + 8px); }
+  #root #cycle { top: calc(var(--phone-bar) + 96px); }
+  #root :is(#gameMenu, #damageGuide) {
+    top: calc(var(--phone-bar) + 6px);
+    max-height: calc(100dvh - var(--phone-bar) - var(--phone-bottom) - 6px);
+  }
+  #root #message { top: calc(var(--phone-bar) + 8px); }
+  body #training { top: calc(var(--phone-bar) + 8px); }
+  #root #peerStatus { top: calc(var(--phone-bar) + 8px); }
+
+  #root > footer {
+    inset-inline: 0;
+    bottom: 0;
+  }
+  #root > footer > .cmd-window:last-child {
+    width: 100%;
+    gap: 6px;
+    border-radius: 0;
+    padding: 8px var(--phone-right) max(10px, env(safe-area-inset-bottom)) var(--phone-left);
+    border-width: 1px 0 0;
+    background: #091c28;
+    box-shadow: none;
+  }
+  #root #unitWindow {
+    bottom: 100%;
+    border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 24px #02101a40;
+    background: #0b202d;
+  }
+  #root #turnControls { gap: 6px; }
+}
+@media (pointer: coarse) {
+  /* Turn dock: turn and phase, the lit Next plate with the next unit's
+     name large under its kicker, then End turn as a quiet text button. */
+  #root #go {
+    flex: 1;
+    border-radius: 6px;
+    padding: 0 12px;
+    background: var(--cmd);
+    color: var(--cmd-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+  #root #go:active { filter: brightness(.92); }
+  #root #go::before { left: auto; right: 14px; }
+  #root #go::after { content: none; }
+  #root #go:has(.goMain) { grid-template-columns: minmax(0, 1fr) auto; padding-right: 30px; }
+  #root #go .goMain { font-size: 14px; letter-spacing: .035em; }
+  #root #go .goCount { border-radius: 3px; }
+  #root #phase { padding: 0 10px 0 6px; }
+  #root #endEarly:active { color: var(--color-foam); }
 }

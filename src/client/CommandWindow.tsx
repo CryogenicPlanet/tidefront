@@ -7,7 +7,19 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { Select } from "radix-ui";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import {
+  Anchor,
+  CheckIcon,
+  ChevronDownIcon,
+  CircleDot,
+  CircleX,
+  Crosshair,
+  Navigation,
+  Radar,
+  Shield,
+  Ship,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "../lib/utils";
 
 export type Tone = "active" | "attacking" | "defending";
@@ -156,6 +168,7 @@ function Row({ command, className }: { command: Command; className?: string }) {
           tone === "attacking" && "bg-[#ef7a52]",
         )}
       />
+      <OrderGlyph label={command.label} />
       <span className="grid min-w-0 gap-1">
         <span className="truncate text-[14px] font-medium">{command.label}</span>
         {command.note && (
@@ -169,6 +182,22 @@ function Row({ command, className }: { command: Command; className?: string }) {
       )}
     </button>
   );
+}
+
+/** The phone's quick-order rail pairs every order with an icon. */
+const glyphs: [RegExp, LucideIcon][] = [
+  [/^cancel/i, CircleX],
+  [/^move/i, Navigation],
+  [/attack|strike|rail|missile|torpedo|fire|bombard/i, Crosshair],
+  [/fleet|escort|follow/i, Ship],
+  [/defen|guard|shield|hold/i, Shield],
+  [/scout|patrol|radar|sonar|awacs|search/i, Radar],
+  [/land|unload|board|embark|dock|capture/i, Anchor],
+];
+
+function OrderGlyph({ label }: { label: string }) {
+  const Glyph = glyphs.find(([pattern]) => pattern.test(label))?.[1] ?? CircleDot;
+  return <Glyph aria-hidden className="orderGlyph" />;
 }
 
 function PortPanel({ port }: { port: Port }) {
