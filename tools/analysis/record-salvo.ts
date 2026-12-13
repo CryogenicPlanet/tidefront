@@ -5,13 +5,15 @@ const close = wing === "recoil";
 const encounter = wing === "pair" || wing === "escort" || wing === "defense";
 const result = await Bun.build({
   entrypoints: [
-    wing === "pass"
-      ? "tools/analysis/bomber-pass.ts"
-      : encounter
-        ? "tools/analysis/intercept-scene.ts"
-        : wing && !close && wing !== "realtime"
-          ? "tools/analysis/wing-scene.ts"
-          : "tools/analysis/salvo-scene.ts",
+    wing === "torpedo"
+      ? "tools/analysis/torpedo-scene.ts"
+      : wing === "pass"
+        ? "tools/analysis/bomber-pass.ts"
+        : encounter
+          ? "tools/analysis/intercept-scene.ts"
+          : wing && !close && wing !== "realtime"
+            ? "tools/analysis/wing-scene.ts"
+            : "tools/analysis/salvo-scene.ts",
   ],
   target: "browser",
 });

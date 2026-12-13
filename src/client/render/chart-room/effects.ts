@@ -1,3 +1,4 @@
+import { torpedoShader } from "./torpedo-art";
 import {hulls} from "./scale";
 import * as T from "three";
 import { seaNoise } from "./water";
@@ -57,7 +58,8 @@ export function effects(scene: T.Scene) {
        seed=origin.xz*.074+params.z*.28;
        vec2 r=vec2(cos(params.z),sin(params.z));
        vec2 v=mat2(r.x,r.y,-r.y,r.x)*(position.xy*params.xy);
-       if(mode>13.5)center.xy+=v;
+       if(mode>17.5){center.xy+=v;center.z+=.75*v.y+.026;}
+       else if(mode>13.5)center.xy+=v;
        else if(mode>12.5){center.xy+=v;center.z+=.75*v.y+.36;}
        else if(mode>11.5)center.xy+=v;
        else if(mode>9.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
@@ -70,6 +72,29 @@ export function effects(scene: T.Scene) {
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       ${torpedoShader}
+       // Opaque cel bands along the curled lip, with shards above the crest.
+       if(mode>16.5){
+         float h=.5+.5*v.y;
+         vec2 uv=vec2(v.x,v.y*.61);
+         vec4 swell=texture2D(uNoise,uv*.085+rgba.r);
+         vec4 chop=texture2D(uNoise,uv*.31+rgba.r+swell.rg*.043);
+         float n=.62*swell.b+.38*chop.g-.5;
+         float rib=abs(v.x+.25*n+.08*sin(6.*h+rgba.r*12.));
+         float arc=length(vec2(rib*(.83+.32*h),v.y));
+         float point=rib+.84*h-.83+.14*v.y*v.y;
+         float ripple=.041*sin(atan(v.y,v.x+.0001)*9.+rgba.r*23.+2.*swell.g);
+         float d=mix(arc-.73+ripple,point-.085,rgba.g)+.62*n;
+         float cover=(1.-smoothstep(-.018,.013,d))*smoothstep(0.,.14,h)*(1.-smoothstep(.88,.99,h))*(1.-smoothstep(.84,1.,rib));
+         float band=h+.47*n+.24*chop.b+.19*v.x;
+         vec3 c=mix(vec3(.055,.166,.224),vec3(.155,.363,.435),smoothstep(.31,.34,band));
+         c=mix(c,vec3(.32,.57,.643),smoothstep(.53,.56,band));
+         c=mix(c,vec3(.87,.935,.851),smoothstep(.76,.78,band));
+         c=mix(c,vec3(1.,.694,.508),rgba.b*(1.-smoothstep(.22,.75,h))*.52);
+         c=mix(c,vec3(.043,.099,.139),.79*smoothstep(-.048,-.016,d));
+         gl_FragColor=vec4(c,rgba.a*cover);
+         return;
+       }
        // A detached, ragged ring and a short condensation skirt. Both
        // are projected along the jet heading in the chart camera.
        if(mode>14.5){
@@ -225,13 +250,19 @@ export function effects(scene: T.Scene) {
          float f=.65*coarse.b+.29*fine.b+.06*grit;
          float theta=atan(v.y,v.x+.0001);
          float lobes=.103*sin(5.*theta+coarse.r*3.)+.039*sin(theta*11.+fine.g);
-         float d=r+.62*(f-.5)+lobes;
+         float d=r+.62*(f-.5)+lobes*smoothstep(.05,.42,r);
          a=(1.-smoothstep(.665,.718,d))*(1.-smoothstep(.71,1.,r));
          if(mode<5.5){
            float heat=rgba.r+.34-.91*d+(f-.5)*1.23;
            c=mix(vec3(.165,.079,.109),vec3(1.,.208,.064),smoothstep(.052,.114,heat));
            c=mix(c,vec3(1.,.627,.088),smoothstep(.318,.39,heat));
            c=mix(c,vec3(1.,.989,.759),smoothstep(.53,.61,heat));
+           if(rgba.g>.5){
+             c=mix(vec3(.25,.125,.15),vec3(.91,.33,.21),smoothstep(.035,.09,heat));
+             c=mix(c,vec3(1.,.585,.31),smoothstep(.24,.29,heat));
+             c=mix(c,vec3(1.,.855,.588),smoothstep(.49,.55,heat));
+             c=mix(c,vec3(1.,.972,.819),smoothstep(.76,.83,heat));
+           }
          }else{
            float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
            c=mix(vec3(.043,.066,.122),vec3(.20,.31,.35),smoothstep(.39,.44,light));
@@ -461,60 +492,131 @@ export function effects(scene: T.Scene) {
           );
       }
       if (deep) {
-        // A widening crown of cold spray punches up through the surface,
-        // then fragments and falls back. No orange fireball above the deck.
-        const front = 0.52 + Math.sqrt(age) * 3.36;
+        // First a wall of breaking water, then a hot core visible through
+        // the falling curtain. The outer wash keeps spreading after collapse.
+        const root = Math.sqrt(age);
         stamp(
           x,
-          0.03,
+          0.027,
           z,
-          front,
-          front,
+          5.6,
+          5.6,
           phase,
-          Surf,
-          0.9,
-          0.99,
-          1,
-          1.24 * Math.exp(-age * 1.5),
-        );
-        stamp(
-          x,
-          0.05,
-          z,
-          2.76,
-          2.76,
+          11,
+          age,
           0,
-          Glow,
-          0.42,
-          0.96,
           1,
-          1.43 * Math.exp(-age * 4),
+          Math.min(0.87, 2.26 - age),
         );
-        for (let j = 0; j < 86; j++) {
-          const a = phase + j * 2.399,
-            f = Math.sin(j * 95.21) ** 2;
-          const t = age - 0.23 * f;
-          if (t < 0) continue;
-          const h = (3.69 + 2.62 * f) * t - 5.26 * t * t;
-          if (h < 0) continue;
-          const r = 0.18 + t * (0.43 + 1.11 * (1 - f)),
-            w = 0.18 + 0.31 * (1 - f) + t * 0.15;
-          const px = x + Math.sin(a) * r,
-            pz = z + Math.cos(a) * r;
+        stamp(x, 0.08, z, 2.8, 2.3, 0, Glow, 0.69, 0.97, 1, flash * 1.6);
+        for (let j = 0; j < 23; j++) {
+          const a = phase + j * 2.39996,
+            f = Math.sin(j * 31.7) ** 2;
+          const t = age - f * 0.073;
+          if (t <= 0) continue;
+          const spire = j % 3 === 0;
+          const life = (spire ? 0.78 : 1.04) + f * 0.23;
+          const u = t / life;
+          if (u >= 1) continue;
+          const reach = Math.sin(Math.PI * Math.sqrt(u));
+          const r = (0.19 + Math.sqrt(u) * 1.37) * (0.69 + 0.43 * f);
+          const h = reach * (spire ? 1.67 + 0.69 * f : 0.79 + 0.72 * f);
+          const tilt = -Math.cos(a) * (spire ? 0.87 : 0.49) * (0.58 + u);
+          const w = (spire ? 0.39 : 1.03) * (0.7 + f * 0.44) * (0.51 + root);
           stamp(
-            px,
-            h * 0.58,
-            pz,
+            x + Math.cos(a) * r,
+            0.06 + h * 0.43,
+            z + Math.sin(a) * r * 0.76,
             w,
-            0.52 + h,
-            a * 0.022 - 0.19 * Math.sin(a),
-            Mist,
-            0.75,
-            0.91,
-            0.97,
-            1 - t * 0.83,
+            h + 0.16,
+            tilt,
+            17,
+            j * 0.139,
+            Number(spire),
+            Math.exp(-((age - 0.44) ** 2) * 10),
+            Math.min(1, (1 - u) * 3.5),
           );
-          stamp(px, h, pz, 0.08, 0.19, a, Mist, 0.98, 1, 1, 1 - t * 0.87);
+        }
+        const burn = age - 0.26;
+        if (burn > 0) {
+          const rise = Math.sqrt(burn);
+          stamp(
+            x,
+            0.38,
+            z,
+            2.8,
+            1.75,
+            0,
+            Glow,
+            1,
+            0.37,
+            0.08,
+            Math.exp(-burn * 3),
+          );
+          for (let j = 0; j < 12; j++) {
+            const a = j * 2.4 + phase,
+              f = j / 12,
+              t = burn - 0.18 * f;
+            if (t < 0) continue;
+            const radius = rise * (0.19 + 0.53 * f);
+            const size = (0.21 + rise * 1.01) * (0.89 + 0.36 * f);
+            stamp(
+              x + Math.cos(a) * radius + 0.32 * t * t,
+              0.35 + rise * (0.53 + 0.81 * f),
+              z + Math.sin(a) * radius * 0.5,
+              size,
+              size * 1.11,
+              a + 0.21 * t,
+              Smoke,
+              0.33 * Math.exp(-t * 3),
+              0,
+              0,
+              Math.min(0.99, (1.97 - burn) * 1.48),
+            );
+          }
+          for (let j = 0; j < 10; j++) {
+            const a = j * 2.4 + phase,
+              t = burn - 0.038 * (j % 5);
+            if (t <= 0 || t > 1.14) continue;
+            const size =
+              (0.23 + 0.71 * Math.sin((Math.PI * t) / 1.14) ** 0.55) *
+              (0.66 + 0.36 * Math.sin(j) ** 2);
+            stamp(
+              x + Math.cos(a) * rise * 0.6 + 0.14 * t,
+              0.28 + rise * (0.38 + 0.61 * Math.sin(j * 3.7) ** 2),
+              z + 0.15 + Math.sin(a) * 0.23,
+              size,
+              size * 1.32,
+              a + t * 0.34,
+              Flame,
+              0.95 - t * 0.91,
+              1,
+              0,
+              Math.min(1, (1.14 - t) * 3.5),
+            );
+          }
+        }
+        for (let j = 0; j < 56; j++) {
+          const f = Math.sin(29 * j) ** 2,
+            a = j * 2.4 + phase,
+            t = age - 0.17 * f;
+          const h = t * (3.22 + 3.3 * f - 5.9 * t);
+          if (t < 0 || h <= 0) continue;
+          const r = 0.21 + t * (1.24 + 1.18 * (1 - f));
+          const hot = j % 5 === 0;
+          stamp(
+            x + Math.cos(a) * r,
+            h,
+            z + Math.sin(a) * r,
+            0.078 + 0.12 * f,
+            0.04,
+            Math.atan2(3.22 + 3.3 * f - 11.8 * t, 2 * Math.cos(a)),
+            Streak,
+            hot ? 1 : 0.88,
+            hot ? 0.52 : 0.96,
+            hot ? 0.22 : 1,
+            1,
+          );
         }
         continue;
       }
@@ -692,6 +794,7 @@ export function effects(scene: T.Scene) {
     p: Spot,
     angle: number,
     kind: "foam" | "vapor" | "gold" | "drop",
+    time = 0,
   ) {
     const { x, y, z } = p;
     if (kind === "drop") {
@@ -701,26 +804,43 @@ export function effects(scene: T.Scene) {
       return;
     }
     if (kind === "vapor") {
-      const back = .16 * Math.sin(angle);
-      stamp(x-.16*Math.cos(angle), y-.6*back,z+.8*back,.55,.116,angle,Streak,1,.245,.083,1);
+      const back = 0.16 * Math.sin(angle);
+      stamp(
+        x - 0.16 * Math.cos(angle),
+        y - 0.6 * back,
+        z + 0.8 * back,
+        0.55,
+        0.116,
+        angle,
+        Streak,
+        1,
+        0.245,
+        0.083,
+        1,
+      );
     }
-    const wet = kind === "foam";
-    stamp(
-      x,
-      y,
-      z,
-      0.52,
-      0.42,
-      angle,
-      Glow,
-      wet ? 0.13 : 1,
-      wet ? 0.63 : 0.55,
-      wet ? 0.68 : 0.1,
-      wet ? 0.41 : 0.94,
-    );
-    stamp(x, y, z, 0.27, 0.064, angle, Streak, 1, 1, wet ? 1 : 0.83, 1);
-    if (kind === "foam" || kind === "vapor") {
-      const lead = wet ? 0.08 : 0.111;
+    if (kind === "foam") {
+      const offset = 0.255 * 1.28;
+      const back = offset * Math.sin(angle);
+      stamp(
+        x - offset * Math.cos(angle),
+        y - 0.6 * back,
+        z + 0.8 * back,
+        1.28,
+        0.32,
+        angle,
+        18,
+        time,
+        0.37,
+        0,
+        1,
+      );
+      return;
+    }
+    stamp(x, y, z, 0.52, 0.42, angle, Glow, 1, 0.55, 0.1, 0.94);
+    stamp(x, y, z, 0.27, 0.064, angle, Streak, 1, 1, 0.83, 1);
+    if (kind === "vapor") {
+      const lead = 0.111;
       const px = x + lead * Math.cos(angle),
         py = y + lead * Math.sin(angle) * 0.6,
         pz = z - lead * Math.sin(angle) * 0.8;
@@ -733,8 +853,8 @@ export function effects(scene: T.Scene) {
         0.037,
         angle,
         Streak,
-        wet ? 0.48 : 0.96,
-        wet ? 0.86 : 0.94,
+        0.96,
+        0.94,
         0.9,
         1,
       );

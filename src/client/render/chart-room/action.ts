@@ -165,23 +165,31 @@ export function action(
         track = { points: [], kind: s.kind, time: -10 };
         tracks.set(s.id, track);
       }
-      if (time - track.time > 0.17 || time < track.time)
+      // Keep a heading across slow frames without drawing a trail over the gap.
+      const prior = time > track.time ? track.points.at(-1) : undefined;
+      if (time - track.time > 0.17 || time < track.time) {
         track.points.length = 0;
+        track.time = -Infinity;
+      }
       if (time - track.time >= 0.016) {
         track.points.push(p);
         track.time = time;
         if (track.points.length > (torpedo ? 17 : missile ? 23 : 5))
           track.points.shift();
       }
-      const prev = track.points.at(-2) ?? p;
+      // A first sighting has no direction yet. Hold the art for one
+      // sample so it never flashes pointing due east.
+      const prev = track.points.at(-2) ?? (torpedo ? prior : undefined) ?? p;
+      if (torpedo && prev === p) continue;
       const heading = prev === p && missile ? Math.PI / 2 : angle(p, prev);
       for (let i = 1; i < track.points.length; i++) {
         const q = track.points[i],
           last = track.points[i - 1],
           v = i / track.points.length;
+        if (torpedo && Math.hypot(q.x-p.x,q.z-p.z)<.58) continue;
         fx.line(q, last, torpedo ? "foam" : missile ? "vapor" : "gold", v);
       }
-      fx.head(p, heading, torpedo ? "foam" : missile ? "vapor" : "gold");
+      fx.head(p, heading, torpedo ? "foam" : missile ? "vapor" : "gold", time);
     }
     for (const key of tracks.keys()) if (!active.has(key)) tracks.delete(key);
     for (const [key, hit] of contacts)
