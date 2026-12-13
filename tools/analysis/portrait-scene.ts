@@ -56,7 +56,12 @@ Object.assign(window,{portrait:(mode:string)=>{
    const [variant,kind,size]=single;
    width=kind==="awacs"?2.18:kind==="armor"?1.46:kind==="cruiser"||variant==="supply"||variant==="landing"?2.39:1.89;
    cam.position.set(kind==="awacs"?1.5:3.5,kind==="awacs"?4:2.05,2.25);
+   if(kind==="submarine")cam.position.set(-4,1.78,-1.8);
    place(variant,kind,0,0,size,0,side==="red"?1:0);
+ }else if(name==="squadron"){
+   width=5.25;cam.position.set(0,5,3);
+   for(const [i,k] of (["destroyer","cruiser","submarine"] as const).entries())
+     place(undefined,k,(i-1)*1.63,0,1,2.48,side==="red"?1:0);
  }else if(mode==="lineup"){
    width=13.8;cam.position.set(0,4,3);
    for(const [i,[v,k,size]] of Object.values(roster).entries())for(const t of [0,1] as const)

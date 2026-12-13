@@ -138,10 +138,32 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       vec2 uv=vec2(z*11.+floor(h*28.)*.44,h*28.+x*6.);
       float seam=1.-smoothstep(.01,.08,min(fract(uv.x),fract(uv.y)));
       enamel*=1.-.24*seam+.115*sin(dot(floor(uv),vec2(73.,12.)));
-      if(style<1.0005 && h>.195 && h<.242){
-        enamel=h>.231 ? bone : fleet;
-      }
-      if(h<.15){
+      if(style<1.0005){
+        // The cream reflection is broken up where the curved back rises to the sail.
+        float crown=abs(panel.x+.017+.006*sin(23.*z));
+        float edge=.049-.028*smoothstep(-.18,-.012,z)+.025*smoothstep(.17,.29,z);
+        if(h<.134 && h>.056 && crown<edge && enamel.g>.03)
+          enamel=mix(enamel,vec3(.77,.68,.52),.91);
+        if(h<-.024)enamel=vec3(.166,.044,.03);
+        if(abs(h+.013)<.0018 && x>.064)enamel=navy;
+        if(x<.033 && h>.105 && h<.134 && z<-.02)enamel=vec3(.56,.49,.365);
+        if(abs(h-.042)<.002 && z<-.11 && z>-.21)enamel=bone;
+        if(h>.022 && h<.133){
+          float joinLine=abs(fract(z*9.+.22)-.5);
+          if(joinLine<.014 || abs(h-.027)<.001) enamel*=.24;
+          if(abs(h-.051)<.005 && fract(z*42.)<.58 && sin(z*27.)>-.55)enamel=navy;
+          if(abs(z-.159)<.008 && fract(h*174.)<.49)enamel=navy;
+        }
+        if(h>.133 && h<.18 && abs(z-.044)<.012)enamel=fleet;
+        if(h>.025 && h<.064 && abs(z+.41)<.022)enamel=fleet;
+      } else if(abs(style-1.017)<.0005 || abs(style-1.08)<.0005){
+        bool fast=style<1.04;
+        float stripe=fast?z+.54-.66*h: z+.16-.36*h-.54*x;
+        if(h>.023 && h<(fast?.198:.25) && abs(abs(stripe)-.035)<.015)enamel=fleet;
+        if(h>.024 && h<.14 && x>.064 && abs(z-.37-.55*h)<.019)enamel=bone;
+        if(h>.027 && h<.12 && abs(fract(19.*z)-.5)<.25 && abs(h-(fast?.042:.067))<.005)
+          enamel=sin(z*47.)>.81 ? vec3(.98,.42,.12) : navy;
+      } else if(h<.15){
         float sash=z+.285+.46*h+.23*x;
         if(sash>-.04 && sash<.048) enamel=fleet;
         if(abs(sash-.066)<.008) enamel=bone;
@@ -150,7 +172,7 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
         if(h<.018)enamel=navy;
         // Small stencil alphabet for 0, 1, 7 and 8 on the flat stern panels.
         float number=floor((style-1.)*1000.+.5);
-        float station=number==11.?-.405:number==17.?-.487:-.454;
+        float station=number==11.?-.405:-.454;
         vec2 n=vec2(z-station,number==11.?(h-.041)*1.4:h-.056);
         float digit=n.x>0.?floor(number*.1):mod(number,10.);
         n=abs(vec2(abs(n.x)-.016,n.y));

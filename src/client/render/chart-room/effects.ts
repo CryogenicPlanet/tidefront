@@ -763,7 +763,7 @@ export function effects(scene: T.Scene) {
                 ? 1.61
                 : kind === "transport"
                   ? 1.19
-                  : 1.31;
+                  : kind === "destroyer" ? 1.43 : 1.39;
     const width =
       kind === "battleship"
         ? 0.43
@@ -779,7 +779,7 @@ export function effects(scene: T.Scene) {
                   ? 0.43
                   : kind === "submarine"
                     ? 0.26
-                    : 0.34;
+                    : 0.43;
     stamp(
       x,
       -0.033,
