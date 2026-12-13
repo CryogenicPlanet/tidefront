@@ -1,7 +1,11 @@
 import { test, expect } from "bun:test";
 import { SculptKit } from "../../src/client/render/chart-room/palette";
 import { airfield } from "../../src/client/render/chart-room/airfield";
-import { stand, taxiway } from "../../src/client/render/chart-room/deck";
+import {
+  stand,
+  taxiway,
+  runwayEnd,
+} from "../../src/client/render/chart-room/deck";
 import { Mesh, MeshBasicMaterial, DoubleSide } from "three";
 import { Raycaster, Vector3 } from "three";
 import { create, specialties } from "../../src/game/isles";
@@ -73,7 +77,8 @@ test("the runway and every taxi path stay clear below parked aircraft", () => {
       expect(surface).toBeGreaterThan(0.31);
       expect(surface).toBeLessThan(0.359);
     }
-    for (let i = -82; i <= 82; i += 2) check(-0.145, i / 100);
+    for (let i = -50; i <= 50; i++)
+      check(-0.145, (runwayEnd(upgraded) * i) / 50);
     for (let slot = 0; slot <= 5; slot++)
       for (let i = 0; i <= 10; i++)
         check(-0.145 + (taxiway(slot) * i) / 10, stand(slot));

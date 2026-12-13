@@ -13,7 +13,14 @@ type Sample = { x: number; y: number; z: number; size: number; lift: number };
 export const parking = (slot: number) => [-0.575, 0.202, 0.596][slot] ?? -0.335;
 export const apron = (slot: number) => [0.112, 0.131, 0.099][slot] ?? -0.107;
 export const parkedSize = 0.245;
-export const runwayEnd = 0.82;
+export const runwayEnd = (upgraded: boolean) => (upgraded ? 1.09 : 0.88);
+function fieldEdge(g: State, id: number, leaving: boolean) {
+  const city = g.cities.find((c) => c.tile === -1 - id);
+  return (
+    (leaving ? 1 : -1) *
+    runwayEnd(city?.buildings.includes("aviation") ?? false)
+  );
+}
 // Support aircraft stage directly on the strip, separate from the fighter stands.
 export const stand = (slot: number) =>
   slot === 5 ? -0.49 : -0.54 + 0.27 * slot;
@@ -388,13 +395,7 @@ export function deckRun(
         lane: field ? taxiway(slot) : apron(slot),
         runway: field ? 0 : -0.107,
         height: field ? 0.359 : 0.195,
-        edge: field
-          ? leaving
-            ? runwayEnd
-            : -runwayEnd
-          : leaving
-            ? 0.908
-            : -0.803,
+        edge: field ? fieldEdge(g, id, leaving) : leaving ? 0.908 : -0.803,
       };
     };
     const from = end(f.home, originSlot, true),
@@ -482,13 +483,7 @@ export function deckRun(
   const roll = clamp01(elapsed / deckTime);
   const park = field ? stand(slot) : parking(slot);
 
-  const nose = field
-    ? leaving
-      ? runwayEnd
-      : -runwayEnd
-    : leaving
-      ? 0.908
-      : -0.803;
+  const nose = field ? fieldEdge(g, base, leaving) : leaving ? 0.908 : -0.803;
   const exponent = heavy
     ? leaving
       ? 1.58

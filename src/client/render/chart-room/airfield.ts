@@ -1,4 +1,4 @@
-import { runwayEnd } from "./deck";
+import { runwayEnd as stripEnd } from "./deck";
 import * as T from "three";
 import type { SculptKit } from "./palette";
 
@@ -34,41 +34,80 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
     y = 0.335,
   ) => slab(c, x, y, z, w, 0.0018, d, yaw);
   const axis = -0.145;
-  // Stone coping and piles on exposed shores. Keep both runway ends flush.
+  const runwayEnd = stripEnd(upgraded);
+  // Extend the paved apron and retaining walls together. The stands stay
+  // fixed so returning planes keep their own berth after construction.
+  const end = runwayEnd + 0.06;
+  const apronEnd = end - 0.061;
+  const piles = Math.ceil(end / 0.215);
   for (const side of [-1, 1]) {
-    slab("#66716b", 0.088, 0.156, side * 0.747, 0.961, 0.313, 0.025);
-    slab(cream, 0.088, 0.314, side * 0.75, 0.964, 0.014, 0.032);
+    slab("#66716b", 0.088, 0.156, side * end, 0.961, 0.313, 0.025);
+    slab(cream, 0.088, 0.314, side * end, 0.964, 0.014, 0.032);
     for (let j = 0; j < 8; j++)
       slab(
         "#485960",
         -0.354 + j * 0.126,
         0.148,
-        side * 0.766,
+        side * (end + 0.018),
         0.025,
         0.304,
         0.023,
       );
-    slab("#526562", 0.088 + side * 0.481, 0.146, 0, 0.022, 0.322, 1.492);
-    slab(cream, 0.088 + side * 0.482, 0.31, 0, 0.026, 0.015, 1.5);
-  }
-  // Only the runway projects past the apron, on two short sea foundations.
-  for (const sign of [-1, 1]) {
-    slab("#66716b", axis, 0.151, sign * 0.808, 0.465, 0.318, 0.144);
-    slab("#988e77", axis, 0.315, sign * 0.81, 0.465, 0.015, 0.14);
-    for (let j = -2; j <= 2; j++)
+    slab("#526562", 0.088 + side * 0.481, 0.146, 0, 0.022, 0.322, 2 * end);
+    slab(cream, 0.088 + side * 0.482, 0.31, 0, 0.026, 0.015, 2 * end);
+    for (let j = 1; j < piles * 2; j++)
       slab(
-        "#485960",
-        axis + j * 0.099,
-        0.148,
-        sign * 0.885,
+        "#43555a",
+        0.088 + side * 0.497,
+        0.147,
+        ((j - piles) * end) / piles,
         0.023,
-        0.304,
-        0.021,
+        0.31,
+        0.035,
       );
   }
   const paint = upgraded ? orange : cream;
-  slab("#988e77", 0.088, 0.311, 0, 0.956, 0.015, 1.48);
-  slab("#637070", 0.297, 0.325, 0, 0.536, 0.014, 1.382);
+  slab("#988e77", 0.088, 0.311, 0, 0.956, 0.015, 2 * end - 0.012);
+  slab("#637070", 0.297, 0.325, 0, 0.536, 0.014, 2 * apronEnd);
+  // Parallel taxi lane with curved lead-ins at both ends of the strip.
+  const turn = runwayEnd - 0.208;
+  const lane = 0.116;
+  line("#505f61", lane, 0, 0.13, 2 * turn, 0, 0.333);
+  line(amber, lane, 0, 0.006, 2 * turn);
+  for (const side of [-1, 1]) {
+    const z = side * (turn + 0.079);
+    line("#505f61", lane, z, 0.13, 0.158, 0, 0.333);
+    line("#bcbba5", 0.395, z, 0.272, 0.006);
+    for (let j = 0; j < 5; j++) {
+      const theta = ((j + 0.5) * Math.PI) / 10;
+      line(
+        amber,
+        lane - 0.095 + 0.095 * Math.cos(theta),
+        side * (turn + 0.095 * Math.sin(theta)),
+        0.006,
+        0.032,
+        -side * theta,
+        0.337,
+      );
+    }
+    for (const offset of [-0.007, 0.007])
+      line(cream, 0.082, side * (turn - 0.025 + offset), 0.056, 0.004);
+    if (upgraded) {
+      for (let i = 0; i < 3; i++) {
+        const x = 0.331 + i * 0.078;
+        slab("#394b51", x, 0.348, side * 0.889, 0.065, 0.032, 0.13);
+        slab(
+          i === 1 ? "#b05f40" : "#768889",
+          x,
+          0.368,
+          side * 0.889,
+          0.065,
+          0.012,
+          0.13,
+        );
+      }
+    }
+  }
   // Expansion joints, parking boxes and taxi lead-ins.
   for (let i = 0; i < 5; i++) {
     const z = (i - 2) * 0.27;
@@ -130,7 +169,9 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
     }
   }
-  for (let j = -6; j <= 6; j++) line(cream, axis, j * 0.096, 0.006, 0.047);
+  const skips = upgraded ? 9 : 7;
+  for (let j = -skips; j <= skips; j++)
+    line(cream, axis, (j * (runwayEnd - 0.226)) / skips, 0.006, 0.047);
   // Inset threshold number, facing each approach.
   for (const sign of [-1, 1]) {
     const z = sign * (runwayEnd - 0.158);
