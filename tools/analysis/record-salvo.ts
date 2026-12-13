@@ -33,6 +33,7 @@ try {
   await p.waitForFunction(() => "paint" in window, undefined, {
     timeout: 3000,
   });
+  if (process.env.CLEAN) await p.addStyleTag({content: "canvas:last-of-type:not(:only-of-type){display:none}"});
   for (const i of process.env.DRAFT
     ? encounter
       ? [0, 69, 104, 146, 184, 217, 248, 266, 274, 286, 322, 357, 398, 445, 499]

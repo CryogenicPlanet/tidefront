@@ -34,7 +34,7 @@ flagMaterial.onBeforeCompile = (shader) => {
       `
     #include <begin_vertex>
     float t=portTime+dot(modelMatrix[3].xz,vec2(.37,.23));
-    float u=clamp((position.x-.018)/.51,0.,1.);
+    float u=clamp((position.x-.018)/.66,0.,1.);
     float phase=6.91*u-5.22*t+.65*sin(t*1.62);
     transformed.z+=u*(.076*sin(phase)+.023*sin(phase*1.94+.6));
     transformed.y+=u*(.027*cos(phase-.91)+.019*sin(t*2.6));
@@ -49,6 +49,7 @@ flagMaterial.onBeforeCompile = (shader) => {
   `,
   );
 };
+const cypress = new T.OctahedronGeometry(1);
 const sides = [-1, 1];
 
 // Plan in local maritime coordinates, then face the quays toward open water.
@@ -103,6 +104,8 @@ export function buildSettlement(
     rect(stone, x, y * 0.5, z, w + 0.025, y + 0.015, d + 0.024);
     rect(index % 3 ? chalk : "#ccae81", x, y + h / 2, z, w, h, d);
     const peak = y + h;
+    rect("#753826", x, peak, z, w + 0.038, 0.028, d + 0.044);
+    rect("#ffad54", x, peak + w * 0.2, z, 0.032, 0.024, d + 0.055);
     for (const side of sides) {
       rect(
         color,
@@ -178,7 +181,49 @@ export function buildSettlement(
           i + id,
         );
   }
-  const high = 0.49 + level * 0.204;
+  // Tall windbreaks frame the waterfront, leaving the central axis open.
+  for (const side of sides) {
+    if (side === -1 && has("tower")) continue;
+    for (let j = 0; j < 3; j++) {
+      const height = 0.24 + 0.053 * ((j + id + (side + 1)) % 3);
+      const x = side * (0.773 + 0.032 * (j % 2)),
+        z = 0.23 - j * 0.226;
+      round("#75503a", x, 0.31, z, 0.023, 0.39);
+      kit.add(cypress, "#08383e", x, 0.33 + height, z, 0.109, height, 0.109);
+      kit.add(
+        cypress,
+        "#43804a",
+        x - 0.018,
+        0.41 + height,
+        z - 0.02,
+        0.08,
+        height * 0.88,
+        0.075,
+      );
+    }
+  }
+  if (level >= 2 && !has("walls")) {
+    // The hillside gate faces inland, opposite the two piers.
+    for (const side of sides) {
+      for (const x of [0.195, 0.51]) {
+        rect("#433535", side * x, 0.376, -0.874, 0.117, 0.141, 0.021);
+        rect("#166362", side * x, 0.46, -0.905, 0.192, 0.028, 0.088);
+        rect(chalk, side * x, 0.478, -0.905, 0.035, 0.009, 0.092);
+      }
+      rect(stone, side * 0.103, 0.37, -0.9, 0.044, 0.125, 0.16);
+    }
+    for (let j = 0; j < 4; j++)
+      rect(
+        "#ffdfa3",
+        0,
+        0.32 - j * 0.012,
+        -0.85 - j * 0.042,
+        0.168,
+        0.023,
+        0.048,
+      );
+  }
+  const high = 0.55 + level * 0.204;
   rect(chalk, 0, high / 2, -0.14, 0.304, high, 0.38);
   for (let i = 0; i < level + 1; i++)
     rect(ink, 0, 0.475 + i * 0.121, -0.14, 0.319, 0.043, 0.392);
@@ -195,6 +240,19 @@ export function buildSettlement(
     0.32,
     Math.PI / 4,
   );
+  // Higher ports gain a copper lantern and gilded finial above the arcade.
+  if (level >= 2) {
+    round("#183b46", 0, high + 0.373, -0.14, 0.107, 0.16);
+    round("#ffc065", 0, high + 0.407, -0.14, 0.112, 0.059);
+    kit.add(
+      new T.ConeGeometry(0.148, 0.198, 8),
+      "#278983",
+      0,
+      high + 0.54,
+      -0.14,
+    );
+    round("#ffd47a", 0, high + 0.65, -0.14, 0.026, 0.102);
+  }
   if (
     level >= 3 &&
     !has("walls") &&
@@ -386,16 +444,16 @@ export function buildSettlement(
   town.castShadow = town.receiveShadow = true;
   if (team !== -1) {
     const flag = new SculptKit();
-    const y = high + 0.77;
+    const y = high + (level >= 2 ? 1.03 : 0.77);
     flag.add(post, "#d2b685", 0, y - 0.29, -0.07, 0.015, 0.82, 0.015);
     for (const [x0, x1, c] of [
       [0.014, 0.091, trim],
       [0.091, 0.145, chalk],
-      [0.145, 0.532, trim],
+      [0.145, 0.68, trim],
     ] as const) {
       const cloth = new T.PlaneGeometry(
         x1 - x0,
-        0.224,
+        0.262,
         Math.ceil((x1 - x0) * 48),
         1,
       );

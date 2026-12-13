@@ -1,3 +1,4 @@
+import {inkFinish,markCreases} from "../../src/client/render/chart-room/ink";
 import * as T from "three";
 import {finishedHull} from "../../src/client/render/chart-room/finish";
 import type {Variant,VesselKind} from "../../src/client/render/chart-room/vessels";
@@ -32,8 +33,10 @@ const ocean=new T.Mesh(sea,new T.MeshStandardMaterial({vertexColors:true,roughne
 ocean.receiveShadow=true;scene.add(ocean);
 const fleet=new T.Group();scene.add(fleet);
 const mat=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.52,metalness:.15});
+mat.onBeforeCompile=inkFinish;
 function place(variant:Variant|undefined,kind:VesselKind,x:number,z:number,size:number,yaw:number,team:0|1=0){
  const g=finishedHull(kind,team,variant);
+ markCreases(g,team,kind,variant);
  const ship=new T.Mesh(g,mat);
  ship.position.set(x,kind==="fighter"?.24:0,z);ship.rotation.y=yaw;ship.scale.setScalar(size);ship.receiveShadow=ship.castShadow=true;
  fleet.add(ship);

@@ -48,13 +48,17 @@ export function groundFinish(
     vec4 weather=texture2D(grain,wp.xz*.012+vec2(.0009*airTime,.001*airTime));
     vec4 detail=texture2D(grain,planar*.22);
     float tufts=texture2D(grain,planar*.72).b;
-    float grainMask=clamp(.96+.54*(tufts-.5)+.51*(detail.b-.5)+.34*(detail.a-.5),.42,1.37);
-    diffuseColor.rgb*=grainMask*mix(vec3(.51,.65,.86),vec3(1.1,1.03,.92),smoothstep(.21,.6,weather.a+.23*(weather.b-.5)));
+    float grainMask=clamp(.96+.21*(tufts-.5)+.26*(detail.b-.5)+.24*(detail.a-.5),.42,1.37);
+    diffuseColor.rgb*=grainMask*mix(vec3(.27,.52,.82),vec3(1.44,1.21,.8),smoothstep(.21,.6,weather.a+.23*(weather.b-.5)));
     // Split the painted greens into contiguous patches, with broken
     // limestone seams on steep faces rather than uniform grass noise.
     float dab=.6*detail.a+.29*detail.b+.11*tufts;
-    diffuseColor.rgb*=.74+.25*smoothstep(.39,.42,dab)+.26*smoothstep(.59,.61,dab);
-    #ifndef FOLIAGE
+    diffuseColor.rgb*=.58+.45*smoothstep(.39,.42,dab)+.42*smoothstep(.59,.61,dab);
+    #ifdef FOLIAGE
+      float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),normalize(vec3(-13.,19.,-19.)));
+      diffuseColor.rgb=mix(vec3(.005,.047,.067),diffuseColor.rgb*vec3(1.49,1.22,.78),smoothstep(.13,.24,lit+.38*(dab-.5)));
+      diffuseColor.rgb+=vec3(.19,.183,.033)*smoothstep(.71,.79,lit+.52*(dab-.5));
+    #else
       vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
       float rock=(1.-smoothstep(.41,.8,abs(face.y)))*(1.-smoothstep(.6,.98,wp.y));
       float seam=texture2D(grain,wp.xz*.34+wp.y*.031).b;

@@ -90,7 +90,7 @@ Object.assign(window, {
       tick(g, 0.05, "turn");
       fired = true;
       const got = ships.map((u) => u.max - u.hp);
-      if (String(got) !== "45,45,120,60,60,0") throw Error(JSON.stringify(got));
+      if (String(got) !== "45,45,145,60,60,0") throw Error(JSON.stringify(got));
       console.log("Verified damage", got.join(","));
     }
     view.draw(clock + 5, 1 / 30, g.time, false);

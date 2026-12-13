@@ -17,12 +17,12 @@ const box = new T.BoxGeometry(),
   disk = new T.CylinderGeometry(1, 1, 1, 12),
   dome = new T.SphereGeometry(1, 12, 8);
 const sides = [-1, 1];
-const ivory = "#d7dedb",
-  gold = "#dfa34d",
-  ink = "#112133",
-  glass = "#10314c",
+const ivory = "#fff0cf",
+  gold = "#ffb236",
+  ink = "#071832",
+  glass = "#072440",
   rubber = "#192637",
-  alloy = "#8094a9";
+  alloy = "#6088a1";
 const profile = (stations: Point[]): Point[] => [
   ...stations,
   ...stations
@@ -81,11 +81,11 @@ export function buildVesselGeometry(
     end = 0,
     watchStart = 0,
     watchEnd = 0;
-  const paint = team ? "#bb3528" : "#225fa7",
-    bright = team ? "#ec5b3a" : "#419bdc",
-    steel = team ? "#908079" : "#9aaba9",
-    deck = team ? "#66564a" : "#778786",
-    light = team ? "#acaaa3" : "#dfd8c4";
+  const paint = team ? "#cf3621" : "#164597",
+    bright = team ? "#ff642e" : "#26b5ea",
+    steel = team ? "#ba8273" : "#89afc0",
+    deck = team ? "#573940" : "#385471",
+    light = team ? "#ffe0bc" : "#ffe6b9";
   const block = (
     c: string,
     x: number,
@@ -293,7 +293,7 @@ export function buildVesselGeometry(
   // A single low, split prow and a high aft island give the battleship
   // its silhouette. Leave actual sky between the two halves of the lance.
   if(variant==="battleship"){
-    const glow=team?"#ffe8a8":"#4deaff", dark="#283d53";
+    const glow=team?"#ffe8a8":"#4fffff", dark="#162b48";
     const outline=profile([[17,-92],[25,-77],[28,-40],[27,23],[21,56],[10,84],[0,99]]);
     hull(outline,12);
     const stripe=outline.map(([x,z]):Point=>[x*.998,z]);
@@ -344,15 +344,15 @@ export function buildVesselGeometry(
       cabin(paint,s*10,21,31,9,10,22,.74);
       block(gold,s*10,31.2,29,4,.5,2);
       // Bright inner seam remains legible as a single stroke at world zoom.
-      cabin(ink,s*5,22,64,6,7,64,.85);
-      block(glow,s*2.3,26,65,1.25,3,60);
+      cabin(ink,s*5,22,64,7.5,7,64,.85);
+      block(glow,s*1.85,27,65,1.7,6,60);
       block(light,s*5.4,29,65,4,.8,58);
       block(paint,s*5.4,29.52,63,2,.36,50);
       for(const z of [43,50,57,64,71,78,85,92]){
-        block(dark,s*5.25,26,z,6.7,8,2);
-        block(z>=85?gold:glow,s*5.25,30.15,z,4,.42,1.7);
+        block(dark,s*5.25,26,z,8.2,8,2.6);
+        block(z>=85?gold:glow,s*5.25,30.35,z,6,.75,2.3);
       }
-      cabin(dark,s*5,21,96,7,9,8,.86);
+      cabin(dark,s*5,21,96,8.8,10,8,.86);
       block(glow,s*5,25.6,100,4.5,4.2,.6);
 
     }
@@ -407,7 +407,7 @@ export function buildVesselGeometry(
       for(const z of [-66,-60])chevron(0,13.5,z,15,gold);
     }
   } else if(variant==="interceptor"){
-    const graphite=team?"#503d3d":"#394d64", topcoat=team?"#806761":"#627991";
+    const graphite=team?"#503d3d":"#20364f", topcoat=team?"#806761":"#92bbcc";
     const wing=profile([[0,-19],[15,-25],[52,-6],[52,-2],[10,26],[4,40],[0,59]]);
     layer(graphite,0,-1,0,wing,3,.96,.97);
     layer(topcoat,0,2,0,profile([[0,-16],[15,-22],[49,-5],[13,20],[0,34]]),2,.48,.8);
@@ -424,18 +424,14 @@ export function buildVesselGeometry(
       for(let i=0;i<a.count;i++)a.setX(i,a.getX(i)+s*.68*(a.getY(i)-3));
       part.computeVertexNormals();
       block(bright,s*28.8,23.2,-42.4,2,2.3,10.5,0,.39,-s*.6);
-      block(bright,s*34,3.37,-1,23,.45,4.5,s*.57);
-      block(ivory,s*43,3.69,-6.75,2,.33,4.5,s*.57);
     }
     k.add(dome,glass,0,8.2,25,3.95,3.8,11);
     k.add(disk,alloy,0,8.2,24,3.95,.88,3.83,0,Math.PI/2);
   } else if(variant==="bomber"){
-    layer("#465c76",0,-2,0,profile([[0,-19],[12,-30],[25,-17],[39,-24],[53,-14],[78,-26],[0,40]]),5,.95,.87);
-    layer("#253349",0,3,0,profile([[6,-25],[15,-12],[8,18],[0,39]]),6,.5,.8);
-    cabin(glass,0,8,15,7,3,15,.6);
+    layer("#25456a",0,-2,0,profile([[0,-16],[12,-33],[25,-15],[39,-28],[53,-12],[78,-26],[0,40]]),5,.95,.87);
+    layer("#101e39",0,3,0,profile([[6,-25],[15,-12],[8,18],[0,39]]),6,.5,.8);
+    cabin("#d77a37",0,8,15,10,3,16,.47);
     for(const s of sides){
-      block(paint,41*s,3.3,-2,48,.7,5.4,s*.69);
-      block(bright,55*s,3.45,-13,14,.8,1.7,s*.69);
       cabin(ink,18*s,3,-4,8,2,17,.8);
     }
   } else
@@ -468,9 +464,9 @@ export function buildVesselGeometry(
     );
     layer(ink, 0, 12, 0, ring, 6, 1.025, 1.01);
     layer(steel, 0, 18, 0, ring, 2, 1.02, 1.01);
-    layer("#56616c", 0, 20, 0, ring, 0.6);
+    layer("#354d65", 0, 20, 0, ring, 0.6);
     // Port angled landing strip, twin bow lanes, and chequered elevator edges.
-    block("#373f49", -12, 20.69, -22, 23, 0.15, 131, -0.111);
+    block("#152d43", -12, 20.69, -22, 23, 0.15, 131, -0.111);
     for (const s of sides) {
       block(ivory, -12 + 10.8 * s, 20.84, -22, 1, 0.18, 131, -0.111);
       block(gold, s * 12, 20.84, 61, 1.1, 0.2, 46);

@@ -54,7 +54,8 @@ export function effects(scene: T.Scene) {
        seed=origin.xz*.074+params.z*.28;
        vec2 r=vec2(cos(params.z),sin(params.z));
        vec2 v=mat2(r.x,r.y,-r.y,r.x)*(position.xy*params.xy);
-       if(mode>9.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
+       if(mode>11.5)center.xy+=v;
+       else if(mode>9.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
        else if(mode>8.5){center.xy+=v; center.z+=.75*v.y+.36;}
        else if((mode>2.5&&mode<4.5)||mode>6.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
        else center.xy+=v;
@@ -64,6 +65,18 @@ export function effects(scene: T.Scene) {
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       // Long cut-paper points interleaved with shorter rays. The stamp is
+       // screen-facing, so the flare reads even along the camera axis.
+       if(mode>11.5){
+         float r=length(v);
+         float phi=atan(v.y,v.x+.00001);
+         float spikes=pow(abs(cos(5.*phi+.6*sin(phi*3.))),24.)*(.22+.14*cos(7.*phi))
+           +pow(abs(cos(2.*phi)),68.)*(.43+.19*cos(phi+.65));
+         float d=r/(.18+spikes);
+         float blade=(1.-smoothstep(.46,1.,d))*(1.-.44*r);
+         gl_FragColor=vec4(mix(rgba.rgb,vec3(1.,1.,.94),1.-smoothstep(.16,.86,d)),blade*rgba.a);
+         return;
+       }
        // Water-plane pressure fronts. Per-fragment age lets the trough
        // open behind the advancing flash without a row of billboard sprites.
        if(mode>9.5){
@@ -120,8 +133,10 @@ export function effects(scene: T.Scene) {
        if(mode<.5)a*=a;
        else if(mode<1.5){
          vec4 n=texture2D(uNoise,seed+uvp*.21);
-         a=(1.-smoothstep(.04,.93,r+.74*(n.b-.5)))*(.24+.83*n.a);
-       }else if(mode<2.5)a=1.-smoothstep(.42,1.,r);
+         float d=r+.46*(n.b-.5);
+         a=(1.-smoothstep(.49,.67,d))*(.42+.73*n.a)*(1.-smoothstep(.8,1.,r));
+         c=mix(vec3(.18,.55,.68),c,smoothstep(.33,.49,n.b+.2*v.y));
+       }else if(mode<2.5)a=1.-smoothstep(.29,.56,abs(v.y)+.48*abs(v.x));
        else if(mode<3.5){
          vec4 n=texture2D(uNoise,seed+uvp*.42);
          float f=texture2D(uNoise,uvp*1.45).b;
@@ -134,21 +149,25 @@ export function effects(scene: T.Scene) {
        }else if(mode<6.5){
          // A rolling, turbulent edge with a hot recessed core. The same
          // density drives both opacity and the transition to cool ash.
-         vec2 p=uvp*.19+seed;
+         vec2 p=uvp*.087+seed;
          vec4 coarse=texture2D(uNoise,p);
          vec4 fine=texture2D(uNoise,p*2.73+.089*coarse.rg);
          float grit=texture2D(uNoise,p*6.4).b;
-         float f=.58*coarse.b+.26*fine.b+.16*grit;
-         float d=r+.96*(f-.5);
-         a=(1.-smoothstep(.45,.89,d))*(1.-smoothstep(.71,1.,r));
+         float f=.65*coarse.b+.29*fine.b+.06*grit;
+         float theta=atan(v.y,v.x+.0001);
+         float lobes=.059*sin(6.*theta+coarse.r*3.)+.039*sin(theta*11.+fine.g);
+         float d=r+.62*(f-.5)+lobes;
+         a=(1.-smoothstep(.635,.75,d))*(1.-smoothstep(.71,1.,r));
          if(mode<5.5){
-           float heat=rgba.r+.22-.75*r+(f-.5)*1.85;
-           c=mix(vec3(.195,.125,.126),vec3(.863,.268,.165),smoothstep(.052,.114,heat));
-           c=mix(c,vec3(1.,.55,.316),smoothstep(.318,.39,heat));
-           c=mix(c,vec3(1.,.93,.761),smoothstep(.53,.61,heat));
+           float heat=rgba.r+.34-.91*d+(f-.5)*1.23;
+           c=mix(vec3(.165,.079,.109),vec3(1.,.208,.064),smoothstep(.052,.114,heat));
+           c=mix(c,vec3(1.,.627,.088),smoothstep(.318,.39,heat));
+           c=mix(c,vec3(1.,.989,.759),smoothstep(.53,.61,heat));
          }else{
            float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
-           c=mix(vec3(.068,.09,.131),vec3(.325,.404,.43),.42*light+.58*smoothstep(.44,.50,light));
+           c=mix(vec3(.043,.066,.122),vec3(.237,.291,.365),smoothstep(.39,.44,light));
+           c=mix(c,vec3(.56,.531,.52),smoothstep(.68,.715,light));
+           c+=vec3(.46,.269,.125)*smoothstep(.56,.64,d)*smoothstep(.43,.56,light);
            c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
          }
        }else{
@@ -295,6 +314,23 @@ export function effects(scene: T.Scene) {
               ? 0.29
               : 0.55;
       const flash = Math.exp(-age * 9);
+      if (!deep && age < 0.26) {
+        const burst = (1 - age / 0.26) ** 2;
+        const span = 1.1 + 2.8 * Math.sqrt(age * 4);
+        stamp(
+          x,
+          y + 0.26,
+          z,
+          span * 1.32,
+          span,
+          phase,
+          12,
+          1,
+          0.54,
+          0.061,
+          burst,
+        );
+      }
       if (wet) {
         const size = 0.58 + Math.sqrt(age) * 2.72;
         stamp(
@@ -403,7 +439,7 @@ export function effects(scene: T.Scene) {
         if (t < 0) continue;
         const a = j * 2.399 + phase,
           spread = (0.06 + 0.64 * Math.sqrt(t)) * (0.39 + 0.69 * f);
-        const r = (0.16 + 0.83 * Math.sqrt(t)) * (1.06 - 0.35 * f);
+        const r = (0.23 + 1.02 * Math.sqrt(t)) * (1.06 - 0.35 * f);
         const fade = 1 - Math.max(0, t - 0.38) / (1.17 + 0.29 * f);
         stamp(
           x + Math.cos(a) * spread + t * t * 0.34,
@@ -413,7 +449,7 @@ export function effects(scene: T.Scene) {
           r * 1.21,
           a + t * 0.18,
           Smoke,
-          Math.exp(-age * 4.31),
+          Math.exp(-age * 3.17),
           0,
           0,
           fade * 0.94,
@@ -427,8 +463,8 @@ export function effects(scene: T.Scene) {
             t = age - 0.141 * f;
           if (t < 0) continue;
           const radius = (0.06 + 0.68 * Math.sqrt(t)) * (0.3 + f);
-          const size = (0.32 + 0.76 * Math.sqrt(t)) * (1.22 - 0.58 * f);
-          const heat = 1.17 - 1.91 * t - 0.37 * f;
+          const size = (0.41 + 0.93 * Math.sqrt(t)) * (1.22 - 0.58 * f);
+          const heat = 1.13 - 1.46 * t - 0.32 * f;
           stamp(
             x + Math.cos(a) * radius + t * 0.16,
             y + 0.17 + t * (0.62 + 1.35 * f),
@@ -440,7 +476,7 @@ export function effects(scene: T.Scene) {
             heat,
             0,
             0,
-            Math.min(1, (0.63 - t) * 3.61),
+            Math.min(1, (0.72 - t) * 3.61),
           );
         }
         stamp(x, y + 0.27, z, 1.26, 1.13, 0, Glow, 1, 0.99, 0.77, flash * 1.62);
@@ -457,13 +493,13 @@ export function effects(scene: T.Scene) {
           const rise = (spray ? 2.78 : 1.47) + 2.61 * Math.sin(j * 56.3) ** 2;
           const py = y + rise * t - 5.74 * t * t;
           if (py < 0.01) continue;
-          const width = spray ? 0.018 + 0.023 * f : 0.009 + 0.014 * f;
+          const width = spray ? 0.028 + 0.027 * f : 0.016 + 0.028 * f;
           const angle = Math.atan2(dz * 0.8 - (rise - 11.48 * t) * 0.6 * t, dx);
           stamp(
             x + dx,
             py,
             z + dz,
-            width * (spray ? 6 : 7),
+            width * (spray ? 9 : 14),
             width,
             -angle,
             Streak,
@@ -640,24 +676,36 @@ export function effects(scene: T.Scene) {
     strength: number,
   ) {
     material.uniforms.tide.value = time;
-    const length =kind==="battleship"?1.98:kind==="landing"||kind==="supply"?1.82:kind==="frigate"?1.12:
-      kind === "carrier"
-        ? 1.88
-        : kind === "cruiser"
-          ? 1.61
-          : kind === "transport"
-            ? 1.19
-            : 1.31;
-    const width =kind==="battleship"?.43:kind==="landing"||kind==="supply"?.4:kind==="frigate"?.26:
-      kind === "carrier"
-        ? 0.47
-        : kind === "cruiser"
-          ? 0.35
-          : kind === "transport"
-            ? 0.43
-            : kind === "submarine"
-              ? 0.26
-              : 0.34;
+    const length =
+      kind === "battleship"
+        ? 1.98
+        : kind === "landing" || kind === "supply"
+          ? 1.82
+          : kind === "frigate"
+            ? 1.12
+            : kind === "carrier"
+              ? 1.88
+              : kind === "cruiser"
+                ? 1.61
+                : kind === "transport"
+                  ? 1.19
+                  : 1.31;
+    const width =
+      kind === "battleship"
+        ? 0.43
+        : kind === "landing" || kind === "supply"
+          ? 0.4
+          : kind === "frigate"
+            ? 0.26
+            : kind === "carrier"
+              ? 0.47
+              : kind === "cruiser"
+                ? 0.35
+                : kind === "transport"
+                  ? 0.43
+                  : kind === "submarine"
+                    ? 0.26
+                    : 0.34;
     stamp(
       x,
       -0.033,

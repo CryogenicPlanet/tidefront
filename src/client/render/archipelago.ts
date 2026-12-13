@@ -388,7 +388,7 @@ function vessel(
   if (diorama) {
     const model = kind === "air" ? "fighter" : kind;
     const geometry = chartVessel(model, team === 0 ? 0 : 1, variant);
-    markCreases(geometry);
+    markCreases(geometry, team, model, variant);
     const mesh = new T.Mesh(geometry, kind === "submarine" ? surfaced : enamel);
     mesh.castShadow = mesh.receiveShadow = true;
     if (kind === "armor") {
@@ -896,7 +896,16 @@ export function board(
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
-    if (p.lift > 0.28 && f.model !== "awacs")
+    if (p.lift > 0.28 && f.model !== "awacs") {
+      // Sample both outlets after banking so the hot strokes stay attached
+      // through a tight roll. The older samples linger as condensation.
+      const offset = heavy ? 0.115 : agile ? 0.112 : 0.049;
+      const back = heavy ? 0.3 : agile ? 0.403 : 0.412;
+      const exhaust = (side: number) =>
+        new T.Vector3(side * offset, agile ? 0.03 : 0.01, -back)
+          .multiplyScalar(mesh.scale.x)
+          .applyQuaternion(mesh.quaternion)
+          .add(mesh.position);
       ribbons.sample(
         -1 - f.id,
         {
@@ -905,10 +914,12 @@ export function board(
           z: mesh.position.z,
           yaw: mesh.rotation.y,
           time: trailTime,
+          outlets: chart ? [exhaust(-1), exhaust(1)] : undefined,
         },
         true,
         p.size,
       );
+    }
   }
   const presented = new Set<number>();
   function fighters(time: number, dt: number, clock: number) {

@@ -195,7 +195,27 @@ export function addDistricts(
         kit.add(court, "#868353", vx, 0.26, vz, 0.619, 0.078, 0.619);
         kit.add(court, "#afa184", vx, 0.298, vz, 0.582, 0.012, 0.582);
         kit.add(court, "#736e60", vx, 0.305, vz, 0.462, 0.008, 0.462);
-        kit.add(court, "#908771", vx, 0.309, vz, 0.437, 0.006, 0.437);
+        kit.add(court, "#d9b482", vx, 0.309, vz, 0.437, 0.006, 0.437);
+        // Inlaid compass rose stays flush with the garrison approach.
+        const rose = new T.ConeGeometry(1, 1, 4);
+        for (let j = 0; j < 8; j++) {
+          const angle = (j * Math.PI) / 4,
+            length = j % 2 ? 0.225 : 0.385;
+          kit.add(
+            rose,
+            j % 2 ? "#fce6aa" : "#376777",
+            vx + Math.sin(angle) * length * 0.5,
+            0.315,
+            vz + Math.cos(angle) * length * 0.5,
+            0.076,
+            length,
+            0.003,
+            angle,
+            Math.PI / 2,
+          );
+        }
+        kit.add(cylinder, "#a46133", vx, 0.319, vz, 0.096, 0.007, 0.096);
+        kit.add(cylinder, "#ffe6aa", vx, 0.324, vz, 0.061, 0.005, 0.061);
         road(
           entryX,
           entryZ,

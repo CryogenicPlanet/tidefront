@@ -148,10 +148,13 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     vec3 mist=mix(vec3(.115,.207,.278),vec3(.22,.351,.403),smoothstep(.27,.49,face));
     mist=mix(mist,vec3(.325,.465,.502),smoothstep(.505-w,.505+w,face));
     mist=mix(mist,vec3(.506,.604,.589),smoothstep(.565-w,.565+w,face));
-    mist=mix(mist,vec3(.919,.674,.49),smoothstep(.615-w,.615+w,face));
-    mist=mix(mist,vec3(.999,.891,.745),smoothstep(.653-w,.653+w,face));
+    mist=mix(mist,vec3(.973,.588,.392),smoothstep(.615-w,.615+w,face));
+    mist=mix(mist,vec3(1.,.879,.724),smoothstep(.653-w,.653+w,face));
+    // Broken ink around sunlit cloud tops, fading into the shadow bank.
+    float etch=1.-smoothstep(.001,w*.88,abs(face-.611));
+    mist=mix(mist,vec3(.076,.165,.235),.34*etch*rim);
     float cloudCover=smoothstep(.28,.5,mass+.054*rim);
-    mist=mix(vec3(.058,.112,.18),mist,cloudCover*(.51+.4*rim+.08*(detail.b-.5)));
+    mist=mix(vec3(.058,.112,.18),mist,cloudCover*(.63+.35*rim+.04*(detail.b-.5)));
     // Feather only into charted water. No amount of noise or adjacent
     // visibility can open a hole on the unknown side of the boundary.
     // Distance to the bisector between the nearest known and unknown

@@ -3,7 +3,14 @@ import * as T from "three";
 import { seaNoise } from "./chart-room/water";
 
 // One streaming buffer for bow spray, wake arms, churn and wingtip trails.
-type Sample = { x: number; y: number; z: number; yaw: number; time: number };
+type Sample = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  time: number;
+  outlets?: [T.Vector3, T.Vector3];
+};
 type WakePoint = Sample & { speed: number; run: number; taper: number };
 type Track = {
   samples: WakePoint[];
@@ -48,14 +55,24 @@ export function trails(scene: T.Scene, prime = false) {
       vec4 n=texture2D(noiseTex,p*.25+clock*vec2(.01,-.016));
       float side=v.x,alpha=v.z;
       float mist=1.-smoothstep(.0,1.,abs(side));
-      if(v.w<.5){gl_FragColor=vec4(.92,.96,1.,alpha*mist);return;}
+      if(v.w<.5){
+        float curl=abs(side+.31*v.y*(n.b-.5));
+        float streak=1.-smoothstep(.07,.47,curl);
+        vec3 sky=mix(vec3(.38,.85,1.),vec3(1.,.969,.814),streak);
+        float burn=1.-smoothstep(.018,.125,v.y+.04*(n.b-.5));
+        vec3 ember=mix(vec3(1.,.255,.093),vec3(1.,.973,.705),streak*(1.-smoothstep(.0,.09,v.y)));
+        gl_FragColor=vec4(mix(sky,ember,burn),alpha*(.76*streak+.46*mist)*(.73+.42*n.b)*(1.+burn));return;
+      }
       float u=abs(side+(n.b-.5)*.71);
       float rim=1.-smoothstep(.0,.79,u);
       float fizz=smoothstep(.21,.79,n.b*.66+n.r*.34);
       float foam=rim*(.19+.88*fizz)+mist*.39;
       vec3 c=mix(vec3(.25,.53,.58),vec3(1.,.932,.812),smoothstep(.34,.7,rim+.59*fizz));
       if(v.w>1.5)foam=mist*(.22+1.05*fizz)*(.61+.82*n.a);
-      gl_FragColor=vec4(c,alpha*foam);
+      float crest=1.-smoothstep(.063,.23,abs(u-.32+.29*(n.g-.5)));
+      float spray=smoothstep(.38,.51,fizz+.19*mist);
+      c=mix(vec3(.046,.49,.58),vec3(1.,.864,.699),max(crest*spray,.96*smoothstep(.41,.55,foam)));
+      gl_FragColor=vec4(c,alpha*min(1.,foam*1.2+.62*crest*spray));
     }`,
     }),
   );
@@ -107,13 +124,14 @@ export function trails(scene: T.Scene, prime = false) {
     ) {
       const sin = Math.sin(p.yaw),
         cos = Math.cos(p.yaw);
+      const outlet = p.outlets?.[offset < 0 ? 0 : 1];
       for (const edge of [-1, 1]) {
         const out = offset + edge * width;
         positions.setXYZ(
           n,
-          p.x - sin * back + cos * out,
-          p.y,
-          p.z - cos * back - sin * out,
+          outlet ? outlet.x + cos * edge * width : p.x - sin * back + cos * out,
+          outlet?.y ?? p.y,
+          outlet ? outlet.z - sin * edge * width : p.z - cos * back - sin * out,
         );
         params.setXYZW(n++, edge, age, strength, mode);
       }
@@ -123,7 +141,7 @@ export function trails(scene: T.Scene, prime = false) {
         tracks.delete(id);
         continue;
       }
-      const life = air ? 0.57 : 1.83 + 0.32 * power;
+      const life = air ? 0.83 : 2.18 + 0.32 * power;
       while (samples.length && time - samples[0].time > life) samples.shift();
       if (tip) samples.push(tip);
       // Start at the youngest end so capacity pressure shortens old wakes.
@@ -140,9 +158,9 @@ export function trails(scene: T.Scene, prime = false) {
                 p,
                 0.25 * power,
                 side * 0.31 * power,
-                (0.026 + 0.051 * age) * power,
+                (0.04 + 0.062 * age + 0.023 * (1 - smooth(age / 0.12))) * power,
                 age,
-                speed * (1 - age) ** 1.6 * 0.51,
+                speed * (1 - age) ** 1.43 * 0.82,
                 0,
               );
             else
@@ -152,7 +170,7 @@ export function trails(scene: T.Scene, prime = false) {
                 side * (power * 0.161 + 0.61 * age),
                 (0.118 * power + 0.29 * age) * p.taper,
                 age,
-                p.speed * p.taper * (1 - age) ** 1.73 * 0.71,
+                p.speed * p.taper * (1 - age) ** 1.56 * 0.89,
                 1,
               );
           }

@@ -100,6 +100,20 @@ export function lances(
       const blue = shot.pulse ? 0.65 : 0.1;
       if (fire < 0) {
         const u = age / charge;
+        // Pinprick at the muzzle opens into a four-point flare at release.
+        fx.stamp(
+          o.x,
+          o.y + 0.065,
+          o.z,
+          2.7 * u * u,
+          1.9 * u * u,
+          0,
+          12,
+          0.08,
+          0.79,
+          1,
+          u * u,
+        );
         // A travelling charge runs from the breech to the muzzle.
         if (gun?.name === "lance") {
           for (let j = 0; j < 6; j++) {
@@ -255,6 +269,19 @@ export function lances(
       if (flash > 0) {
         fx.stamp(
           o.x,
+          o.y + 0.12,
+          o.z,
+          4.1,
+          3.38,
+          angle,
+          12,
+          0.035,
+          0.87,
+          1,
+          flash,
+        );
+        fx.stamp(
+          o.x,
           o.y + 0.1,
           o.z,
           3.35 * flash,
@@ -282,6 +309,20 @@ export function lances(
           }
         });
       if (hit < 0) continue;
+      if (hit < 0.32)
+        fx.stamp(
+          target.x,
+          0.57,
+          target.z,
+          4.7 + hit * 5,
+          4 + hit * 4,
+          angle + 0.32,
+          12,
+          0.12,
+          0.83,
+          1,
+          1 - smooth(hit / 0.32),
+        );
       if (!burst.struck) {
         fx.emit(target.x, target.z, target.land ? "land" : "water");
 
