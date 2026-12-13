@@ -29,7 +29,7 @@ import {
 import { localModes, formats, type Format } from "../game/experiments";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
-import { GameShot, airShots, fleetShots, turnShots, type Shot } from "./GameArt";
+import { GameShot, airShots, fleetShots, type Shot } from "./GameArt";
 
 type FirstState = Extract<Reply, { type: "state" }>;
 type LobbyProps = {
@@ -805,61 +805,19 @@ function CombatReel() {
   );
 }
 
-/** One turn of an air strike, four frames from the same live replay. */
-function TurnStrip() {
-  return (
-    <section aria-labelledby="turnTitle" className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
-        <h2
-          id="turnTitle"
-          className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
-        >
-          One turn.
-          <br />
-          <span className="text-star">Both fleets.</span>
-        </h2>
-        <p className="m-0 max-w-[34ch] text-[15px] leading-relaxed text-parch/70">
-          Both admirals give orders in secret, then both fleets move at once.
-        </p>
-      </div>
-      <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
-        {turnShots.map((frame, i) => (
-          <li key={frame.src} className="relative overflow-hidden bg-sea-deep">
-            <img
-              src={frame.src}
-              alt={frame.caption}
-              width={960}
-              height={540}
-              loading="lazy"
-              decoding="async"
-              className="block aspect-[16/10] h-auto w-full object-cover object-[60%_30%]"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute top-3 left-4 font-display text-[34px] leading-none font-bold text-star [text-shadow:0_2px_14px_#07121a]"
-            >
-              0{i + 1}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
 /** The main fleet: art first, a few words each. Not every unit, just the core. */
 const hulls = [
-  { kind: "carrier", role: "Bring your airfield forward under escort." },
-  { kind: "battleship", role: "One railgun shot can hit an entire column." },
-  { kind: "destroyer", role: "Takes ports and hits submerged subs alongside." },
-  { kind: "cruiser", role: "Clears ports from afar but can't claim them." },
-  { kind: "submarine", role: "Cut trade lanes where destroyers aren't looking." },
+  { kind: "carrier", role: "Mobile airfield" },
+  { kind: "battleship", role: "Railgun line shots" },
+  { kind: "destroyer", role: "Hunts submarines" },
+  { kind: "cruiser", role: "Longest guns at sea" },
+  { kind: "submarine", role: "Cuts trade lanes" },
 ] as const;
 
 const wing = [
-  { kind: "fighter", role: "Scout, strike, or stay back to intercept." },
-  { kind: "interceptor", role: "Escort bombers or keep enemy aircraft off your fleet." },
-  { kind: "bomber", role: `Strike up to ${bomberRange} hexes from an island airfield.` },
+  { kind: "fighter", role: "Scout, strike, intercept" },
+  { kind: "interceptor", role: "Escorts and air cover" },
+  { kind: "bomber", role: `Strikes from ${bomberRange} hexes` },
 ] as const;
 
 function UnitCard({
@@ -896,7 +854,7 @@ function UnitCard({
         >
           {name}
         </h3>
-        <p className="m-0 text-[13px] text-parch/75">{role}</p>
+        <p className="m-0 truncate text-[13px] text-parch/75">{role}</p>
       </div>
     </li>
   );
@@ -1322,14 +1280,14 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
                 Live now · Archipelago Domination
               </p>
               <p className="m-0 font-display text-[clamp(44px,5.4vw,80px)] leading-[0.88] font-bold tracking-[0.005em] text-parch uppercase [text-shadow:0_2px_30px_#07121a]">
-                Two fleets.
+                Naval combat.
                 <br />
-                Nobody
+                Air strikes.
                 <br />
-                <span className="text-star">goes first.</span>
+                <span className="text-star">Hold the sea.</span>
               </p>
               <p className="m-0 max-w-[40ch] text-[16px] leading-relaxed text-parch/80 text-pretty [text-shadow:0_1px_14px_#07121a]">
-                Capture star ports and keep at least two supplied to score.
+                Simultaneous-turn naval strategy. First to 100 points wins.
               </p>
               {/* Phones get a gentle pointer to the bigger screen. Play stays
                   one tap away. */}
@@ -1362,7 +1320,6 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
       {home && (
         <div className="mx-auto grid grid-cols-1 max-w-[1440px] gap-14 px-5 py-14 sm:gap-24 sm:py-24 sm:px-8 lg:px-10">
           <CombatReel />
-          <TurnStrip />
           <Fleet />
           <AgentPrompt onHost={onHost} />
         </div>
