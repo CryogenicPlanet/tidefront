@@ -48,19 +48,19 @@ export const glossary: Chapter[] = [
         "Choose a destination across water to embark automatically. A tank must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.",
       ],
       [
-        "Frigate · Fleet trials",
+        "Frigate",
         "Use its speed to reach a neutral port early. It can capture and provide air cover, but a damaged frigate loses capture strength. Reinforce it before a contested landing.",
       ],
       [
-        "Supply ship · Fleet trials",
+        "Supply ship",
         `Use it as a mobile supply hub. Within ${supportRadius} hexes, idle ships can repair 20 HP per turn and idle aircraft aboard a supported carrier repair 40 HP instead of 20. A supply relay does not generate extra trade income.`,
       ],
       [
-        "Amphibious assault · Fleet trials",
+        "Amphibious assault",
         `Keep it within ${supportRadius} hexes of the crossing. A tank pays one move per supported water hex instead of two. The tank takes the port after landing.`,
       ],
       [
-        "Battleship · Fleet trials",
+        "Battleship",
         "Requires a Shipyard. Its railgun affects a line and the area around impact. A forward scout helps you see when several enemy ships are clustered together.",
       ],
     ],
@@ -73,11 +73,11 @@ export const glossary: Chapter[] = [
         "Scout up to 14 hexes from base, intercept aircraft or launch a missile strike against a surface target. Sending every fighter out to scout leaves fewer ready to defend home.",
       ],
       [
-        "Interceptor · Fleet trials",
+        "Interceptor",
         "Assign it to air defense or escort a strike. It fights other aircraft. Use a multirole fighter for a ship target.",
       ],
       [
-        "Stealth bomber · Fleet trials",
+        "Stealth bomber",
         "Requires a level 4 port with Airfield works. It flies long-range bombing missions from a city airfield. Plan around the return trip to that base.",
       ],
       [
@@ -111,7 +111,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Crew experience (XP)",
-        "At 40 and 100 XP, standard crews gain one extra move per rank. Fleet trials caps the movement bonus at one, adds a third rank at 200 XP and gives cruisers two extra hexes of range at 100 XP.",
+        "Crews rank up at 40, 100 and 200 XP. Ranking up adds one extra move, at most, and cruisers gain two extra hexes of range at 100 XP.",
       ],
       [
         "Quiet (EMCON)",
@@ -127,19 +127,15 @@ export const glossary: Chapter[] = [
     title: "Capture, trade & blockades",
     entries: [
       [
-        "Standard capture",
-        "Keep a destroyer or landed tank at the port for two uncontested turns, or three against walls. A partial turn on arrival counts toward the total.",
-      ],
-      [
-        "Fleet trials capture",
+        "Capture strength",
         "A healthy rookie tank contributes 125 strength, a destroyer 100 and a frigate 75. Each rank adds 10% to base strength. Multiply by remaining health fraction. A half-health rookie destroyer contributes 50.",
       ],
       [
         "Combined capture",
-        "In Fleet trials the strongest unit counts in full, then the next units contribute 60%, 35%, 20% and 10% each thereafter. Subtract the opposing force. A fresh tank and destroyer give 185 together, enough to take an uncontested neutral port with 150 resistance in one full turn.",
+        "The strongest unit counts in full, then the next units contribute 60%, 35%, 20% and 10% each thereafter. Subtract the opposing force. A fresh tank and destroyer give 185 together, enough to take an uncontested neutral port with 150 resistance in one full turn.",
       ],
       [
-        "Isolation · Fleet trials",
+        "Isolation",
         "An enemy port starts at 300 resistance plus up to 200 for walls. After two full turns of isolation it stops scoring, its base falls to 200 and production halves. After three the base falls to 100 and production stops. After five the port is abandoned. Reopen the route to start recovering.",
       ],
       [

@@ -2,10 +2,9 @@ import { glossary } from "./glossary";
 import type { ReactNode } from "react";
 import { payout } from "../game/domination";
 import { roles } from "../game/fleet";
-import { unlockLevel, buildQuote, captureSeconds, startingHP } from "../game/isles";
+import { unlockLevel, buildQuote, startingHP } from "../game/isles";
 import { aircraftHP } from "../game/air";
 import { missions } from "../game/missions";
-import { reserveSeconds } from "../game/supply";
 import { shots } from "./GameArt";
 
 const mode = missions.domination;
@@ -14,10 +13,6 @@ const mode = missions.domination;
 // and holding the enemy capital wins at 30 seconds of occupation.
 const turnSeconds = 10;
 const capitalTurns = 30 / turnSeconds;
-const reserveTurns = reserveSeconds / turnSeconds;
-const captureTurns = captureSeconds / turnSeconds;
-// isles.ts captureDuration: walls stretch a capture to 30 seconds.
-const walledTurns = 30 / turnSeconds;
 
 const scoring = [2, 3, 4, 5].map((stars) => ({ stars, vp: payout(stars) }));
 const topPayout = Math.max(...scoring.map((row) => row.vp));
@@ -31,19 +26,19 @@ const aircraftRoles = {
 
 const units = (
   [
-    ["supply", "Supply ship (trials)"],
-    ["landing", "Amphibious assault (trials)"],
-    ["frigate", "Frigate (trials)"],
+    ["supply", "Supply ship"],
+    ["landing", "Amphibious assault"],
+    ["frigate", "Frigate"],
     ["destroyer", "Destroyer"],
     ["armor", "Tank"],
     ["cruiser", "Cruiser"],
     ["submarine", "Submarine"],
     ["carrier", "Carrier"],
-    ["battleship", "Battleship (trials)"],
+    ["battleship", "Battleship"],
     ["fighter", "Multirole fighter"],
     ["awacs", "AWACS"],
-    ["interceptor", "Interceptor (trials)"],
-    ["bomber", "Stealth bomber (trials)"],
+    ["interceptor", "Interceptor"],
+    ["bomber", "Stealth bomber"],
   ] as const
 ).map(([kind, name]) => {
   const level = unlockLevel(kind);
@@ -73,11 +68,11 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
   },
   {
     title: "Capture star cities",
-    body: `In Fleet trials, combine frigates, destroyers and landed tanks. Damage walls and cut supply to weaken a port. Standard games take ${captureTurns} uncontested turns, or ${walledTurns} against walls.`,
+    body: "Combine destroyers, frigates and landed tanks to take a port. Damage its walls and cut its supply to weaken it first.",
   },
   {
     title: "Keep the lanes open",
-    body: `In standard play, a cut-off port normally has ${reserveTurns} turn${reserveTurns === 1 ? "" : "s"} of reserves before income and scoring stop. In Fleet trials, scoring stops after two full turns of isolation. Depots buy more time.`,
+    body: "A port cut off from your network stops scoring after two full turns of isolation. Depots buy more time.",
   },
   {
     title: "Grow your ports",
@@ -236,9 +231,7 @@ function UnitRoles() {
       </table>
       <p className="text-[12.5px] leading-normal text-slate">
         Prices show the unit cost at its first eligible level, excluding building and upgrade costs.
-        Battleships need a Shipyard and stealth bombers need Airfield works. Find Fleet trials under
-        Advanced settings in solo setup. Without trials, destroyers have{" "}
-        {startingHP("destroyer", false)} HP and trial units are unavailable.
+        Battleships need a Shipyard and stealth bombers need Airfield works.
       </p>
     </div>
   );
@@ -337,7 +330,7 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
                 {mode.title}
               </h3>
               <p className="m-0 max-w-[48ch] text-[15px] leading-relaxed text-parch/80 [text-shadow:0_1px_14px_#07121a]">
-                Hold supplied star ports to score each turn. {mode.goal} wins.
+                Reach 100 points or hold the enemy capital for three turns.
               </p>
             </div>
           </div>
@@ -353,12 +346,12 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
             />
             <div className="relative grid gap-2">
               <p className="m-0 text-[12px] font-semibold tracking-[0.2em] text-slate uppercase">
-                In the fog
+                Coming soon
               </p>
               <p className="m-0 font-display text-[clamp(30px,3vw,44px)] leading-[0.95] font-bold text-parch/85 uppercase">
-                More modes
+                More game
                 <br />
-                coming soon
+                modes
               </p>
             </div>
           </div>

@@ -48,7 +48,8 @@ export const fleetShots = [
 
 // Aircraft cut from the game's own cinematic renders.
 export const airShots = [
-  { kind: "fighter", name: "Fighters", src: "/assets/game/air-fighter.webp" },
+  { kind: "fighter", name: "Multirole fighters", src: "/assets/game/air-fighter.webp" },
+  { kind: "interceptor", name: "Interceptors", src: "/assets/game/air-interceptor.webp" },
   { kind: "bomber", name: "Stealth bombers", src: "/assets/game/air-bomber.webp" },
 ] as const;
 

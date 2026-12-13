@@ -1,4 +1,5 @@
 import { lessonURL, lessons } from "../game/tutorial";
+import { bomberRange } from "../game/air";
 import { completedLessons } from "../client/Tutorial";
 import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -736,10 +737,10 @@ function Brackets() {
 }
 
 const reel = [
-  { clip: "missile", label: "Missile strikes", alt: "A cruiser fires a missile that arcs over an island and hits a carrier" },
-  { clip: "broadside", label: "Broadsides", alt: "A destroyer's guns hit a ship at close range" },
-  { clip: "torpedo", label: "Torpedo runs", alt: "A torpedo hits a destroyer near the coast" },
-  { clip: "fleet", label: "Fleet battles", alt: "A destroyer fires down a line of enemy boats at the edge of the fog" },
+  { clip: "missile", label: "Over the ridge", alt: "A cruiser fires a missile that arcs over an island and hits a carrier" },
+  { clip: "broadside", label: "Point blank", alt: "A destroyer's guns hit a ship at close range" },
+  { clip: "torpedo", label: "Torpedo hit", alt: "A torpedo hits a destroyer near the coast" },
+  { clip: "fleet", label: "Contacts ahead", alt: "A destroyer fires down a line of enemy boats at the edge of the fog" },
 ] as const;
 
 /** One looping clip that plays only while it is on screen. */
@@ -793,7 +794,7 @@ function CombatReel() {
         id="reelTitle"
         className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
       >
-        Every front <span className="text-star">at once</span>
+        Enemy <span className="text-star">in sight</span>
       </h2>
       <div className="grid gap-3 sm:grid-cols-2">
         {reel.map((item) => (
@@ -813,13 +814,12 @@ function TurnStrip() {
           id="turnTitle"
           className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
         >
-          Both fleets
+          One turn.
           <br />
-          <span className="text-star">move at once.</span>
+          <span className="text-star">Both fleets.</span>
         </h2>
         <p className="m-0 max-w-[34ch] text-[15px] leading-relaxed text-parch/70">
-          Lock in your orders. Then the whole turn plays out, yours and theirs
-          together.
+          Both admirals give orders in secret, then both fleets move at once.
         </p>
       </div>
       <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
@@ -849,16 +849,17 @@ function TurnStrip() {
 
 /** The main fleet: art first, a few words each. Not every unit, just the core. */
 const hulls = [
-  { kind: "carrier", role: "Launches the air wing" },
-  { kind: "battleship", role: "Railgun. Needs a spotter." },
-  { kind: "destroyer", role: "Takes ports, hunts subs" },
-  { kind: "cruiser", role: "The longest guns" },
-  { kind: "submarine", role: "Unseen. Cuts trade." },
+  { kind: "carrier", role: "Bring your airfield forward under escort." },
+  { kind: "battleship", role: "One railgun shot can hit an entire column." },
+  { kind: "destroyer", role: "Takes ports and hits submerged subs alongside." },
+  { kind: "cruiser", role: "Clears ports from afar but can't claim them." },
+  { kind: "submarine", role: "Cut trade lanes where destroyers aren't looking." },
 ] as const;
 
 const wing = [
-  { kind: "fighter", role: "Scout, strike or intercept" },
-  { kind: "bomber", role: "Long-range strikes from island airfields" },
+  { kind: "fighter", role: "Scout, strike, or stay back to intercept." },
+  { kind: "interceptor", role: "Escort bombers or keep enemy aircraft off your fleet." },
+  { kind: "bomber", role: `Strike up to ${bomberRange} hexes from an island airfield.` },
 ] as const;
 
 function UnitCard({
@@ -873,7 +874,9 @@ function UnitCard({
   wide?: boolean;
 }) {
   return (
-    <li className="relative overflow-hidden bg-sea-deep">
+    <li
+      className={`relative overflow-hidden bg-sea-deep ${wide ? "" : "max-md:last:odd:col-span-2"}`}
+    >
       <img
         src={src}
         alt={`${name} in Tidefront`}
@@ -881,15 +884,15 @@ function UnitCard({
         height={600}
         loading="lazy"
         decoding="async"
-        className={`block h-auto w-full object-cover ${wide ? "aspect-[16/9]" : "aspect-[4/5] sm:aspect-[4/3]"}`}
+        className={`block h-auto w-full object-cover ${wide ? "aspect-[16/9]" : "aspect-[4/3]"}`}
       />
       <span
         aria-hidden="true"
-        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)]"
+        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)] max-sm:hidden"
       />
-      <div className="absolute inset-x-4 bottom-3.5 grid gap-0.5">
+      <div className="grid gap-0.5 px-3 pt-2.5 pb-3 sm:absolute sm:inset-x-4 sm:bottom-3.5 sm:p-0">
         <h3
-          className={`m-0 font-display leading-none font-bold tracking-[0.03em] text-parch uppercase ${wide ? "text-[clamp(28px,2.6vw,38px)]" : "text-[clamp(22px,1.9vw,28px)]"}`}
+          className={`m-0 font-display leading-none font-bold tracking-[0.03em] text-parch uppercase ${wide ? "text-[clamp(26px,2.2vw,34px)]" : "text-[clamp(22px,1.9vw,28px)]"}`}
         >
           {name}
         </h3>
@@ -908,7 +911,7 @@ function Fleet() {
         id="fleetTitle"
         className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
       >
-        The main fleet
+        Under your command
       </h2>
       <p className={label}>At sea</p>
       <ul className="m-0 -mt-3 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-5">
@@ -922,7 +925,7 @@ function Fleet() {
         })}
       </ul>
       <p className={label}>In the air</p>
-      <ul className="m-0 -mt-3 grid list-none gap-3 p-0 sm:grid-cols-2">
+      <ul className="m-0 -mt-3 grid list-none gap-3 p-0 sm:grid-cols-3">
         {wing.map((plane) => {
           const art = airShots.find((a) => a.kind === plane.kind);
           return (
@@ -950,11 +953,10 @@ function AgentPrompt({ onHost }: { onHost?: () => void }) {
       <Brackets />
       <div className="grid content-start gap-3">
         <h2 id="agentTitle" className="m-0 font-display text-[clamp(34px,4vw,56px)] leading-[0.92] font-bold text-parch uppercase">
-          Play against your own agent
+          Your AI takes the other side
         </h2>
         <p className="text-[15px] leading-relaxed text-parch/70">
-          Host a match, paste this prompt with the invite into any agent, and
-          it takes the second seat.
+          Host a match and paste this prompt with the invite link into your agent.
         </p>
         {onHost ? <button
           type="button"
@@ -1317,17 +1319,17 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
             <div className="relative grid max-w-[620px] gap-4 px-5 pt-2 pb-8 sm:px-8 lg:absolute lg:bottom-10 lg:left-10 lg:p-0">
               <p className="m-0 flex items-center gap-2.5 text-[12px] font-semibold tracking-[0.2em] text-star uppercase [text-shadow:0_1px_12px_#07121a]">
                 <span aria-hidden="true" className="size-1.5 bg-star" />
-                Now playing · Archipelago Domination
+                Live now · Archipelago Domination
               </p>
               <p className="m-0 font-display text-[clamp(44px,5.4vw,80px)] leading-[0.88] font-bold tracking-[0.005em] text-parch uppercase [text-shadow:0_2px_30px_#07121a]">
-                Naval combat.
+                Two fleets.
                 <br />
-                Air strikes.
+                Nobody
                 <br />
-                <span className="text-star">Hold the sea.</span>
+                <span className="text-star">goes first.</span>
               </p>
               <p className="m-0 max-w-[40ch] text-[16px] leading-relaxed text-parch/80 text-pretty [text-shadow:0_1px_14px_#07121a]">
-                Simultaneous-turn naval strategy. First to 100 points wins.
+                Capture star ports and keep at least two supplied to score.
               </p>
               {/* Phones get a gentle pointer to the bigger screen. Play stays
                   one tap away. */}
