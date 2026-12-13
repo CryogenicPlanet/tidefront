@@ -26,11 +26,19 @@ const field = g.grid.tiles.find(
 )!;
 let unit = base,
   land = false,
+  speed = 0,
   elapsed = 0;
 
 const view = board(g, "ultra");
 Object.assign(window, {
-  setup(kind: Unit["kind"], deep: boolean, onLand: boolean, id: number) {
+  setup(
+    kind: Unit["kind"],
+    deep: boolean,
+    onLand: boolean,
+    id: number,
+    still: boolean,
+  ) {
+    speed = still ? 0 : onLand ? 0.24 : 0.84;
     land = onLand;
     const tile = land ? field : sea;
     unit = {
@@ -53,7 +61,6 @@ Object.assign(window, {
     view.draw(4.5, 1 / 30, g.time, false);
   },
   stageLoss(mesh: T.Mesh) {
-    const speed = land ? 0.24 : 0.84;
     mesh.position.x += Math.sin(mesh.rotation.y) * speed * elapsed;
     mesh.position.z += Math.cos(mesh.rotation.y) * speed * elapsed;
   },

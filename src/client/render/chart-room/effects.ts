@@ -268,6 +268,11 @@ export function effects(scene: T.Scene) {
            c=mix(vec3(.043,.066,.122),vec3(.20,.31,.35),smoothstep(.39,.44,light));
            c=mix(c,vec3(.89,.66,.49),smoothstep(.68,.715,light));
            c+=vec3(.46,.269,.125)*smoothstep(.56,.64,d)*smoothstep(.43,.56,light);
+           // The small patrol plume needs a solid cool centre at chart scale.
+           if (rgba.b < -.5) {
+             a=max(a,1.-smoothstep(.39,.83,r));
+             c=mix(vec3(.052,.074,.115),vec3(.29,.35,.39),smoothstep(.50,.78,light));
+           }
            c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
          }
        }else{

@@ -1,6 +1,7 @@
+import { createSinkings } from "../../src/client/render/chart-room/sinking";
 import { createDamage } from "../../src/client/render/chart-room/damage";
 import { expect, test } from "bun:test";
-import { Mesh, Vector3 } from "three";
+import { Mesh, Scene, Vector3 } from "three";
 import { casualties } from "../../src/client/render/chart-room/casualties";
 import { world } from "../../src/multiplayer/duel";
 import { recordTurn } from "../../src/multiplayer/turn-replay";
@@ -135,4 +136,27 @@ test("heavier hits burn longer, repairs clear fire and submerged hulls only bubb
   expect(modes.size).toBeGreaterThan(0);
   damage.clear();
   expect(draw(0.35)).toBe(false);
+});
+
+test("only moving submerged wrecks rise, then both disappear without fire", () => {
+  for (const speed of [0, 0.84]) {
+    const scene = new Scene();
+    const mesh = new Mesh();
+    mesh.position.y = -0.412;
+    const modes = new Set<number>();
+    const sink = createSinkings(scene, {
+      stamp(...args) {
+        modes.add(args[6]);
+      },
+    });
+    sink.start(mesh, "submarine", new Vector3(0, 0, speed), true, false);
+    sink.draw(1.2);
+    const wreck = scene.children[0];
+    expect(wreck.position.y > -0.1).toBe(speed > 0);
+    sink.draw(1.8);
+    expect(wreck.position.y).toBeLessThan(-0.4);
+    sink.draw(2);
+    expect(scene.children).toHaveLength(0);
+    expect(modes.has(5)).toBe(false);
+  }
 });

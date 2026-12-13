@@ -15,7 +15,7 @@ type Profile = {
   // Longitudinal fire stations, in fractions of waterline length from amidships.
   fires: number[];
 };
-const profiles: Record<Kind | "transport" | "deep", Profile> = {
+const profiles: Record<Kind | "transport" | "deep" | "rise", Profile> = {
   frigate: {
     seconds: 2.45,
     pitch: 0.23,
@@ -63,6 +63,14 @@ const profiles: Record<Kind | "transport" | "deep", Profile> = {
     turn: -0.16,
     flood: 0.19,
     fires: [0.09],
+  },
+  rise: {
+    seconds: 3.45,
+    pitch: 0.77,
+    list: -1.14,
+    turn: -0.23,
+    flood: 0.56,
+    fires: [],
   },
   deep: {
     seconds: 1.65,
@@ -113,7 +121,7 @@ const Glow = 0,
   Smoke = 6,
   Scorch = 7,
   Breaker = 10;
-type Fx = ReturnType<typeof effects>;
+type Fx = Pick<ReturnType<typeof effects>, "stamp">;
 function wreck(
   source: T.Mesh,
   kind: Kind,
@@ -128,7 +136,16 @@ function wreck(
   // The chart mirror sees through the sea plane. Keep the wreck in the
   // main camera and shadow pass only, including articulated deck fittings.
   if (!ground) mesh.traverse((part) => part.layers.set(1));
-  const key = deep ? "deep" : kind === "armor" && !ground ? "transport" : kind;
+  // A moving submerged contact carries its last bit of momentum upward.
+  // Stationary contacts vent bubbles without breaking the surface.
+  const rise = deep && Math.hypot(v.x, v.z) > 0.12;
+  const key = rise
+    ? "rise"
+    : deep
+      ? "deep"
+      : kind === "armor" && !ground
+        ? "transport"
+        : kind;
   const { seconds, pitch, list, turn, flood, fires } = profiles[key];
   const { length, width } = hulls[deep ? "submarine" : key] ?? {
     length: 0.65,
@@ -198,6 +215,22 @@ function wreck(
     position
       .copy(origin)
       .addScaledVector(velocity, drag * (1 - Math.exp(-t / drag)));
+    if (rise) {
+      const lift = smooth(u / 0.35);
+      const settle = smooth((u - 0.38) / 0.61);
+      const nose = smooth(u / 0.24) * (1 - smooth((u - 0.24) / 0.27));
+      position.y +=
+        (-0.045 - origin.y) * lift - (0.48 * length + 0.31) * settle ** 1.65;
+      rotation.set(
+        initial.x * (1 - lift) -
+          0.205 * nose +
+          pitch * smooth((u - 0.42) / 0.52),
+        initial.y + turn * smooth(u / 0.91),
+        initial.z + list * smooth((u - 0.23) / 0.61),
+        "YXZ",
+      );
+      return;
+    }
     if (ground) {
       position.y += 0.09 * kick - 0.014 * smooth(t / 0.48);
     } else {
@@ -370,7 +403,7 @@ function wreck(
       const age = t - birth;
       if (age < 0 || age > 2.05) continue;
       pose(birth);
-      const p = station(at, side * width * (deep ? 0.1 : 0.39), 0);
+      const p = station(at, side * width * (deep && !rise ? 0.1 : 0.39), 0);
       const yaw = rotation.y + 0.46 * Math.cos(a);
       const d =
         side *
@@ -453,7 +486,11 @@ function wreck(
         // The depth pass ignores opacity and would leave a solid tank shadow.
         mesh.castShadow = castsShadow && owned.opacity > 0.55;
       }
-      fade.value = ground ? 1 - smooth(age / 0.43) : 1 - smooth(age / seconds);
+      fade.value = ground
+        ? 1 - smooth(age / 0.43)
+        : rise
+          ? 1 - smooth((age / seconds - 0.56) / 0.42)
+          : 1 - smooth(age / seconds);
       return true;
     },
     remove() {

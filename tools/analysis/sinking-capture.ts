@@ -5,6 +5,7 @@ import type { Unit } from "../../src/game/isles";
 const shots: [string, Unit["kind"], number][] = [
   ["battleship-bow-first", "battleship", 6.2],
   ["carrier-capsize", "carrier", 5.9],
+  ["submarine-rise", "submarine", 5.1],
   ["submarine-submerged", "submarine", 3.3],
   ["armor-land-wreck", "armor", 5.6],
   ["frigate-roll", "frigate", 3.8],
@@ -65,18 +66,25 @@ try {
       continue;
     console.log(name);
     await p.evaluate(
-      ([kind, deep, land, id]) =>
+      ([kind, deep, land, id, still]) =>
         (
           window as Window &
             typeof globalThis & {
-              setup: (k: string, d: boolean, l: boolean, i: number) => void;
+              setup: (
+                k: string,
+                d: boolean,
+                l: boolean,
+                i: number,
+                still: boolean,
+              ) => void;
             }
-        ).setup(kind, deep, land, id),
+        ).setup(kind, deep, land, id, still),
       [
         kind,
-        name.endsWith("submerged"),
+        name.endsWith("submerged") || name.endsWith("rise"),
         name.includes("land-wreck"),
         ++id,
+        name.endsWith("submerged"),
       ] as const,
     );
     const fps = 30;

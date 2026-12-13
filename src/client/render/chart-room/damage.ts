@@ -19,7 +19,7 @@ const mounts: Record<Unit["kind"] | "transport" | Fighter["model"], Mount> = {
   bomber: [0.17, 0.05, -0.12, 0.31],
   interceptor: [0.112, 0.06, -0.36, 0.25],
   multirole: [0.049, 0.05, -0.37, 0.22],
-  awacs: [0.43, 0.045, -0.1, 0.26],
+  awacs: [0.43, 0.045, -0.1, 0.31],
 };
 
 type Scar = {
@@ -177,6 +177,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     }
     while (trail.length && clock - trail[0].time > life) trail.shift();
     const small = mount === mounts.frigate || mount === mounts.armor;
+    const patrol = mount === mounts.awacs;
     for (const { p, time } of trail) {
       const t = (clock - time) / life;
       const drift = radius * t;
@@ -188,10 +189,12 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
         ((air ? 0.85 : 0.46) + 1.29 * t) *
         (0.68 + 0.54 * intensity) *
         (small ? 1.38 : 1) *
-        (1 + 0.12 * curl);
+        (1 + (patrol ? 0.045 : 0.12) * curl);
       fx.stamp(
         p.x + drift * (0.29 + 1.26 * t + 0.24 * sin(time * 6 + phase)),
-        p.y + drift * (air ? 0.81 + 0.22 * curl : small ? 4.3 : 2.6),
+        p.y +
+          drift *
+            (air ? 0.81 + (patrol ? 0.08 : 0.22) * curl : small ? 4.3 : 2.6),
         p.z - 0.38 * drift,
         width,
         width * 1.19,
@@ -199,7 +202,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
         smoke,
         heat * 0.41 * (1 - t) ** 3,
         0,
-        0,
+        patrol ? -1 : 0,
         Math.min(1, intensity * (air ? 0.34 : small ? 1.4 : 1)) *
           smooth(t, 0, air ? 0.065 : 0.13) *
           (1 - smooth(t, 0.42, 1)),
