@@ -7,7 +7,7 @@ import { landscape } from "./landscape";
 import * as T from "three";
 import type { State, City } from "../../../game/isles";
 import type { Grid } from "../../../game/grid";
-import { buildSettlement, portTime } from "./settlement";
+import { buildSettlement, flagMaterial, portTime } from "./settlement";
 import { createPelagicOcean } from "./water";
 import { liveChart } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
@@ -15,6 +15,7 @@ import { WORLD_COLORS as colors, createDioramaMaterials } from "./palette";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 const materials = createDioramaMaterials();
+materials.architecture.customProgramCacheKey = () => "chart-architecture";
 materials.architecture.onBeforeCompile = portFinish;
 
 export function harbor(
@@ -46,6 +47,10 @@ export function chartBoard(
 ) {
   const map = g.grid;
   const sunDir = new T.Vector3(-13, 19, -19).normalize();
+  const sunRight = new T.Vector3(0, 1, 0).cross(sunDir).normalize();
+  const sunUp = new T.Vector3().crossVectors(sunDir, sunRight).normalize();
+  let lastCamRight = -1,
+    lastCamTop = -1;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -146,7 +151,13 @@ export function chartBoard(
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
   const terrain = landscape(g, renderer);
-  let signature = "";
+  // Only tiles within 2 hexes of a city can affect portAngle or districtsFor.
+  const portZone = new Set<number>();
+  let portCities: typeof g.cities | undefined;
+  let clearings = new Set<number>();
+  let sig1 = -1,
+    sig2 = -1,
+    layoutVersion = 0;
   const mirror = quality === "ultra" ? new T.WebGLRenderTarget(1, 1) : null;
   // The reflected and main cameras see the same sun and shadow casters.
   // Reuse the first pass's shadow map for the second render.
@@ -196,52 +207,90 @@ export function chartBoard(
     portTime.value = time;
 
     sea.uniforms.uScale.value = scale;
-    const radius = Math.max(
-      5,
-      Math.min(120, Math.hypot(cam.right, cam.top * 1.25) + 2),
-    );
-    if (sun.shadow.camera.right !== radius) {
-      Object.assign(sun.shadow.camera, {
-        left: -radius,
-        right: radius,
-        top: radius,
-        bottom: -radius,
-        far: 250,
-      });
-      sun.shadow.camera.updateProjectionMatrix();
+    if (cam.right !== lastCamRight || cam.top !== lastCamTop) {
+      lastCamRight = cam.right;
+      lastCamTop = cam.top;
+      // Tightly bound the visible ground volume plus upwind shadow casters
+      // (sun sits at -X, +Y, -Z so shadows project toward +X, +Z).
+      const xMin = -(cam.right + 3.5),
+        xMax = cam.right + 1.5;
+      const yMin = -0.2,
+        yMax = 4.2;
+      const zHalf = cam.top * 1.25;
+      const zMin = -(zHalf + 4.2),
+        zMax = zHalf + 1.5;
+      const projectMin = (a: T.Vector3) =>
+        (a.x > 0 ? xMin : xMax) * a.x +
+        (a.y > 0 ? yMin : yMax) * a.y +
+        (a.z > 0 ? zMin : zMax) * a.z;
+      const projectMax = (a: T.Vector3) =>
+        (a.x > 0 ? xMax : xMin) * a.x +
+        (a.y > 0 ? yMax : yMin) * a.y +
+        (a.z > 0 ? zMax : zMin) * a.z;
+      const sc = sun.shadow.camera;
+      sc.left = Math.max(-120, Math.min(-5, projectMin(sunRight)));
+      sc.right = Math.min(120, Math.max(5, projectMax(sunRight)));
+      sc.bottom = Math.max(-120, Math.min(-5, projectMin(sunUp)));
+      sc.top = Math.min(120, Math.max(5, projectMax(sunUp)));
+      sc.far = 250;
+      sc.updateProjectionMatrix();
     }
 
-    sun.target.position.set(x, 0, z);
+    sun.target.position.set(x, 0, centerZ);
     sun.position.copy(sunDir).multiplyScalar(130).add(sun.target.position);
     sea.uniforms.uTime.value = fog.uniforms.uTime.value = time;
     const chart = g.op!.chart;
 
-    const key =
-      g.cities
-        .map((c) => {
-          const info = g.op!.ports.get(c.tile);
-          return info
-            ? [
-                c.tile,
-                info.level,
-                info.team,
-                ...(info.team === 0 && c.team === 0 ? c.buildings : []),
-              ].join(".")
-            : "";
-        })
-        .filter(Boolean)
-        .join("/") +
-      g.air.fighters
-        .filter(
-          (f) =>
-            !f.team &&
-            !f.grounded &&
-            f.hp > 0 &&
-            (f.home < 0 || (f.transit?.to ?? 0) < 0),
-        )
-        .map((f) => f.home + "@" + (f.transit?.to ?? ""))
-        .join(",");
-    if (signature !== key || charted !== chart.size) {
+    let h1 = 2166136261 | 0,
+      h2 = 0x811c9dc5 | 0;
+    const mixInt = (v: number) => {
+      h1 = Math.imul(h1 ^ v, 16777619);
+      h2 = Math.imul(h2 ^ (v + 0x9e3779b9), 2246822519);
+    };
+    const ports = g.op!.ports;
+    for (let i = 0; i < g.cities.length; i++) {
+      const c = g.cities[i];
+      const info = ports.get(c.tile);
+      if (!info) continue;
+      mixInt(c.tile + 1);
+      mixInt(info.level * 17 + info.team + 7);
+      if (info.team === 0 && c.team === 0) {
+        const b = c.buildings;
+        mixInt(b.length + 100);
+        for (let j = 0; j < b.length; j++) {
+          const s = b[j];
+          mixInt(s.charCodeAt(0) * 31 + s.charCodeAt(s.length - 1) + s.length * 7);
+        }
+      }
+    }
+    mixInt(0x55aa55aa);
+    const allFighters = g.air.fighters;
+    for (let i = 0; i < allFighters.length; i++) {
+      const f = allFighters[i];
+      if (
+        !f.team &&
+        !f.grounded &&
+        f.hp > 0 &&
+        (f.home < 0 || (f.transit?.to ?? 0) < 0)
+      ) {
+        mixInt(f.home);
+        mixInt(f.transit?.to ?? 0x7fffffff);
+      }
+    }
+    mixInt(0x33cc33cc);
+    if (portCities !== g.cities) {
+      portCities = g.cities;
+      portZone.clear();
+      for (const c of g.cities) {
+        portZone.add(c.tile);
+        for (const n1 of map.neighbors[c.tile]) {
+          portZone.add(n1);
+          for (const n2 of map.neighbors[n1]) portZone.add(n2);
+        }
+      }
+    }
+    for (const id of portZone) if (chart.has(id)) mixInt(id);
+    if (sig1 !== h1 || sig2 !== h2) {
       plans.clear();
       for (const c of g.cities) {
         const info = g.op!.ports.get(c.tile);
@@ -263,12 +312,17 @@ export function chartBoard(
             yaw: field.angle,
           });
       }
-      terrain.refresh(
-        new Set(
-          [...plans.values()].flat().flatMap((d) => [d.tile.id, d.via.id]),
-        ),
+      clearings = new Set(
+        [...plans.values()].flat().flatMap((d) => [d.tile.id, d.via.id]),
       );
-      signature = key;
+      terrain.refresh(clearings, x, centerZ);
+      sig1 = h1;
+      sig2 = h2;
+      layoutVersion++;
+    } else if (charted !== chart.size) {
+      terrain.refresh(clearings, x, centerZ);
+    } else {
+      terrain.flush(x, centerZ);
     }
     if (
       chart.size !== charted ||
@@ -319,6 +373,7 @@ export function chartBoard(
       visionTex.needsUpdate = true;
     }
     terrain.detail(scale, cam, centerZ);
+    terrain.setCoarse(scale < 24);
     lights.mesh.visible = scale > 10 && lights.mesh.geometry.instanceCount > 0;
     lastFrame = time;
   }
@@ -337,9 +392,15 @@ export function chartBoard(
     const alpha = renderer.getClearAlpha();
     renderer.setClearAlpha(0);
     sea.mesh.visible = fog.mesh.visible = false;
+    // The mirror target is half-resolution and wave-distorted; use coarse terrain indices
+    // and mid-LOD foliage silhouettes during the reflection pass.
+    terrain.setCoarse(true);
+    terrain.setMirrorLod(true);
     renderer.setRenderTarget(mirror);
     renderer.render(scene, reflection);
     renderer.setRenderTarget(null);
+    terrain.setMirrorLod(false);
+    terrain.setCoarse(sea.uniforms.uScale.value < 24);
     sea.mesh.visible = fog.mesh.visible = true;
     renderer.setClearAlpha(alpha);
   }
@@ -348,13 +409,45 @@ export function chartBoard(
     const v = pulses.shift()!;
     pulses.push(v.set(x, z, sea.uniforms.uTime.value));
   }
+  function precompile(objects: T.Object3D[], cam: T.OrthographicCamera) {
+    const portGeo = new T.BufferGeometry();
+    portGeo.setAttribute(
+      "position",
+      new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3),
+    );
+    portGeo.setAttribute(
+      "normal",
+      new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3),
+    );
+    portGeo.setAttribute(
+      "color",
+      new T.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3),
+    );
+    const portMesh = new T.Mesh(portGeo, materials.architecture);
+    portMesh.castShadow = portMesh.receiveShadow = true;
+    const flagMesh = new T.Mesh(portGeo, flagMaterial);
+    flagMesh.castShadow = true;
+    const all = [...objects, portMesh, flagMesh];
+    for (const obj of all) renderer.compile(obj, cam, scene);
+    if (mirror) {
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(mirror);
+      for (const obj of all) renderer.compile(obj, reflection, scene);
+      renderer.setRenderTarget(prev);
+    }
+    portGeo.dispose();
+  }
   return {
     elevation: terrain.elevation,
     update,
     reflect,
+    precompile,
     plans,
     angles,
     swell,
     airfields,
+    get layoutVersion() {
+      return layoutVersion;
+    },
   };
 }

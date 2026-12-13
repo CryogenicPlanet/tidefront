@@ -13,31 +13,71 @@ type Sample = {
   hullLength?: number;
   outlets?: [T.Vector3, T.Vector3];
 };
-type WakePoint = Sample & { speed: number; run: number; taper: number };
+type WakePoint = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  sinYaw: number;
+  cosYaw: number;
+  time: number;
+  wingtip: boolean;
+  hullLength: number;
+  hasOutlets: boolean;
+  ox0: number;
+  oy0: number;
+  oz0: number;
+  ox1: number;
+  oy1: number;
+  oz1: number;
+  speed: number;
+  run: number;
+  taper: number;
+};
 type Track = {
   samples: WakePoint[];
+  head: number;
   air: boolean;
   power: number;
   seen: number;
   tip?: WakePoint;
 };
+export type ViewBounds = {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+};
+
+// Precomputed bow-wake stations (f = 0/6..6/6) to avoid per-frame sqrt/sin.
+const BOW_F = [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1];
+const BOW_SQRT = BOW_F.map((f) => Math.sqrt(f));
+const BOW_GAIN = BOW_F.map(
+  (f) => (0.71 + 0.23 * Math.sin(f * Math.PI)) * Math.min(1, f * 6),
+);
+
 export function trails(scene: T.Scene, prime = false) {
   const tracks = new Map<number, Track>();
   const limit = 32768;
-  const positions = new T.BufferAttribute(
-    new Float32Array(limit * 3),
-    3,
-  ).setUsage(T.DynamicDrawUsage);
-  const params = new T.BufferAttribute(new Float32Array(limit * 4), 4).setUsage(
+  const posArr = new Float32Array(limit * 3);
+  const parArr = new Float32Array(limit * 4);
+  const positions = new T.BufferAttribute(posArr, 3).setUsage(
     T.DynamicDrawUsage,
   );
+  const params = new T.BufferAttribute(parArr, 4).setUsage(T.DynamicDrawUsage);
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", positions);
   geometry.setAttribute("params", params);
-  const indices = [];
-  for (let i = 0; i < limit; i += 4)
-    indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
-  geometry.setIndex(indices);
+  const indices = new Uint16Array((limit / 4) * 6);
+  for (let i = 0, idx = 0; i < limit; i += 4) {
+    indices[idx++] = i;
+    indices[idx++] = i + 1;
+    indices[idx++] = i + 2;
+    indices[idx++] = i + 1;
+    indices[idx++] = i + 3;
+    indices[idx++] = i + 2;
+  }
+  geometry.setIndex(new T.BufferAttribute(indices, 1));
   const clock = { value: 0 };
   const mesh = new T.Mesh(
     geometry,
@@ -91,18 +131,83 @@ export function trails(scene: T.Scene, prime = false) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   scene.add(mesh);
+
+  const pool: WakePoint[] = [];
+  function makePoint(
+    p: Sample,
+    speed: number,
+    run: number,
+    taper: number,
+  ): WakePoint {
+    const out = pool.pop();
+    const sinYaw = Math.sin(p.yaw);
+    const cosYaw = Math.cos(p.yaw);
+    const o = p.outlets;
+    if (out) {
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      out.yaw = p.yaw;
+      out.sinYaw = sinYaw;
+      out.cosYaw = cosYaw;
+      out.time = p.time;
+      out.wingtip = !!p.wingtip;
+      out.hullLength = p.hullLength ?? 0;
+      out.hasOutlets = !!o;
+      if (o) {
+        out.ox0 = o[0].x;
+        out.oy0 = o[0].y;
+        out.oz0 = o[0].z;
+        out.ox1 = o[1].x;
+        out.oy1 = o[1].y;
+        out.oz1 = o[1].z;
+      }
+      out.speed = speed;
+      out.run = run;
+      out.taper = taper;
+      return out;
+    }
+    return {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: p.yaw,
+      sinYaw,
+      cosYaw,
+      time: p.time,
+      wingtip: !!p.wingtip,
+      hullLength: p.hullLength ?? 0,
+      hasOutlets: !!o,
+      ox0: o ? o[0].x : 0,
+      oy0: o ? o[0].y : 0,
+      oz0: o ? o[0].z : 0,
+      ox1: o ? o[1].x : 0,
+      oy1: o ? o[1].y : 0,
+      oz1: o ? o[1].z : 0,
+      speed,
+      run,
+      taper,
+    };
+  }
+  function recycle(pt: WakePoint) {
+    if (pool.length < 2048) pool.push(pt);
+  }
+
   function sample(id: number, p: Sample, air: boolean, power: number) {
     let track = tracks.get(id);
     if (!track) {
-      track = { samples: [], air, power, seen: p.time };
+      track = { samples: [], head: 0, air, power, seen: p.time };
       tracks.set(id, track);
     }
     track.seen = p.time;
     track.power = power;
-    let last = track.samples.at(-1);
+    const samples = track.samples;
+    let last = samples.length > track.head ? samples[samples.length - 1] : undefined;
     const distance = last ? Math.hypot(last.x - p.x, last.z - p.z) : 0;
     if (last && (p.time <= last.time || distance > 3)) {
-      track.samples.length = 0;
+      for (let i = track.head; i < samples.length; i++) recycle(samples[i]);
+      samples.length = 0;
+      track.head = 0;
       last = undefined;
     }
     const dt = last ? p.time - last.time : 0;
@@ -113,19 +218,28 @@ export function trails(scene: T.Scene, prime = false) {
     const taper = air
       ? 1
       : smooth(run / (0.39 * power)) * smooth((speed - 0.032) / 0.29);
-    const point = Object.assign(p, { speed, run, taper });
-    track.tip = undefined;
+    const point = makePoint(p, speed, run, taper);
+    if (track.tip) {
+      recycle(track.tip);
+      track.tip = undefined;
+    }
     if (last && dt < 0.024) {
       track.tip = point;
       return;
     }
-    track.samples.push(point);
+    samples.push(point);
   }
-  function draw(time: number, waterTime = time) {
+
+  function draw(time: number, waterTime = time, bounds?: ViewBounds) {
     clock.value = waterTime;
     let n = 0;
+    const minX = bounds ? bounds.minX - 2.6 : -Infinity;
+    const maxX = bounds ? bounds.maxX + 2.6 : Infinity;
+    const minZ = bounds ? bounds.minZ - 2.6 : -Infinity;
+    const maxZ = bounds ? bounds.maxZ + 2.6 : Infinity;
+
     function section(
-      p: Sample,
+      p: WakePoint,
       back: number,
       offset: number,
       width: number,
@@ -133,105 +247,184 @@ export function trails(scene: T.Scene, prime = false) {
       strength: number,
       mode: number,
     ) {
-      const sin = Math.sin(p.yaw),
-        cos = Math.cos(p.yaw);
-      const outlet = p.outlets?.[offset < 0 ? 0 : 1];
-      for (const edge of [-1, 1]) {
-        const out = offset + edge * width;
-        positions.setXYZ(
-          n,
-          outlet ? outlet.x + cos * edge * width : p.x - sin * back + cos * out,
-          outlet
-            ? outlet.y +
-                (p.wingtip ? 0.21 * age * Math.sin(age * 14 + offset) : 0)
-            : p.y,
-          outlet ? outlet.z - sin * edge * width : p.z - cos * back - sin * out,
-        );
-        params.setXYZW(n++, edge, age, strength, mode);
+      const sin = p.sinYaw,
+        cos = p.cosYaw;
+      let p3 = n * 3,
+        p4 = n * 4;
+      if (p.hasOutlets) {
+        const left = offset < 0;
+        const ox = left ? p.ox0 : p.ox1;
+        const oy =
+          (left ? p.oy0 : p.oy1) +
+          (p.wingtip ? 0.21 * age * Math.sin(age * 14 + offset) : 0);
+        const oz = left ? p.oz0 : p.oz1;
+        const dx = cos * width;
+        const dz = sin * width;
+        posArr[p3] = ox - dx;
+        posArr[p3 + 1] = oy;
+        posArr[p3 + 2] = oz + dz;
+        parArr[p4] = -1;
+        parArr[p4 + 1] = age;
+        parArr[p4 + 2] = strength;
+        parArr[p4 + 3] = mode;
+
+        posArr[p3 + 3] = ox + dx;
+        posArr[p3 + 4] = oy;
+        posArr[p3 + 5] = oz - dz;
+        parArr[p4 + 4] = 1;
+        parArr[p4 + 5] = age;
+        parArr[p4 + 6] = strength;
+        parArr[p4 + 7] = mode;
+      } else {
+        const bx = p.x - sin * back;
+        const bz = p.z - cos * back;
+        const outL = offset - width;
+        const outR = offset + width;
+        posArr[p3] = bx + cos * outL;
+        posArr[p3 + 1] = p.y;
+        posArr[p3 + 2] = bz - sin * outL;
+        parArr[p4] = -1;
+        parArr[p4 + 1] = age;
+        parArr[p4 + 2] = strength;
+        parArr[p4 + 3] = mode;
+
+        posArr[p3 + 3] = bx + cos * outR;
+        posArr[p3 + 4] = p.y;
+        posArr[p3 + 5] = bz - sin * outR;
+        parArr[p4 + 4] = 1;
+        parArr[p4 + 5] = age;
+        parArr[p4 + 6] = strength;
+        parArr[p4 + 7] = mode;
       }
+      n += 2;
     }
-    for (const [id, { samples, air, power, seen, tip }] of tracks) {
+
+    for (const [id, track] of tracks) {
+      const { samples, air, power, seen, tip } = track;
       if (seen !== time) {
+        for (let i = track.head; i < samples.length; i++) recycle(samples[i]);
+        if (tip) recycle(tip);
         tracks.delete(id);
         continue;
       }
-      const life = samples[0]?.wingtip
+      const first = samples[track.head];
+      const life = first?.wingtip
         ? 1.28
         : air
           ? 0.83
           : 2.18 + 0.32 * power;
-      while (samples.length && time - samples[0].time > life) samples.shift();
+      const invLife = 1 / life;
+      while (track.head < samples.length && time - samples[track.head].time > life) {
+        recycle(samples[track.head++]);
+      }
+      if (track.head >= 32 || (track.head > 0 && track.head === samples.length)) {
+        samples.splice(0, track.head);
+        track.head = 0;
+      }
       if (tip) samples.push(tip);
+      const startIdx = track.head;
+      const lastIdx = samples.length - 1;
       // Start at the youngest end so capacity pressure shortens old wakes.
-      for (let i = samples.length - 1; i > 0 && n + 12 <= limit; i--) {
+      for (let i = lastIdx; i > startIdx && n + 12 <= limit; i--) {
         const a = samples[i - 1],
           b = samples[i];
         const speed = b.speed;
         if (air ? speed < 0.032 : !a.taper && !b.taper) continue;
-        for (const side of [-1, 1]) {
-          for (const p of [a, b]) {
-            const age = (time - p.time) / life;
-            if (air)
-              section(
-                p,
-                0.25 * power,
-                side * 0.31 * power,
-                p.wingtip
-                  ? (0.095 + 0.24 * age) * power
-                  : (0.04 + 0.062 * age + 0.023 * (1 - smooth(age / 0.12))) *
-                      power,
-                age,
-                speed * (1 - age) ** 1.43 * 0.82,
-                p.wingtip ? -1 : 0,
-              );
-            else
-              section(
-                p,
-                0,
-                side * (power * 0.161 + 0.61 * age),
-                (0.118 * power + 0.29 * age) * p.taper,
-                age,
-                p.speed * p.taper * (1 - age) ** 1.56 * 0.89,
-                1,
-              );
-          }
+        if (bounds) {
+          const az = a.z - 0.75 * a.y;
+          const bz = b.z - 0.75 * b.y;
+          if (
+            (a.x < minX && b.x < minX) ||
+            (a.x > maxX && b.x > maxX) ||
+            (az < minZ && bz < minZ) ||
+            (az > maxZ && bz > maxZ)
+          )
+            continue;
         }
-        if (!air) {
-          for (const p of [a, b]) {
-            const age = (time - p.time) / life;
-            section(
-              p,
-              p.hullLength ? p.hullLength * 0.39 : 0.501 * power,
-              0,
-              (0.232 * power + 0.45 * age) * p.taper,
-              age,
-              p.speed * p.taper * (1 - age) ** 1.81 * 0.96,
-              2,
-            );
-          }
-          if (i === samples.length - 1 && n + 48 <= limit) {
+        const ageA = (time - a.time) * invLife;
+        const ageB = (time - b.time) * invLife;
+        if (air) {
+          const back = 0.25 * power;
+          const off = 0.31 * power;
+          const wA = a.wingtip
+            ? (0.095 + 0.24 * ageA) * power
+            : (0.04 + 0.062 * ageA + 0.023 * (1 - smooth(ageA / 0.12))) * power;
+          const wB = b.wingtip
+            ? (0.095 + 0.24 * ageB) * power
+            : (0.04 + 0.062 * ageB + 0.023 * (1 - smooth(ageB / 0.12))) * power;
+          const strA = speed * (1 - ageA) ** 1.43 * 0.82;
+          const strB = speed * (1 - ageB) ** 1.43 * 0.82;
+          const mA = a.wingtip ? -1 : 0;
+          const mB = b.wingtip ? -1 : 0;
+          section(a, back, -off, wA, ageA, strA, mA);
+          section(b, back, -off, wB, ageB, strB, mB);
+          section(a, back, off, wA, ageA, strA, mA);
+          section(b, back, off, wB, ageB, strB, mB);
+        } else {
+          const offA = power * 0.161 + 0.61 * ageA;
+          const offB = power * 0.161 + 0.61 * ageB;
+          const wA = (0.118 * power + 0.29 * ageA) * a.taper;
+          const wB = (0.118 * power + 0.29 * ageB) * b.taper;
+          const strA = a.speed * a.taper * (1 - ageA) ** 1.56 * 0.89;
+          const strB = b.speed * b.taper * (1 - ageB) ** 1.56 * 0.89;
+          section(a, 0, -offA, wA, ageA, strA, 1);
+          section(b, 0, -offB, wB, ageB, strB, 1);
+          section(a, 0, offA, wA, ageA, strA, 1);
+          section(b, 0, offB, wB, ageB, strB, 1);
+
+          section(
+            a,
+            a.hullLength ? a.hullLength * 0.39 : 0.501 * power,
+            0,
+            (0.232 * power + 0.45 * ageA) * a.taper,
+            ageA,
+            a.speed * a.taper * (1 - ageA) ** 1.81 * 0.96,
+            2,
+          );
+          section(
+            b,
+            b.hullLength ? b.hullLength * 0.39 : 0.501 * power,
+            0,
+            (0.232 * power + 0.45 * ageB) * b.taper,
+            ageB,
+            b.speed * b.taper * (1 - ageB) ** 1.81 * 0.96,
+            2,
+          );
+
+          if (i === lastIdx && n + 48 <= limit) {
             // The wave leaves the hull at the center of the sampled path.
             // A stern offset would swing it across the path on tight bends.
             // Match both edges and opacity of the youngest trailing section.
             const bow = b.hullLength
               ? b.hullLength * 0.485
               : power * (power < 0.9 ? 0.72 : 0.66);
-            for (const side of [-1, 1])
-              for (let j = 0; j < 6; j++)
-                for (const f of [j / 6, (j + 1) / 6]) {
-                  section(
-                    b,
-                    bow * (f - 1),
-                    side * power * (0.015 + 0.146 * Math.sqrt(f)),
-                    power * (0.027 + 0.091 * Math.sqrt(f)) * b.taper,
-                    0,
-                    speed *
-                      b.taper *
-                      (0.71 + 0.23 * Math.sin(f * Math.PI)) *
-                      Math.min(1, f * 6),
-                    1,
-                  );
-                }
+            const st = speed * b.taper;
+            for (let side = -1; side <= 1; side += 2) {
+              for (let j = 0; j < 6; j++) {
+                const f0 = BOW_F[j],
+                  f1 = BOW_F[j + 1];
+                const sq0 = BOW_SQRT[j],
+                  sq1 = BOW_SQRT[j + 1];
+                section(
+                  b,
+                  bow * (f0 - 1),
+                  side * power * (0.015 + 0.146 * sq0),
+                  power * (0.027 + 0.091 * sq0) * b.taper,
+                  0,
+                  st * BOW_GAIN[j],
+                  1,
+                );
+                section(
+                  b,
+                  bow * (f1 - 1),
+                  side * power * (0.015 + 0.146 * sq1),
+                  power * (0.027 + 0.091 * sq1) * b.taper,
+                  0,
+                  st * BOW_GAIN[j + 1],
+                  1,
+                );
+              }
+            }
           }
         }
       }
@@ -242,12 +435,14 @@ export function trails(scene: T.Scene, prime = false) {
     geometry.setDrawRange(0, n ? (n / 4) * 6 : prime ? 6 : 0);
     mesh.visible = n > 0 || prime;
     prime = false;
-    if (n)
-      for (const attr of [positions, params]) {
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, n * attr.itemSize);
-        attr.needsUpdate = true;
-      }
+    if (n) {
+      positions.clearUpdateRanges();
+      positions.addUpdateRange(0, n * 3);
+      positions.needsUpdate = true;
+      params.clearUpdateRanges();
+      params.addUpdateRange(0, n * 4);
+      params.needsUpdate = true;
+    }
   }
   return { sample, draw, mesh };
 }

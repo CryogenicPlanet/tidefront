@@ -19,16 +19,18 @@ export function releaseJetShot(jet: Object3D, target: Vector3, time: number) {
   };
 }
 export type JetShot = NonNullable<ReturnType<typeof releaseJetShot>>;
+const _dir = new Vector3();
+const _axis = new Vector3();
 export function advanceJetShot(shot: JetShot, target: Vector3, time: number) {
   if (shot.finished || time <= shot.last) return false;
   const dt = time - shot.last;
   shot.last = time;
-  const direction = target.clone().sub(shot.head);
-  const gap = direction.length();
+  _dir.subVectors(target, shot.head);
+  const gap = _dir.length();
   const travel = dt * shot.speed;
   // A crossing jet can leave the animated path between frames. End the
   // streak there instead of bending it back onto its own trail.
-  if (direction.dot(shot.forward) <= 0) {
+  if (_dir.dot(shot.forward) <= 0) {
     shot.finished = true;
     return gap < 0.45;
   }
@@ -36,10 +38,10 @@ export function advanceJetShot(shot: JetShot, target: Vector3, time: number) {
     shot.finished = true;
     return true;
   }
-  const turn = shot.forward.angleTo(direction);
+  const turn = shot.forward.angleTo(_dir);
   if (turn > 0) {
-    const axis = shot.forward.clone().cross(direction).normalize();
-    shot.forward.applyAxisAngle(axis, Math.min(turn, dt * 6));
+    _axis.crossVectors(shot.forward, _dir).normalize();
+    shot.forward.applyAxisAngle(_axis, Math.min(turn, dt * 6));
   }
   shot.head.addScaledVector(shot.forward, travel);
   shot.trail.push(shot.head.clone());
@@ -78,11 +80,17 @@ export function surfacePass(
     0.55 * Math.hypot(delta.x, delta.z),
   );
   const control = origin.clone().addScaledVector(forward, reach);
-  const at = (t: number) =>
-    origin
-      .clone()
-      .multiplyScalar((1 - t) ** 2)
-      .addScaledVector(control, 2 * t * (1 - t))
-      .addScaledVector(end.set(aim.x, 0.19, aim.z), t * t);
-  return { start, at };
+  const atInto = (t: number, out: Vector3) => {
+    const u = 1 - t;
+    const b0 = u * u,
+      b1 = 2 * t * u,
+      b2 = t * t;
+    return out.set(
+      origin.x * b0 + control.x * b1 + aim.x * b2,
+      origin.y * b0 + control.y * b1 + 0.19 * b2,
+      origin.z * b0 + control.z * b1 + aim.z * b2,
+    );
+  };
+  const at = (t: number) => atInto(t, new Vector3());
+  return { start, at, atInto };
 }

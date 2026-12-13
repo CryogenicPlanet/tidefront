@@ -55,16 +55,39 @@ export function action(
   let clock = 0;
   const defending = new Set<number>();
   const shown = new WeakSet<object>();
+  const activeProj = new Set<number>();
+  const aliveAir = new Set<number>();
+  const guards = new WeakMap<T.Mesh, T.Object3D | null>();
+  const v0 = new T.Vector3(),
+    v1 = new T.Vector3(),
+    v2 = new T.Vector3(),
+    v3 = new T.Vector3();
+  const s0: Spot = { x: 0, y: 0, z: 0 },
+    s1: Spot = { x: 0, y: 0, z: 0 },
+    s2: Spot = { x: 0, y: 0, z: 0 };
+  const getGuard = (ship: T.Mesh) => {
+    let gChild = guards.get(ship);
+    if (gChild === undefined) {
+      gChild = ship.children.find((child) => child.name === "guard") ?? null;
+      guards.set(ship, gChild);
+    }
+    return gChild;
+  };
   // Keep each painted stroke on its original segment through camera and aircraft motion.
   const bursts = new Map<number,{beat:number;from:Spot;to:Spot;at:number}>();
   function defense(id: number, p: Spot, time: number) {
     const ship = objects.get("u" + id),
       pose = poses.get(id);
     if (!ship || !pose || defending.has(id)) return;
-    const guard = ship.children.find((child) => child.name === "guard");
+    const guard = getGuard(ship);
     const from = guard
-      ? guard.getWorldPosition(new T.Vector3())
-      : { x: pose.x, y: 0.35, z: pose.z };
+      ? guard.getWorldPosition(v0)
+      : s0;
+    if (!guard) {
+      s0.x = pose.x;
+      s0.y = 0.35;
+      s0.z = pose.z;
+    }
     const dx = p.x - from.x,
       dz = p.z - from.z;
     if (guard) {
@@ -78,23 +101,36 @@ export function action(
     const beat = Math.floor(time * 2.8 + id * .13);
     let shot = bursts.get(id);
     if (!shot || shot.beat !== beat || time < shot.at) {
-      shot={beat,from:{...from},to:{x:p.x,y:p.y,z:p.z},at:time};
+      shot={beat,from:{x:from.x,y:from.y,z:from.z},to:{x:p.x,y:p.y,z:p.z},at:time};
       bursts.set(id,shot);
     }
     const age=(time-shot.at)*2.8;
     fx.flash(shot.from,shot.to,age,.30);
     if(age>.295)fx.flash(shot.from,shot.to,(age-.295)/.705,.215);
+    const offsets = [0, 0.057, 0.153, 0.296, 0.367];
     for(let j=0;j<5;j++){
-      const u=(age-[0,.057,.153,.296,.367][j])/.57;
+      const u=(age-offsets[j])/.57;
       if(u<0||u>1)continue;
       const a=j*2.4+beat*1.72;
-      const q={x:shot.to.x+.24*Math.sin(a),y:shot.to.y+.13*Math.cos(a),z:shot.to.z+.19*Math.cos(a)};
-      const head=point(shot.from,q,u);
-      fx.tracer(point(shot.from,q,Math.max(0,u-.101)),head,.105-.037*u,1-smooth((u-.78)/.22));
-      if(u>.18)fx.tracer(point(shot.from,q,u-.174),point(shot.from,q,u-.101),.041,.59);
+      const qx=shot.to.x+.24*Math.sin(a),qy=shot.to.y+.13*Math.cos(a),qz=shot.to.z+.19*Math.cos(a);
+      const u0 = Math.max(0, u - 0.101);
+      s1.x = mix(shot.from.x, qx, u0);
+      s1.y = mix(shot.from.y, qy, u0);
+      s1.z = mix(shot.from.z, qz, u0);
+      s2.x = mix(shot.from.x, qx, u);
+      s2.y = mix(shot.from.y, qy, u);
+      s2.z = mix(shot.from.z, qz, u);
+      fx.tracer(s1,s2,.105-.037*u,1-smooth((u-.78)/.22));
+      if(u>.18){
+        const uPrev = u - 0.174;
+        s2.x = mix(shot.from.x, qx, uPrev);
+        s2.y = mix(shot.from.y, qy, uPrev);
+        s2.z = mix(shot.from.z, qz, uPrev);
+        fx.tracer(s2,s1,.041,.59);
+      }
       if(j===2 && u>.76){
         const f=(u-.76)/.24;
-        fx.stamp(q.x,q.y,q.z,.23*f,.23*f,a,0,1,.53,.13,1-f);
+        fx.stamp(qx,qy,qz,.23*f,.23*f,a,0,1,.53,.13,1-f);
       }
     }
   }
@@ -108,7 +144,8 @@ export function action(
     const samples = g.remote
       ? (g.remote.projectiles ?? [])
       : sampleProjectiles(g, 0, time, id);
-    const active = new Set<number>();
+    activeProj.clear();
+    const active = activeProj;
     for (const s of samples) {
       if (s.warningOnly) continue;
       active.add(s.id);
@@ -219,9 +256,10 @@ export function action(
         fx.line(q, last, missile ? "vapor" : "gold", v);
       }
       if (missile) {
-        const dir = new T.Vector3(p.x-prev.x,p.y-prev.y,p.z-prev.z);
-        if (dir.lengthSq() < 1e-9 || emerge < 1) dir.set(0,1,0);
-        fx.ascent(new T.Vector3(p.x,p.y,p.z),dir.normalize(),emerge,time);
+        v1.set(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+        if (v1.lengthSq() < 1e-9 || emerge < 1) v1.set(0, 1, 0);
+        else v1.normalize();
+        fx.ascent(v0.set(p.x, p.y, p.z), v1, emerge, time);
       }
     }
     for (const key of tracks.keys()) if (!active.has(key)) tracks.delete(key);
@@ -260,20 +298,22 @@ export function action(
     // a head start, with a nonzero exit speed through the final frame.
     const progress = heavy ? t : .29*t+.71*(1-(1-t)**4);
     const head = pass.at(progress);
-    const tangent = pass.at(Math.min(1, progress + 0.005)).sub(pass.at(Math.max(0, progress - 0.005)));
+    const tangent = pass.at(Math.min(1, progress + 0.005)).sub(pass.atInto(Math.max(0, progress - 0.005), v2));
     fx.release(head, tangent, heavy);
     if (!heavy) {
       // Keep the exhaust on the aft end of the model during the bank.
       const dir = tangent.normalize();
-      const tail = head.clone().addScaledVector(dir,-.077);
+      const tail = v2.copy(head).addScaledVector(dir, -.077);
       const power = smooth(t/.045);
-      fx.tracer(tail.clone().addScaledVector(dir,-.16*power),tail,.066,power);
+      v3.copy(tail).addScaledVector(dir, -.16 * power);
+      fx.tracer(v3, tail, .066, power);
       fx.stamp(tail.x,tail.y,tail.z,.17,.17,0,0,1,.39,.08,power);
-      const stride = Math.min(.008,.00014/Math.max(.001,pass.at(progress).distanceTo(pass.at(Math.max(0,progress-.01)))));
+      const prevPt = pass.atInto(Math.max(0, progress - .01), v3);
+      const stride = Math.min(.008,.00014/Math.max(.001,head.distanceTo(prevPt)));
       for(let i=1;i<=32;i++){
         const u=progress-i*stride;
         if(u<=0)break;
-        const q=pass.at(u).addScaledVector(dir,-.095);
+        const q=pass.atInto(u, v3).addScaledVector(dir,-.095);
         const w=.041+.0018*i;
         fx.stamp(q.x,q.y,q.z,w,w,0,14,0,.1,.86,.38*(1-i/33));
       }
@@ -309,7 +349,8 @@ export function action(
         );
       }
     }
-    const alive = new Set<number>();
+    aliveAir.clear();
+    const alive = aliveAir;
     for (const p of g.remote?.planes ?? []) {
       const a = planes.get(p.id);
       if (!p.release || !a) continue;
@@ -471,10 +512,10 @@ export function action(
       air(time);
       for (const [id] of poses) {
         if (defending.has(id)) continue;
-        const child = objects
-          .get("u" + id)
-          ?.children.find((c) => c.name === "guard");
-        if (child?.name === "guard")
+        const ship = objects.get("u" + id);
+        if (!ship) continue;
+        const child = getGuard(ship);
+        if (child)
           child.rotation.y =
             Math.atan2(Math.sin(child.rotation.y), Math.cos(child.rotation.y)) *
             0.91;

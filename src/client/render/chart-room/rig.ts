@@ -30,6 +30,7 @@ export function rig(mesh: T.Mesh, kind: string) {
   const hatch = kind === "cruiser";
   const guard = remove(watchStart, watchEnd);
   guard.name = "guard";
+  guard.castShadow = false;
   guard.position.set(0, hatch ? 0.216 : 0.152, hatch ? 0.5655 : -0.4728);
   if(part.bow)guard.position.set(0,.13,.38*.985*.88);
   if(part.rail)guard.position.set(0,.222,-.7605);

@@ -20,11 +20,12 @@ export const lantern = { x: 0.75, y: 0.998, z: 0.651 };
 // One continuous strip of cloth per port. Keep the mast fixed and
 // weight the wind response toward the free edge.
 export const portTime = { value: 0 };
-const flagMaterial = new T.MeshStandardMaterial({
+export const flagMaterial = new T.MeshStandardMaterial({
   roughness: 0.88,
   vertexColors: true,
   side: T.DoubleSide,
 });
+flagMaterial.customProgramCacheKey = () => "chart-flag";
 flagMaterial.onBeforeCompile = (shader) => {
   shader.uniforms.portTime = portTime;
   shader.vertexShader =

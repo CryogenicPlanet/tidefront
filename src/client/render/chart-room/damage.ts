@@ -22,13 +22,15 @@ const mounts: Record<Unit["kind"] | "transport" | Fighter["model"], Mount> = {
   awacs: [0.43, 0.045, -0.1, 0.31],
 };
 
+type TrailNode = { x: number; y: number; z: number; time: number };
 type Scar = {
   frame: number;
   hp: number;
   heat: number;
   deep: boolean;
   onset: number;
-  trail: { p: T.Vector3; time: number }[];
+  trail: TrailNode[];
+  head: number;
 };
 
 const { sin, cos, PI } = Math;
@@ -43,8 +45,28 @@ const glow = 0,
 export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
   const scars = new Map<number, Scar>();
   const point = new T.Vector3();
+  const nodePool: TrailNode[] = [];
   let frame = 0,
     clock = 0;
+
+  function allocNode(x: number, y: number, z: number, time: number): TrailNode {
+    const n = nodePool.pop();
+    if (n) {
+      n.x = x;
+      n.y = y;
+      n.z = z;
+      n.time = time;
+      return n;
+    }
+    return { x, y, z, time };
+  }
+  function clearTrail(scar: Scar) {
+    for (let i = scar.head; i < scar.trail.length; i++) {
+      if (nodePool.length < 2048) nodePool.push(scar.trail[i]);
+    }
+    scar.trail.length = 0;
+    scar.head = 0;
+  }
 
   function paint(
     key: number,
@@ -58,7 +80,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     if (hp <= 0 || !mesh.visible) return;
     let scar = scars.get(key);
     if (!scar) {
-      scar = { frame, deep, hp, heat: 0, onset: clock, trail: [] };
+      scar = { frame, deep, hp, heat: 0, onset: clock, trail: [], head: 0 };
       scars.set(key, scar);
     }
     scar.frame = frame;
@@ -66,7 +88,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     scar.hp = hp;
     if (lost < 0 || deep !== scar.deep) {
       scar.heat = 0;
-      scar.trail.length = 0;
+      clearTrail(scar);
       scar.deep = deep;
     }
     if (lost > 0) {
@@ -79,7 +101,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     const heat = scar.heat;
     const wear = smooth(1 - hp / max, 0.21, 0.76);
     if (!heat && !wear) {
-      scar.trail.length = 0;
+      if (scar.trail.length) clearTrail(scar);
       return;
     }
 
@@ -157,55 +179,78 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     // Sample between poses so even a low frame rate leaves overlapping smoke.
     const trail = scar.trail;
     const life = air ? 0.68 : 1.48;
-    const last = trail.at(-1);
+    const last = trail.length > scar.head ? trail[trail.length - 1] : undefined;
+    const dxLast = last ? last.x - point.x : 0;
+    const dyLast = last ? last.y - point.y : 0;
+    const dzLast = last ? last.z - point.z : 0;
     if (
       !last ||
       clock - last.time > life ||
-      last.p.distanceToSquared(point) > 4
+      dxLast * dxLast + dyLast * dyLast + dzLast * dzLast > 4
     ) {
-      trail.length = 0;
-      trail.push({ time: clock, p: point.clone() });
+      clearTrail(scar);
+      trail.push(allocNode(point.x, point.y, point.z, clock));
     } else {
       const elapsed = clock - last.time;
       const interval = life / (air ? 60 : 15);
+      const lx = last.x,
+        ly = last.y,
+        lz = last.z,
+        lt = last.time;
+      const sx = point.x - lx,
+        sy = point.y - ly,
+        sz = point.z - lz;
       for (let i = 1; i * interval <= elapsed; i++) {
-        trail.push({
-          time: last.time + i * interval,
-          p: last.p.clone().lerp(point, (i * interval) / elapsed),
-        });
+        const f = (i * interval) / elapsed;
+        trail.push(
+          allocNode(lx + sx * f, ly + sy * f, lz + sz * f, lt + i * interval),
+        );
       }
     }
-    while (trail.length && clock - trail[0].time > life) trail.shift();
+    while (scar.head < trail.length && clock - trail[scar.head].time > life) {
+      if (nodePool.length < 2048) nodePool.push(trail[scar.head]);
+      scar.head++;
+    }
+    if (scar.head >= 32 || (scar.head > 0 && scar.head === trail.length)) {
+      trail.splice(0, scar.head);
+      scar.head = 0;
+    }
     const small = mount === mounts.frigate || mount === mounts.armor;
     const patrol = mount === mounts.awacs;
-    for (const { p, time } of trail) {
-      const t = (clock - time) / life;
+    const invLife = 1 / life;
+    const smokeBase = Math.min(1, intensity * (air ? 0.34 : small ? 1.4 : 1));
+    const widthScale =
+      radius * (0.68 + 0.54 * intensity) * (small ? 1.38 : 1);
+    const riseBase = air ? 0.81 : small ? 4.3 : 2.6;
+    const curlScale = patrol ? 0.045 : 0.12;
+    const heatGlow = heat * 0.41;
+    const patrolFlag = patrol ? -1 : 0;
+    const fadeIn = air ? 0.065 : 0.13;
+    for (let idx = scar.head; idx < trail.length; idx++) {
+      const p = trail[idx];
+      const time = p.time;
+      const t = (clock - time) * invLife;
       const drift = radius * t;
       const curl = sin(17 * time + phase) + 0.47 * cos(29 * time + phase);
       // Decorrelate the shader's bright edges between adjacent puffs.
       const spin = air ? sin(time * 219 + phase) * 2.7 : 0;
       const width =
-        radius *
+        widthScale *
         ((air ? 0.85 : 0.46) + 1.29 * t) *
-        (0.68 + 0.54 * intensity) *
-        (small ? 1.38 : 1) *
-        (1 + (patrol ? 0.045 : 0.12) * curl);
+        (1 + curlScale * curl);
+      const oneMinusT = 1 - t;
       fx.stamp(
         p.x + drift * (0.29 + 1.26 * t + 0.24 * sin(time * 6 + phase)),
-        p.y +
-          drift *
-            (air ? 0.81 + (patrol ? 0.08 : 0.22) * curl : small ? 4.3 : 2.6),
+        p.y + drift * (air ? riseBase + (patrol ? 0.08 : 0.22) * curl : riseBase),
         p.z - 0.38 * drift,
         width,
         width * 1.19,
         phase + time * 0.74 + t + 0.18 * curl + spin,
         smoke,
-        heat * 0.41 * (1 - t) ** 3,
+        heatGlow * oneMinusT * oneMinusT * oneMinusT,
         0,
-        patrol ? -1 : 0,
-        Math.min(1, intensity * (air ? 0.34 : small ? 1.4 : 1)) *
-          smooth(t, 0, air ? 0.065 : 0.13) *
-          (1 - smooth(t, 0.42, 1)),
+        patrolFlag,
+        smokeBase * smooth(t, 0, fadeIn) * (1 - smooth(t, 0.42, 1)),
       );
     }
     if (!heat) return;
@@ -226,8 +271,15 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       0.07,
       0.58 * alpha,
     );
+    const yaw = mesh.rotation.y;
+    const sinYaw = air ? sin(yaw) : 0;
+    const cosYaw = air ? cos(yaw) : 0;
+    const airRot = air ? Math.atan2(sinYaw, 0.8 * cosYaw) : -0.24;
+    const streakRot = air ? yaw - PI / 2 : 1.09;
+    const flameAlpha = alpha * smooth(age, 0, 0.055);
+    const phaseFrac = Math.abs(phase % 1);
     for (let i = 0; i < 8; i++) {
-      const t = (clock * 2.39 + i / 8 + Math.abs(phase % 1)) % 1;
+      const t = (clock * 2.39 + i / 8 + phaseFrac) % 1;
       const a = phase + i * 2.4;
       const w = scale * ((air ? 1.12 : 0.81) - 0.61 * t);
       const lift = t * scale;
@@ -235,26 +287,20 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       const dx =
         sin(a) * 0.26 * scale +
         (air ? 0 : lift * 0.39) -
-        back * sin(mesh.rotation.y);
-      const dz = cos(a) * 0.29 * scale - back * cos(mesh.rotation.y);
+        back * sinYaw;
+      const dz = cos(a) * 0.29 * scale - back * cosYaw;
       fx.stamp(
         px + dx,
         py + lift * (air ? 0.4 : 1.05),
         pz + dz,
         w,
         w * 1.48,
-        (air
-          ? Math.atan2(sin(mesh.rotation.y), 0.8 * cos(mesh.rotation.y))
-          : -0.24) +
-          0.31 * sin(a + 3 * t),
+        airRot + 0.31 * sin(a + 3 * t),
         flame,
         0.49 - 0.46 * t,
         1,
         0,
-        alpha *
-          smooth(age, 0, 0.055) *
-          smooth(t, 0, 0.11) *
-          (1 - smooth(t, 0.56, 1)),
+        flameAlpha * smooth(t, 0, 0.11) * (1 - smooth(t, 0.56, 1)),
       );
       if (i % 2 === 0)
         fx.stamp(
@@ -263,7 +309,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
           pz + dz * 1.7,
           scale * 0.34,
           scale * 0.089,
-          air ? mesh.rotation.y - PI / 2 : 1.09,
+          streakRot,
           streak,
           1,
           0.73,
@@ -277,8 +323,10 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       const elapsed = Math.max(0, dt);
       clock += elapsed;
       for (const [id, scar] of scars) {
-        if (scar.frame !== frame) scars.delete(id);
-        else
+        if (scar.frame !== frame) {
+          clearTrail(scar);
+          scars.delete(id);
+        } else
           scar.heat = Math.max(
             0,
             scar.heat - elapsed / (scar.heat < 0.36 ? 11 : 6),

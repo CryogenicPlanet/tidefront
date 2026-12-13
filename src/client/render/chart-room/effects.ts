@@ -36,14 +36,18 @@ export function effects(scene: T.Scene) {
   const plane = new T.PlaneGeometry(1, 1);
   geo.setIndex(plane.index);
   geo.setAttribute("position", plane.attributes.position);
-  const attr = (size: number) =>
-    new T.InstancedBufferAttribute(
-      new Float32Array(capacity * size),
-      size,
-    ).setUsage(T.DynamicDrawUsage);
-  const origin = attr(3),
-    tint = attr(4),
-    params = attr(4);
+  const originArr = new Float32Array(capacity * 3),
+    tintArr = new Float32Array(capacity * 4),
+    paramsArr = new Float32Array(capacity * 4);
+  const origin = new T.InstancedBufferAttribute(originArr, 3).setUsage(
+      T.DynamicDrawUsage,
+    ),
+    tint = new T.InstancedBufferAttribute(tintArr, 4).setUsage(
+      T.DynamicDrawUsage,
+    ),
+    params = new T.InstancedBufferAttribute(paramsArr, 4).setUsage(
+      T.DynamicDrawUsage,
+    );
   geo.setAttribute("origin", origin);
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
@@ -85,8 +89,10 @@ export function effects(scene: T.Scene) {
      void main(){
        vec2 v=uvp;
        if(mode< -1.5){
+         if(dot(v,v)>1.21)discard;
          vec4 cloud=texture2D(uNoise,seed+v*.089);
          float radius=length(v)+.28*(cloud.b-.5)+.058*sin(6.*atan(v.y,v.x+.001));
+         if(radius>=.9)discard;
          float band=radius-.18*v.y+.36*(cloud.g-.5);
          vec3 smoke=mix(vec3(.18,.16,.19),vec3(.56,.42,.35),1.-smoothstep(.5,.56,band));
          vec3 fire=mix(vec3(1.,.81,.42),vec3(.99,.38,.14),smoothstep(.50,.56,band));
@@ -153,9 +159,11 @@ export function effects(scene: T.Scene) {
        }
        // Overlapping exhaust puffs share a sunlit edge in screen space.
        if(mode>13.5){
+         if(dot(v,v)>1.28)discard;
          vec4 cloud=texture2D(uNoise,seed+v*.067);
          float height=dot(v,rgba.gb);
          float d=length(v)+.26*(cloud.b-.5)+.065*cos(5.*atan(v.y,v.x+.0001));
+         if(d>=.93)discard;
          float light=height+.6*(cloud.g-.5);
          vec3 c=mix(vec3(.11,.2,.26),vec3(.39,.52,.54),smoothstep(-.57,-.49,light));
          c=mix(c,vec3(.99,.75,.58),smoothstep(-.18,-.1,light));
@@ -285,17 +293,20 @@ export function effects(scene: T.Scene) {
          float d=r+.62*(f-.5)+lobes*smoothstep(.05,.42,r);
          a=(1.-smoothstep(.665,.718,d))*(1.-smoothstep(.71,1.,r));
          if(mode<5.5){
+           if(a<=.001)discard;
            float heat=rgba.r+.34-.91*d+(f-.5)*1.23;
-           c=mix(vec3(.165,.079,.109),vec3(1.,.208,.064),smoothstep(.052,.114,heat));
-           c=mix(c,vec3(1.,.627,.088),smoothstep(.318,.39,heat));
-           c=mix(c,vec3(1.,.989,.759),smoothstep(.53,.61,heat));
            if(rgba.g>.5){
              c=mix(vec3(.25,.125,.15),vec3(.91,.33,.21),smoothstep(.035,.09,heat));
              c=mix(c,vec3(1.,.585,.31),smoothstep(.24,.29,heat));
              c=mix(c,vec3(1.,.855,.588),smoothstep(.49,.55,heat));
              c=mix(c,vec3(1.,.972,.819),smoothstep(.76,.83,heat));
+           }else{
+             c=mix(vec3(.165,.079,.109),vec3(1.,.208,.064),smoothstep(.052,.114,heat));
+             c=mix(c,vec3(1.,.627,.088),smoothstep(.318,.39,heat));
+             c=mix(c,vec3(1.,.989,.759),smoothstep(.53,.61,heat));
            }
          }else{
+           if(rgba.b>=-.5 && a<=.001)discard;
            float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
            c=mix(vec3(.043,.066,.122),vec3(.20,.31,.35),smoothstep(.39,.44,light));
            c=mix(c,vec3(.89,.66,.49),smoothstep(.68,.715,light));
@@ -311,7 +322,9 @@ export function effects(scene: T.Scene) {
          vec4 n=texture2D(uNoise,uvp*vec2(.42,.86)+seed);
          a*=smoothstep(.35,.75,n.b*.59+n.g*.41);
        }
-       gl_FragColor=vec4(c,clamp(rgba.a*a,0.,1.));
+       float outA=clamp(rgba.a*a,0.,1.);
+       if(outA<=.001)discard;
+       gl_FragColor=vec4(c,outA);
      }`,
   });
   const batch = new T.Mesh(geo, material);
@@ -325,6 +338,11 @@ export function effects(scene: T.Scene) {
     pending.push({ x, z, age: 0, kind, phase: x * 0.514 + z * 0.317 });
   }
   let count = 0;
+  let cull = false,
+    minX = -Infinity,
+    maxX = Infinity,
+    minZ = -Infinity,
+    maxZ = Infinity;
   function stamp(
     x: number,
     y: number,
@@ -339,13 +357,54 @@ export function effects(scene: T.Scene) {
     a: number,
   ) {
     if (count >= capacity || a <= 0) return;
-    origin.setXYZ(count, x, y, z);
-    params.setXYZW(count, w, h, rot, mode);
-    tint.setXYZW(count, r, g, b, a);
+    if (cull) {
+      const sz = z - 0.75 * y;
+      let pad: number;
+      if (mode < -0.5 && mode > -1.5) {
+        // Tracer segment: (r, g, b) is the segment delta vector.
+        pad =
+          0.5 * (Math.abs(r) + Math.abs(b) + 0.75 * Math.abs(g)) + w + 0.5;
+      } else {
+        pad = (w > h ? w : h) * 0.85 + 0.5;
+      }
+      if (
+        x + pad < minX ||
+        x - pad > maxX ||
+        sz + pad < minZ ||
+        sz - pad > maxZ
+      )
+        return;
+    }
+    const i3 = count * 3;
+    const i4 = count * 4;
+    originArr[i3] = x;
+    originArr[i3 + 1] = y;
+    originArr[i3 + 2] = z;
+    paramsArr[i4] = w;
+    paramsArr[i4 + 1] = h;
+    paramsArr[i4 + 2] = rot;
+    paramsArr[i4 + 3] = mode;
+    tintArr[i4] = r;
+    tintArr[i4 + 1] = g;
+    tintArr[i4 + 2] = b;
+    tintArr[i4 + 3] = a;
     count++;
   }
-  function draw(dt: number, paint: () => void) {
+  function draw(
+    dt: number,
+    paint: () => void,
+    bounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+  ) {
     count = 0;
+    if (bounds) {
+      cull = true;
+      minX = bounds.minX;
+      maxX = bounds.maxX;
+      minZ = bounds.minZ;
+      maxZ = bounds.maxZ;
+    } else {
+      cull = false;
+    }
     releases.reset();
     ascents.reset();
     paint();
@@ -769,37 +828,52 @@ export function effects(scene: T.Scene) {
     }
     geo.instanceCount = count;
     batch.visible = count > 0;
-    if (count)
-      for (const a of [origin, tint, params]) {
-        a.clearUpdateRanges();
-        a.addUpdateRange(0, a.itemSize * count);
-        a.needsUpdate = true;
-      }
+    cull = false;
+    if (count) {
+      origin.clearUpdateRanges();
+      origin.addUpdateRange(0, 3 * count);
+      origin.needsUpdate = true;
+      tint.clearUpdateRanges();
+      tint.addUpdateRange(0, 4 * count);
+      tint.needsUpdate = true;
+      params.clearUpdateRanges();
+      params.addUpdateRange(0, 4 * count);
+      params.needsUpdate = true;
+    }
   }
   type Spot = { x: number; y: number; z: number };
   function tracer(a:Spot,b:Spot,width:number,opacity:number){
     stamp((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,width,0,0,-1,b.x-a.x,b.y-a.y,b.z-a.z,opacity);
   }
+  function tracerXYZ(ax:number,ay:number,az:number,bx:number,by:number,bz:number,width:number,opacity:number){
+    stamp((ax+bx)/2,(ay+by)/2,(az+bz)/2,width,0,0,-1,bx-ax,by-ay,bz-az,opacity);
+  }
   function flash(a:Spot,b:Spot,t:number,size:number){
     if(t<0 || t>=1)return;
     const heat=Math.max(0,1-t*3.9);
-    const length=size/Math.max(.001,Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z));
-    const along=(f:number)=>({x:a.x+(b.x-a.x)*length*f,y:a.y+(b.y-a.y)*length*f,z:a.z+(b.z-a.z)*length*f});
+    const dx=b.x-a.x, dy=b.y-a.y, dz=b.z-a.z;
+    const length=size/Math.max(.001,Math.hypot(dx,dy,dz));
+    const ux=dx*length, uy=dy*length, uz=dz*length;
     const bloom=1-Math.exp(-t*30);
-    const p=along(.38);
-    stamp(p.x,p.y,p.z,size*3.5,size*3,0,Glow,1,.36,.08,heat);
+    stamp(a.x+ux*.38,a.y+uy*.38,a.z+uz*.38,size*3.5,size*3,0,Glow,1,.36,.08,heat);
     stamp(a.x,.07,a.z,size*2.8,size*.64,0,Glow,1,.47,.12,.78*heat);
+    const smokeAlpha=.96*(1-t)**1.65;
     for(let i=0;i<9;i++){
-      const q=along(.24+.39*bloom+.48*t+.22*Math.sin(i*3.7)),r=size*(.065+.21*bloom+.26*t),w=size*(.29+.49*bloom+.46*t+.13*Math.cos(i*3));
-      stamp(q.x+r*Math.cos(i*2.4)+size*t*.36,q.y+size*t*.72+r*Math.sin(i*2.4),q.z+r*Math.sin(i*4),w,w,i,-2,heat*(1.1-.057*i),0,0,.96*(1-t)**1.65);
+      const f=.24+.39*bloom+.48*t+.22*Math.sin(i*3.7);
+      const qx=a.x+ux*f, qy=a.y+uy*f, qz=a.z+uz*f;
+      const r=size*(.065+.21*bloom+.26*t),w=size*(.29+.49*bloom+.46*t+.13*Math.cos(i*3));
+      stamp(qx+r*Math.cos(i*2.4)+size*t*.36,qy+size*t*.72+r*Math.sin(i*2.4),qz+r*Math.sin(i*4),w,w,i,-2,heat*(1.1-.057*i),0,0,smokeAlpha);
     }
     if(heat>0){
-      tracer(a,along(.43+.43*heat),size*.37,Math.sqrt(heat));
+      const f0=.43+.43*heat;
+      tracerXYZ(a.x,a.y,a.z,a.x+ux*f0,a.y+uy*f0,a.z+uz*f0,size*.37,Math.sqrt(heat));
+      const r=size*(.13+1.94*t);
       for(let i=0;i<7;i++){
-        const q=along((.6+.16*i)*(.55+3*t));
-        const r=size*(.13+1.94*t);
-        const end={x:q.x+r*Math.sin(i*2),y:q.y+r*Math.cos(i*4),z:q.z+r*Math.cos(i*2)};
-        tracer({x:end.x+(a.x-end.x)*.14,y:end.y+(a.y-end.y)*.14,z:end.z+(a.z-end.z)*.14},end,.036,heat);
+        const f=(.6+.16*i)*(.55+3*t);
+        const ex=a.x+ux*f+r*Math.sin(i*2);
+        const ey=a.y+uy*f+r*Math.cos(i*4);
+        const ez=a.z+uz*f+r*Math.cos(i*2);
+        tracerXYZ(ex+(a.x-ex)*.14,ey+(a.y-ey)*.14,ez+(a.z-ez)*.14,ex,ey,ez,.036,heat);
       }
     }
   }

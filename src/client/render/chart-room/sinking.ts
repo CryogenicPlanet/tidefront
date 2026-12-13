@@ -121,6 +121,62 @@ const Glow = 0,
   Smoke = 6,
   Scorch = 7,
   Breaker = 10;
+
+const armorDissolve = `
+      float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      if (grain >= wreckCoverage) discard;
+    `;
+
+export function createSubWreckMaterial(
+  base: T.ShaderMaterial,
+  fade: { value: number },
+) {
+  const mat = base.clone();
+  mat.uniforms = { ...base.uniforms, lossFade: fade };
+  mat.fragmentShader =
+    "uniform float lossFade;\n" +
+    mat.fragmentShader.replace(/}\s*$/, "gl_FragColor.a*=lossFade; }");
+  mat.customProgramCacheKey = () => "sub-wreck";
+  return mat;
+}
+
+export function createArmorWreckMaterials(
+  base: T.MeshStandardMaterial,
+  fade: { value: number },
+  coverage: { value: number },
+) {
+  const material = base.clone();
+  // Let the ash show through as the wreck fades. The shadow map needs
+  // separate coverage since its depth pass ignores transparent paint.
+  material.transparent = true;
+  material.depthWrite = false;
+  material.customProgramCacheKey = () => "armor-wreck";
+  // Drop the living tank’s depth bias so fire can appear over its tracks.
+  material.onBeforeCompile = (shader, renderer) => {
+    inkFinish(shader, renderer);
+    shader.uniforms.lossFade = fade;
+    shader.uniforms.wreckCoverage = coverage;
+    shader.fragmentShader =
+      "uniform float lossFade, wreckCoverage;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `float charred = (1.-lossFade)*(.43+.52*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
+          outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.55,.36,.27),charred);
+          diffuseColor.a=pow(wreckCoverage,2.4);
+#include <opaque_fragment>`,
+      );
+  };
+  const shadow = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+  shadow.customProgramCacheKey = () => "armor-wreck-depth";
+  shadow.onBeforeCompile = (shader) => {
+    shader.uniforms.wreckCoverage = coverage;
+    shader.fragmentShader =
+      "uniform float wreckCoverage;\n" +
+      shader.fragmentShader.replace("#include <alphatest_fragment>", armorDissolve);
+  };
+  return { material, shadow };
+}
+
 type Fx = Pick<ReturnType<typeof effects>, "stamp">;
 function wreck(
   source: T.Mesh,
@@ -171,51 +227,13 @@ function wreck(
     below instanceof T.Mesh &&
     below.material instanceof T.ShaderMaterial
   ) {
-    const mat = below.material.clone();
-    mat.uniforms = { ...below.material.uniforms, lossFade: fade };
-    mat.fragmentShader =
-      "uniform float lossFade;\n" +
-      mat.fragmentShader.replace(/}\s*$/, "gl_FragColor.a*=lossFade; }");
-    below.material = owned = mat;
+    below.material = owned = createSubWreckMaterial(below.material, fade);
   }
   if (ground && mesh.material instanceof T.MeshStandardMaterial) {
-    const material = mesh.material.clone();
-    // Let the ash show through as the wreck fades. The shadow map needs
-    // separate coverage since its depth pass ignores transparent paint.
-    material.transparent = true;
-    material.depthWrite = false;
-    const dissolve = `
-      float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
-      if (grain >= wreckCoverage) discard;
-    `;
-
-    shadow = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
-    shadow.onBeforeCompile = (shader) => {
-      shader.uniforms.wreckCoverage = coverage;
-      shader.fragmentShader =
-        "uniform float wreckCoverage;\n" +
-        shader.fragmentShader.replace(
-          "#include <alphatest_fragment>",
-          dissolve,
-        );
-    };
+    const built = createArmorWreckMaterials(mesh.material, fade, coverage);
+    shadow = built.shadow;
     mesh.customDepthMaterial = shadow;
-    // Drop the living tank’s depth bias so fire can appear over its tracks.
-    material.onBeforeCompile = (shader, renderer) => {
-      inkFinish(shader, renderer);
-      shader.uniforms.lossFade = fade;
-      shader.uniforms.wreckCoverage = coverage;
-      shader.fragmentShader =
-        "uniform float lossFade, wreckCoverage;\n" +
-        shader.fragmentShader.replace(
-          "#include <opaque_fragment>",
-          `float charred = (1.-lossFade)*(.43+.52*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
-          outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.55,.36,.27),charred);
-          diffuseColor.a=pow(wreckCoverage,2.4);
-#include <opaque_fragment>`,
-        );
-    };
-    mesh.material = owned = material;
+    mesh.material = owned = built.material;
   }
   // Evaluate the rigid body at emission time too. Detached smoke and spray
   // retain their launch points even as the deck rolls out from under them.
@@ -275,24 +293,51 @@ function wreck(
       .applyEuler(rotation)
       .add(position);
   }
+  // Cache fixed launch points for each fire puff, spark burst, and foam strip.
+  // Birth times depend only on wreck parameters, so each point is computed once.
+  const fireStarts: ({ x: number; y: number; z: number } | undefined)[] = [];
+  const firePuffs: Map<number, { x: number; y: number; z: number }>[] =
+    fires.map(() => new Map());
+  type FoamStrip = {
+    a: number;
+    side: number;
+    birth: number;
+    px: number;
+    pz: number;
+    yaw: number;
+    cosYaw: number;
+    sinYaw: number;
+    sinA: number;
+    sinA5: number;
+    span: number;
+    lift: number;
+  };
+  let foamStrips: FoamStrip[] | undefined;
+
   function burn(t: number) {
-    for (const [i, at] of fires.entries()) {
+    const fireY = ground ? 0.25 : 0.16;
+    for (let i = 0; i < fires.length; i++) {
+      const at = fires[i];
       const start = i * (kind === "battleship" ? 0.44 : 0.24);
       const elapsed = t - start;
       if (elapsed < 0) continue;
       const side = Math.sin(i * 4 + phase) * width * 0.21;
+      const cache = firePuffs[i];
+      const jMin = Math.floor((elapsed - 1.64) * 10);
+      const jMax = Math.floor(elapsed * 10);
       // Oldest puffs first, followed by the hotter, sharper flame cores.
-      for (
-        let j = Math.floor((elapsed - 1.64) * 10);
-        j <= Math.floor(elapsed * 10);
-        j++
-      ) {
+      for (let j = jMin; j <= jMax; j++) {
         if (j < 0) continue;
         const birth = start + j * 0.1,
           age = Math.max(0, t - birth);
         if (birth > seconds * 0.84) continue;
-        pose(birth);
-        const p = station(at, side, ground ? 0.25 : 0.16);
+        let p = cache.get(j);
+        if (!p) {
+          pose(birth);
+          const s = station(at, side, fireY);
+          p = { x: s.x, y: s.y, z: s.z };
+          cache.set(j, p);
+        }
         // Steam lifts off the water as the fire station goes under.
         if (!ground && p.y < 0.09 && p.y > -0.1 && age < 0.94) {
           const r = (0.12 + 0.36 * age) * size;
@@ -357,8 +402,13 @@ function wreck(
         }
       }
       if (elapsed > 1.05) continue;
-      pose(start);
-      const p = station(at, side, 0.19);
+      let p = fireStarts[i];
+      if (!p) {
+        pose(start);
+        const s = station(at, side, 0.19);
+        p = { x: s.x, y: s.y, z: s.z };
+        fireStarts[i] = p;
+      }
       const flash = Math.exp(-elapsed * 10);
       stamp(p.x, p.y, p.z, 2 * size, 1.6 * size, 0, Glow, 1, 0.44, 0.09, flash);
       for (let j = 0; j < 14; j++) {
@@ -410,59 +460,79 @@ function wreck(
   function foam(t: number) {
     // Short strips of broken water travel out from successive sections of
     // the hull. Hold the launch pose fixed while the wreck moves beneath them.
-    for (let j = 0; j < 22; j++) {
-      const a = phase + j * 2.4;
-      const side = j % 2 ? 1 : -1;
-      const f = (j % 11) / 10;
-      const at = Math.sign(-pitch) * (f - 0.5) * 0.86;
-      const birth =
-        seconds *
-        (0.07 +
-          0.42 * f +
-          0.24 * Math.sin(a * 3) ** 2 +
-          0.06 * side * Math.sign(list));
-      const age = t - birth;
+    if (!foamStrips) {
+      foamStrips = [];
+      const pitchSign = Math.sign(-pitch);
+      const listSign = Math.sign(list);
+      const beamFrac = width * (deep && !rise ? 0.1 : 0.39);
+      for (let j = 0; j < 22; j++) {
+        const a = phase + j * 2.4;
+        const side = j % 2 ? 1 : -1;
+        const f = (j % 11) / 10;
+        const at = pitchSign * (f - 0.5) * 0.86;
+        const birth =
+          seconds *
+          (0.07 +
+            0.42 * f +
+            0.24 * Math.sin(a * 3) ** 2 +
+            0.06 * side * listSign);
+        pose(birth);
+        const p = station(at, side * beamFrac, 0);
+        const yaw = rotation.y + 0.46 * Math.cos(a);
+        foamStrips.push({
+          a,
+          side,
+          birth,
+          px: p.x,
+          pz: p.z,
+          yaw,
+          cosYaw: Math.cos(yaw),
+          sinYaw: Math.sin(yaw),
+          sinA: Math.sin(a),
+          sinA5: Math.sin(a * 5),
+          span: (0.23 + 0.23 * length) * (0.86 + 0.26 * Math.cos(3 * a)),
+          lift: Math.sin(a * 4) ** 2,
+        });
+      }
+    }
+    const endFade = 1 - smooth((t - seconds) / 1.33);
+    for (let j = 0; j < foamStrips.length; j++) {
+      const s = foamStrips[j];
+      const age = t - s.birth;
       if (age < 0 || age > 2.05) continue;
-      pose(birth);
-      const p = station(at, side * width * (deep && !rise ? 0.1 : 0.39), 0);
-      const yaw = rotation.y + 0.46 * Math.cos(a);
       const d =
-        side *
-        (0.025 + 0.068 * Math.sin(a * 5) + age * (0.055 + 0.084 * Math.sin(a)));
-      const x = p.x + d * Math.cos(yaw);
-      const z = p.z - d * Math.sin(yaw);
+        s.side *
+        (0.025 + 0.068 * s.sinA5 + age * (0.055 + 0.084 * s.sinA));
+      const x = s.px + d * s.cosYaw;
+      const z = s.pz - d * s.sinYaw;
       const alpha =
-        smooth(age / 0.13) *
-        (1 - smooth((age - 0.41) / 1.64)) *
-        (1 - smooth((t - seconds) / 1.33));
-      const span = (0.23 + 0.23 * length) * (0.86 + 0.26 * Math.cos(3 * a));
+        smooth(age / 0.13) * (1 - smooth((age - 0.41) / 1.64)) * endFade;
       stamp(
         x,
         0.016,
         z,
-        span,
+        s.span,
         0.34 + 0.2 * age,
-        Math.PI / 2 - yaw,
+        Math.PI / 2 - s.yaw,
         Breaker,
         age,
         0.18,
-        span / 0.44,
+        s.span / 0.44,
         (deep ? 0.12 : 0.35) * alpha,
       );
-      const lift = Math.sin(a * 4) ** 2;
-      const r = (0.09 + 0.19 * lift + 0.21 * age) * size;
+      const r = (0.09 + 0.19 * s.lift + 0.21 * age) * size;
       stamp(
         x + 0.13 * age * age,
-        0.026 + age * (0.065 + 0.17 * lift),
+        0.026 + age * (0.065 + 0.17 * s.lift),
         z - 0.06 * age,
         r,
-        r * (0.72 + 0.55 * lift),
-        a + 0.21 * age,
+        r * (0.72 + 0.55 * s.lift),
+        s.a + 0.21 * age,
         Mist,
         0.89,
         0.95,
         0.93,
-        alpha * (0.59 + 0.29 * lift),
+        alpha * (0.59 + 0.29 * s.lift),
       );
     }
   }

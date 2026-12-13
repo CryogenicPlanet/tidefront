@@ -1,7 +1,11 @@
 import { casualties } from "./chart-room/casualties";
 import { createCrashes } from "./chart-room/crash";
 import { createDamage } from "./chart-room/damage";
-import { createSinkings } from "./chart-room/sinking";
+import {
+  createArmorWreckMaterials,
+  createSinkings,
+  createSubWreckMaterial,
+} from "./chart-room/sinking";
 import {hulls} from "./chart-room/scale";
 import { SonicPass } from "./chart-room/sonic";
 import { inkFinish, markCreases } from "./chart-room/ink";
@@ -111,18 +115,21 @@ const enamel = new T.MeshStandardMaterial({
   roughness: 0.52,
   metalness: 0.15,
 });
+enamel.customProgramCacheKey = () => "chart-enamel";
 enamel.onBeforeCompile = inkFinish;
 
 // Altitude can project an aircraft beyond the last visible ground hex.
 // Draw friendly planes in the transparent queue after the cloud mask, keeping
 // opaque colors and depth testing. Enemy meshes stay behind the mask.
 const friendlyAir = enamel.clone();
+friendlyAir.customProgramCacheKey = () => "chart-friendly-air";
 friendlyAir.onBeforeCompile = inkFinish;
 friendlyAir.transparent = true;
 friendlyAir.blending = T.NoBlending;
 
 // Omit the underwater section from the mirror as the hull goes down.
 const surfaced = enamel.clone();
+surfaced.customProgramCacheKey = () => "chart-surfaced";
 surfaced.onBeforeCompile = (shader, renderer) => {
   inkFinish(shader, renderer);
   shader.vertexShader =
@@ -137,6 +144,17 @@ surfaced.onBeforeCompile = (shader, renderer) => {
       "#include <clipping_planes_fragment>",
       "#include <clipping_planes_fragment>\nif(line<0.)discard;",
     );
+};
+
+// Keep armor visible at its clickable hex, including behind a tree canopy.
+const armorEnamel = enamel.clone();
+armorEnamel.customProgramCacheKey = () => "chart-armor";
+armorEnamel.onBeforeCompile = (shader, renderer) => {
+  inkFinish(shader, renderer);
+  shader.vertexShader = shader.vertexShader.replace(
+    "#include <project_vertex>",
+    "#include <project_vertex>\ngl_Position.z -= 0.008 * gl_Position.w;",
+  );
 };
 
 // The sea is opaque. Project only the immersed part of a known contact
@@ -396,20 +414,15 @@ function vessel(
     const model = kind === "air" ? "fighter" : kind;
     const geometry = chartVessel(model, team === 0 ? 0 : 1, variant);
     markCreases(geometry, team, model, variant);
-    const mesh = new T.Mesh(geometry, kind === "submarine" ? surfaced : enamel);
+    const mesh = new T.Mesh(
+      geometry,
+      kind === "submarine"
+        ? surfaced
+        : kind === "armor"
+          ? armorEnamel
+          : enamel,
+    );
     mesh.castShadow = mesh.receiveShadow = true;
-    if (kind === "armor") {
-      // Keep the unit at its clickable hex, including behind a tree canopy.
-      const material = enamel.clone();
-      material.onBeforeCompile = (shader, renderer) => {
-        inkFinish(shader, renderer);
-        shader.vertexShader = shader.vertexShader.replace(
-          "#include <project_vertex>",
-          "#include <project_vertex>\ngl_Position.z -= 0.008 * gl_Position.w;",
-        );
-      };
-      mesh.material = material;
-    }
     return rig(mesh, kind);
   }
   if (kind !== "transport") {
@@ -708,6 +721,28 @@ export function board(
   const motion = sailing(),
     advanceMotion = motionClock();
   let trailTime = 0;
+  const exhaustA = new T.Vector3(),
+    exhaustB = new T.Vector3(),
+    exhaustPair: [T.Vector3, T.Vector3] = [exhaustA, exhaustB];
+  const berthPt = new T.Vector3();
+  const shotA = new T.Vector3(),
+    shotB = new T.Vector3();
+  const unitsById = new Map<number, Unit>();
+  const visibleUnits = new Set<number>();
+  const unitLand = new Map<number, boolean>();
+  const replayPlaneIds = new Set<number>();
+  const viewBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  const sampleBuf = {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    time: 0,
+    wingtip: false as boolean | undefined,
+    hullLength: undefined as number | undefined,
+    outlets: undefined as [T.Vector3, T.Vector3] | undefined,
+  };
+  let lastCityLayout = -1;
   function berth(base: number, slot: number, time: number, home: Point) {
     const strip = chart?.airfields.get(base);
     if (strip) {
@@ -732,7 +767,7 @@ export function board(
       const hull = objects.get("u" + base);
       if (hull) {
         const point = hull.localToWorld(
-          new T.Vector3(apron(slot), 0.195, along),
+          berthPt.set(apron(slot), 0.195, along),
         );
         return { x: point.x, y: point.y, z: point.z, size: parkedSize };
       }
@@ -924,25 +959,29 @@ export function board(
       // through a tight roll. The older samples linger as condensation.
       const offset = heavy ? 0.694 : agile ? 0.112 : 0.049;
       const back = heavy ? 0.24 : agile ? 0.403 : 0.412;
-      const exhaust = (side: number) =>
-        new T.Vector3(side * offset, agile ? 0.03 : 0.01, -back)
-          .multiplyScalar(mesh.scale.x)
+      if (chart) {
+        const ey = agile ? 0.03 : 0.01;
+        const sc = mesh.scale.x;
+        exhaustA
+          .set(-offset, ey, -back)
+          .multiplyScalar(sc)
           .applyQuaternion(mesh.quaternion)
           .add(mesh.position);
-      ribbons.sample(
-        -1 - f.id,
-        {
-          x: mesh.position.x,
-          y: mesh.position.y,
-          z: mesh.position.z,
-          yaw: mesh.rotation.y,
-          time: trailTime,
-          wingtip: heavy,
-          outlets: chart ? [exhaust(-1), exhaust(1)] : undefined,
-        },
-        true,
-        p.size,
-      );
+        exhaustB
+          .set(offset, ey, -back)
+          .multiplyScalar(sc)
+          .applyQuaternion(mesh.quaternion)
+          .add(mesh.position);
+      }
+      sampleBuf.x = mesh.position.x;
+      sampleBuf.y = mesh.position.y;
+      sampleBuf.z = mesh.position.z;
+      sampleBuf.yaw = mesh.rotation.y;
+      sampleBuf.time = trailTime;
+      sampleBuf.wingtip = heavy;
+      sampleBuf.hullLength = undefined;
+      sampleBuf.outlets = chart ? exhaustPair : undefined;
+      ribbons.sample(-1 - f.id, sampleBuf, true, p.size);
     }
   }
   const presented = new Set<number>();
@@ -1022,9 +1061,61 @@ export function board(
   // them out of the mirror and compile their programs before the first move.
   cam.layers.enable(1);
   if (chart) {
-    renderer.compile(ribbons.mesh, cam, scene);
-    renderer.compile(particles.batch, cam, scene);
-    renderer.compile(new T.Mesh(box, immersed), cam, scene);
+    // Warm up every vessel, wreck and effect shader for both main and mirror
+    // render targets so newly visible units or losses never stall a frame.
+    const hullWarmup = new T.BufferGeometry();
+    hullWarmup.setAttribute(
+      "position",
+      new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3),
+    );
+    hullWarmup.setAttribute(
+      "normal",
+      new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3),
+    );
+    hullWarmup.setAttribute(
+      "color",
+      new T.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3),
+    );
+    hullWarmup.setAttribute(
+      "crease",
+      new T.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1], 3),
+    );
+    hullWarmup.setAttribute(
+      "livery",
+      new T.Float32BufferAttribute([1, 1, 1], 1),
+    );
+    const makeHullWarmup = (mat: T.Material) => {
+      const m = new T.Mesh(hullWarmup, mat);
+      m.castShadow = m.receiveShadow = true;
+      return m;
+    };
+    const armorWreckWarm = createArmorWreckMaterials(
+      enamel,
+      { value: 1 },
+      { value: 1 },
+    );
+    const subWreckWarm = createSubWreckMaterial(immersed, { value: 1 });
+    const armorWreckMesh = makeHullWarmup(armorWreckWarm.material);
+    armorWreckMesh.customDepthMaterial = armorWreckWarm.shadow;
+    const armorDepthMesh = new T.Mesh(hullWarmup, armorWreckWarm.shadow);
+    chart.precompile(
+      [
+        ribbons.mesh,
+        particles.batch,
+        new T.Mesh(hullWarmup, immersed),
+        new T.Mesh(hullWarmup, subWreckWarm),
+        makeHullWarmup(enamel),
+        makeHullWarmup(friendlyAir),
+        makeHullWarmup(surfaced),
+        makeHullWarmup(armorEnamel),
+        armorWreckMesh,
+        armorDepthMesh,
+      ],
+      cam,
+    );
+    hullWarmup.dispose();
+    // Keep the renderer’s compiled program references for its lifetime.
+    // Disposing the last material here evicts each wreck variant immediately.
   }
   const orders = new Map<number, number>();
   const display = action(g, particles, poses, planes, objects);
@@ -1114,54 +1205,68 @@ export function board(
     cam.updateMatrixWorld();
     if (chart) chart.update(time, cx, cz, cam, scale, cz + offset);
     else ocean.uniforms.clock.value = time;
-    for (const city of g.cities) {
-      const c = g.op ? g.op.ports.get(city.tile) : city;
-      if (!c) continue;
-      const p = tiles[city.tile];
-      const buildings =
-        chart && c.team === 0 && city.team === 0 ? city.buildings : [];
-      const yaw = chart?.angles.get(city.tile) ?? 0;
-      const plan = chart?.plans.get(city.tile) ?? [];
-      place(
-        "c" + city.tile,
-        "city" +
-          city.tile +
-          "-" +
-          c.team +
-          "-" +
-          c.level +
-          "-" +
-          buildings.join("-") +
-          "-" +
-          yaw +
-          "-" +
-          plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
-        () =>
-          chart
-            ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw)
-            : town(
-                c.team,
-                c.level,
-                districts
-                  .get(city.tile)!
-                  .map((i) => ({ x: tiles[i].x - p.x, z: tiles[i].z - p.z })),
-              ),
-        p.x,
-        0,
-        p.z,
-      );
+    const centerZ = cz + offset;
+    viewBounds.minX = cx - cam.right;
+    viewBounds.maxX = cx + cam.right;
+    viewBounds.minZ = centerZ - cam.top * 1.25;
+    viewBounds.maxZ = centerZ + cam.top * 1.25;
+    if (!chart || lastCityLayout !== chart.layoutVersion) {
+      if (chart) lastCityLayout = chart.layoutVersion;
+      for (const city of g.cities) {
+        const c = g.op ? g.op.ports.get(city.tile) : city;
+        if (!c) continue;
+        const p = tiles[city.tile];
+        const buildings =
+          chart && c.team === 0 && city.team === 0 ? city.buildings : [];
+        const yaw = chart?.angles.get(city.tile) ?? 0;
+        const plan = chart?.plans.get(city.tile) ?? [];
+        place(
+          "c" + city.tile,
+          "city" +
+            city.tile +
+            "-" +
+            c.team +
+            "-" +
+            c.level +
+            "-" +
+            buildings.join("-") +
+            "-" +
+            yaw +
+            "-" +
+            plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
+          () =>
+            chart
+              ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw)
+              : town(
+                  c.team,
+                  c.level,
+                  districts
+                    .get(city.tile)!
+                    .map((i) => ({ x: tiles[i].x - p.x, z: tiles[i].z - p.z })),
+                ),
+          p.x,
+          0,
+          p.z,
+        );
+      }
+    }
+    unitsById.clear();
+    visibleUnits.clear();
+    unitLand.clear();
+    for (let i = 0; i < g.units.length; i++) {
+      const u = g.units[i];
+      unitsById.set(u.id, u);
+      if (visible(g, u)) visibleUnits.add(u.id);
     }
     for (const [id, m] of objects)
-      if (
-        id.startsWith("u") &&
-        !g.units.some((u) => "u" + u.id === id && visible(g, u))
-      ) {
+      if (id.charCodeAt(0) === 117 && !visibleUnits.has(Number(id.slice(1)))) {
         losses.remove(m);
         scene.remove(m);
         objects.delete(id);
       }
-    for (const u of g.units) {
-      if (!visible(g, u)) continue;
+    for (let ui = 0; ui < g.units.length; ui++) {
+      const u = g.units[ui];
+      if (!visibleUnits.has(u.id)) continue;
       const pose = poses.get(u.id) ?? {
         x: u.x,
         z: u.z,
@@ -1190,7 +1295,7 @@ export function board(
               time,
               u.leader === null || u.team
                 ? undefined
-                : g.units.find((v) => v.id === u.leader),
+                : unitsById.get(u.leader),
               planning,
               g,
             )
@@ -1236,9 +1341,9 @@ export function board(
       }
       if (chart && !underway && (u.kind === "destroyer" || u.kind === "submarine")) {
         const assigned =
-          u.target === null
-            ? undefined
-            : g.units.find((v) => v.id === u.target && visible(g, v));
+          u.target !== null && visibleUnits.has(u.target)
+            ? unitsById.get(u.target)
+            : undefined;
         const look =
           assigned ??
           (tracking && tracking.until > simTime ? tracking : undefined);
@@ -1267,6 +1372,7 @@ export function board(
       }
       poses.set(u.id, pose);
       const land = nearest(pose.x, pose.z).land;
+      unitLand.set(u.id, land);
       const variant =
         u.kind === "frigate" ||
         u.kind === "battleship" ||
@@ -1410,13 +1516,22 @@ export function board(
         obj.scale.y *= u.submerged ? 0.38 : 1;
         obj.castShadow = !u.submerged;
       }
-      if (!land && !u.submerged)
+      if (!land && !u.submerged) {
+        sampleBuf.x = pose.x;
+        sampleBuf.y = -0.015;
+        sampleBuf.z = pose.z;
+        sampleBuf.yaw = pose.yaw;
+        sampleBuf.time = trailTime;
+        sampleBuf.wingtip = false;
+        sampleBuf.hullLength = hull?.length;
+        sampleBuf.outlets = undefined;
         ribbons.sample(
           u.id,
-          { ...pose, y: -0.015, time: trailTime, hullLength: hull?.length },
+          sampleBuf,
           false,
-          hull ? Math.max(.68, hull.width / .322) : 1,
+          hull ? Math.max(0.68, hull.width / 0.322) : 1,
         );
+      }
     }
     for (const [id] of poses)
       if (!objects.has("u" + id)) {
@@ -1427,7 +1542,7 @@ export function board(
     motion.prune(poses);
     flightTime = g.remote?.playbackTime ?? simTime;
     fighters(simTime, poseDt, time);
-    ribbons.draw(trailTime, time);
+    ribbons.draw(trailTime, time, viewBounds);
 
     particles.draw(dt, () => {
       if (chart) {
@@ -1437,24 +1552,31 @@ export function board(
         crashes.draw(dt);
         sinkings.draw(dt);
         const replay = g.remote?.planes;
-        for (const p of replay ?? []) {
-          const mesh = planes.get(p.id);
-          if (!mesh) continue;
-          losses.sample(mesh, p, poseDt, false, mesh.userData.airborne);
-          damage.plane({ id: p.id, model: p.model, hp: p.hp ?? aircraftHP }, mesh);
+        replayPlaneIds.clear();
+        if (replay) {
+          for (let i = 0; i < replay.length; i++) {
+            const p = replay[i];
+            replayPlaneIds.add(p.id);
+            const mesh = planes.get(p.id);
+            if (!mesh) continue;
+            losses.sample(mesh, p, poseDt, false, mesh.userData.airborne);
+            damage.plane({ id: p.id, model: p.model, hp: p.hp ?? aircraftHP }, mesh);
+          }
         }
-        for (const f of g.air.fighters) {
-          if (replay?.some(p => p.id === f.id)) continue;
+        for (let i = 0; i < g.air.fighters.length; i++) {
+          const f = g.air.fighters[i];
+          if (replayPlaneIds.has(f.id)) continue;
           const mesh = planes.get(f.id);
           if (!mesh) continue;
           losses.sample(mesh, f, poseDt, false, mesh.userData.airborne);
           damage.plane(f, mesh);
         }
-        for (const u of g.units) {
+        for (let i = 0; i < g.units.length; i++) {
+          const u = g.units[i];
           const pose = poses.get(u.id);
           const mesh = objects.get("u" + u.id);
           if (!pose || !mesh?.visible) continue;
-          const land = u.kind === "armor" && nearest(pose.x, pose.z).land;
+          const land = u.kind === "armor" && (unitLand.get(u.id) ?? nearest(pose.x, pose.z).land);
           losses.sample(mesh, u, poseDt, land);
           damage.unit(u, mesh, land);
           const depth = u.kind === "submarine" ? (mesh.userData.depth ?? 1) : 0;
@@ -1506,7 +1628,7 @@ export function board(
           const child = hull?.children[0];
           // Short gunfire comes from the facing side mount, never the railgun.
           if (hull && child?.name === "lance") {
-            const local = hull.worldToLocal(e.to.clone());
+            const local = hull.worldToLocal(shotA.copy(e.to));
             e.from.set(
               local.x < 0 ? -0.108 : 0.108,
               0.171,
@@ -1515,24 +1637,24 @@ export function board(
             hull.localToWorld(e.from);
           }
           if (child?.name === "mount")
-            e.from.copy(child.localToWorld(new T.Vector3(0, 0.046, 0.192)));
+            e.from.copy(child.localToWorld(shotA.set(0, 0.046, 0.192)));
 
           e.lit = true;
         }
-        const at = (u: number) => {
-          const v = e.from.clone().lerp(e.to, u);
-          v.y += Math.sin(Math.PI * u) * 0.46;
-          return v;
+        const atInto = (u: number, out: T.Vector3) => {
+          out.lerpVectors(e.from, e.to, u);
+          out.y += Math.sin(Math.PI * u) * 0.46;
+          return out;
         };
-        particles.flash(e.from, at(.19), (simTime-e.start)/.64, .48);
-        if(f>=1)continue;
-        particles.tracer(at(Math.max(0,f-.118)),at(f),.14-.06*f,1);
-        if(f>.19)particles.tracer(at(f-.185),at(f-.129),.048,.57);
+        particles.flash(e.from, atInto(0.19, shotA), (simTime - e.start) / 0.64, 0.48);
+        if (f >= 1) continue;
+        particles.tracer(atInto(Math.max(0, f - 0.118), shotA), atInto(f, shotB), 0.14 - 0.06 * f, 1);
+        if (f > 0.19) particles.tracer(atInto(f - 0.185, shotA), atInto(f - 0.129, shotB), 0.048, 0.57);
       }
-    });
+    }, viewBounds);
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i];
-      if (planning || simTime-e.start >= .64 || !visible(g, e.target)) {
+      if (planning || simTime - e.start >= 0.64 || !visible(g, e.target)) {
         effects.splice(i, 1);
         continue;
       }

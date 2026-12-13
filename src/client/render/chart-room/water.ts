@@ -171,8 +171,6 @@ export function createPelagicOcean(opts: {
       pressure+=max(kick,0.)*smoothstep(.21,.74,grain.b);
     }
     vec2 refracted=p+slope*.19;
-    vec4 geology=texture2D(uNoise,refracted*.0625);
-    float reef=d+(geology.a-.5)*.76+(geology.b-.5)*.31;
     // Three scales of strokes in the same current. Warp the shorter
     // marks with the longer swell so the crests follow its contours.
     vec2 flow=mat2(.011,.014,-.004,.054)*p+vec2(.0007,-.004)*t;
@@ -187,33 +185,47 @@ export function createPelagicOcean(opts: {
     vec3 deep=mix(vec3(.037,.093,.189),vec3(.062,.319,.426),sunPatch);
     vec3 bank=mix(vec3(.019,.183,.296),vec3(.074,.484,.524),sunPatch);
     vec3 water=mix(deep,bank,shelf);
-    float shallows=1.-smoothstep(.08,2.21,reef+.86*(wash.b-.5));
-    vec3 lagoon=mix(vec3(.052,.39,.449),vec3(.274,.656,.619),smoothstep(.3,.69,geology.a+.24*(paint-.5)));
-    // Sand bars on the shelf show through in broken turquoise bands.
-    float shoal=reef+.24*(brush.a-.5)+.12*(grain.b-.5);
-    float sandbar=(1.-smoothstep(.52,.64,shoal))*.42+(1.-smoothstep(.91,1.06,shoal))*.25;
-    lagoon=mix(lagoon,vec3(.28,.78,.73),sandbar*(.62+.38*sunPatch));
-    water=mix(water,lagoon,shallows);
-    water+=vec3(.037,.080,.106)*(lightBand-.94*shadowBand)*(.58+.42*farDetail);
-    water+=vec3(.044,.092,.073)*smoothstep(.59,.62,brush.b*.53+wash.a*.47)*(.4+shallows);
-    float bed=smoothstep(.51,.72,geology.b*.61+geology.a*.72)*smoothstep(.35,1.21,reef)*shallows;
-    if(bed>.01 && uScale>19.){
-      vec3 reefColor=reefBed(refracted*3.12,water*.58,wind.a);
-      reefColor=reefBed(refracted*5.74+3.1,reefColor,wind.b);
-      water=mix(water,reefColor,bed*.66*farDetail*smoothstep(19.,69.,uScale));
+    float shallows=0.;
+    vec4 geology=vec4(.5);
+    if(d<3.2){
+      geology=texture2D(uNoise,refracted*.0625);
+      float reef=d+(geology.a-.5)*.76+(geology.b-.5)*.31;
+      shallows=1.-smoothstep(.08,2.21,reef+.86*(wash.b-.5));
+      if(shallows>0.){
+        vec3 lagoon=mix(vec3(.052,.39,.449),vec3(.274,.656,.619),smoothstep(.3,.69,geology.a+.24*(paint-.5)));
+        // Sand bars on the shelf show through in broken turquoise bands.
+        float shoal=reef+.24*(brush.a-.5)+.12*(grain.b-.5);
+        float sandbar=(1.-smoothstep(.52,.64,shoal))*.42+(1.-smoothstep(.91,1.06,shoal))*.25;
+        lagoon=mix(lagoon,vec3(.28,.78,.73),sandbar*(.62+.38*sunPatch));
+        water=mix(water,lagoon,shallows);
+      }
+      water+=vec3(.037,.080,.106)*(lightBand-.94*shadowBand)*(.58+.42*farDetail);
+      water+=vec3(.044,.092,.073)*smoothstep(.59,.62,brush.b*.53+wash.a*.47)*(.4+shallows);
+      if(shallows>0.){
+        float bed=smoothstep(.51,.72,geology.b*.61+geology.a*.72)*smoothstep(.35,1.21,reef)*shallows;
+        if(bed>.01 && uScale>19.){
+          vec3 reefColor=reefBed(refracted*3.12,water*.58,wind.a);
+          reefColor=reefBed(refracted*5.74+3.1,reefColor,wind.b);
+          water=mix(water,reefColor,bed*.66*farDetail*smoothstep(19.,69.,uScale));
+        }
+        water=mix(water,vec3(.76,.778,.585),.75*(1.-smoothstep(.025,.34,reef)));
+        if(farDetail>0.){
+          float caustics=1.-smoothstep(.015,.065,abs(wind.b-swell.b+.24*(grain.a-.5)));
+          water+=vec3(.018,.038,.032)*caustics*shallows*farDetail;
+        }
+      }
+    } else {
+      water+=vec3(.037,.080,.106)*(lightBand-.94*shadowBand)*(.58+.42*farDetail);
+      water+=vec3(.044,.092,.073)*smoothstep(.59,.62,brush.b*.53+wash.a*.47)*.4;
     }
-    water=mix(water,vec3(.76,.778,.585),.75*(1.-smoothstep(.025,.34,reef)));
-    float caustics=1.-smoothstep(.015,.065,abs(wind.b-swell.b+.24*(grain.a-.5)));
-    water+=vec3(.018,.038,.032)*caustics*shallows*farDetail;
     float sun=clamp(.54+.88*(weather.a-.45)+.72*(weather.b-.45),0.,1.);
     // The sun and the wave field are in map coordinates. A passing
     // cloud breaks up glints without anchoring a highlight to the lens.
-    vec3 halfSun=normalize(normalize(vec3(-13.,19.,-19.))+vec3(0.,.8,.6));
+    const vec3 halfSun=vec3(-.2900470,.9567031,-.0243244);
     vec3 normal=normalize(vec3(1.57*slope.x,1.,1.57*slope.y));
     float spec=max(0.,dot(halfSun,normal));
     float glitter=smoothstep(.27,.77,weather.a*.6+swell.a*.4)*farDetail;
     float incidence=dot(slope,vec2(-.36,.92));
-    float sparkle=pow(spec,480.)*smoothstep(.28,.65,grain.b);
     float gust=smoothstep(.19,.76,groundswell.a*.64+weather.a*.36);
     water*=.88+.18*sun+.15*incidence+.08*groundswell.b;
     water+=vec3(.026,.035,.044)*smoothstep(-.04,.26,-incidence)*(.54+.75*gust);
@@ -228,35 +240,44 @@ export function createPelagicOcean(opts: {
       water=mix(water,pow(max(vec3(0.),reflection.rgb),vec3(.4545))*.46,reflection.a*(.68+.73*slope.y)*smoothstep(15.,22.,uScale));
     }
     #endif
-    float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
-    water+=vec3(.98,.875,.654)*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
+    if(spec>.45){
+      float sparkle=pow(spec,480.)*smoothstep(.28,.65,grain.b);
+      float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
+      water+=vec3(.98,.875,.654)*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
+    }
     // Sparse, warm flecks on the sunward edge of the painted strokes.
-    float fleck=smoothstep(.675,.718,.43*brush.b+.37*wind.b+.2*wash.g);
-    water=mix(water,vec3(1.,.888,.716),fleck*sunPatch*shadow*farDetail*.62);
+    if(farDetail>0.){
+      float fleck=smoothstep(.675,.718,.43*brush.b+.37*wind.b+.2*wash.g);
+      water=mix(water,vec3(1.,.888,.716),fleck*sunPatch*shadow*farDetail*.62);
+    }
     // Breakers arrive in sets. A glassy ridge catches light before a thin
     // white lip curls over and fragments into receding patches of foam.
-    float crest=d+.105*(wind.b-.5)+.046*(chop.r-.5);
-    float surf=1.-smoothstep(.095,.215,crest);
-    float phase=fract(crest*1.43+.207*t+.44*swell.a+.22*geology.b);
-    float lace=smoothstep(.55,.9,phase)*(1.-smoothstep(.9,1.,phase));
-    float lip=smoothstep(.8,.93,phase)*(1.-smoothstep(.93,.99,phase));
-    float breakers=(.48*lace+lip)*(1.-smoothstep(.2,1.07,crest))*smoothstep(.32,.61,wind.b*.48+chop.b*.52);
-    float froth=smoothstep(.28,.72,grain.b*.6+wind.b*.4);
-    water=mix(water,vec3(1.,.918,.787),clamp(surf*(.51+.48*froth)+breakers*1.58,0.,.99)*(.64+.36*shadow));
-    // Broken swash lines wrap around exposed points and fade in sheltered coves.
-    float fringe=abs(crest-.128-.084*(brush.b-.5)-.053*(grain.a-.5));
-    float spray=(1.-smoothstep(.009,.033,fringe))*smoothstep(.39,.51,.54*wind.b+.46*wash.a);
-    water=mix(water,vec3(1.,.972,.875),spray*(.61+.39*shadow));
+    if(d<1.2){
+      float crest=d+.105*(wind.b-.5)+.046*(chop.r-.5);
+      float surf=1.-smoothstep(.095,.215,crest);
+      float phase=fract(crest*1.43+.207*t+.44*swell.a+.22*geology.b);
+      float lace=smoothstep(.55,.9,phase)*(1.-smoothstep(.9,1.,phase));
+      float lip=smoothstep(.8,.93,phase)*(1.-smoothstep(.93,.99,phase));
+      float breakers=(.48*lace+lip)*(1.-smoothstep(.2,1.07,crest))*smoothstep(.32,.61,wind.b*.48+chop.b*.52);
+      float froth=smoothstep(.28,.72,grain.b*.6+wind.b*.4);
+      water=mix(water,vec3(1.,.918,.787),clamp(surf*(.51+.48*froth)+breakers*1.58,0.,.99)*(.64+.36*shadow));
+      // Broken swash lines wrap around exposed points and fade in sheltered coves.
+      float fringe=abs(crest-.128-.084*(brush.b-.5)-.053*(grain.a-.5));
+      float spray=(1.-smoothstep(.009,.033,fringe))*smoothstep(.39,.51,.54*wind.b+.46*wash.a);
+      water=mix(water,vec3(1.,.972,.875),spray*(.61+.39*shadow));
+    }
     // Broken shafts of peach light across the wave tops. The dark side of
     // each swell has a smaller hard-edged shadow in the same direction.
     float opening=smoothstep(.51,.755,weather.a*.67+wash.a*.33+.24*(weather.b-.48));
-    float chip=.39*brush.b+.36*wind.b+.25*grain.b;
-    float glint=smoothstep(.54,.61,chip)*smoothstep(.42,.65,wash.b);
-    float cap=smoothstep(.56,.585,.54*wind.b+.46*brush.b)*(1.-smoothstep(.585,.619,.54*wind.b+.46*brush.b));
-    float scatter=(.16+.84*opening)*shadow*farDetail*smoothstep(.15,.64,d);
     water=mix(water,vec3(.96,.59,.354),opening*.14*shadow);
-    water=mix(water,vec3(1.,.91,.683),min(.94,scatter*(glint*.87+cap*.53*lightBand)));
-    water=mix(water,vec3(.96,1.,.87),smoothstep(.61,.695,chip)*shallows*.57*farDetail);
+    if(farDetail>0.){
+      float chip=.39*brush.b+.36*wind.b+.25*grain.b;
+      float glint=smoothstep(.54,.61,chip)*smoothstep(.42,.65,wash.b);
+      float cap=smoothstep(.56,.585,.54*wind.b+.46*brush.b)*(1.-smoothstep(.585,.619,.54*wind.b+.46*brush.b));
+      float scatter=(.16+.84*opening)*shadow*farDetail*smoothstep(.15,.64,d);
+      water=mix(water,vec3(1.,.91,.683),min(.94,scatter*(glint*.87+cap*.53*lightBand)));
+      if(shallows>0.)water=mix(water,vec3(.96,1.,.87),smoothstep(.61,.695,chip)*shallows*.57*farDetail);
+    }
     float grid=1.-smoothstep(.0,max(.008,1.1/uScale),.8660254-edge);
     water=mix(water,vec3(.68,.92,.965),grid*mix(.133,.058,smoothstep(28.,99.,uScale))*smoothstep(5.,20.,uScale)*smoothstep(.05,.62,d));
     gl_FragColor=vec4(water,1.);

@@ -37,14 +37,21 @@ const damage = {
   },
 } as const;
 type Puff = {
-  p: T.Vector3;
+  x: number;
+  y: number;
+  z: number;
   born: number;
   angle: number;
   size: number;
   seed: number;
+  sinSeed: number;
+  cosSeed: number;
+  sinSeed2: number;
+  isSmoke: boolean;
 };
 type Loss = {
   body: T.Mesh;
+  dish?: T.Object3D;
   model: Model;
   velocity: T.Vector3;
   age: number;
@@ -53,6 +60,7 @@ type Loss = {
   roll: number;
   heading: number;
   trail: Puff[];
+  head: number;
   impact?: number;
 };
 const { sin, cos, exp, atan2, sqrt } = Math;
@@ -77,6 +85,8 @@ export function createCrashes(
 ) {
   const losses: Loss[] = [];
   const { stamp } = fx;
+  const scratch = new T.Vector3();
+  const dragStep = exp(-0.43 / rate);
   function start(mesh: T.Mesh, model: Model, velocity: T.Vector3) {
     if (losses.length === 10) losses.shift()?.body.removeFromParent();
     const body = mesh.clone();
@@ -92,6 +102,7 @@ export function createCrashes(
     }
     losses.push({
       body,
+      dish: body.getObjectByName("dish"),
       model,
       velocity: v,
       age: 0,
@@ -100,6 +111,7 @@ export function createCrashes(
       roll,
       heading,
       trail: [],
+      head: 0,
     });
   }
 
@@ -113,11 +125,12 @@ export function createCrashes(
     const response = model === "awacs" ? 1.55 : 2.8;
     const bank = 1 - exp(-response * t);
     const da = (spec.turn * bank) / rate;
-    const drag = exp(-0.43 / rate);
+    const cosDa = cos(da),
+      sinDa = sin(da);
     v.set(
-      (v.x * cos(da) + v.z * sin(da)) * drag,
+      (v.x * cosDa + v.z * sinDa) * dragStep,
       v.y - spec.gravity / rate,
-      (v.z * cos(da) - v.x * sin(da)) * drag,
+      (v.z * cosDa - v.x * sinDa) * dragStep,
     );
     p.addScaledVector(v, 1 / rate);
     const floor = ground(p.x, p.z);
@@ -141,22 +154,32 @@ export function createCrashes(
       loss.roll + spec.roll * (t - bank / response),
       "YXZ",
     );
-    const dish = body.getObjectByName("dish");
-    if (dish) dish.rotation.y += (1.63 * exp(-t)) / rate;
+    if (loss.dish) loss.dish.rotation.y += (1.63 * exp(-t)) / rate;
     if (loss.tick % 2) return;
     const angle = atan2(0.6 * v.y - 0.8 * v.z, v.x);
-    for (const [i, vent] of spec.vents.entries()) {
+    const isSmoke = loss.tick % 3 === 0;
+    for (let i = 0; i < spec.vents.length; i++) {
       if (i && t < 0.34) continue;
-      const point = new T.Vector3(...vent)
+      const vent = spec.vents[i];
+      scratch
+        .set(vent[0], vent[1], vent[2])
         .multiply(body.scale)
         .applyQuaternion(body.quaternion)
         .add(p);
       const seed = loss.tick * 1.1995 + i * 4;
+      const sinSeed = sin(seed);
+      const cosSeed = cos(seed);
       loss.trail.push({
-        p: point,
+        x: scratch.x,
+        y: scratch.y,
+        z: scratch.z,
         born: t,
         angle,
         seed,
+        sinSeed,
+        cosSeed,
+        sinSeed2: sin(seed * 2),
+        isSmoke,
         size: body.scale.x * (i ? 0.72 : 1) * (0.94 + 0.13 * sin(2 * seed)),
       });
     }
@@ -164,17 +187,21 @@ export function createCrashes(
 
   function paintTrail(loss: Loss) {
     const { trail, age } = loss;
-    let expired = 0;
-    for (const { p, born, angle, size, seed } of trail) {
-      const t = Math.max(0, age - born);
-      if (t > 1.94) {
-        expired++;
-        continue;
-      }
-      const x = p.x + t * (0.19 * t + 0.105 * sin(seed)),
-        y = p.y + t * (0.27 + 0.13 * cos(seed)),
-        z = p.z + 0.09 * t * cos(seed);
-      if (Math.round(born * rate) % 3 === 0) {
+    while (loss.head < trail.length && age - trail[loss.head].born > 1.94) {
+      loss.head++;
+    }
+    if (loss.head >= 32 || (loss.head > 0 && loss.head === trail.length)) {
+      trail.splice(0, loss.head);
+      loss.head = 0;
+    }
+    for (let i = loss.head; i < trail.length; i++) {
+      const puff = trail[i];
+      const t = Math.max(0, age - puff.born);
+      const { angle, size, seed, sinSeed, cosSeed } = puff;
+      const x = puff.x + t * (0.19 * t + 0.105 * sinSeed),
+        y = puff.y + t * (0.27 + 0.13 * cosSeed),
+        z = puff.z + 0.09 * t * cosSeed;
+      if (puff.isSmoke) {
         const w = size * (0.28 + 0.68 * sqrt(t));
         stamp(
           x,
@@ -199,7 +226,7 @@ export function createCrashes(
           z,
           w * 2.16,
           w,
-          angle + 0.12 * sin(seed),
+          angle + 0.12 * sinSeed,
           fire,
           0.48 - 1.34 * t,
           1,
@@ -222,9 +249,9 @@ export function createCrashes(
           );
       }
       if (t < 0.66) {
-        const dx = sin(seed) * 1.61,
-          dz = cos(seed) * 1.61,
-          dy = 0.45 + sin(seed * 2) * 2.24;
+        const dx = sinSeed * 1.61,
+          dz = cosSeed * 1.61,
+          dy = 0.45 + puff.sinSeed2 * 2.24;
         stamp(
           x + t * dx,
           y + t * (dy - 1.84 * t),
@@ -234,13 +261,12 @@ export function createCrashes(
           atan2(0.6 * (dy - 3.68 * t) - 0.8 * dz, dx),
           streak,
           1,
-          0.72 + 0.23 * cos(seed),
+          0.72 + 0.23 * cosSeed,
           0.47,
           1 - smoothstep(t, 0.22, 0.66),
         );
       }
     }
-    if (expired) trail.splice(0, expired);
   }
 
   function impact(loss: Loss, t: number) {
