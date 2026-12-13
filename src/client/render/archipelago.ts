@@ -1,3 +1,4 @@
+import { SonicPass } from "./chart-room/sonic";
 import { inkFinish, markCreases } from "./chart-room/ink";
 import { lances } from "./chart-room/lance";
 import type { Variant } from "./chart-room/vessels";
@@ -696,6 +697,8 @@ export function board(
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
+  const passes = new Map<number, SonicPass>();
+  let flightTime = 0;
   const ribbons = trails(scene, !!chart);
   const motion = sailing(),
     advanceMotion = motionClock();
@@ -896,6 +899,11 @@ export function board(
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
+    if (chart && agile) {
+      let pass = passes.get(f.id);
+      if (!pass) passes.set(f.id, pass = new SonicPass());
+      pass.sample(mesh.position,flightTime,trailTime,p.lift,mesh.scale.x);
+    }
     if (p.lift > 0.28 && f.model !== "awacs") {
       // Sample both outlets after banking so the hot strokes stay attached
       // through a tight roll. The older samples linger as condensation.
@@ -979,6 +987,7 @@ export function board(
       if (presented.has(id)) continue;
       scene.remove(m);
       planes.delete(id);
+      passes.delete(id);
     }
   }
   const focus = new Map<
@@ -1369,11 +1378,14 @@ export function board(
         orders.delete(id);
       }
     motion.prune(poses);
+    flightTime = g.remote?.playbackTime ?? simTime;
     fighters(simTime, poseDt, time);
     ribbons.draw(trailTime, time);
 
     particles.draw(dt, () => {
       if (chart) {
+        // Apply recoil before sampling the hull for spray and tracers.
+        drawLances?.(time);
         for (const u of g.units) {
           const pose = poses.get(u.id);
           const depth =
@@ -1396,18 +1408,22 @@ export function board(
               u.id,
             );
           }
+          const capital = u.kind === "battleship" ? objects.get("u" + u.id) : undefined;
           particles.wash(
-            pose.x,
-            pose.z,
-            pose.yaw,
+            capital?.position.x ?? pose.x,
+            capital?.position.z ?? pose.z,
+            capital?.rotation.y ?? pose.yaw,
             u.kind === "armor" ? "transport" : u.kind,
             time,
             scale,
             (1 - smooth(depth / 0.87)) * (1 + 2.8 * Math.sin(depth * Math.PI)),
           );
         }
+        for (const [id, pass] of passes) {
+          const mesh = planes.get(id)!;
+          pass.draw(particles.stamp, mesh.position, mesh.rotation.y, trailTime);
+        }
         display.draw(g.remote?.playbackTime ?? simTime, time);
-        drawLances?.(time);
         if (scale > 24)
           for (const [tile, plan] of chart.plans) {
             const city = g.op!.ports.get(tile)!;
@@ -1442,8 +1458,8 @@ export function board(
             const local = hull.worldToLocal(e.to.clone());
             e.from.set(
               local.x < 0 ? -0.108 : 0.108,
-              0.204,
-              local.z < -0.3 ? -0.566 : -0.029,
+              0.171,
+              local.z < -0.3 ? -0.439 : 0.039,
             );
             hull.localToWorld(e.from);
             e.mesh.rotation.y = Math.atan2(

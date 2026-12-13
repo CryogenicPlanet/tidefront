@@ -54,7 +54,9 @@ export function effects(scene: T.Scene) {
        seed=origin.xz*.074+params.z*.28;
        vec2 r=vec2(cos(params.z),sin(params.z));
        vec2 v=mat2(r.x,r.y,-r.y,r.x)*(position.xy*params.xy);
-       if(mode>11.5)center.xy+=v;
+       if(mode>13.5)center.xy+=v;
+       else if(mode>12.5){center.xy+=v;center.z+=.75*v.y+.36;}
+       else if(mode>11.5)center.xy+=v;
        else if(mode>9.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
        else if(mode>8.5){center.xy+=v; center.z+=.75*v.y+.36;}
        else if((mode>2.5&&mode<4.5)||mode>6.5)center+=viewMatrix*vec4(v.x,0.,v.y,0.);
@@ -65,6 +67,64 @@ export function effects(scene: T.Scene) {
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       // A detached, ragged ring and a short condensation skirt. Both
+       // are projected along the jet heading in the chart camera.
+       if(mode>14.5){
+         float age=rgba.r;
+         vec4 n=texture2D(uNoise,v*.19+age*.15);
+         float fleck=(n.b-.5)*.11;
+         float rim;
+         float body;
+         if(mode>15.5){
+           float d=length(v)+fleck;
+           rim=1.-smoothstep(.008,.053,abs(d-.79));
+           body=(1.-smoothstep(.015,.2,abs(d-.72)))*.39;
+         }else{
+           float r=abs(v.y);
+           float d=v.x-.11+.93*r+fleck;
+           float tip=smoothstep(.025,.18,r)*(1.-smoothstep(.48,.86,r+fleck));
+           rim=(1.-smoothstep(.005,.075,abs(d)))*tip;
+           body=(1.-smoothstep(-.32,.04,d))*smoothstep(-.83,-.28,v.x)*tip;
+         }
+         vec3 sun=vec3(1.,.945,.795);
+         vec3 ice=vec3(.48,.84,.91);
+         gl_FragColor=vec4(mix(ice,sun,rim),rgba.a*min(1.,rim+body*.89)*smoothstep(.1,.52,n.g));
+         return;
+       }
+       // Overlapping exhaust puffs share a sunlit edge in screen space.
+       if(mode>13.5){
+         vec4 cloud=texture2D(uNoise,seed+v*.067);
+         float height=dot(v,rgba.gb);
+         float d=length(v)+.26*(cloud.b-.5)+.065*cos(5.*atan(v.y,v.x+.0001));
+         float light=height+.6*(cloud.g-.5);
+         vec3 c=mix(vec3(.11,.2,.26),vec3(.39,.52,.54),smoothstep(-.57,-.49,light));
+         c=mix(c,vec3(.99,.75,.58),smoothstep(-.18,-.1,light));
+         c=mix(c,vec3(1.,.93,.79),smoothstep(.22,.28,light));
+         c=mix(c,vec3(1.,.33,.13),smoothstep(.75,.98,rgba.r));
+         gl_FragColor=vec4(c,rgba.a*(1.-smoothstep(.74,.93,d)));
+         return;
+       }
+       // A hot advancing nib draws a narrowing streak. Read the texture
+       // along the path in world units, so the paint doesn't stretch with it.
+       if(mode>12.5){
+         float u=v.x*.5+.5;
+         float along=u*rgba.r;
+         float lag=rgba.g+(1.-u)*.115;
+         vec4 grain=texture2D(uNoise,vec2(.47*along,v.y*.59+lag*.65));
+         vec4 wash=texture2D(uNoise,vec2(.13*along,.27*v.y-lag*.86));
+         float nib=exp(-max(0.,lag)*19.);
+         float y=abs(v.y+.04*(wash.b-.5));
+         float radius=.026+.13*nib+.036*wash.b;
+         float slash=abs(y-radius*(2.3+wash.g)-.13*(grain.b-.5));
+         float hot=1.-smoothstep(radius*.51,radius,y);
+         float halo=exp(-y*5.5);
+         float arc=(1.-smoothstep(.0,.037,slash))*smoothstep(.38,.66,grain.b);
+         vec3 c=mix(vec3(.015,.22,.72),vec3(rgba.b,.89,1.),min(1.,halo*1.67+arc));
+         c=mix(c,vec3(1.,1.,.911),hot);
+         float tip=1.-smoothstep(.99,1.,u);
+         gl_FragColor=vec4(c,rgba.a*tip*min(1.,hot+arc+.84*halo));
+         return;
+       }
        // Long cut-paper points interleaved with shorter rays. The stamp is
        // screen-facing, so the flare reads even along the camera axis.
        if(mode>11.5){
@@ -96,8 +156,14 @@ export function effects(scene: T.Scene) {
          float swell=texture2D(uNoise,st*.34+seed+age*.06).b;
          float churn=smoothstep(.22,2.8,age);
          float d=r-crest+(.22*(swell-.5)+.17*(grit-.5))*(radial?.68:1.)*(1.+churn*.76);
-         float foam=(1.-smoothstep(.008,.087,abs(d)))*smoothstep(.26,.74,grit);
+         float foam=(1.-smoothstep(.016,.145,abs(d)))*smoothstep(.22,.66,grit);
          float lace=(1.-smoothstep(.002,.04,abs(d+.12*crest+.048*micro.a)))*grit;
+         // Uneven bursts of surf leave open patches between breaking crests.
+         if(!radial){
+           float chop=smoothstep(.29,.68,.6*swell+.4*n.a);
+           foam*=.28+.73*chop;
+           lace*=.52+.48*chop;
+         }
          float remnant=smoothstep(.28,.92,age)*(1.-smoothstep(.0,.54,abs(d+.23)));
          float froth=remnant*smoothstep(.43,.72,.42*swell+.58*grit);
          foam*=1.-smoothstep(.5,3.4,age)*.88;
@@ -107,7 +173,7 @@ export function effects(scene: T.Scene) {
          float edge=radial?(.62+.38*grit):smoothstep(0.,.045,along)*(1.-smoothstep(.91,1.,along));
          vec3 c=mix(vec3(.008,.055,.105),vec3(.065,.67,.83),clamp(haze+lace,0.,1.));
          c=mix(c,vec3(1.,.926,.798),min(1.,foam*1.27+lace*.66+froth*.94));
-         gl_FragColor=vec4(c,edge*rgba.a*min(1.,foam+froth*.88+lace*.68+trough*.29+haze*.63));
+         gl_FragColor=vec4(c,edge*rgba.a*min(1.,foam+froth*.88+lace*.68+trough*.68+haze*.63));
          return;
        }
        if(mode>8.5){gl_FragColor=vec4(rgba.rgb,rgba.a*(1.-smoothstep(.25,1.,abs(v.y)))*(1.-smoothstep(.91,1.,abs(v.x))));return;}
@@ -155,9 +221,9 @@ export function effects(scene: T.Scene) {
          float grit=texture2D(uNoise,p*6.4).b;
          float f=.65*coarse.b+.29*fine.b+.06*grit;
          float theta=atan(v.y,v.x+.0001);
-         float lobes=.059*sin(6.*theta+coarse.r*3.)+.039*sin(theta*11.+fine.g);
+         float lobes=.103*sin(5.*theta+coarse.r*3.)+.039*sin(theta*11.+fine.g);
          float d=r+.62*(f-.5)+lobes;
-         a=(1.-smoothstep(.635,.75,d))*(1.-smoothstep(.71,1.,r));
+         a=(1.-smoothstep(.665,.718,d))*(1.-smoothstep(.71,1.,r));
          if(mode<5.5){
            float heat=rgba.r+.34-.91*d+(f-.5)*1.23;
            c=mix(vec3(.165,.079,.109),vec3(1.,.208,.064),smoothstep(.052,.114,heat));
@@ -165,8 +231,8 @@ export function effects(scene: T.Scene) {
            c=mix(c,vec3(1.,.989,.759),smoothstep(.53,.61,heat));
          }else{
            float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
-           c=mix(vec3(.043,.066,.122),vec3(.237,.291,.365),smoothstep(.39,.44,light));
-           c=mix(c,vec3(.56,.531,.52),smoothstep(.68,.715,light));
+           c=mix(vec3(.043,.066,.122),vec3(.20,.31,.35),smoothstep(.39,.44,light));
+           c=mix(c,vec3(.89,.66,.49),smoothstep(.68,.715,light));
            c+=vec3(.46,.269,.125)*smoothstep(.56,.64,d)*smoothstep(.43,.56,light);
            c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
          }
@@ -564,8 +630,12 @@ export function effects(scene: T.Scene) {
         strength,
       );
     else {
-      const foam = kind === "foam",
-        width = (foam ? 0.093 : 0.069) + (1 - strength) * (foam ? 0.22 : 0.36);
+      if (kind === "vapor") {
+        const width = .105 + .46 * (1-strength);
+        stamp(x,y,z,length*1.55+width,width,rot,14,strength,Math.sin(rot),Math.cos(rot),Math.min(.94,3*strength));
+        return;
+      }
+      const width = .093 + (1-strength)*.22;
       stamp(
         x,
         y,
@@ -574,7 +644,7 @@ export function effects(scene: T.Scene) {
         width,
         rot,
         Mist,
-        foam ? 0.62 : 0.93,
+        0.62,
         0.94,
         0.99,
         strength * 0.88,
@@ -590,7 +660,7 @@ export function effects(scene: T.Scene) {
         0.91,
         0.98,
         1,
-        strength * (foam ? 0.21 : 0.48),
+        strength * 0.21,
       );
     }
   }
@@ -605,6 +675,10 @@ export function effects(scene: T.Scene) {
       stamp(x, y, z, 0.151, 0.044, angle, Streak, 0.84, 0.78, 0.63, 0.96);
       stamp(x, 0.01, z, 0.23, 0.145, angle, Glow, 0, 0.03, 0.076, 0.73);
       return;
+    }
+    if (kind === "vapor") {
+      const back = .16 * Math.sin(angle);
+      stamp(x-.16*Math.cos(angle), y-.6*back,z+.8*back,.55,.116,angle,Streak,1,.245,.083,1);
     }
     const wet = kind === "foam";
     stamp(
@@ -678,13 +752,13 @@ export function effects(scene: T.Scene) {
     material.uniforms.tide.value = time;
     const length =
       kind === "battleship"
-        ? 1.98
+        ? 2.12
         : kind === "landing" || kind === "supply"
           ? 1.82
           : kind === "frigate"
             ? 1.12
             : kind === "carrier"
-              ? 1.88
+              ? 2.04
               : kind === "cruiser"
                 ? 1.61
                 : kind === "transport"

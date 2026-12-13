@@ -9,12 +9,15 @@ if(!result.success)throw result.logs;
 const browser=await chromium.launch({channel:"chrome"});
 try{
  const p=await browser.newPage({viewport:{width:1440,height:820}});
- p.on("pageerror",console.error);
+ const errors:string[]=[];
+ p.on("pageerror",e=>errors.push(e.message));
+ p.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
  await p.setContent('<style>body{margin:0}</style>');
  await p.addScriptTag({content:await result.outputs[0].text(),type:"module"});
  await p.waitForFunction(()=>"portrait" in window);
- for(const mode of ["battleship","fleet","air","overhead","red","jet-multi","jet-v","jet-bank"]){
+ for(const mode of ["carrier","liveries","battleship","fleet","air","overhead","red","jet-multi","jet-v","jet-bank"]){
   console.log(mode,await p.evaluate(m=>(window as any).portrait(m),mode));
+  if(errors.length)throw new Error(errors.join("\n"));
   await p.screenshot({path:resolve(folder,mode+".png")});
  }
 }finally{await browser.close()}

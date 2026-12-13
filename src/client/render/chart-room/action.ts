@@ -1,5 +1,5 @@
 import { airPair, formation } from "../../../multiplayer/flight-replay";
-import type * as T from "three";
+import * as T from "three";
 import { releaseJetShot, advanceJetShot, type JetShot } from "./air-shot";
 import {
   sampleProjectiles,
@@ -49,16 +49,13 @@ export function action(
       pose = poses.get(id);
     if (!ship || !pose || defending.has(id)) return;
     const guard = ship.children.find((child) => child.name === "guard");
-    const pivot = guard ? guard.position.z * ship.scale.z : 0;
-    const from = {
-      x: pose.x + pivot * Math.sin(pose.yaw),
-      y: guard ? ship.position.y + guard.position.y * ship.scale.y : 0.35,
-      z: pose.z + pivot * Math.cos(pose.yaw),
-    };
+    const from = guard
+      ? guard.getWorldPosition(new T.Vector3())
+      : { x: pose.x, y: 0.35, z: pose.z };
     const dx = p.x - from.x,
       dz = p.z - from.z;
     if (guard) {
-      const yaw = Math.atan2(dx, dz) - pose.yaw - (pivot < 0 ? Math.PI : 0);
+      const yaw = Math.atan2(dx, dz) - ship.rotation.y - (guard.position.z < 0 ? Math.PI : 0);
       guard.rotation.y = yaw;
     }
     defending.add(id);
@@ -316,8 +313,8 @@ export function action(
           }
           if (shot.finished) continue;
           const trail = shot.trail;
-          for (let j = trail.length - 1; j > 0; j--) {
-            fx.line(trail[j], trail[j - 1], "vapor", 0.78 * (j / trail.length));
+          for (let j = 1; j < trail.length; j++) {
+            fx.line(trail[j], trail[j - 1], "vapor", j / (trail.length - 1));
           }
           const previous = trail.at(-2) ?? shot.head.clone().sub(shot.forward);
           fx.head(shot.head, angle(shot.head, previous), "vapor");

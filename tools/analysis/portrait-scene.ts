@@ -1,3 +1,5 @@
+import { effects } from "../../src/client/render/chart-room/effects";
+import { createPelagicOcean } from "../../src/client/render/chart-room/water";
 import {inkFinish,markCreases} from "../../src/client/render/chart-room/ink";
 import * as T from "three";
 import {finishedHull} from "../../src/client/render/chart-room/finish";
@@ -16,21 +18,13 @@ const edge=new T.DirectionalLight(0xc3ecff,1.5);
 edge.position.set(3,1,2);
 scene.add(key,edge,new T.HemisphereLight(0xc3e5ff,0x466c8e,1.5));
 const cam=new T.OrthographicCamera();
-const sea=new T.PlaneGeometry(12,12,720,720);
-sea.rotateX(-Math.PI/2);
-const pos=sea.attributes.position;
-let seed=29;
-const random=()=>((seed=seed*16807%2147483647)/2147483647);
-const palette=[];
-for(let i=0;i<pos.count;i++){
- const x=pos.getX(i),z=pos.getZ(i),r=random();
- const a=Math.sin(z*40+Math.sin(x*23)+x*15+Math.cos(z*21)),b=Math.cos(z*19+Math.cos(x*12+z*5));
- pos.setY(i,.004*a+.003*b+.002*r);
- palette.push(...new T.Color("#10516b").multiplyScalar(.65+.09*a+.09*b+.11*r+.18*Math.sin(x*2+z)).toArray());
-}
-sea.setAttribute("color",new T.Float32BufferAttribute(palette,3));sea.computeVertexNormals();
-const ocean=new T.Mesh(sea,new T.MeshStandardMaterial({vertexColors:true,roughness:.39,metalness:.23}));
-ocean.receiveShadow=true;scene.add(ocean);
+const texture=new T.DataTexture(new Uint8Array([255,0,0,255]),1,1);
+texture.needsUpdate=true;
+const ocean=createPelagicOcean({visionTex:texture,bathymetry:texture,gridOffset:0,mirror:false});
+ocean.uniforms.uTime.value=21;
+ocean.uniforms.uScale.value=480;
+scene.add(ocean.mesh);
+const spray=effects(scene);cam.layers.enable(1);
 const fleet=new T.Group();scene.add(fleet);
 const mat=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.52,metalness:.15});
 mat.onBeforeCompile=inkFinish;
@@ -46,9 +40,20 @@ Object.assign(window,{portrait:(mode:string)=>{
  fleet.clear();
  let width=2.73;
  cam.position.set(3.5,2.35,1.65);
- if(mode.startsWith("jet")){
+ if(mode==="liveries"){
+  width=4.92;cam.position.set(.1,6,2.25);
+  for(const side of [0,1] as const){
+    const row=side===0?-.68:.68;
+    place(undefined,"fighter",-1.43,row,1.12,2.55,side);
+    place("interceptor","fighter",-.14,row,1.02,2.55,side);
+    place("bomber","fighter",1.32,row,1.02,2.55,side);
+  }
+ }else if(mode.startsWith("jet")){
   width=2.48;cam.position.set(0,5,-2.75);if(mode==="jet-bank"){cam.position.set(3,2.2,4);width=1.93;}
   place(mode==="jet-multi"?undefined:"interceptor","fighter",0,0,1,0);
+ }else if(mode==="carrier"){
+  width=2.6;cam.position.set(4,2.75,1.9);
+  place(undefined,"carrier",0,0,1,0);
  }else if(mode==="fleet"){
   width=4.8;cam.position.set(2,6,0);
   place("frigate","destroyer",-.94,-1.06,.93,-.3);
@@ -67,6 +72,10 @@ Object.assign(window,{portrait:(mode:string)=>{
  cam.lookAt(0,mode.startsWith("jet")?.24:mode==="fleet"?0:.135,0);
  const height=width*820/1440;
  Object.assign(cam,{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:.01,far:20});cam.updateProjectionMatrix();
+ spray.draw(0,()=>{
+   if(mode==="carrier" || ["battleship","red","overhead"].includes(mode))
+     spray.wash(0,0,0,mode==="carrier"?"carrier":"battleship",21,480,1);
+ });
  renderer.render(scene,cam);
  return fleet.children.map(m=>(m as T.Mesh).geometry.attributes.position.count/3);
 }});

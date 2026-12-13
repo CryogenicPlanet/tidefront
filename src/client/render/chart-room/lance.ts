@@ -73,7 +73,7 @@ export function lances(
         gun.position.x = -slide * Math.sin(gun.rotation.y);
         if (!burst.released) {
           burst.center.copy(obj.position);
-          o.copy(gun.localToWorld(muzzle.set(0, 0.09, 0.675)));
+          o.copy(gun.localToWorld(muzzle.set(0, 0.04, 0.69)));
           burst.released = fire >= 0;
         }
         const yaw = Math.atan2(target.x - o.x, target.z - o.z);
@@ -100,26 +100,14 @@ export function lances(
       const blue = shot.pulse ? 0.65 : 0.1;
       if (fire < 0) {
         const u = age / charge;
-        // Pinprick at the muzzle opens into a four-point flare at release.
-        fx.stamp(
-          o.x,
-          o.y + 0.065,
-          o.z,
-          2.7 * u * u,
-          1.9 * u * u,
-          0,
-          12,
-          0.08,
-          0.79,
-          1,
-          u * u,
-        );
+        const coil = smooth((u - 0.37) / 0.63);
+        fx.stamp(o.x, o.y, o.z, 2.65 * coil, 0.071, 0, 2, 0.52, 1, 1, coil);
         // A travelling charge runs from the breech to the muzzle.
         if (gun?.name === "lance") {
           for (let j = 0; j < 6; j++) {
             const wave = (u * 2.0 - j * 0.054 + 1) % 1;
             const p = gun.localToWorld(
-              muzzle.set(0, 0.094, 0.08 + 0.57 * wave),
+              muzzle.set(0, 0.012 + 0.043 * wave, 0.08 + 0.57 * wave),
             );
             const strength =
               Math.sin(Math.PI * wave) * (1 - j / 7) * smooth(u / 0.27);
@@ -149,7 +137,7 @@ export function lances(
         continue;
       }
       const h = clamp01(fire / travel),
-        fade = 1 - smooth((fire - 0.085) / 0.38);
+        fade = 1 - smooth((fire - travel) / 0.23);
       const angle = Math.atan2(0.6 * dy - 0.8 * dz, dx);
       const size = Math.hypot(dx, 0.6 * dy - 0.8 * dz) * h;
       const foam = 1 - smooth((fire - 0.85) / (wakeLifetime - 0.85));
@@ -160,12 +148,12 @@ export function lances(
         0.045,
         o.z + dz * 0.5,
         len,
-        2.65,
+        3.45,
         bearing,
         10,
         fire,
         travel,
-        len / 2.65,
+        len / 3.45,
         foam * 0.89,
       );
       fx.stamp(
@@ -213,87 +201,102 @@ export function lances(
           x,
           y,
           z,
-          size * 1.035,
-          1.08 * fade,
+          size,
+          1.61,
           angle,
-          9,
+          13,
+          len * h,
+          Math.max(0, fire - travel),
           blue,
-          0.49,
-          1,
-          0.33 * fade,
-        );
-        fx.stamp(
-          x,
-          y,
-          z,
-          size * 1.035,
-          0.4 * fade,
-          angle,
-          9,
-          blue,
-          0.93,
-          1,
-          0.89 * fade,
-        );
-        fx.stamp(x, y, z, size * 1.035, 0.142 * fade, angle, 9, 1, 1, 1, fade);
-        if (h < 1)
-          fx.stamp(
-            o.x + dx * h,
-            o.y + dy * h,
-            o.z + dz * h,
-            1.45,
-            0.7,
-            angle,
-            0,
-            0.8,
-            1,
-            1,
-            fade,
-          );
-        fx.stamp(
-          o.x,
-          o.y + 0.16,
-          o.z,
-          1.48 * fade,
-          1.22 * fade,
-          0,
-          0,
-          0.48,
-          0.92,
-          1,
           fade,
         );
+        // Brief incandescent head with a fine trailing tip.
+        const head = 1 - smooth((fire - travel) / 0.085);
+        const px = o.x + dx * h,
+          py = o.y + dy * h,
+          pz = o.z + dz * h;
+        fx.stamp(px, py, pz, 1.9, 0.52, angle, 0, 0.25, 0.83, 1, head);
+        fx.stamp(px, py, pz, 1.57, 0.18, angle, 2, 1, 0.97, 0.76, head);
       }
-      // A brief fan of white water at the bow and a hot core at release.
-      const flash = 1 - smooth(fire / 0.21);
+      // Pairs of spray sheets peel off behind the head at staggered times.
+      // Each lobe follows the water rather than the firing ship.
+      const steps = Math.min(42, Math.ceil(len * 3.1));
+      for (let i = 0; i < steps; i++) {
+        const q = (i + 0.5 + 0.29 * Math.sin(i * 7.9)) / steps;
+        const t = fire - travel * q;
+        if (t < 0 || t > 0.88) continue;
+        for (const s of [-1, 1]) {
+          const k = Math.sin(i * 2.19 + s * 1.17) ** 2;
+          const speed = 1.18 + 1.43 * k;
+          const height = Math.max(0, t * (speed - 3.85 * t));
+          const offset = 0.06 + Math.sqrt(t) * (0.63 + 0.76 * k);
+          const px = o.x + dx * q - ((s * dz) / len) * offset;
+          const pz = o.z + dz * q + ((s * dx) / len) * offset;
+          const alpha =
+            (0.32 + 0.68 * k) *
+            smooth(t / 0.063) *
+            (1 - smooth((t - 0.17) / 0.62));
+          fx.stamp(
+            px,
+            0.045 + height,
+            pz,
+            0.43 + 0.41 * t,
+            0.23 + height * 1.58,
+            angle + s * 0.49,
+            1,
+            0.99,
+            0.92,
+            0.76,
+            alpha * 0.94,
+          );
+          fx.stamp(
+            px,
+            0.085 + height * 1.78,
+            pz,
+            0.19 + 0.25 * k,
+            0.047,
+            angle + s * 0.5,
+            2,
+            1,
+            0.965,
+            0.86,
+            alpha,
+          );
+        }
+      }
+      const flash = 1 - smooth(fire / 0.168);
       if (flash > 0) {
         fx.stamp(
           o.x,
           o.y + 0.12,
           o.z,
-          4.1,
-          3.38,
+          3.37,
+          1.56,
           angle,
-          12,
-          0.035,
-          0.87,
-          1,
-          flash,
-        );
-        fx.stamp(
-          o.x,
-          o.y + 0.1,
-          o.z,
-          3.35 * flash,
-          2.6 * flash,
           0,
-          0,
-          0.36,
+          0.26,
           0.88,
           1,
           flash,
         );
-        fx.stamp(o.x, o.y + 0.1, o.z, 1.12, 1.12, 0, 0, 1, 1, 1, flash);
+        fx.stamp(o.x, o.y + 0.1, o.z, 2.34, 0.55, angle, 2, 1, 1, 0.91, flash);
+        for (let j = 0; j < 13; j++) {
+          const a = angle + Math.sin(j * 4.8) * 1.26;
+          const r = (0.4 + 0.97 * Math.sin(j * 17) ** 2) * (0.28 + fire * 7);
+          fx.stamp(
+            o.x + Math.cos(a) * r,
+            o.y + 0.07,
+            o.z - (Math.sin(a) * r) / 0.8,
+            1.3 * r,
+            0.093,
+            a,
+            2,
+            1,
+            0.916,
+            0.633,
+            flash,
+          );
+        }
       }
       const hit = fire - travel;
       if (!burst.struck)
@@ -309,20 +312,63 @@ export function lances(
           }
         });
       if (hit < 0) continue;
-      if (hit < 0.32)
+      // Backlit billows climb and shear downwind long after the flash.
+      // Keep the low, warm reflection broken up on the actual sea plane.
+      if (!target.land)
         fx.stamp(
           target.x,
-          0.57,
-          target.z,
-          4.7 + hit * 5,
-          4 + hit * 4,
-          angle + 0.32,
-          12,
-          0.12,
-          0.83,
+          0.031,
+          target.z + 0.69,
+          3.72,
+          4.87,
+          0,
+          7,
           1,
-          1 - smooth(hit / 0.32),
+          0.39,
+          0.094,
+          1 - smooth(hit / 1.19),
         );
+      for (let j = 0; j < 13; j++) {
+        const u = j / 13,
+          t = hit - u * 0.29;
+        if (t < 0) continue;
+        const a = j * 2.4;
+        const r = (0.3 + 0.65 * Math.sqrt(t)) * (1 - 0.53 * u);
+        const lift = (0.68 + 1.56 * u) * (1 - Math.exp(-2.95 * t));
+        const drift = t * t * 0.53;
+        const x = target.x + Math.cos(a) * r + drift;
+        const z = target.z + Math.sin(a) * r;
+        const w =
+          (0.42 + Math.sqrt(t) * 1.21) * (0.95 + 0.23 * Math.cos(j * 8));
+        const opacity = smooth(t / 0.12) * (1 - smooth((hit - 0.67) / 0.89));
+        fx.stamp(
+          x,
+          0.31 + lift,
+          z,
+          w,
+          w * 1.13,
+          a + t * 0.16,
+          6,
+          0.86 * Math.exp(-t * 2),
+          0,
+          0,
+          opacity,
+        );
+        if (t < 0.69)
+          fx.stamp(
+            x,
+            0.21 + lift * 0.85,
+            z,
+            w * 0.95,
+            w * 1.22,
+            a,
+            5,
+            1.05 - t * 1.4,
+            0,
+            0,
+            opacity * (1 - smooth((t - 0.28) / 0.41)),
+          );
+      }
       if (!burst.struck) {
         fx.emit(target.x, target.z, target.land ? "land" : "water");
 
