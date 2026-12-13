@@ -1,3 +1,4 @@
+import { chartKey, firelight } from "./firelight";
 import { deckPaint, flightPaint } from "./livery";
 import * as T from "three";
 import type { VesselKind, Variant } from "./vessels";
@@ -472,7 +473,8 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       enamel=mix(enamel,vec3(.19,.11,.068),.14*dust);
     }
     float facing=abs(normal.z);
-    float sunSide=dot(normal, normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.)));
+    ${chartKey}
+    float sunSide=dot(normal,chartKey);
     float key=smoothstep(.09,.16,sunSide);
     vec3 shade=enamel*mix(vec3(.14,.31,.52),vec3(1.68,1.38,.98),key);
     bool jet=style>2.5 && style<5.5;
@@ -483,6 +485,9 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       outgoingLight=enamel*sun+outgoingLight*.058;
     }
     outgoingLight*=.24+.76*smoothstep(.07,.34,facing);
+    outgoingLight*=mix(vec3(1.),mix(vec3(.46,.63,.85),vec3(1.68,.88,.42),key),evening);
+    outgoingLight+=vec3(.48,.21,.052)*evening*smoothstep(.68,.9,sunSide)*(1.-smoothstep(.22,.53,facing));
+    ${firelight}
     vec3 stepSize = fwidth(edgeDistance);
     vec3 stroke = (1.-smoothstep(vec3(.0),vec3(1.34),edgeDistance/max(stepSize,vec3(.0001))))
       * smoothstep(vec3(.0001),vec3(.001),stepSize)*(1.-smoothstep(vec3(.14),vec3(.55),stepSize));

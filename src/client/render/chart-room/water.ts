@@ -79,6 +79,12 @@ export function createPelagicOcean(opts: {
     },
     uMirror: { value: null as T.Texture | null },
     uScale: { value: 32 },
+    uSunDir: { value: new T.Vector3(-13, 19, -19).normalize() },
+    uMoving: { value: false },
+    uLighting: { value: false },
+    uFires: {
+      value: Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0)),
+    },
   };
   const material = new T.ShaderMaterial({
     uniforms,
@@ -97,7 +103,9 @@ export function createPelagicOcean(opts: {
    #include <shadowmap_pars_fragment>
    #include <shadowmask_pars_fragment>
    uniform float uTime,uScale,uGridOffset;
-   uniform vec3 uPulse[4];
+   uniform vec3 uPulse[4],uSunDir;
+   uniform bool uMoving,uLighting;
+   uniform vec4 uFires[3];
    uniform sampler2D uNoise,uBathymetry,uVision,uMirror;
    varying vec3 world;
    varying vec2 screen;
@@ -221,7 +229,8 @@ export function createPelagicOcean(opts: {
     float sun=clamp(.54+.88*(weather.a-.45)+.72*(weather.b-.45),0.,1.);
     // The sun and the wave field are in map coordinates. A passing
     // cloud breaks up glints without anchoring a highlight to the lens.
-    const vec3 halfSun=vec3(-.2900470,.9567031,-.0243244);
+    vec3 eye=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+    vec3 halfSun=uMoving ? normalize(eye+uSunDir) : vec3(-.2900470,.9567031,-.0243244);
     vec3 normal=normalize(vec3(1.57*slope.x,1.,1.57*slope.y));
     float spec=max(0.,dot(halfSun,normal));
     float glitter=smoothstep(.27,.77,weather.a*.6+swell.a*.4)*farDetail;
@@ -280,6 +289,46 @@ export function createPelagicOcean(opts: {
     }
     float grid=1.-smoothstep(.0,max(.008,1.1/uScale),.8660254-edge);
     water=mix(water,vec3(.68,.92,.965),grid*mix(.133,.058,smoothstep(28.,99.,uScale))*smoothstep(5.,20.,uScale)*smoothstep(.05,.62,d));
+    if(uMoving){
+      float sunset=1.-smoothstep(.34,.85,uSunDir.y);
+      // Broken, warm paths below holes in the cloud bank. Preserve the
+      // dark troughs and allow isolated bright facets through the glaze.
+      vec2 axis=normalize(uSunDir.xz);
+      vec2 stretch=vec2(dot(p,vec2(axis.y,-axis.x)),dot(p,axis));
+      float skirt=texture2D(uNoise,stretch*vec2(.032,.006)+vec2(.001,-.0007)*t).a;
+      float lane=smoothstep(.36,.675,skirt+.11*(weather.b-.5));
+      float facet=clamp(.46*chop.b+.32*wind.b+.22*brush.b+.19*slope.y,0.,1.);
+      float paintSun=smoothstep(.43,.56,facet+.105*lane)*lane;
+      float sparks=smoothstep(.68,.755,facet+.068*lane)*lane;
+      float coast=1.-smoothstep(.15,2.,d);
+      water*=mix(vec3(1.),mix(vec3(.45,.52,.75),vec3(.61,.96,1.04),coast),sunset);
+      water+=vec3(.0,.065,.055)*coast*shadow*sunset;
+      water=mix(water,vec3(.20,.081,.18),sunset*.16*(1.-coast));
+      water+=vec3(1.,.395,.093)*sunset*shadow*(.35*paintSun+.075*lane);
+      water+=vec3(1.,.80,.42)*shadow*sparks*(.14+.58*sunset);
+      float lightPath=pow(spec,18.)*shadow*(.35+.65*lightBand);
+      water+=vec3(1.,.56,.22)*sunset*(.038+.45*lightPath)*(.25+.75*sun);
+    }
+    if(uLighting){
+      // Trace reflected rays against spherical fire volumes. Widen the
+      // silhouette into broken amber strokes on rough water.
+      vec3 ray=reflect(-eye,normal);
+      for(int i=0;i<3;i++){
+        vec4 fire=uFires[i];
+        if(fire.w<.01)continue;
+        vec3 delta=fire.xyz-world;
+        float d2=dot(delta,delta);
+        if(d2>29.)continue;
+        float along=dot(delta,ray);
+        float miss2=max(0.,d2-along*along);
+        float radius2=.36*fire.w+.034*d2;
+        float disc=radius2-miss2;
+        float streak=smoothstep(-radius2*.6,radius2*.6,disc)*smoothstep(0.,.36,along);
+        float scatter=1./(1.+2.5*d2);
+        float heat=(1.-smoothstep(6.,29.,d2))*fire.w*1.55;
+        water+=heat*(vec3(1.,.28,.055)*scatter*(.4+.95*lightBand)+vec3(1.,.58,.16)*streak*(.33+.82*lightBand));
+      }
+    }
     gl_FragColor=vec4(water,1.);
    }`,
   });

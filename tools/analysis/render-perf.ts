@@ -207,7 +207,7 @@ async function buildBundle() {
               // 1. Preserve drawing buffer ONLY when taking snapshots isn't needed if we snapshot synchronously right after draw() in rAF.
               //    (In rAF, toDataURL() right after renderer.render() captures the fresh frame before composite!)
               // 2. Hook renderer + scene + cam + particles + ribbons instrumentation cleanly.
-              const hookAnchor = "const particles = createEffects(scene);";
+              const hookAnchor = "const particles = createEffects(scene, chart?.cinema);";
               if (!source.includes(hookAnchor)) {
                 throw new Error("Instrumentation hook anchor not found in archipelago.ts");
               }

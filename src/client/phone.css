@@ -183,7 +183,7 @@
     left: var(--phone-left);
     max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom) - 52px);
   }
-  #gameMenu > :is(button, select, a) { min-height: 44px; }
+  #gameMenu > :is(button, select, a), #visualSettings :is(label, select) { min-height: 44px; }
   #root #briefing::before { margin: -16px -16px 0; height: min(13dvh, 112px); }
   #root #briefing { gap: 12px; padding: 16px; }
   #root #briefingTitle { font-size: 30px; }

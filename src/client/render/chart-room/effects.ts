@@ -27,7 +27,7 @@ const Glow = 0,
   Smoke = 6,
   Glint = 7,
   Wash = 8;
-export function effects(scene: T.Scene) {
+export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("./cinematic").cinemaRig>, "offer" | "reflections">) {
   const releases = releaseArt(scene);
   const ascents = ascentArt(scene);
   const pending: Event[] = [];
@@ -54,16 +54,24 @@ export function effects(scene: T.Scene) {
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
   const material = new T.ShaderMaterial({
-    uniforms: { uNoise: { value: seaNoise() }, tide: { value: 0 } },
+    uniforms: { fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: seaNoise() }, tide: { value: 0 } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
     vertexShader: `
+     uniform vec4 fires[3]; varying float bounce;
      attribute vec3 origin;attribute vec4 tint,params;
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;
      void main(){
        vec4 center=viewMatrix*vec4(origin,1.);
+       bounce=0.;
+       if(params.w==6.){
+         for(int i=0;i<3;i++){
+           vec3 offset=origin-fires[i].xyz;
+           bounce+=fires[i].w/(1.+3.8*dot(offset,offset));
+         }
+       }
        uvp=position.xy*2.;rgba=tint;mode=params.w;
        seed=origin.xz*.074+params.z*.28;
        vec2 r=vec2(cos(params.z),sin(params.z));
@@ -87,6 +95,7 @@ export function effects(scene: T.Scene) {
        gl_Position=projectionMatrix*center;
      }`,
     fragmentShader: `
+     varying float bounce;
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
@@ -319,6 +328,7 @@ export function effects(scene: T.Scene) {
              c=mix(vec3(.052,.074,.115),vec3(.29,.35,.39),smoothstep(.50,.78,light));
            }
            c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
+           c+=vec3(.98,.31,.07)*min(bounce,1.)*(.58-.45*uvp.y)*smoothstep(.28,.6,f);
          }
        }else{
          vec4 n=texture2D(uNoise,uvp*vec2(.42,.86)+seed);
@@ -377,6 +387,8 @@ export function effects(scene: T.Scene) {
       )
         return;
     }
+    if (cinema && (mode === Flame || (mode === Glow && r > .85 && b < .82)))
+      cinema.offer(x,y,z,Math.min(2.4, w * a * (mode === Flame ? 1.8 : .75)));
     const i3 = count * 3;
     const i4 = count * 4;
     originArr[i3] = x;

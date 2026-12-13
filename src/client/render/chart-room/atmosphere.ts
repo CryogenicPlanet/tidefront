@@ -6,10 +6,14 @@ export function groundFinish(
   material: T.MeshStandardMaterial,
   noise: T.Texture,
   clock: { value: number },
+  direction: { value: T.Vector3 },
+  moving: { value: boolean },
 ) {
   const out = material.clone();
   out.onBeforeCompile = (shader) => {
     shader.uniforms.airTime = clock;
+    shader.uniforms.chartSun = direction;
+    shader.uniforms.movingSun = moving;
     shader.uniforms.grain = { value: noise };
     shader.vertexShader =
       `
@@ -67,6 +71,8 @@ export function groundFinish(
     #endif
     varying vec3 wp;
     uniform sampler2D grain;
+    uniform vec3 chartSun;
+    uniform bool movingSun;
     uniform float airTime;
     ` +
       shader.fragmentShader.replace(
@@ -90,7 +96,7 @@ export function groundFinish(
       float falloff=max(.035,fwidth(facing));
       float ink=1.-smoothstep(.03,.075+falloff*.82,facing);
       float flecks=texture2D(grain,planar*2.2).b;
-      float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),normalize(vec3(-13.,19.,-19.)));
+      float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),movingSun ? chartSun : normalize(vec3(-13.,19.,-19.)));
       diffuseColor.rgb=mix(vec3(.019,.061,.06),diffuseColor.rgb*vec3(1.06,1.13,.86),smoothstep(.13,.24,lit+.38*(dab-.5)+.7*(flecks-.5)));
       diffuseColor.rgb+=vec3(.059,.066,.018)*clearSky*smoothstep(.71,.79,lit+.52*(dab-.5)+.54*(flecks-.5));
     #else
@@ -115,7 +121,7 @@ export function groundFinish(
       // warm exposures on the sunward side and cool slate in the gullies.
       float mountain=smoothstep(.16,.74,rangeMask.x+.38*(dab-.5));
       vec3 n=normalize(incline);
-      float sun=dot(n,normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
+      float sun=dot(n,movingSun ? chartSun : normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
       float dry=rangeMask.y;
       float lit=smoothstep(.31,.44,sun);
       float edge=smoothstep(.72,.84,sun+.28*(detail.b-.5));
@@ -153,6 +159,13 @@ export function groundFinish(
       outgoingLight=mix(outgoingLight,paint*grainMask*.91,mountain*.8);
       outgoingLight*=mix(vec3(.82,.96,.99),vec3(1.),clearSky);
     #endif
+    if(movingSun){
+      float dusk=1.-smoothstep(.34,.84,chartSun.y);
+      float keyLight=dot(normalize(cross(dFdx(wp),dFdy(wp))),chartSun);
+      float edgeGold=smoothstep(.18,.57,keyLight+.22*(dab-.5))*clearSky;
+      outgoingLight*=mix(vec3(1.),mix(vec3(.36,.52,.86),vec3(1.95,.97,.41),edgeGold),dusk);
+      outgoingLight+=vec3(.18,.074,.012)*dusk*edgeGold*smoothstep(.43,.72,dab);
+    }
     #include <opaque_fragment>
     `,
     );

@@ -1,3 +1,4 @@
+import { chartKey, firelight } from "./firelight";
 import * as T from "three";
 
 // SculptKit emits non-indexed triangles. On a rectangular face the longest
@@ -44,7 +45,8 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
       "#include <opaque_fragment>",
       `
     vec3 worldN=inverseTransformDirection(normal,viewMatrix);
-    float facing=dot(worldN,normalize(vec3(-13.,19.,-19.)));
+    ${chartKey}
+    float facing=dot(normal,chartKey);
     float sun=smoothstep(.08,.16,facing);
     vec3 cool=vec3(.105,.23,.37), warm=vec3(1.48,1.12,.77);
     vec3 base=diffuseColor.rgb;
@@ -57,6 +59,11 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
     float glint=smoothstep(.83,.84,fract(site.x*.92+site.z*.59-site.y*.28));
     paint+=base*glint*.15*vec3(1.,.55,.32)*detail;
     outgoingLight=mix(paint,outgoingLight,.21);
+    outgoingLight*=mix(vec3(1.),mix(vec3(.38,.59,.93),vec3(1.6,.83,.38),sun),evening);
+    // Warm pinpricks in dark seaward glass as the sun dips below the roofs.
+    float glass=(1.-smoothstep(.06,.18,max(base.r,base.g)))*(1.-abs(worldN.y));
+    outgoingLight+=vec3(1.,.46,.085)*glass*evening*detail*.43*smoothstep(.58,.63,grit);
+    ${firelight}
     vec3 pixel=fwidth(seam);
     vec3 edge=(1.-smoothstep(vec3(0.),max(vec3(.0001),pixel)*1.13,seam))
               *(1.-smoothstep(vec3(.09),vec3(.44),pixel));

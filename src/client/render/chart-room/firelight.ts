@@ -1,0 +1,24 @@
+// The ink shaders replace most of Three's BRDF. Carry light onto that
+// painted layer too, before applying the dark pen outlines.
+export const firelight = `
+  #if NUM_POINT_LIGHTS > 0
+    for(int lamp=0;lamp<NUM_POINT_LIGHTS;lamp++){
+      vec3 ray=pointLights[lamp].position+vViewPosition;
+      float dist2=dot(ray,ray);
+      float edge=smoothstep(.04,.46,dot(normal,ray*inversesqrt(.0001+dist2)));
+      float strength=(1.-smoothstep(0.,14.,dist2))/(1.+dist2*1.5);
+      outgoingLight+=pointLights[lamp].color*strength*(.006+.071*edge);
+    }
+  #endif
+`;
+
+export const chartKey = `
+  vec3 chartKey=normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.));
+  float evening=0.;
+  #if NUM_DIR_LIGHT_SHADOWS > 0 && NUM_DIR_LIGHTS > 1
+    if(distance(chartKey,directionalLights[0].direction)>.001){
+      chartKey=directionalLights[0].direction;
+      evening=1.-smoothstep(.34,.84,inverseTransformDirection(chartKey,viewMatrix).y);
+    }
+  #endif
+`;

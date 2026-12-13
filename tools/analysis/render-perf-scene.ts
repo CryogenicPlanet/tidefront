@@ -15,7 +15,7 @@ import type { PlaneSample } from "../../src/multiplayer/flight-replay";
 import { world, match } from "../../src/multiplayer/duel";
 import { plan as neon } from "../arena/neon-player";
 
-export type Quality = "low" | "high" | "ultra";
+export type Quality = "low" | "high" | "ultra" | "cinematic";
 export type ScenarioName =
   | "normal-play"
   | "large-fleet-combat"

@@ -151,6 +151,26 @@ function GameMenu() {
         <button id="audio" title="Toggle sound" className="hud-item">
           Sound on
         </button>
+        <div id="visualSettings" className="shrink-0">
+          <select id="visualStyle" aria-label="Lighting preset" className="hud-item appearance-auto [color-scheme:dark]">
+            <option value="standard">Lighting · Standard</option>
+            <option value="cinematic">Lighting · Cinematic</option>
+          </select>
+          <fieldset id="cinemaOptions" hidden className="mx-1 rounded-lg bg-black/20 px-2 text-sm text-foam">
+            <legend className="sr-only">Cinematic effects</legend>
+            {[
+              ["sun", "Moving sun & shadows"],
+              ["rays", "Sun shafts"],
+              ["weather", "Sea mist"],
+              ["lighting", "Battle light & reflections"],
+            ].map(([key, label]) => (
+              <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2">
+                <input type="checkbox" id={"cinema-" + key} defaultChecked className="size-4 shrink-0 accent-brass" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        </div>
         <select id="renderLimit" aria-label="Board resolution limit" className="hud-item appearance-auto [color-scheme:dark]">
           <option value="0">Resolution · Auto</option>
           <option value="1440">Up to 1440p</option>

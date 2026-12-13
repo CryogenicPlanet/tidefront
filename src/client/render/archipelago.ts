@@ -1,3 +1,4 @@
+import type { Cinematic } from "./chart-room/cinematic";
 import { fleetBatches } from "./chart-room/fleet-batches";
 import { casualties } from "./chart-room/casualties";
 import { createCrashes } from "./chart-room/crash";
@@ -494,14 +495,15 @@ gl_FragColor=vec4(c,1.);
 });
 function graphicsQuality() {
   const preference = new URLSearchParams(location.search).get("quality");
-  if (preference === "low" || preference === "high" || preference === "ultra")
+  if (preference === "low" || preference === "high" || preference === "ultra" || preference === "cinematic")
     return preference;
   return matchMedia("(pointer: coarse)").matches ? "high" : "ultra";
 }
 
 export function board(
   g: State,
-  quality: "low" | "high" | "ultra" = graphicsQuality(),
+  quality: "low" | "high" | "ultra" | "cinematic" = graphicsQuality(),
+  initialLighting?: Cinematic | null,
 ) {
   const { tiles, nearest, width, height } = g.grid;
   ocean.uniforms.offsetX.value =
@@ -510,14 +512,17 @@ export function board(
   const { used, districts } = neighborhoods(g);
   const renderer = new T.WebGLRenderer({ antialias: true });
   let resolutionLimit = 0;
-  const maxRatio = quality === "low" ? 1 : quality === "ultra" ? 2 : 1.65;
+  const maxRatio = quality === "low" ? 1 : quality === "ultra" || quality === "cinematic" ? 2 : 1.65;
   renderer.shadowMap.enabled = true;
   const canvas = renderer.domElement;
   document.body.prepend(canvas);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   const chart = g.op?.contest ? chartBoard(g, scene, renderer, quality) : null;
-  if (chart) canvas.dataset.chartRoom = quality;
+  if (chart) {
+    canvas.dataset.chartRoom = quality;
+    if (initialLighting !== undefined) chart.setCinematic(initialLighting);
+  }
   if (!chart) {
     const light = new T.DirectionalLight("#fff2ce", 2.2);
     light.position.set(-22, 43, 19);
@@ -1063,7 +1068,7 @@ export function board(
     { target: Unit; x: number; z: number; until: number }
   >();
 
-  const particles = createEffects(scene);
+  const particles = createEffects(scene, chart?.cinema);
   const crashes = createCrashes(scene, particles, groundHeight);
   const sinkings = createSinkings(scene, particles);
   const damage = createDamage(particles);
@@ -1674,6 +1679,7 @@ export function board(
       e.to.set(e.target.x, 0.35, e.target.z);
     }
     fleet?.prepare(objects, cam, scale * renderer.getPixelRatio(), visibleUnits.size);
+    chart?.cinema.finish(dt);
     chart?.reflect(cam);
     renderer.render(scene, cam);
     fleet?.restore();
@@ -1690,6 +1696,7 @@ export function board(
     pickHull,
     pan,
     magnify,
+    setCinematic(options: Cinematic | null) { chart?.setCinematic(options); },
     setResolutionLimit(limit: number) {
       resolutionLimit = limit;
       resize();

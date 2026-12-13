@@ -210,8 +210,7 @@ export function mountGame(
       create(mode, undefined, {
         ...optionsFrom(new URLSearchParams(location.search)),
         ...experiment(new URLSearchParams(location.search), location.hostname),
-      }),
-    view = board(g);
+      });
   const { tiles, nearest } = g.grid;
   const contest = g.op?.contest;
   const expandedFleet = !!contest?.options.trials && !match && !training;
@@ -256,6 +255,39 @@ export function mountGame(
     });
     return select;
   }
+  el("visualSettings").hidden = !contest;
+  function lightingPreferences() {
+    const style = preference("visualStyle");
+    if (new URLSearchParams(location.search).get("quality") === "cinematic") style.value = "cinematic";
+    const panel = el("cinemaOptions");
+    function effect(name: string) {
+      const box = el("cinema-" + name) as HTMLInputElement;
+      const key = "tidefront." + box.id;
+      try {
+        box.checked = localStorage.getItem(key) !== "off";
+      } catch { /* Private mode can block storage. */ }
+      box.onchange = () => {
+        try {
+          localStorage.setItem(key, box.checked ? "on" : "off");
+        } catch { /* Still apply changes for this session. */ }
+        applyLighting();
+      };
+      return box;
+    }
+    const sun = effect("sun"), rays = effect("rays");
+    const weather = effect("weather"), lighting = effect("lighting");
+    function readLighting() {
+      panel.hidden = style.value !== "cinematic";
+      return panel.hidden ? null : {
+        sun: sun.checked, rays: rays.checked,
+        weather: weather.checked, lighting: lighting.checked,
+      };
+    }
+    function applyLighting() { view.setCinematic(readLighting()); }
+    style.onchange = applyLighting;
+    return readLighting();
+  }
+  const view = board(g, undefined, contest ? lightingPreferences() : null);
   const resolution = preference("renderLimit");
   resolution.onchange = () => view.setResolutionLimit(Number(resolution.value));
   view.setResolutionLimit(Number(resolution.value));

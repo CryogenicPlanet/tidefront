@@ -1,3 +1,4 @@
+import { cinemaRig, fullCinema, sunlight, type Cinematic } from "./cinematic";
 import { stripAxis } from "./runway";
 import { portFinish } from "./port-finish";
 import { beaconLights } from "./beacons";
@@ -43,7 +44,7 @@ export function chartBoard(
 
   scene: T.Scene,
   renderer: T.WebGLRenderer,
-  quality: "low" | "high" | "ultra",
+  quality: "low" | "high" | "ultra" | "cinematic",
 ) {
   const map = g.grid;
   const sunDir = new T.Vector3(-13, 19, -19).normalize();
@@ -158,7 +159,10 @@ export function chartBoard(
   let sig1 = -1,
     sig2 = -1,
     layoutVersion = 0;
-  const mirror = quality === "ultra" ? new T.WebGLRenderTarget(1, 1) : null;
+  const mirror =
+    quality === "ultra" || quality === "cinematic"
+      ? new T.WebGLRenderTarget(1, 1)
+      : null;
   // The reflected and main cameras see the same sun and shadow casters.
   // Reuse the first pass's shadow map for the second render.
   if (mirror) renderer.shadowMap.autoUpdate = false;
@@ -169,11 +173,37 @@ export function chartBoard(
     bathymetry: terrain.bathymetry,
     gridOffset: map.tiles[(map.tiles.length - 1) / 2].x,
   });
+  const cinema = cinemaRig(scene, sea.uniforms.uNoise.value, sunDir);
+  sea.uniforms.uSunDir.value = sunDir;
+  sea.uniforms.uFires.value = cinema.reflections;
+  const morning = new T.Color("#ffad69");
+  const noon = sun.color.clone();
+  const baseShadow = sun.shadow.mapSize.x;
+  function setCinematic(options: Cinematic | null) {
+    cinema.configure(options);
+    sea.uniforms.uMoving.value = !!options?.sun;
+    sea.uniforms.uLighting.value = !!options?.lighting;
+    const size = options
+      ? Math.min(renderer.capabilities.maxTextureSize, 3072)
+      : baseShadow;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.setScalar(size);
+    }
+    sunDir.set(-13, 19, -19).normalize();
+    sun.color.copy(noon);
+    sun.intensity = 3.65;
+    lastCamRight = -1;
+  }
+  if (quality === "cinematic") setCinematic(fullCinema);
   terrain.finish(
     groundFinish(
       materials.terrain,
       sea.uniforms.uNoise.value,
       sea.uniforms.uTime,
+      sea.uniforms.uSunDir,
+      sea.uniforms.uMoving,
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;
@@ -207,17 +237,26 @@ export function chartBoard(
     portTime.value = time;
 
     sea.uniforms.uScale.value = scale;
-    if (cam.right !== lastCamRight || cam.top !== lastCamTop) {
+    cinema.clock.value = time;
+    const moving = cinema.options?.sun;
+    if (moving) {
+      const daylight = sunlight(time, sunDir);
+      sun.color.copy(morning).lerp(noon, daylight);
+      sun.intensity = 3.9 + 0.55 * (1 - daylight);
+    }
+    if (moving || cam.right !== lastCamRight || cam.top !== lastCamTop) {
+      sunRight.set(0, 1, 0).cross(sunDir).normalize();
+      sunUp.crossVectors(sunDir, sunRight).normalize();
       lastCamRight = cam.right;
       lastCamTop = cam.top;
       // Tightly bound the visible ground volume plus upwind shadow casters
-      // (sun sits at -X, +Y, -Z so shadows project toward +X, +Z).
-      const xMin = -(cam.right + 3.5),
-        xMax = cam.right + 1.5;
+      // Allow casters on both sides as the sun crosses the chart.
+      const xMin = -(cam.right + (moving ? 7 : 3.5)),
+        xMax = cam.right + (moving ? 7 : 1.5);
       const yMin = -0.2,
         yMax = 4.2;
       const zHalf = cam.top * 1.25;
-      const zMin = -(zHalf + 4.2),
+      const zMin = -(zHalf + (moving ? 7 : 4.2)),
         zMax = zHalf + 1.5;
       const projectMin = (a: T.Vector3) =>
         (a.x > 0 ? xMin : xMax) * a.x +
@@ -259,7 +298,9 @@ export function chartBoard(
         mixInt(b.length + 100);
         for (let j = 0; j < b.length; j++) {
           const s = b[j];
-          mixInt(s.charCodeAt(0) * 31 + s.charCodeAt(s.length - 1) + s.length * 7);
+          mixInt(
+            s.charCodeAt(0) * 31 + s.charCodeAt(s.length - 1) + s.length * 7,
+          );
         }
       }
     }
@@ -379,6 +420,7 @@ export function chartBoard(
   }
 
   function reflect(cam: T.OrthographicCamera) {
+    cinema.depthPass(renderer, cam, fog.mesh);
     if (!mirror || sea.uniforms.uScale.value <= 15) return;
     reflection.copy(cam);
     reflection.layers.disable(1);
@@ -438,6 +480,8 @@ export function chartBoard(
     portGeo.dispose();
   }
   return {
+    cinema,
+    setCinematic,
     elevation: terrain.elevation,
     update,
     reflect,
