@@ -1,0 +1,51 @@
+name: Deploy Tidefront to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tidefront-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run check:worker
+      - run: bun test
+      - run: bun run build:worker
+      - name: Publish Worker and assets
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 3360e25e4a48a96cbd4462a35532edd1
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          printf '%s' "$GITHUB_SHA" > service/dist/revision.txt
+          bunx wrangler deploy --message "$GITHUB_SHA"
+      - name: Verify production revision and health
+        run: |
+          site=https://tidefront.slop.cryo.wtf
+          for attempt in {1..18}; do
+            if [[ "$(curl -fsS --max-time 8 "$site/revision.txt?rev=$GITHUB_SHA")" == "$GITHUB_SHA" ]] &&
+               [[ "$(curl -fsS --max-time 8 "$site/healthz")" == ok ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Could not verify $GITHUB_SHA in production"
+          exit 1
