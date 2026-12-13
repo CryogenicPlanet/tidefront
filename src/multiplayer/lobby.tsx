@@ -622,16 +622,57 @@ function LessonMarks({ progress }: { progress: number }) {
   );
 }
 
-/** The wordmark: a gold hex, the same mark as a star port on the chart. */
+/** The wordmark: the squadron crest, a gold-edged shield with stars and wings. */
 function Wordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <svg
         aria-hidden="true"
-        viewBox="0 0 20 22"
-        className="h-[22px] w-5 fill-star"
+        viewBox="0 0 160 192"
+        className="h-[30px] w-[25px] shrink-0"
       >
-        <path d="M10 0l10 5.5v11L10 22 0 16.5v-11z" />
+        <defs>
+          <linearGradient id="tfCrestGold" x2=".3" y2="1">
+            <stop stopColor="#fff0ae" />
+            <stop offset=".48" stopColor="#eab854" />
+            <stop offset=".78" stopColor="#ffdb84" />
+            <stop offset="1" stopColor="#d0933e" />
+          </linearGradient>
+          <path id="tfCrestShield" d="M6 6H154V98Q154 160 80 186Q6 160 6 98Z" />
+          <path
+            id="tfCrestStar"
+            d="M0 -12L2 -2L9 0L2 2L0 12L-2 2L-9 0L-2 -2Z"
+          />
+        </defs>
+        <use
+          href="#tfCrestShield"
+          fill="#081828"
+          stroke="#06111c"
+          strokeWidth="10"
+        />
+        <use
+          href="#tfCrestShield"
+          fill="none"
+          stroke="url(#tfCrestGold)"
+          strokeWidth="5"
+        />
+        <g fill="url(#tfCrestGold)">
+          <path
+            d="M13 13H147V96Q147 149 80 177Q13 149 13 96Z"
+            fill="none"
+            stroke="#ffd77c"
+            strokeWidth="1.7"
+          />
+          <use href="#tfCrestStar" transform="translate(80 32)" />
+          <use href="#tfCrestStar" transform="translate(45 32) scale(.58)" />
+          <use href="#tfCrestStar" transform="translate(115 32) scale(.58)" />
+          <path d="M22 31H33V33H22ZM127 31H138V33H127Z" />
+          <path d="M80 49L93 98L138 66L133 84L84 117L80 89L76 117L27 84L22 66L67 98Z" />
+          <path d="M25 93L71 121Q52 111 28 105ZM135 93L89 121Q108 111 132 105Z" />
+          <path d="M31 113Q48 105 80 124Q112 105 129 113Q108 115 80 139Q52 115 31 113" />
+          <path d="M42 127Q59 128 80 145Q101 128 118 127Q95 138 80 155Q65 138 42 127" />
+          <path fill="#ee7640" d="M80 158L84 162L80 166L76 162Z" />
+        </g>
       </svg>
       <span className="font-serif text-[24px] leading-none tracking-[-0.01em] text-parch">
         Tidefront
