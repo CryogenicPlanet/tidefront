@@ -880,7 +880,8 @@ export function board(
         heavy ? 0.18 : 0.37,
       ) * p.lift;
     const onTaxiway = "groundYaw" in p && typeof p.groundYaw === "number";
-    const ease = onTaxiway ? 1 : 1 - Math.exp(-dt * 26);
+    const wheelsDown = onTaxiway && p.lift < 0.001;
+    const ease = wheelsDown ? 1 : 1 - Math.exp(-dt * 26);
     const size = heavy
       ? 0.69 + 0.31 * smooth(p.lift * 2)
       : agile
@@ -893,7 +894,7 @@ export function board(
     mesh.position.z += (p.z - mesh.position.z) * ease;
     mesh.rotation.set(
       mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
-      onTaxiway
+      wheelsDown
         ? yaw
         : mesh.rotation.y +
             T.MathUtils.clamp(

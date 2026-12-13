@@ -43,28 +43,28 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
   const runwayEnd = stripEnd(upgraded);
   // Extend the paved apron and retaining walls together. The stands stay
   // fixed so returning planes keep their own berth after construction.
-  const end = runwayEnd + 0.06;
-  const apronEnd = end - 0.061;
+  const end = runwayEnd + 0.244;
+  const apronEnd = end - 0.026;
   const piles = Math.ceil(end / 0.215);
   for (const side of [-1, 1]) {
-    slab("#66716b", -0.03, 0.156, side * end, 1.196, 0.313, 0.025);
-    slab(cream, -0.03, 0.314, side * end, 1.199, 0.014, 0.032);
+    slab("#66716b", -0.065, 0.156, side * end, 1.266, 0.313, 0.025);
+    slab(cream, -0.065, 0.314, side * end, 1.269, 0.014, 0.032);
     for (let j = 0; j < 8; j++)
       slab(
         "#485960",
-        -0.583 + j * 0.158,
+        -0.653 + j * 0.168,
         0.148,
         side * (end + 0.018),
         0.025,
         0.304,
         0.023,
       );
-    slab("#526562", -0.03 + side * 0.599, 0.146, 0, 0.022, 0.322, 2 * end);
-    slab(cream, -0.03 + side * 0.6, 0.31, 0, 0.026, 0.015, 2 * end);
+    slab("#526562", -0.065 + side * 0.634, 0.146, 0, 0.022, 0.322, 2 * end);
+    slab(cream, -0.065 + side * 0.635, 0.31, 0, 0.026, 0.015, 2 * end);
     for (let j = 1; j < piles * 2; j++)
       slab(
         "#43555a",
-        -0.03 + side * 0.615,
+        -0.065 + side * 0.65,
         0.147,
         ((j - piles) * end) / piles,
         0.023,
@@ -73,16 +73,16 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
   }
   const paint = upgraded ? orange : cream;
-  slab("#988e77", -0.03, 0.311, 0, 1.191, 0.015, 2 * end - 0.012);
-  slab("#637070", 0.183, 0.325, 0, 0.764, 0.014, 2 * apronEnd);
+  slab("#988e77", -0.065, 0.311, 0, 1.261, 0.015, 2 * end - 0.012);
+  slab("#637070", -0.06, 0.325, 0, 1.25, 0.014, 2 * apronEnd);
   // Parallel taxi lane with curved lead-ins at both ends of the strip.
   const turn = turnAt(runwayEnd);
   const lane = axis + parallel;
   line("#505f61", lane, 0, 0.13, 2 * turn, 0, 0.333);
   line(amber, lane, 0, 0.006, 2 * turn);
   for (const side of [-1, 1]) {
-    const z = side * (turn + 0.079);
-    line("#505f61", lane, z, 0.13, 0.158, 0, 0.333);
+    const z = side * (turn + 0.096);
+    line("#505f61", lane, z, 0.13, 0.192, 0, 0.333);
     line("#bcbba5", 0.395, z, 0.272, 0.006);
     for (let j = 0; j < 12; j++) {
       const theta = ((j + 0.5) * Math.PI) / 12;
@@ -91,7 +91,7 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
         lane - parallel / 2 + (parallel / 2) * Math.cos(theta),
         side * (turn + (parallel / 2) * Math.sin(theta)),
         0.006,
-        0.043,
+        0.052,
         -side * theta,
         0.337,
       );
@@ -117,10 +117,10 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
   // Expansion joints, parking boxes and taxi lead-ins.
   for (let i = 0; i < 5; i++) {
     const z = stand(i);
-    line("#4a585b", 0.298, z - 0.13, 0.525, 0.004, 0, 0.3331);
+    line("#4a585b", 0.298, z - 0.15, 0.525, 0.004, 0, 0.3331);
     for (const side of [-1, 1]) {
-      line(cream, 0.211, z + side * 0.116, 0.134, 0.006);
-      line(cream, 0.276, z + side * 0.091, 0.006, 0.05);
+      line(cream, 0.211, z + side * 0.138, 0.134, 0.006);
+      line(cream, 0.276, z + side * 0.113, 0.006, 0.05);
     }
     line(amber, 0.055, z, 0.245, 0.006);
     line(amber, 0.178, z, 0.006, 0.059);
@@ -162,6 +162,7 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
     }
     for (let i = 0; i < 9; i++) {
+      if (sign === 1 && (i === 0 || i === 8)) continue;
       const z = ((i - 4) * (runwayEnd - 0.058)) / 4;
       slab(ink, x + 0.037 * sign, 0.334, z, 0.016, 0.009, 0.024);
       slab(

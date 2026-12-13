@@ -210,10 +210,11 @@ function wing(
         );
       // Mirror drawPlane's position and yaw response. Pose derivatives include deck travel.
       const last = tracks[j].at(-1) ?? { ...p, yaw: heading, bank: 0 };
-      const ease = steering === undefined ? 1 - Math.exp(-dt * 26) : 1;
-      const yaw =
-        steering ??
-        last.yaw +
+      const wheelsDown = steering !== undefined && p.lift < 0.001;
+      const ease = wheelsDown ? 1 : 1 - Math.exp(-dt * 26);
+      const yaw = wheelsDown
+        ? steering
+        : last.yaw +
           Math.max(
             -6 * dt,
             Math.min(

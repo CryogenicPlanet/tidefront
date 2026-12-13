@@ -130,7 +130,14 @@ test("all five stands use the parallel lane, turn through the threshold and roll
               );
         }
         expect(error).toBeLessThan(0.06);
-        expect(clearance).toBeGreaterThan(0.19);
+        expect(clearance).toBeGreaterThan(0.235);
+        // Wide wings must stay on the paved platform throughout both turns.
+        const reach = Math.max(
+          ...path.map(
+            (p) => Math.abs(p.forward) + 0.135 * Math.abs(Math.sin(p.yaw)),
+          ),
+        );
+        expect(reach).toBeLessThan(Math.abs(edge) + 0.2);
         expect(
           path
             .filter((p) => p.run > 0)

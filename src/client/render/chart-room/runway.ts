@@ -1,13 +1,12 @@
 // Coordinates relative to the runway centre. The painted lines and aircraft
 // share the same tangency points, including on the shorter starting strip.
-export const stripAxis = -0.38;
-export const parallel = 0.312;
-export const bay = 0.559;
-export const bend = 0.074;
-export const turnAt = (edge: number) => edge - 0.174;
+export const stripAxis = -0.45;
+export const parallel = 0.382;
+export const bay = 0.629;
+export const bend = 0.063;
+export const turnAt = (edge: number) => edge - 0.151;
 export const runwayEnd = (upgraded: boolean) => (upgraded ? 1.09 : 0.88);
-export const stand = (slot: number) =>
-  slot === 5 ? -0.49 : -0.54 + 0.27 * slot;
+export const stand = (slot: number) => (slot === 5 ? -0.49 : (slot - 2) * 0.3);
 export const taxiway = (slot: number) => (slot === 5 ? 0 : bay);
 
 const quarter = (bend * Math.PI) / 2;

@@ -673,5 +673,13 @@ export function deckRun(
     size: mix(parkedSize, cruise, smooth((t - 0.13) / 0.87)),
     lift: mix(0.041, 1, smooth(t * 1.74)),
   };
+  // Align on final before the nose crosses the threshold. Suppress only
+  // lateral drift so the aircraft keeps its forward speed and descent.
+  if (taxiing && !leaving && phase < 0.25) {
+    const lateral = (point.x - x) * cos - (point.z - z) * sin;
+    const correction = lateral * (1 - smooth(phase / 0.25));
+    point.x -= cos * correction;
+    point.z += sin * correction;
+  }
   return leaving && chase > 0 ? followWing(time, point) : point;
 }
