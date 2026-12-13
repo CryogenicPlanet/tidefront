@@ -254,8 +254,7 @@ function UnitRoles() {
       </table>
       <p className="text-[12.5px] leading-normal text-slate">
         Prices include required upgrades. Battleships need a Shipyard and
-        stealth bombers need Airfield works. Choose Custom game to enable Fleet
-        trials. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
+        stealth bombers need Airfield works. Find Fleet trials under Advanced settings in solo setup. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
         HP and trial units are unavailable.
       </p>
     </div>

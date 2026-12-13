@@ -1,7 +1,7 @@
 import { coastalGuns, missileTime, surfaceTime } from "../game/air";
 import type { State, Team } from "../game/isles";
 import { inSight, sources, visible } from "../game/missions";
-import { clamp01, type Point } from "../game/motion";
+import { clamp01, smooth, type Point } from "../game/motion";
 
 type Spot = [x: number, z: number, y: number];
 
@@ -53,13 +53,21 @@ export function sampleProjectiles(
           ? coastalGuns.duration
           : surfaceTime);
     const t = clamp01(1 - (r.arrival - time) / duration);
-    const f = r.missile ? t * (0.67 + 0.33 * t) : t;
+    // Hold the opening frames over the deck before the arc turns outward.
+    // Both the live view and recorded seats consume these same positions.
+    const rise = Math.max(0, t - 0.131);
+    const f = r.missile
+      ? t * (0.67 + 0.33 * t) * smooth((t - 0.203) / 0.298)
+      : t;
+    const deckHeight = 0.15 + Math.max(0, rise * 8 - 0.416);
     const x = start.x + (end.x - start.x) * f,
       z = start.z + (end.z - start.z) * f;
     const y = r.torpedo
       ? 0
       : r.missile
-        ? 0.46 + 3.5 * Math.sin(Math.PI * t)
+        ? deckHeight +
+          (0.46 + 3.5 * Math.sin(Math.PI * t) - deckHeight) *
+            smooth(rise / 0.32)
         : kind === "coastal"
           ? 0.5 + 1.65 * Math.sin(Math.PI * t)
           : 1 - 0.4 * t;

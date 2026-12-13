@@ -7,7 +7,19 @@ import {
   type Guide,
   type Controls,
 } from "../game/tutorial";
+import { startingMap, randomMapSeed } from "../game/archipelago-map";
 import "./tutorial.css";
+
+const practice =
+  "?" +
+  new URLSearchParams({
+    mission: "domination",
+    seed: randomMapSeed(),
+    size: startingMap.size,
+    ports: String(startingMap.ports),
+    markers: "1",
+    guided: "1",
+  }).toString();
 
 const key = "tidefront.tutorial.v1";
 export function completedLessons() {
@@ -35,6 +47,9 @@ function Card({
         <strong>
           Training · {next} / {lessons.length}
         </strong>
+        {index === 0 && lessons.every((_, i) => done & (1 << i)) && (
+          <a href={practice}>Practice match</a>
+        )}
         <a href="./">Exit</a>
       </div>
       <nav aria-label="Choose lesson">
@@ -55,8 +70,8 @@ function Card({
         <p>{guide.copy}</p>
       </div>
       {guide.complete ? (
-        <a className="lesson-next" href={last ? "./" : lessonURL(next)}>
-          {last ? "Finish tutorial" : "Next · " + lessons[next]} →
+        <a className="lesson-next" href={last ? practice : lessonURL(next)}>
+          {last ? "Play practice match" : "Next · " + lessons[next]} →
         </a>
       ) : null}
       <footer>
@@ -76,7 +91,9 @@ function lessonButton(t: Training, step: Guide, locked: boolean) {
   if (t.index === 0 && step.tile !== undefined) return "Plot course";
   if (step.end) return "End turn";
   if (step.complete)
-    return t.index + 1 === lessons.length ? "Finish tutorial" : "Next lesson";
+    return t.index + 1 === lessons.length
+      ? "Play practice match"
+      : "Next lesson";
   if (!step.marker) return "Show step";
   if (step.marker === "u" + t.ship.id) return "Select destroyer";
   if (step.marker === "u" + t.deck.id) return "Select carrier";

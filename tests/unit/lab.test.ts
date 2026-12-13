@@ -87,3 +87,13 @@ test("the computer leaves a defender at its scoring island", () => {
   });
   expect(ship.waypoint).toBeNull();
 });
+
+test("alternate victory rules are local only, including direct links", () => {
+  for (const format of ["crown", "trade"] as const) {
+    const params = new URLSearchParams({ format });
+    for (const host of ["localhost", "tidefront.localhost", "127.0.0.1", "[::1]"])
+      expect(experiment(params, host).format).toBe(format);
+    for (const host of ["", "tidefront.example", "localhost.example", "evil-localhost"])
+      expect(experiment(params, host).format).toBe("domination");
+  }
+});

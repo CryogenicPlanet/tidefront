@@ -6,7 +6,12 @@ import {
   wingIds,
 } from "../../../multiplayer/flight-replay";
 import { transfer } from "./transfer";
-import { smooth, clamp01, angleDelta } from "../../../game/motion";
+import {
+  smooth,
+  clamp01,
+  angleDelta,
+  flyThroughWeight,
+} from "../../../game/motion";
 import { flightFor, type Fighter } from "../../../game/air";
 import type { State } from "../../../game/isles";
 type Pose = { x: number; z: number; yaw: number };
@@ -334,6 +339,21 @@ export function deckRun(
     agile = f.model === "interceptor";
   const covering = recovering && flight.escorts?.includes(f.id);
   const isScreen = flight?.escorts?.includes(f.id);
+  const strikeReturn =
+    !leaving &&
+    flight?.role === "strike" &&
+    !isScreen &&
+    f.model === "multirole";
+  const baseSpan = covering
+    ? f.escort === "air"
+      ? 0.324
+      : 0.35
+    : recovering || (strikeReturn && g.op?.contest?.options.trials)
+      ? 0.46
+      : 0.403;
+  const extra = strikeReturn
+    ? flyThroughWeight(Math.hypot(flight.aim.x - pose.x, flight.aim.z - pose.z))
+    : 0;
   const span = Math.min(
     field && duration > 9
       ? 4.92
@@ -350,18 +370,7 @@ export function deckRun(
             : leaving
               ? 2.46
               : 3.07,
-    duration *
-      (covering
-        ? f.escort === "air"
-          ? 0.324
-          : 0.35
-        : recovering ||
-            (!leaving &&
-              flight?.role === "strike" &&
-              f.model === "multirole" &&
-              g.op?.contest?.options.trials)
-          ? 0.46
-          : 0.403),
+    duration * mix(baseSpan, 0.405, extra),
   );
   const separation = Math.min(
     0.736,

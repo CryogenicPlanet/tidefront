@@ -17,18 +17,29 @@ export const formats = {
   },
 };
 export type Format = keyof typeof formats;
-export function experiment(params: URLSearchParams) {
-  const rail=params.get("rail");
+export function localModes(host: string) {
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "[::1]"
+  );
+}
+export function experiment(params: URLSearchParams, host = "") {
+  const rail = params.get("rail");
   const layout = params.get("layout"),
     format = params.get("format");
   return {
-    rail:rail==="friendly"||rail==="pulse"?rail:"standard",
-    trials:params.get("trials")==="1",
+    rail: rail === "friendly" || rail === "pulse" ? rail : "standard",
+    trials: params.get("trials") === "1",
     grand: params.get("size") === "grand",
     layout:
       layout === "canal" || layout === "atolls" || layout === "fjords"
         ? layout
         : undefined,
-    format: format === "crown" || format === "trade" ? format : "domination",
+    format:
+      localModes(host) && (format === "crown" || format === "trade")
+        ? format
+        : "domination",
   } as const;
 }

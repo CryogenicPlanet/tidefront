@@ -107,3 +107,17 @@ test("a reversing hull turns before gathering speed and settles at the commanded
     expect(pose.z).toBeCloseTo(unit.z, 3);
   }
 });
+
+test("multirole runs carry past the ship before banking back on either side", () => {
+  const home = { x: 0, z: 0 };
+  for (const side of [-1, 1]) {
+    const goal = { x: 19.65, z: 0 };
+    const at = (t: number) => pass(home, goal, t, false, side, false, true);
+    expect(at(0.21)).toEqual(pass(home, goal, 0.21, false, side));
+    expect(at(0.51).x).toBeCloseTo(goal.x);
+    expect(at(0.51).z).toBeCloseTo(at(0.48).z);
+    expect(at(0.59).x).toBeGreaterThan(goal.x + 1.4);
+    expect(at(0.67).z * side).toBeGreaterThan(2);
+    expect(at(1)).toEqual(home);
+  }
+});

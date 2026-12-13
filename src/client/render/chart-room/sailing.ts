@@ -197,8 +197,17 @@ export function sailing() {
     const gap = Math.hypot(gapX, gapZ);
     const bearing = Math.atan2(gapX, gapZ);
     const offCourse = Math.abs(angleDelta(pose.yaw, bearing));
+    // On an observed course the next leg first becomes visible at the bend.
+    // Applying the departure brake there stalls an underway hull, then sends
+    // it racing after the simulation. Carry speed through ordinary corners
+    // and steer into the observed displacement without reading a hidden path.
+    const cruise = bend
+      ? 0
+      : smooth((state.speed / stats[guide.kind].speed - 0.1) / 0.5);
     const thrust =
-      planning || gap < 0.012 ? 1 : smooth((0.61 - offCourse) / 0.46);
+      planning || gap < 0.012
+        ? 1
+        : smooth((0.61 + 0.65 * cruise - offCourse) / (0.46 + 0.15 * cruise));
     const reach = (2.8 * stats[guide.kind].speed) / omega;
     const weight = thrust * Math.min(1, reach / Math.max(gap, 1e-6));
     const ex = -gapX * weight,
@@ -219,11 +228,13 @@ export function sailing() {
         ? angleDelta(pose.yaw, Math.atan2(dx, dz))
         : 0;
     const yawRate = guide.kind === "carrier" ? 1.05 : heavy ? 1.25 : 1.55;
-    // Use the same damping for the bow and the course to avoid side-slip.
-    const helm = omega;
+    // Position-only tracking has no advance tangent, so shorten the helm
+    // response while moving to keep the bow aligned with the curved wake.
+    const helm = omega * (1 + 0.8 * cruise);
     if (planning) state.turn = 0;
     const helmDecay = Math.exp(-helm * dt);
-    const rudder = 1 + 1.4 * smooth((Math.abs(delta) - 0.42) / 1.2);
+    const rudder =
+      1 + 0.75 * cruise + 1.4 * smooth((Math.abs(delta) - 0.42) / 1.2);
     const error = clamp(delta, (2 * yawRate * rudder) / helm);
     const a = state.turn - helm * error;
     pose.yaw += error + (-error + dt * a) * helmDecay;

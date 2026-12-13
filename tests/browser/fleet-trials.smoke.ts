@@ -24,19 +24,22 @@ try {
   page.on("pageerror", console.error);
   await page.goto(process.env.TIDEFRONT_URL ?? "https://lab.invalid/");
   await page.getByText("Play solo", { exact: true }).click();
-  await page.getByRole("button", { name: "Custom game" }).click();
+  await page.getByRole("button", { name: "Advanced settings" }).click();
   assert.equal(
     await page
       .getByRole("checkbox", { name: "Fleet trials" })
       .getAttribute("aria-checked"),
     "true",
   );
-  await page.getByRole("combobox", { name: "Railgun effect" }).waitFor();
+  const rail = page.getByRole("combobox", { name: "Railgun effect" });
+  await rail.waitFor();
+  assert.equal(await rail.innerText(), "Enemies only");
   await page.locator("#mapSeed").fill("13");
   await page.getByText("Start game", { exact: true }).click();
   await page.locator("#briefing:popover-open").waitFor();
   await page.keyboard.press("Escape");
-  assert(page.url().includes("rail=friendly"));
+  assert.equal(new URL(page.url()).searchParams.get("seed"), "13");
+  assert(page.url().includes("rail=standard"));
   await page.screenshot({ path: "/tmp/tidefront-portraits/play.png" });
   const fleet = page.locator("#markers .unit.blue");
   await fleet.nth(5).waitFor({ state: "attached" });

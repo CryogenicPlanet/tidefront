@@ -13,7 +13,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "https://lab.invalid") return route.abort();
+    if (url.origin !== "https://lab.localhost") return route.abort();
     const path = resolve(
       "service/dist",
       "." + (url.pathname === "/" ? "/index.html" : url.pathname),
@@ -26,16 +26,15 @@ try {
     ["Crown Island", "Fjords"],
     ["Domination", "Twin Locks canal"],
   ]) {
-    await page.goto("https://lab.invalid/");
+    await page.goto("https://lab.localhost/");
     await page.getByText("Play solo", { exact: true }).click();
-  await page.getByRole("button", { name: "Custom game" }).click();
+    await page.getByRole("button", { name: "Advanced settings" }).click();
     await page.getByRole("radio", { name: mode }).check();
     await page.getByRole("combobox", { name: "Island shape" }).click();
     await page.getByRole("option", { name: layout }).click();
     const canal = layout === "Twin Locks canal";
     if (canal) {
-      await page.getByRole("combobox", { name: "Map size" }).click();
-      await page.getByRole("option", { name: /Grand/ }).click();
+      await page.getByRole("radio", { name: /Grand/ }).check();
     }
     await page.locator("#mapSeed").fill("2");
     await page.getByText("Start game", { exact: true }).click();

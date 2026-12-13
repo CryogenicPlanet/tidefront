@@ -46,7 +46,7 @@ try {
     b = await page(1);
   await a.goto(new URL("/", url).href);
   const title = await a.locator("#lobbyTitle").elementHandle();
-  await a.getByText("Play a friend", { exact: true }).click();
+  await a.getByText("Play with a friend (beta)", { exact: true }).click();
   await a.getByText("Host private match").click();
   await a.locator("#invite").waitFor();
   await a.getByText("Back to menu").click();
@@ -59,7 +59,7 @@ try {
   assert.equal(app.count(), 0);
   async function join(guest: Page) {
     await a.goto(new URL("/", url).href);
-    await a.getByText("Play a friend", { exact: true }).click();
+    await a.getByText("Play with a friend (beta)", { exact: true }).click();
     await a.locator("#playerName").fill("Emerald");
     await a.getByText("Host private match").click();
     const invite = await a.locator("#invite").inputValue();

@@ -27,6 +27,8 @@ export const defaults: MapOptions = {
   rough: true,
   markers: false,
 };
+export const randomMapSeed = () => String(1 + Math.floor(Math.random() * 2147483646));
+
 // New games use this preset. Preserve earlier seeds, tutorials and URLs that
 // omit the size by keeping the original generation defaults above.
 export const startingMap = { size: "compact", ports: 13 } as const;

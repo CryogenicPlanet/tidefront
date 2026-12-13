@@ -56,7 +56,7 @@ export function App() {
     }
   }, [screen]);
   if (screen.kind === "game") {
-    const options = experiment(new URLSearchParams(location.search));
+    const options = experiment(new URLSearchParams(location.search), location.hostname);
     return (
       <GameHud
         format={screen.connection ? "domination" : options.format}

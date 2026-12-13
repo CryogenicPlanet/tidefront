@@ -289,7 +289,15 @@ export function flightPoint(
     }
     const pair =
       mission && (mission.ids.length > 1 || !!mission.escorts?.length);
-    path = pass(home, goal, t, !!s, pair ? 1 : side, f.model === "bomber");
+    path = pass(
+      home,
+      goal,
+      t,
+      !!s,
+      pair ? 1 : side,
+      f.model === "bomber",
+      mission?.role === "strike" && !screen && f.model === "multirole",
+    );
     if (mission?.escorts?.length) {
       const dest = encounterPoint(home, mission, f.id);
       const split = smooth(Math.min(t, 1 - t) / 0.38);

@@ -109,7 +109,6 @@ import {
   setDefense,
   cityBase,
   airDefense,
-  capacity,
   slotCount,
   supportFull,
   awacsSight,
@@ -208,7 +207,7 @@ export function mountGame(
       match?.state ??
       create(mode, undefined, {
         ...optionsFrom(new URLSearchParams(location.search)),
-        ...experiment(new URLSearchParams(location.search)),
+        ...experiment(new URLSearchParams(location.search), location.hostname),
       }),
     view = board(g);
   const { tiles, nearest } = g.grid;
@@ -358,6 +357,7 @@ export function mountGame(
       if (!training && contest.round === 0) {
         const key =
           "tidefront.briefed" +
+          (guided && !match ? ".practice" : "") +
           (canal ? ".canal" : "") +
           (contest.options.format && contest.options.format !== "domination"
             ? "." + contest.options.format

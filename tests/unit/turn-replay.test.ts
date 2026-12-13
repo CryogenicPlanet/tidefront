@@ -35,6 +35,18 @@ test("both seats animate a late missile and receive the server outcome", () => {
     expect(events).toContain("hit");
   }
 });
+test("cruiser launches rise before curving away in the recorded turn", () => {
+  const flight = play("cruiser", 0.99)[0].shots.find(
+    (s) => s.kind === "missile",
+  )!;
+  const start = flight.path[0];
+  const lift = flight.path.find((p) => p[2] > 0.21)!;
+  expect(lift[2]).toBeGreaterThan(start[2]);
+  expect(Math.hypot(lift[0] - start[0], lift[1] - start[1])).toBeLessThan(0.05);
+  const end = flight.path.at(-1)!;
+  expect(Math.hypot(end[0] - start[0], end[1] - start[1])).toBeGreaterThan(3);
+  expect(Math.max(...flight.path.map((p) => p[2]))).toBeGreaterThan(end[2]);
+});
 test("blocked shots play exactly once across skipped frames", () => {
   for (const replay of play("cruiser", 0)) {
     const events: string[] = [];

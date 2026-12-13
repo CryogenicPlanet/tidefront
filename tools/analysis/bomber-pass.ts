@@ -19,7 +19,7 @@ const scout = g.units.find((u) => !u.team && u.kind === "destroyer")!;
 g.units = [target, scout];
 g.air.fighters = [];
 home.level = 4;
-home.buildings.push("aviation");
+home.buildings.push("aviation", "market", "shipyard", "depot");
 for (let i = 0; i < 2; i++) commission(g, 0, id, "bomber");
 const sea = g.grid.tiles
   .filter(
@@ -60,7 +60,9 @@ Object.assign(window, {
     const lock =
       smooth((time - 3.45) / 1.22) * (1 - smooth((time - 5.86) / 0.92));
     const zoom =
-      78 -
+      78 +
+      87 * (1 - smooth((t - 0.65) / 1.8)) +
+      75 * smooth((t - 11.5) / 1.75) -
       23 * smooth((time - 5.9) / 0.74) * (1 - smooth((time - 8.1) / 1.24)) +
       4 * lock +
       30 * smooth((time - 4.42) / 0.87) * (1 - smooth((time - 5.55) / 0.48));
@@ -75,7 +77,7 @@ Object.assign(window, {
         z) *
       0.24;
     view.magnify(zoom / view.scale);
-    view.recenter(x, z);
+    view.recenter(x, z - 0.55 * (1 - smooth((t - 0.65) / 1.8)));
     view.draw(time + 10, 1 / 30, g.time, false);
     if (n === 300) console.log("hp", target.hp, target.max);
   },

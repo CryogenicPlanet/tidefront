@@ -19,8 +19,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import { defaults, portCounts, startingMap } from "../game/archipelago-map";
-import { formats, type Format } from "../game/experiments";
+import {
+  defaults,
+  portCounts,
+  startingMap,
+  randomMapSeed,
+} from "../game/archipelago-map";
+import { localModes, formats, type Format } from "../game/experiments";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
 import { GameShot, fleetShots, turnShots, type Shot } from "./GameArt";
@@ -49,8 +54,6 @@ function storedName(): string {
     return "";
   }
 }
-
-const randomSeed = () => String(1 + Math.floor(Math.random() * 2147483646));
 
 function mapParams(form: HTMLFormElement) {
   const fields = new FormData(form);
@@ -145,28 +148,53 @@ function CheckField({
   );
 }
 
-function MapSettings({ solo = false }: { solo?: boolean }) {
+function MapSettings({ children }: { children?: ReactNode }) {
+  const soloModes = !!children && localModes(location.hostname);
+  const [advanced, setAdvanced] = useState(false);
   const [size, setSize] = useState<string>(startingMap.size);
-  const compact = size === "compact";
-  return (
-    <div className="grid grid-cols-1 min-[380px]:grid-cols-[1.3fr_1fr] gap-x-3 gap-y-4">
+  const [ports, setPorts] = useState<number>(startingMap.ports);
+  const presets: {
+    value: string;
+    title: string;
+    dimensions: string;
+    ports: number;
+  }[] = [
+    {
+      value: startingMap.size,
+      title: "Small",
+      dimensions: "73 × 45",
+      ports: startingMap.ports,
+    },
+    {
+      value: defaults.size,
+      title: "Large",
+      dimensions: "121 × 73",
+      ports: defaults.ports,
+    },
+  ];
+  if (localModes(location.hostname)) {
+    presets.push({
+      value: "large",
+      title: "Medium",
+      dimensions: "97 × 57",
+      ports: defaults.ports,
+    });
+    if (children)
+      presets.push({
+        value: "grand",
+        title: "Grand",
+        dimensions: "161 × 97",
+        ports: defaults.ports,
+      });
+  }
+  const fields = (
+    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-x-3 gap-y-4">
       <SelectField
-        label="Map size"
-        name="size"
-        defaultValue={startingMap.size}
-        onChange={setSize}
-        options={[
-          { value: "compact", label: "Compact, 73 × 45" },
-          { value: "large", label: "Large, 97 × 57" },
-          { value: "vast", label: "Vast, 121 × 73" },
-          ...(solo ? [{ value: "grand", label: "Grand, 161 × 97" }] : []),
-        ]}
-      />
-      <SelectField
-        key={compact ? "compact" : "standard"}
+        key={size}
         label="Ports"
         name="ports"
-        defaultValue={String(compact ? startingMap.ports : defaults.ports)}
+        defaultValue={String(ports)}
+        onChange={(value) => setPorts(Number(value))}
         options={portCounts(size).map((n) => ({
           value: String(n),
           label: String(n),
@@ -205,6 +233,60 @@ function MapSettings({ solo = false }: { solo?: boolean }) {
       />
     </div>
   );
+  return (
+    <>
+      <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+        <legend className={ui.label + " mb-2 p-0"}>Map size</legend>
+        {presets.map((p) => (
+          <label
+            key={p.value}
+            className="relative grid cursor-pointer rounded-md border border-parch/20 bg-sea-deep/60 px-3 py-3 hover:border-parch/50 has-[:checked]:border-star has-[:checked]:bg-star/10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-parch"
+          >
+            <input
+              className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+              type="radio"
+              name="size"
+              value={p.value}
+              checked={size === p.value}
+              onChange={() => {
+                setSize(p.value);
+                setPorts(p.ports);
+              }}
+            />
+            <span className="font-serif text-[23px] leading-tight text-parch peer-checked:text-star">
+              {p.title}
+            </span>
+            <span className="text-xs text-slate">
+              {p.dimensions} · {size === p.value ? ports : p.ports} ports
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <Collapsible
+        open={advanced}
+        onOpenChange={setAdvanced}
+        onInvalidCapture={() => setAdvanced(true)}
+        className="group rounded-md border border-parch/12 bg-sea-deep/60"
+      >
+        <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 text-[14px] text-parch">
+          Advanced settings
+          <ChevronDownIcon className="size-4 group-data-[state=open]:rotate-180" />
+        </CollapsibleTrigger>
+        <CollapsibleContent
+          forceMount
+          className="px-3 pt-2 pb-4 data-[state=closed]:hidden"
+        >
+          <div className="grid gap-5">
+            <div className="grid min-w-0 content-start gap-4">
+              {soloModes && <VictoryRules />}
+              {fields}
+            </div>
+            {children}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </>
+  );
 }
 
 function PanelHead({
@@ -224,7 +306,7 @@ function PanelHead({
         {title}
       </h2>
       {children && (
-        <p className="max-w-[48ch] text-[15px] leading-relaxed text-parch/75 text-pretty">
+        <p className="max-w-[60ch] text-[15px] leading-relaxed text-parch/75 text-pretty">
           {children}
         </p>
       )}
@@ -241,82 +323,6 @@ function BackButton({ onBack }: { onBack: () => void }) {
     >
       Back to menu
     </button>
-  );
-}
-
-/** The gentle default and the full setup, as a two-way switch. */
-function ModeSwitch({
-  custom,
-  onChange,
-}: {
-  custom: boolean;
-  onChange: (custom: boolean) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Game setup"
-      className="grid grid-cols-2 gap-1 rounded-[3px] border border-parch/15 bg-sea-deep/60 p-1"
-    >
-      {(["First game", "Custom game"] as const).map((title, i) => (
-        <button
-          key={title}
-          type="button"
-          aria-pressed={custom === !!i}
-          onClick={() => onChange(!!i)}
-          className="h-9 cursor-pointer rounded-[2px] text-[12.5px] font-semibold tracking-[0.16em] text-parch/60 uppercase transition-colors hover:text-parch aria-pressed:bg-star aria-pressed:text-sea"
-        >
-          {title}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** What the one-click game sets up, and the three moves of a first turn. */
-function FirstGameChart() {
-  const facts = [
-    ["Map", "Compact"],
-    ["Ports", String(startingMap.ports)],
-    ["Star ports", "5"],
-    ["Controls", "Guided"],
-  ] as const;
-  return (
-    <div className="grid gap-5">
-      <dl className="grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-parch/12 bg-parch/12 max-[420px]:grid-cols-2">
-        {facts.map(([term, value]) => (
-          <div key={term} className="grid gap-1 bg-sea-deep/85 px-3 py-2.5">
-            <dt className="text-[12px] text-slate">{term}</dt>
-            <dd className="m-0 font-serif text-[19px] leading-tight text-parch">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <div className="grid gap-2.5">
-        <p className="text-[13px] text-slate">Your first turn</p>
-        <ol className="m-0 grid list-none gap-2 p-0">
-          {[
-            "Select the highlighted destroyer.",
-            "Click a neutral port to plot its course.",
-            "End the turn and watch both fleets sail.",
-          ].map((step, i) => (
-            <li
-              key={step}
-              className="grid grid-cols-[22px_1fr] items-baseline gap-x-3 text-[14.5px] leading-snug text-parch/90"
-            >
-              <span
-                aria-hidden="true"
-                className="font-serif text-[17px] text-star tabular-nums"
-              >
-                {i + 1}
-              </span>
-              {step}
-            </li>
-          ))}
-        </ol>
-      </div>
-    </div>
   );
 }
 
@@ -370,39 +376,27 @@ function VictoryRules() {
   );
 }
 
-function LocalSetup({
-  custom,
-  onCustom,
-  onBack,
-}: {
-  custom: boolean;
-  onCustom: (custom: boolean) => void;
-  onBack: () => void;
-}) {
+function LocalSetup({ onBack }: { onBack: () => void }) {
+  const local = localModes(location.hostname);
   const [trials, setTrials] = useState(true);
-  const [seed, setSeed] = useState(randomSeed);
+  const [seed, setSeed] = useState("");
 
   return (
     <div className="grid gap-5">
       <PanelHead title="Play solo">
-        {custom
-          ? undefined
-          : "You plan, the computer plans, then both fleets move together. The first game marks everything you need on the chart."}
+        {local
+          ? "Choose a map and play against the computer."
+          : "Hold supplied star ports in Archipelago Domination. First to 100 VP wins."}
       </PanelHead>
       <form
         method="get"
         className="grid gap-5"
         onSubmit={(event) => {
           event.preventDefault();
-          const params = new URLSearchParams({ mission: "domination", seed });
-          if (!custom) {
-            params.set("size", startingMap.size);
-            params.set("ports", String(startingMap.ports));
-            params.set("markers", "1");
-            params.set("guided", "1");
-            location.search = params.toString();
-            return;
-          }
+          const params = new URLSearchParams({
+            mission: "domination",
+            seed: seed || randomMapSeed(),
+          });
           mapParams(event.currentTarget).forEach((value, key) =>
             params.set(key, value),
           );
@@ -413,25 +407,18 @@ function LocalSetup({
           const fields = new FormData(event.currentTarget);
           if (fields.has("trials")) {
             params.set("trials", "1");
-            params.set("rail", String(fields.get("rail") ?? "friendly"));
+            params.set("rail", String(fields.get("rail") ?? "standard"));
           }
-          for (const key of ["layout", "format"])
-            params.set(key, String(fields.get(key)));
+          params.set("layout", String(fields.get("layout")));
+          params.set(
+            "format",
+            local ? String(fields.get("format")) : "domination",
+          );
           location.search = params.toString();
         }}
       >
-        <ModeSwitch custom={custom} onChange={onCustom} />
-        {!custom && <FirstGameChart />}
-        <fieldset
-          disabled={!custom}
-          className={
-            custom
-              ? "m-0 grid min-w-0 gap-x-8 gap-y-5 border-0 p-0 md:grid-cols-2"
-              : "hidden"
-          }
-        >
+        <MapSettings>
           <div className="grid min-w-0 content-start gap-4">
-            <VictoryRules />
             <SelectField
               label="Island shape"
               name="layout"
@@ -456,22 +443,19 @@ function LocalSetup({
                   type="number"
                   value={seed}
                   onChange={(e) => setSeed(e.target.value)}
-                  required
+                  placeholder="Random each game"
                   className={`${ui.field} tabular-nums`}
                 />
               </div>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setSeed(randomSeed())}
+                onClick={() => setSeed(seed ? "" : randomMapSeed())}
                 className={ui.quiet}
               >
-                New seed
+                {seed ? "Clear" : "Roll"}
               </Button>
             </div>
-          </div>
-          <div className="grid min-w-0 content-start gap-4">
-            <MapSettings solo />
             <CheckField
               label="Show objectives and capitals through fog"
               name="markers"
@@ -492,24 +476,18 @@ function LocalSetup({
                 <SelectField
                   label="Railgun effect"
                   name="rail"
-                  defaultValue="friendly"
+                  defaultValue="standard"
                   options={[
-                    { value: "friendly", label: "Friendly fire" },
                     { value: "standard", label: "Enemies only" },
+                    { value: "friendly", label: "Friendly fire" },
                     { value: "pulse", label: "Sensor pulse" },
                   ]}
                 />
               )}
             </div>
           </div>
-        </fieldset>
-        <div
-          className={
-            custom
-              ? "sticky bottom-0 z-20 -mx-6 grid bg-gradient-to-t from-tide via-tide/95 to-transparent px-6 pt-4 pb-1 sm:-mx-8 sm:px-8"
-              : "grid"
-          }
-        >
+        </MapSettings>
+        <div className="grid">
           <Button type="submit" className={ui.primary}>
             Start game
           </Button>
@@ -517,11 +495,6 @@ function LocalSetup({
       </form>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
         <BackButton onBack={onBack} />
-        {!custom && (
-          <a className={ui.link} href={lessonURL(0)}>
-            Practice in the tutorial first
-          </a>
-        )}
       </div>
     </div>
   );
@@ -695,14 +668,14 @@ function FleetLane() {
                 className="absolute inset-x-[-10px] top-1/2 hidden border-t border-dashed border-star/45 md:block"
               />
               <img
-              src={ship.src}
-              alt={`A ${ship.name.toLowerCase()} on the chart-room sea`}
-              width={400}
-              height={300}
-              loading="lazy"
-              decoding="async"
-              className="relative aspect-[4/3] h-auto w-full rounded-lg border border-parch/15 object-cover shadow-[0_18px_40px_-22px_#000]"
-            />
+                src={ship.src}
+                alt={`A ${ship.name.toLowerCase()} on the chart-room sea`}
+                width={400}
+                height={300}
+                loading="lazy"
+                decoding="async"
+                className="relative aspect-[4/3] h-auto w-full rounded-lg border border-parch/15 object-cover shadow-[0_18px_40px_-22px_#000]"
+              />
             </div>
             <div className="grid gap-1">
               <h3 className="font-serif text-[20px] leading-tight text-parch">
@@ -816,7 +789,6 @@ function AgentPrompt({ onHost }: { onHost: () => void }) {
 export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   const [name, setName] = useState(storedName);
   const [code, setCode] = useState(initialCode);
-  const [custom, setCustom] = useState(false);
   const [stage, setStage] = useState<Stage>(
     failure
       ? { kind: "failed", message: failure }
@@ -950,7 +922,6 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     };
   }
 
-
   const tutorialProgress = completedLessons();
   const nextLesson = lessons.findIndex(
     (_, i) => !(tutorialProgress & (1 << i)),
@@ -961,7 +932,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         <MenuRow
           lit
           title="Play solo"
-          detail="Against the computer, guided or custom"
+          detail="Choose a map and play against the computer"
           onClick={() => setStage({ kind: "local" })}
         />
         <MenuRow
@@ -969,24 +940,26 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
             tutorialProgress && nextLesson >= 0 ? "Resume tutorial" : "Tutorial"
           }
           detail={
-            nextLesson > 0 ? `Next: ${lessons[nextLesson]}` : "Six short missions"
+            nextLesson > 0
+              ? `Next: ${lessons[nextLesson]}`
+              : "Six lessons and a practice match"
           }
           onClick={() => location.assign(lessonURL(Math.max(0, nextLesson)))}
         >
           <LessonMarks progress={tutorialProgress} />
         </MenuRow>
         <MenuRow
-          title="Play a friend"
+          title="Play with a friend (beta)"
           detail="Invite a friend or an AI agent with one link"
           onClick={() => setStage({ kind: "setup" })}
         />
       </div>
     ) : stage.kind === "local" ? (
-      <LocalSetup custom={custom} onCustom={setCustom} onBack={backToMenu} />
+      <LocalSetup onBack={backToMenu} />
     ) : (
       <div className="grid gap-6">
         <PanelHead
-          title={code ? "You’ve been invited" : "Play a friend"}
+          title={code ? "You’ve been invited" : "Play with a friend (beta)"}
           tone={code ? "text-star" : "text-parch"}
         >
           {code
@@ -1026,26 +999,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
                 className={`${ui.field} placeholder:text-parch/35`}
               />
             </div>
-            {!code && (
-              <Collapsible className="group rounded-md border border-parch/12 bg-sea-deep/60">
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2.5 text-[14px] font-medium text-parch hover:bg-parch/5">
-                  <span className="flex items-baseline gap-3">
-                    Map settings
-                    <span className="text-[12.5px] font-normal text-slate">
-                      Compact with {startingMap.ports} ports
-                    </span>
-                  </span>
-                  <ChevronDownIcon className="size-4 text-parch/60 transition-transform group-data-[state=open]:rotate-180" />
-                </CollapsibleTrigger>
-                {/* Kept mounted while closed so the form still submits these fields. */}
-                <CollapsibleContent
-                  forceMount
-                  className="px-3 pt-2 pb-4 data-[state=closed]:hidden"
-                >
-                  <MapSettings />
-                </CollapsibleContent>
-              </Collapsible>
-            )}
+            {!code && <MapSettings />}
             <Button type="submit" className={ui.primary}>
               {code ? "Join private match" : "Host private match"}
             </Button>
@@ -1101,7 +1055,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         : code
           ? "home"
           : "east";
-  const wide = stage.kind === "local" && custom;
+  const solo = stage.kind === "local";
 
   return (
     <main
@@ -1146,18 +1100,18 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
               </p>
               <p className="m-0 max-w-[46ch] text-[16px] leading-relaxed text-parch/80 text-pretty">
                 Plot your orders while your rival plots theirs, then watch every
-                move play out together across a fogged archipelago. First to
-                100 points takes the sea.
+                move play out together across a fogged archipelago. First to 100
+                points takes the sea.
               </p>
             </div>
           )}
 
           <div
-            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-lg lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:[scrollbar-width:thin] ${wide ? "lg:w-[min(820px,calc(100%-3rem))]" : "lg:w-[440px]"} ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
+            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-lg lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:[scrollbar-width:thin] lg:w-[440px] lg:[scrollbar-gutter:stable] ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
           >
             <section
               aria-label="Play"
-              className={`grid px-5 py-7 sm:px-8 ${wide ? "lg:py-6" : "lg:py-8"}`}
+              className={`grid px-5 py-7 sm:px-8 ${solo ? "lg:py-6" : "lg:py-8"}`}
             >
               {panel}
             </section>

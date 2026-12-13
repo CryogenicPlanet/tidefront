@@ -175,7 +175,7 @@ test("surface graphics leave along the nose, keep moving on screen and finish at
   expect(surfacePass(jet, { x: 0, z: -1.5 }, 0)).toBeUndefined();
 });
 
-test("the surface pass draws a connected taper without a smoke stamp or a second release after fog", () => {
+test("the surface pass renders a 3D drop along the tangent without a smoke stamp or a second release after fog", () => {
   const g = create("domination", 13, { ...defaults, trials: true });
   const base = g.units.find((u) => !u.team && u.kind === "carrier")!;
   const target = g.units.find((u) => u.team && u.kind === "carrier")!;
@@ -193,13 +193,12 @@ test("the surface pass draws a connected taper without a smoke stamp or a second
     target: target.id,
   });
   g.strikes.push({ from: base.id, to: target.id, arrival: 3.2 });
-  const lines: { a: Vector3; b: Vector3; kind: string; strength: number }[] =
-    [];
+  const drops: { point: Vector3; tangent: Vector3; heavy: boolean }[] = [];
+  jet.userData.highWing = true;
   const fx = {
-    line(a: Vector3, b: Vector3, kind: string, strength: number) {
-      lines.push({ a, b, kind, strength });
+    release(point: Vector3, tangent: Vector3, heavy: boolean) {
+      drops.push({ point, tangent, heavy });
     },
-    head() {},
   };
   const display = action(
     g,
@@ -209,21 +208,18 @@ test("the surface pass draws a connected taper without a smoke stamp or a second
     new Map(),
   );
   display.draw(1.95, 1.95);
-  lines.length = 0;
   display.draw(2.2, 2.2);
-  expect(lines).toHaveLength(5);
-  for (const [i, line] of lines.entries()) {
-    expect(line.kind).toBe("release");
-    if (!i) continue;
-    expect(line.a).toEqual(lines[i - 1].b);
-    expect(line.strength).toBeLessThan(lines[i - 1].strength);
-  }
-  lines.length = 0;
+  expect(drops).toHaveLength(2);
+  expect(drops[1].heavy).toBeTrue();
+  expect(drops[1].point.y).toBeLessThan(drops[0].point.y);
+  expect(drops[1].tangent.y).toBeLessThan(0);
+  expect(drops[1].tangent.z).toBeGreaterThan(0);
+  drops.length = 0;
   planes.clear();
   display.draw(2.23, 2.23);
   planes.set(41, jet);
   display.draw(2.26, 2.26);
-  expect(lines).toHaveLength(0);
+  expect(drops).toHaveLength(0);
 });
 
 test("the pass follows a moving visible mark without moving the release point", () => {

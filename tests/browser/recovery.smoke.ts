@@ -38,7 +38,7 @@ try {
   const errors: string[] = [];
   host.on("pageerror", (e) => errors.push(e.message));
   await host.goto(url);
-  await host.getByText("Play a friend", { exact: true }).click();
+  await host.getByText("Play with a friend (beta)", { exact: true }).click();
   await host.getByText("Host private match").click();
   const invite = await host.locator("#invite").inputValue();
   const { origin, hash } = new URL(invite);

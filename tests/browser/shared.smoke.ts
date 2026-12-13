@@ -101,14 +101,13 @@ if (import.meta.main) {
       });
     }
     await host.goto(url);
-    await host.getByText("Play a friend", { exact: true }).click();
+    await host.getByText("Play with a friend (beta)", { exact: true }).click();
     await host.locator("#playerName").fill("Emerald");
-    await host.getByRole("button", { name: "Map settings" }).click();
-    await host.getByRole("combobox", { name: "Map size" }).click();
-    await host.getByRole("option", { name: "Large · 97 × 57" }).click();
+    await host.getByRole("button", { name: "Advanced settings" }).click();
+    await host.getByRole("radio", { name: /Large/ }).check();
     await host.getByRole("combobox", { name: "Ports" }).click();
     await host.getByRole("option", { name: "27", exact: true }).click();
-    await host.getByRole("button", { name: "Map settings" }).click();
+    await host.getByRole("button", { name: "Advanced settings" }).click();
     await host.getByText("Host private match").click();
     const invite = await host.locator("#invite").inputValue();
     assert.equal(new URL(invite).origin, new URL(url).origin);
@@ -127,7 +126,7 @@ if (import.meta.main) {
     await guest.getByText("Join private match").click();
     await checkBoard(host, "Topaz");
     await checkBoard(guest, "Emerald");
-    assert(pages.every((page) => views.get(page)?.width === 97));
+    assert(pages.every((page) => views.get(page)?.width === 121));
     for (const p of pages) {
       await p.locator("#logo").click();
       assert(await p.locator("#gameMenu").isVisible());

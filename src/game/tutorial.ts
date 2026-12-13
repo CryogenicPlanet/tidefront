@@ -286,7 +286,7 @@ export function guidance(t: Training, ui: Controls): Guide {
         );
       return finish(
         "Two stars are scoring",
-        "Two supplied stars earn 2 VP per turn. Three earn 5. Reach 100 VP or hold the enemy capital for three turns to win a full match.",
+        "Two supplied stars earn 2 VP per turn. Now play a full match against the computer with guided controls and marked objectives.",
       );
     }
     if (objective.progress > 0)

@@ -9,7 +9,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   const guide = page.locator("#field-guide");
   const how = page.getByRole("button", { name: "How to play" });
-  const menu = page.getByText("Play a friend", { exact: true });
+  const menu = page.getByText("Play with a friend (beta)", { exact: true });
   for (const [width, height] of [
     [1440, 900],
     [1024, 640],

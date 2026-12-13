@@ -101,11 +101,20 @@ try {
         );
       }
     }
-    await page.getByText("Tutorial", { exact: true }).waitFor();
+    await page.locator("#briefing:popover-open").waitFor();
+    assert(page.url().includes("guided=1"));
+    assert(page.url().includes("size=compact"));
+    assert(page.url().includes("ports=13"));
+    assert(!page.url().includes("tutorial="));
     assert.equal(
       await page.evaluate(() => localStorage.getItem("tidefront.tutorial.v1")),
       "63",
     );
+    await page.goto("https://lab.invalid/");
+    await page.getByText("Tutorial", { exact: true }).click();
+    await page.getByRole("link", { name: "Practice match" }).click();
+    await page.waitForURL("**guided=1");
+    await page.locator(".unit.blue[data-suggested]").waitFor();
     assert.deepEqual(errors, []);
   } catch (error) {
     await page.screenshot({ path: "/tmp/tut-error.jpg" });

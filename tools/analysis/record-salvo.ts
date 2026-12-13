@@ -5,25 +5,60 @@ const close = wing === "recoil";
 const encounter = wing === "pair" || wing === "escort" || wing === "defense";
 const result = await Bun.build({
   entrypoints: [
-    wing === "torpedo"
-      ? "tools/analysis/torpedo-scene.ts"
-      : wing === "pass"
-        ? "tools/analysis/bomber-pass.ts"
-        : encounter
-          ? "tools/analysis/intercept-scene.ts"
-          : wing && !close && wing !== "realtime"
-            ? "tools/analysis/wing-scene.ts"
-            : "tools/analysis/salvo-scene.ts",
+    wing === "shootdown"
+      ? "tools/audio/shootdown.ts"
+      : wing === "finisher" || wing === "turrets"
+        ? "tools/audio/surface-scene.ts"
+        : wing === "torpedo"
+          ? "tools/analysis/torpedo-scene.ts"
+          : wing === "pass"
+            ? "tools/analysis/bomber-pass.ts"
+            : encounter
+              ? "tools/analysis/intercept-scene.ts"
+              : wing && !close && wing !== "realtime"
+                ? "tools/analysis/wing-scene.ts"
+                : "tools/analysis/salvo-scene.ts",
   ],
   target: "browser",
+  // Observe the real contact frame without changing the game or its projectile path.
+  plugins:
+    wing !== "shootdown"
+      ? []
+      : [
+          {
+            name: "record-air-contact",
+            setup(build) {
+              build.onLoad(
+                { filter: /chart-room\/action\.ts$/ },
+                async ({ path }) => {
+                  const code = await Bun.file(path).text();
+                  const hit = "exchanges.set(key,";
+                  if (!code.includes(hit))
+                    throw Error("Update air contact fixture");
+                  return {
+                    loader: "ts",
+                    contents: code.replace(
+                      hit,
+                      "window.airContact = time; " + hit,
+                    ),
+                  };
+                },
+              );
+            },
+          },
+        ],
 });
 if (!result.success) throw result.logs;
 const browser = await chromium.launch({ channel: "chrome" });
-const dir = "/tmp/tide-" + (wing || "salvo");
+const dir = process.env.CAPTURE_DIR ?? "/tmp/tide-" + (wing || "salvo");
 await mkdir(dir, { recursive: true });
 try {
   const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-  p.on("pageerror", console.error);
+  let failure: Error | undefined;
+  p.on("pageerror", (e) => {
+    failure = e;
+    console.error(e);
+  });
   p.on("console", (m) => console.log(m.text().slice(0, 140)));
   await p.setContent(
     "<title>" +
@@ -48,19 +83,24 @@ try {
     : Array.from(
         {
           length:
-            wing === "pass"
-              ? 410
-              : encounter
-                ? 500
-                : wing === "bomber"
-                  ? 349
-                  : wing === "interceptor"
-                    ? 337
-                    : 198,
+            wing === "finisher"
+              ? 255
+              : wing === "turrets" || wing === "shootdown"
+                ? 150
+                : wing === "pass"
+                  ? 410
+                  : encounter
+                    ? 500
+                    : wing === "bomber"
+                      ? 349
+                      : wing === "interceptor"
+                        ? 337
+                        : 198,
         },
         (_, i) => i,
       )) {
     await p.evaluate((n) => (window as any).paint(n), i);
+    if (failure) throw failure;
     await p.screenshot({ path: dir + "/" + i + ".jpg", quality: 95 });
   }
 } finally {

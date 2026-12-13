@@ -216,10 +216,6 @@ export function buildVesselGeometry(
       block(s===1?"#70ebbd":"#ff6337",x+s*w*.52,y+12.55,z,1,.85,2);
     }
   }
-  function chevron(x: number, y: number, z: number, w: number, c: string) {
-    for (const s of sides)
-      block(c, x + s * w * 0.239, y, z, w * 0.56, 0.48, w * 0.14, 0.48 * s);
-  }
   function hull(ring: Point[], h: number) {
     const scaled = (w: number, l: number): Point[] =>
       ring.map(([x, z]) => [x * w, z * l]);
@@ -1136,109 +1132,121 @@ export function buildVesselGeometry(
     for (let i = -3; i <= 3; i++)
       block(i % 2 ? ink : gold, i * 4.7, 18, 53, 4.7, 1, 6, 0.24);
   } else if (kind === "armor") {
-    // Low, broad tracked silhouette. Distinct castings, layered skirts and
-    // cool enamel keep the land unit in the same light as the ships.
-    const body = team ? "#865340" : "#546652",
-      edge = team ? "#a0795c" : "#858e6e";
-    cabin(rubber, 0, 4, -4, 62, 16, 103, 0.96);
-    cabin(body, 0, 14, -4, 74, 12, 115, 0.91, -3);
-    cabin(edge, 0, 25, -6, 65, 4, 107, 0.95, -2);
-    for (const side of sides) {
-      block("#202832", side * 32, 9, -4, 15, 17, 102);
-      for (let j = 0; j < 7; j++) {
-        const z = -45 + j * 13.75;
-        k.add(disk, deck, side * 39.7, 8.8, z, 7, 1.2, 7, 0, 0, Math.PI / 2);
-        k.add(
-          disk,
-          alloy,
-          side * 40.5,
-          8.8,
-          z,
-          3.74,
-          1,
-          3.74,
-          0,
-          0,
-          Math.PI / 2,
-        );
-        block(
-          j === 4 ? paint : body,
-          side * 37.4,
-          18.3,
-          z,
-          8,
-          12,
-          13.1,
-          0,
-          0,
-          side * 0.22,
-        );
-        block(j === 4 ? bright : edge, side * 34, 25.5, z, 14, 2.4, 13);
+    // Broad warm planes over cool undercuts. Reserve saturated paint for
+    // the two recognition bands that stay legible at chart distance.
+    const body = team ? "#816457" : "#536564",
+      sun = team ? "#c2a281" : "#b7aa8a",
+      rim = team ? "#9f826a" : "#898d79",
+      dark = "#293539",
+      tread = "#423b37",
+      rust = "#995e41",
+      seam = "#162126";
+    const axle = (c: string, x: number, y: number, z: number, r: number, w: number) =>
+      k.add(disk, c, x, y, z, r, w, r, 0, 0, Math.PI / 2);
+    const face = (c: string, x: number, y: number, z: number, r: number, w: number) =>
+      k.add(disk, c, x, y, z, r, w, r, 0, Math.PI / 2);
+    layer(dark, 0, 4, 0, chamfer(46, 100, 6), 11, 1.18, 1.15, 1);
+    layer(body, 0, 15, 0, chamfer(71, 119, 7), 6, 0.98, 0.98);
+    layer(sun, 0, 21, 0, chamfer(69, 117, 6), 5, 0.91, 0.81, -5);
+    block(seam, 0, 15, 57, 42, 1.2, 2);
+    block(rim, 0, 22, 53, 24, 1, 8, 0, 0.44);
+    for (const s of sides) {
+      const x = 30 * s;
+      // Continuous lower run, rising at each end around the outer wheels.
+      block(tread, x, 1, -2, 14, 2, 89);
+      for (const sign of sides) {
+        for (let j = 0; j < 5; j++) {
+          const y = 2 + j * 3.2,
+            z = -2 + sign * (46 + j * 3.25);
+          block(rust, x, y, z, 14, 1.9, 4.32, 0, -sign * 0.78);
+          block(dark, x, y - 0.85, z + sign * 0.85, 10, 1.05, 3.5, 0, -sign * 0.78);
+        }
+        axle(dark, s * 30, 13, sign * 52 - 2, 6.8, 10);
+        axle(rim, s * 35, 13, sign * 52 - 2, 4.8, 1);
       }
-      block(deck, side * 31.7, 17, 48, 15, 5.5, 12, 0, 0.68);
-      block(ink, side * 27, 24, 44, 10, 5, 6);
-      block("#f3dd99", side * 27, 24, 47, 6, 3, 1);
-      block(paint, side * 18.3, 29, 37.3, 5.4, 1, 14);
-      block(ink, side * 15, 29, -44, 22, 1, 19);
-      for (let j = 0; j < 5; j++)
-        block(body, side * 15, 30, -52 + 4 * j, 20, 1, 1.24);
-      block(ink, side * 32, 18, -60, 9, 6, 3);
-      block("#bd5b36", side * 32, 19, -62, 6, 2, 1);
-    }
-    for(const s of sides){
-      for(let j=0;j<15;j++)block(shadow,32*s,2,-51+j*6.6,16,2,4.5);
-      for(let j=0;j<4;j++){
-        block(body,s*27,31,-42+j*10,10,9,9,.04*s);
-        block(shadow,s*27,36,-42+j*10,10,.75,1.4);
+      for (let j = 0; j < 6; j++) {
+        const z = -39.5 + j * 15;
+        axle(seam, x, 8.6, z, 7.45, 11);
+        axle(rim, s * 35.6, 8.6, z, 6, 1);
+        axle(body, s * 36.3, 8.6, z, 4.8, 1);
+        axle(dark, s * 37, 8.6, z, 2, 1);
       }
-      block(body,s*17,36,13,12,12,22,.49*s,0,.24*s);
-      for(let j=0;j<3;j++)block(ink,s*24,39,-13+j*5,4,5,3,0,-.29);
+      for (let j = 0; j < 19; j++) block(rust, s * 36.8, 1, -44 + j * 4.65, 1.2, 1.6, 3.5);
+      block(seam, s * 34, 20, -3, 9, 10, 109);
+      for (let j = 0; j < 6; j++) {
+        const z = -47 + j * 17.6;
+        block(j % 3 === 1 ? dark : "#323f41", s * 36, 12.9, z, 4, 9, 17.24, 0, 0, -s * 0.31);
+        block(body, s * 37, 20, z, 4.7, 10.6, 17.26, 0, 0, s * 0.12);
+        block(rim, x, 25.2, z, 15, 1.4, 17.28);
+        block(seam, s * 39.4, 18, z + 4, 1, 2.4, 2);
+        block(sun, s * 36, 26.2, z - 5, 2, 0.8, 2);
+      }
+      block(body, x, 21, 53, 17, 4, 15, 0, 0.5);
+      block(dark, x, 24, 47, 6, 3, 4);
+      face("#ea762f", x, 26, 49, 1.66, 1.7);
+      face(seam, 18 * s, 21, 55, 3.7, 3);
+      face(ivory, 18 * s, 21, 56.6, 2.75, 1);
+      block(paint, x, 26, 6, 14, 0.55, 9);
+      block(ivory, x, 26, 12, 14, 0.56, 1.5);
+      block(seam, 12 * s, 26, -44, 21, 1, 16);
+      for (let j = 0; j < 5; j++) block(body, 12 * s, 26.7, -50 + j * 3, 20, 0.9, 1.34);
+      block(dark, x, 19, -59, 14, 6, 3);
+      block("#b1442f", x, 20, -61, 7, 2, 1);
     }
-    disc(deck, 0, 30, -4, 24, 4);
-    layer(
-      body,
-      0,
-      31,
-      -3,
-      profile([
-        [16, -29],
-        [24, -23],
-        [26, 8],
-        [11, 26],
-      ]),
-      14,
-      0.84,
-      0.9,
-      -3,
-    );
-    cabin(edge, 0, 44, -9, 37, 2, 38, 0.94);
-    for (const side of sides) {
-      block(paint, side * 21.5, 40, -7, 6, 9, 26, side * 0.04, 0, 0.24 * side);
-      block(
-        ivory,
-        side * 21.5,
-        40,
-        -11,
-        6.4,
-        9.4,
-        3,
-        side * 0.04,
-        0,
-        0.24 * side,
-      );
-      disc(deck, side * 9, 47, -15, 7, 3);
-      disc(body, side * 9, 49, -15, 5.7, 1.6);
-      block(glass, side * 11, 46, 3, 8, 4, 5);
-      block(edge, side * 11, 48.5, 3, 8.6, 1.5, 5.6);
+    disc(seam, 0, 27, -4, 21, 3.5);
+    const crown = profile([
+      [21, -29],
+      [27, -22],
+      [28, 7],
+      [24, 20],
+      [12, 29],
+    ]);
+    layer(dark, 0, 28, -4, crown, 6, 1.12, 1.05);
+    layer(body, 0, 34, -4, crown, 9, 0.84, 0.87, -1);
+    const roofPlate = crown.map(([x, z]): Point => [x * 0.85, z * 0.88]);
+    layer(sun, 0, 42.9, -5, roofPlate, 0.7, 0.97, 0.98);
+    cabin(dark, 0, 26, 32, 18, 0.9, 12);
+    cabin(rim, 0, 26.9, 32, 17, 0.6, 11);
+    block(glass, 0, 28, 36, 12, 1.4, 2);
+    block(body, 0, 28.8, 36, 14, 0.8, 3);
+    for (const s of sides) {
+      layer(sun, s * 15, 34, 15, chamfer(19, 19, 4), 9, 0.78, 0.88, -3);
+      block(body, s * 24, 37, -6, 5, 9, 22, 0, 0, s * 0.18);
+      block(paint, s * 25, 37, -8, 5, 9, 6, 0, 0, s * 0.18);
+      block(ivory, s * 25, 37, -3.8, 5, 9, 1.35, 0, 0, s * 0.18);
+      for (let j = 0; j < 3; j++) face(dark, 26 * s, 35 + j * 3, 4, 1.65, 6);
+      disc(dark, s * 10, 44, -11, 7.5, 1.8);
+      disc(sun, s * 10, 45.3, -11, 6.5, 1.4);
+      block(body, 11 * s, 45, 5, 10, 5, 7);
+      block(glass, 11 * s, 45.4, 8.65, 8, 3, 0.6);
+      block(rim, 11 * s, 48, 5, 11, 1, 8);
+      block(dark, s * 19, 43, -21, 3, 5, 3);
+      block(rim, s * 12, 43.5, 14, 11, 0.9, 5);
+      block(body, s * 20, 26.2, 32, 1, 0.5, 18);
+      for (const z of [26, 38, 44])
+        disc(dark, s * 17, 26.2, z, 0.68, 0.65);
+      for (let i = 0; i < 4; i++)
+        block(dark, s * 8, 43.8, -20 - i * 1.7, 11, 0.5, 0.8);
+      rod(seam, new T.Vector3(s * 19, 44, -21), new T.Vector3(s * 22, 67 + s * 3, -25), 0.31);
+      for (let j = 0; j < 3; j++) block(dark, s * 22, 33 + 4 * j, -33, 1.1, 1, 14);
     }
-    cabin(deck, 0, 34, 20, 15, 10, 13, 0.86);
-    k.add(disk, alloy, 0, 38.7, 51, 2.57, 56, 2.57, 0, Math.PI / 2);
-    k.add(disk, ink, 0, 38.7, 77, 3.14, 9, 3.14, 0, Math.PI / 2);
-    k.add(disk, steel, 0, 38.7, 34, 3.68, 19, 3.68, 0, Math.PI / 2);
-    block(shadow,0,40,-32,37,9,10);
-    for(let j=-2;j<=2;j++) block(edge,j*7,42,-33,6,7,10);
-    block(paint,-11,62,-27,9,4,.55);
-    rod(deck, new T.Vector3(-15, 43, -23), new T.Vector3(-15, 67, -28), 0.41);
+    for (let j = 0; j < 3; j++) block(dark, 0, 33 + 4 * j, -40, 45, 1, 1);
+    for (let j = -2; j <= 2; j++) block(dark, j * 10, 37, -40, 1, 10, 1);
+    block(body, 0, 35, -34, 41, 6, 8);
+    cabin(dark, 0, 32, 22, 16, 9, 13, 0.87);
+    face(body, 0, 37, 31, 5.4, 15);
+    face("#39494a", 0, 37, 60, 3.35, 47);
+    for (const z of [38, 42, 58, 74, 83]) face(seam, 0, 37, z, 3.76, 1.26);
+    face(rim, 0, 37, 39, 4.34, 2);
+    face(dark, 0, 37, 84, 3.55, 2);
+    face("#090f13", 0, 37, 85.1, 2.7, 0.4);
+    cabin(body, -11, 46, -11, 8, 6, 7, 0.85);
+    block(seam, -11, 50, -7.4, 6, 3, 1);
+    block(sun, -11, 52, -11, 8, 1.2, 8);
+    disc(dark, 10, 47, -11, 3, 3);
+    block(body, 10, 50, -10, 6, 4, 10);
+    block(sun, 13, 50, -11, 3, 5, 7);
+    face(seam, 10, 51, 3, 0.8, 18);
   } else {
     const eye = kind === "awacs";
     const body = (

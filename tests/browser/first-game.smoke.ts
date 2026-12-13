@@ -33,10 +33,63 @@ try {
   const start = button("Start game");
   const box = await start.boundingBox();
   assert(box && box.y + box.height <= 768);
+  if (process.env.SHOTS)
+    await page
+      .locator("#lobby img")
+      .first()
+      .evaluate((img) => (img as HTMLImageElement).decode());
   await shot("setup");
+  assert(await page.locator("#mapSeed").isHidden());
+  const advanced = button("Advanced settings");
+  const panel = page.locator('section[aria-label="Play"]').locator("..");
+  const bounds = async () => {
+    const rect = await panel.boundingBox();
+    assert(rect);
+    return [rect.x, rect.x + rect.width];
+  };
+  const closed = await bounds();
+  await advanced.click();
+  assert.deepEqual(await bounds(), closed);
+  assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  const seed = page.locator("#mapSeed");
+  await shot("advanced");
+  assert.equal(await seed.inputValue(), "");
+  await button("Roll").click();
+  assert(Number(await seed.inputValue()) > 0);
+  await button("Clear").click();
+  assert.equal(await seed.inputValue(), "");
+  await start.scrollIntoViewIfNeeded();
+  const expandedStart = await start.boundingBox();
+  assert(expandedStart && expandedStart.y + expandedStart.height <= 768);
+  await advanced.click();
+  assert.deepEqual(await bounds(), closed);
+  assert.equal(await page.getByText("First game", { exact: true }).count(), 0);
+  if (!process.env.TIDEFRONT_URL)
+    assert.equal(await page.locator('[name="format"]').count(), 0);
+  assert(await page.getByRole("radio", { name: /Small/ }).isChecked());
+  await page.getByRole("radio", { name: /Large/ }).check();
   await start.click();
   await page.locator("#briefing:popover-open").waitFor();
-  assert(page.url().includes("guided=1"));
+  const settings = new URL(page.url()).searchParams;
+  assert(Number(settings.get("seed")) > 0);
+  assert.equal(settings.get("trials"), "1");
+  assert.equal(settings.get("rail"), "standard");
+  assert(!page.url().includes("guided=1"));
+  assert(page.url().includes("ports=35"));
+  assert(page.url().includes("size=vast"));
+  await page.goto(
+    new URL(
+      "/?mission=domination&guided=1&size=compact&ports=13&markers=1" +
+        (process.env.TIDEFRONT_URL ? "" : "&format=crown"),
+      page.url(),
+    ).href,
+  );
+  await page.locator("#briefing:popover-open").waitFor();
+  if (!process.env.TIDEFRONT_URL)
+    assert.match(
+      await page.locator("#briefing").innerText(),
+      /Archipelago Domination/i,
+    );
   assert(page.url().includes("ports=13"));
   assert(page.url().includes("size=compact"));
   assert(!page.url().includes("trials=1"));

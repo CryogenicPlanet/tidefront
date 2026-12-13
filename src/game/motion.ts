@@ -7,6 +7,9 @@ export function smooth(n: number) {
 }
 export const angleDelta = (a: number, b: number) =>
   Math.atan2(Math.sin(b - a), Math.cos(b - a));
+// The home carrier can sail across this threshold during a sortie.
+export const flyThroughWeight = (distance: number) =>
+  smooth((distance - 4) / 1.5);
 export function pass(
   home: Point,
   goal: Point,
@@ -14,6 +17,7 @@ export function pass(
   scout: boolean,
   side: number,
   heavy = false,
+  flyThrough = false,
 ) {
   const t = clamp01(progress),
     dx = goal.x - home.x,
@@ -46,6 +50,21 @@ export function pass(
     const a = (Math.PI * (t - leg)) / (1 - 2 * leg);
     forward = d - r + r * Math.sin(a);
     lateral = r * Math.cos(a);
+  }
+  // Hold the original approach through detection, cross the aim point
+  // straight, then bank into a parallel return lane beyond the target.
+  if (flyThrough && d > 4 && t > 0.25) {
+    const radius = Math.min(1.46, d * 0.15);
+    const turn = 0.16;
+    const speed = (Math.PI * radius) / turn;
+    const angle = Math.PI * clamp01((t - 0.51) / turn);
+    const out = Math.max(0, 0.51 - t),
+      back = Math.max(0, t - 0.51 - turn);
+    const carry = d + radius * Math.sin(angle) - speed * (out + back);
+    const blend =
+      flyThroughWeight(d) * smooth((t - 0.25) / 0.22) * smooth((1 - t) / 0.31);
+    forward += (carry - forward) * blend;
+    lateral += (0.32 + radius * (Math.cos(angle) - 1) - lateral) * blend;
   }
   return {
     x: home.x + x * forward + side * z * lateral,

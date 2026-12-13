@@ -115,6 +115,8 @@ export function openDuel({
       woff2: "font/woff2",
       png: "image/png",
       webp: "image/webp",
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
       jpg: "image/jpeg",
       svg: "image/svg+xml",
     };

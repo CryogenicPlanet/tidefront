@@ -887,7 +887,10 @@ export function board(
       ) * p.lift;
     const onTaxiway = "groundYaw" in p && typeof p.groundYaw === "number";
     const wheelsDown = onTaxiway && p.lift < 0.001;
-    const ease = wheelsDown ? 1 : 1 - Math.exp(-dt * 26);
+    // Local runway poses should stay on the painted path. Phase in
+    // airborne smoothing gradually so liftoff and touchdown keep their speed.
+    const free = "home" in f ? smooth(p.lift / 0.35) : 1;
+    const ease = 1 - free * Math.exp(-dt * 26);
     const size = heavy
       ? 0.69 + 0.31 * smooth(p.lift * 2)
       : agile
@@ -1035,7 +1038,7 @@ export function board(
       return;
     }
     const hit = air ? undefined : display.impact(x, z);
-    if (hit === "torpedo") chart?.swell(x, z);
+    if (hit === "torpedo" || hit === "missile") chart?.swell(x, z);
     particles.emit(
       x,
       z,
@@ -1055,7 +1058,6 @@ export function board(
     duration: number;
     source: number;
     lit: boolean;
-    mesh: T.Mesh;
     start: number;
     from: T.Vector3;
     to: T.Vector3;
@@ -1073,23 +1075,11 @@ export function board(
     const x = origin.x + 0.5 * Math.sin(yaw),
       z = origin.z + 0.5 * Math.cos(yaw);
     const delay = chart && a.kind === "destroyer" ? 0.155 : 0;
-    const mesh = asset(
-      "spark",
-      () =>
-        new T.Mesh(
-          new T.IcosahedronGeometry(0.092),
-          new T.MeshBasicMaterial({ color: 0xffce46 }),
-        ),
-    );
-    mesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-    mesh.scale.set(0.39, 0.39, 2.21);
-    scene.add(mesh);
     effects.push({
       target: b,
       duration: surfaceTime - delay,
       source: a.id,
       lit: false,
-      mesh,
       start: g.time + delay,
       from: new T.Vector3(x, 0.4, z),
       to: new T.Vector3(b.x, 0.35, b.z),
@@ -1244,7 +1234,7 @@ export function board(
               -dt * (u.kind === "armor" ? 15 : u.kind === "carrier" ? 7 : 10),
             ));
       }
-      if (chart && !underway && u.kind === "destroyer") {
+      if (chart && !underway && (u.kind === "destroyer" || u.kind === "submarine")) {
         const assigned =
           u.target === null
             ? undefined
@@ -1257,10 +1247,11 @@ export function board(
             pose.yaw,
             Math.atan2(look.x - pose.x, look.z - pose.z),
           );
-          const excess = Math.max(0, Math.abs(delta) - 1.12);
+          const sub = u.kind === "submarine";
+          const excess = Math.max(0, Math.abs(delta) - (sub ? 0 : 1.12));
           const step =
             Math.sign(delta) *
-            Math.min(dt * 2.8, excess * (1 - Math.exp(-dt * 6)));
+            Math.min(dt * (sub ? 1.3 : 2.8), excess * (1 - Math.exp(-dt * (sub ? 4 : 6))));
           const yaw = pose.yaw + step;
           if (
             [-0.68, 0.68].every(
@@ -1312,6 +1303,9 @@ export function board(
       );
       const hull = hulls[variant ?? kind];
       if (chart && hull) obj.scale.set(...hull.scale);
+      // Feedback from a previous hit must not compound at high refresh rates.
+      obj.rotation.z -= obj.userData.hitRoll ?? 0;
+      obj.userData.hitRoll = 0;
       if (variant === "battleship") {
         // Keep the transient firing heel out of the sailing integrator.
         obj.rotation.z -= obj.userData.salvoHeel ?? 0;
@@ -1371,8 +1365,9 @@ export function board(
           const kick = obj.userData.force * Math.exp(-age * 3.2);
           obj.position.y += kick * 0.097 * Math.sin(11 * age);
           obj.rotation.x += kick * 0.145 * Math.sin(9 * age);
-          obj.rotation.z +=
+          obj.userData.hitRoll =
             kick * 0.19 * Math.sin(13 * age) * (u.id % 2 ? 1 : -1);
+          obj.rotation.z += obj.userData.hitRoll;
         }
       }
       if (chart && (kind === "cruiser" || kind === "destroyer")) {
@@ -1395,7 +1390,8 @@ export function board(
           obj.add(below);
         }
         const goal = Number(u.submerged);
-        const old = obj.userData.depth ?? goal;
+        // An area blockade can surface an unseen contact in a single tick.
+        const old = obj.userData.depth ?? (u.team && u.blockading === "area" && !planning ? 1 : goal);
         const depth =
           old + T.MathUtils.clamp(goal - old, -dt * 0.76, dt * 0.76);
         obj.userData.depth = depth;
@@ -1504,7 +1500,7 @@ export function board(
       for (const e of effects) {
         if (simTime < e.start) continue;
         const f = clamp01((simTime - e.start) / e.duration);
-        if (planning || f >= 1 || !visible(g, e.target)) continue;
+        if (planning || !visible(g, e.target)) continue;
         if (!e.lit) {
           const hull = objects.get("u" + e.source);
           const child = hull?.children[0];
@@ -1517,37 +1513,30 @@ export function board(
               local.z < -0.3 ? -0.439 : 0.039,
             );
             hull.localToWorld(e.from);
-            e.mesh.rotation.y = Math.atan2(
-              e.to.x - e.from.x,
-              e.to.z - e.from.z,
-            );
           }
           if (child?.name === "mount")
-            e.from.copy(child.localToWorld(new T.Vector3(0, 0.066, 0.337)));
-          particles.emit(e.from.x, e.from.z, "spark");
+            e.from.copy(child.localToWorld(new T.Vector3(0, 0.046, 0.192)));
+
           e.lit = true;
         }
         const at = (u: number) => {
           const v = e.from.clone().lerp(e.to, u);
-          v.y += Math.sin(Math.PI * u) * 0.81;
+          v.y += Math.sin(Math.PI * u) * 0.46;
           return v;
         };
-        particles.line(at(f), at(Math.max(0, f - 0.115)), "gold", 1);
-        particles.head(at(f), 0, "gold");
+        particles.flash(e.from, at(.19), (simTime-e.start)/.64, .48);
+        if(f>=1)continue;
+        particles.tracer(at(Math.max(0,f-.118)),at(f),.14-.06*f,1);
+        if(f>.19)particles.tracer(at(f-.185),at(f-.129),.048,.57);
       }
     });
     for (let i = effects.length - 1; i >= 0; i--) {
-      const e = effects[i],
-        f = Math.max(0, simTime - e.start) / e.duration;
-      e.mesh.visible = simTime >= e.start;
-      if (planning || f >= 1 || !visible(g, e.target)) {
-        scene.remove(e.mesh);
+      const e = effects[i];
+      if (planning || simTime-e.start >= .64 || !visible(g, e.target)) {
         effects.splice(i, 1);
         continue;
       }
       e.to.set(e.target.x, 0.35, e.target.z);
-      e.mesh.position.lerpVectors(e.from, e.to, f);
-      e.mesh.position.y += Math.sin(Math.PI * f) * 0.81;
     }
     chart?.reflect(cam);
     renderer.render(scene, cam);

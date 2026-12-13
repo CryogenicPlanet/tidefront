@@ -68,10 +68,9 @@ try {
   assert.match(await ui("#phase").innerText(), /Turn 3/i);
   await page.goto("https://tidefront.localhost");
   await page.getByText("Play solo", { exact: true }).click();
-  await page.getByRole("button", { name: "Custom game" }).click();
+  await page.getByRole("button", { name: "Advanced settings" }).click();
   await ui("#lobby form [name=seed]").fill("178");
-  await page.getByRole("combobox", { name: "Map size" }).click();
-  await page.getByRole("option", { name: /Vast/ }).click();
+  await page.getByRole("radio", { name: /Large/ }).check();
   await page.getByRole("checkbox", { name: /Fleet trials/ }).click();
   await page
     .getByRole("checkbox", { name: "Show objectives and capitals through fog" })

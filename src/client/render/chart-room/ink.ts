@@ -467,11 +467,9 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       if(radius<.026)enamel=vec3(.085,.134,.156);
       if(band<.039 && mod(panel.x-.37*z,.026)<.0017)enamel*=.67;
     } else if(style>6.5 && style<7.5){
-      vec2 cellId=floor(vec2(panel.x*9.+z*4.,z*10.-panel.y*6.));
-      float camo=sin(dot(cellId,vec2(35.,57.)));
-      if(panel.y>.14)enamel*=camo>.48?1.23:camo<-.39?.58:1.;
-      if(x>.25 && panel.y>.15 && abs(z-.16+panel.y*.42)<.071)enamel=fleet;
-      if(x>.25 && panel.y>.15 && abs(z-.25+panel.y*.42)<.014)enamel=bone;
+      // Keep the broad faces quiet. The model carries its own team markings.
+      float dust=1.-smoothstep(.015,.09,panel.y);
+      enamel=mix(enamel,vec3(.19,.11,.068),.14*dust);
     }
     float facing=abs(normal.z);
     float sunSide=dot(normal, normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.)));

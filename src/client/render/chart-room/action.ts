@@ -1,3 +1,4 @@
+import { hulls } from "./scale";
 import { airPair, formation } from "../../../multiplayer/flight-replay";
 import * as T from "three";
 import {
@@ -17,7 +18,7 @@ import type { State } from "../../../game/isles";
 import type { effects } from "./effects";
 
 type Spot = { x: number; y: number; z: number };
-type Track = { points: Spot[]; kind: ProjectileSample["kind"]; time: number };
+type Track = { bow?: Spot; start?: Spot; points: Spot[]; kind: ProjectileSample["kind"]; time: number };
 type Pose = { x: number; z: number; yaw: number };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const point = (a: Spot, b: Spot, t: number) => ({
@@ -54,6 +55,8 @@ export function action(
   let clock = 0;
   const defending = new Set<number>();
   const shown = new WeakSet<object>();
+  // Keep each painted stroke on its original segment through camera and aircraft motion.
+  const bursts = new Map<number,{beat:number;from:Spot;to:Spot;at:number}>();
   function defense(id: number, p: Spot, time: number) {
     const ship = objects.get("u" + id),
       pose = poses.get(id);
@@ -72,22 +75,27 @@ export function action(
       guard.rotation.y = yaw;
     }
     defending.add(id);
-    const beat = (time * 3.8 + id * 0.13) % 1;
-    if (beat > 0.77) return;
-    fx.twinkle(from, beat);
-    for (let j = 0; j < 4; j++) {
-      const u = (time * 3.64 + j * 0.213 + id * 0.143) % 1;
-      const q = {
-        x: p.x + Math.sin(j * 13 + id) * 0.135,
-        y: p.y + 0.093 * Math.sin(j * 21),
-        z: p.z + 0.16 * Math.cos(j * 15),
-      };
-      fx.line(
-        point(from, q, u),
-        point(from, q, Math.min(1, u + 0.084)),
-        "gold",
-        0.93,
-      );
+    const beat = Math.floor(time * 2.8 + id * .13);
+    let shot = bursts.get(id);
+    if (!shot || shot.beat !== beat || time < shot.at) {
+      shot={beat,from:{...from},to:{x:p.x,y:p.y,z:p.z},at:time};
+      bursts.set(id,shot);
+    }
+    const age=(time-shot.at)*2.8;
+    fx.flash(shot.from,shot.to,age,.30);
+    if(age>.295)fx.flash(shot.from,shot.to,(age-.295)/.705,.215);
+    for(let j=0;j<5;j++){
+      const u=(age-[0,.057,.153,.296,.367][j])/.57;
+      if(u<0||u>1)continue;
+      const a=j*2.4+beat*1.72;
+      const q={x:shot.to.x+.24*Math.sin(a),y:shot.to.y+.13*Math.cos(a),z:shot.to.z+.19*Math.cos(a)};
+      const head=point(shot.from,q,u);
+      fx.tracer(point(shot.from,q,Math.max(0,u-.101)),head,.105-.037*u,1-smooth((u-.78)/.22));
+      if(u>.18)fx.tracer(point(shot.from,q,u-.174),point(shot.from,q,u-.101),.041,.59);
+      if(j===2 && u>.76){
+        const f=(u-.76)/.24;
+        fx.stamp(q.x,q.y,q.z,.23*f,.23*f,a,0,1,.53,.13,1-f);
+      }
     }
   }
   function surface(time: number) {
@@ -108,10 +116,26 @@ export function action(
         missile = s.kind === "missile";
       if (!torpedo && !missile && !g.remote && s.kind !== "coastal") continue;
       const p = { x: s.x, y: s.y, z: s.z };
+      // A replay can begin midway through flight. Only show lift-off effects
+      // for samples at deck height, never at a newly visible high point.
+      let emerge = 1;
+      if (missile && g.remote && p.y < 0.46) {
+        if (p.y <= 0.15) continue;
+        emerge = smooth((p.y - 0.15) / 0.13);
+        fx.plume(p.x,0.15,p.z,smooth((p.y - 0.15) / 0.31));
+      }
       const round = !g.remote
         ? g.air.rounds.find((r) => id(r) === s.id)
         : undefined;
-      const local = round && round.team === 0 ? round : undefined;
+      const local =
+        round && (round.team === 0 ||
+          ((missile || torpedo) && g.units.some(u => u.id === round.from && visible(g,u))))
+          ? round : undefined;
+      let track = tracks.get(s.id);
+      if (!track) {
+        track = { points: [], kind: s.kind, time: -10 };
+        tracks.set(s.id, track);
+      }
       const pose = local && poses.get(local.from);
       const target = round && g.units.find((u) => u.id === round.to);
       if (target && visible(g, target) && round!.arrival - time < 0.2) {
@@ -122,24 +146,30 @@ export function action(
         const t = clamp01(1 - (local.arrival - time) / duration);
         const a = local.torpedo?.from ?? local.missile!;
         const scale = objects.get("u" + local.from)?.scale;
-        const h = (missile ? 0.422 : 0.624) * (scale?.z ?? 1);
-        const u = missile ? smooth((t - 0.203) / 0.298) : smooth(t / 0.15);
-        p.x = mix(a.x + h * Math.sin(pose.yaw), p.x, u);
-        p.z = mix(a.z + h * Math.cos(pose.yaw), p.z, u);
-        if (missile) {
-          if (t < 0.137) continue;
-          p.y = mix(
-            0.176 * (scale?.y ?? 1) + 9.57 * (t - 0.137),
-            p.y,
-            smooth((t - 0.137) / 0.27),
-          );
-          if (t < 0.42)
-            fx.plume(
-              a.x + h * Math.sin(pose.yaw),
-              0.23,
-              a.z + h * Math.cos(pose.yaw),
-              (t - 0.137) / 0.283,
-            );
+        if (torpedo) {
+          // Freeze the visible bow at departure. Subsequent turns must
+          // not drag the patch of water where the trail began.
+          const reach = hulls.submarine!.length * 0.5;
+          const bow = track.bow ??= {
+            x: pose.x + reach * Math.sin(pose.yaw),
+            y: 0.008,
+            z: pose.z + reach * Math.cos(pose.yaw),
+          };
+          p.x += (bow.x - a.x) * (1 - t);
+          p.z += (bow.z - a.z) * (1 - t);
+        } else {
+          const h = 0.422 * (scale?.z ?? 1);
+          const u = smooth((t - 0.203) / 0.298);
+          const startX = pose.x + h * Math.sin(pose.yaw);
+          const startZ = pose.z + h * Math.cos(pose.yaw);
+          p.x += (startX - a.x) * (1 - u);
+          p.z += (startZ - a.z) * (1 - u);
+          const rise = t - 0.131;
+          if (rise < 0) continue;
+          const deck = 0.176 * (scale?.y ?? 1);
+          emerge = clamp01(rise / 0.052);
+          p.y += (deck - 0.15) * (1 - smooth(rise / 0.32));
+          if (rise < 0.46) fx.plume(startX, deck, startZ, rise / 0.46);
         }
       }
       if (
@@ -160,36 +190,39 @@ export function action(
           defense(owner.id, p, time);
       }
       if (torpedo) p.y = 0.008;
-      let track = tracks.get(s.id);
-      if (!track) {
-        track = { points: [], kind: s.kind, time: -10 };
-        tracks.set(s.id, track);
-      }
-      // Keep a heading across slow frames without drawing a trail over the gap.
-      const prior = time > track.time ? track.points.at(-1) : undefined;
+      // Never bridge a gap in visibility.
       if (time - track.time > 0.17 || time < track.time) {
+        track.start = undefined;
         track.points.length = 0;
         track.time = -Infinity;
       }
       if (time - track.time >= 0.016) {
         track.points.push(p);
         track.time = time;
-        if (track.points.length > (torpedo ? 17 : missile ? 23 : 5))
+        if (track.points.length > (torpedo ? 1 : missile ? 23 : 5))
           track.points.shift();
       }
-      // A first sighting has no direction yet. Hold the art for one
-      // sample so it never flashes pointing due east.
-      const prev = track.points.at(-2) ?? (torpedo ? prior : undefined) ?? p;
-      if (torpedo && prev === p) continue;
-      const heading = prev === p && missile ? Math.PI / 2 : angle(p, prev);
+      if (torpedo) {
+        // Rebuild only from the continuous, visible part of the track.
+        track.start ??= p;
+        fx.wake(p, track.start, time);
+        continue;
+      }
+      const prev = track.points.at(-2) ?? p;
+      // Show a newly visible shell without fabricating a hidden launch point.
+      if (!missile && track.points.length === 1)
+        fx.stamp(p.x,p.y,p.z,.16,.16,0,0,1,.53,.18,.93);
       for (let i = 1; i < track.points.length; i++) {
         const q = track.points[i],
           last = track.points[i - 1],
           v = i / track.points.length;
-        if (torpedo && Math.hypot(q.x-p.x,q.z-p.z)<.58) continue;
-        fx.line(q, last, torpedo ? "foam" : missile ? "vapor" : "gold", v);
+        fx.line(q, last, missile ? "vapor" : "gold", v);
       }
-      fx.head(p, heading, torpedo ? "foam" : missile ? "vapor" : "gold", time);
+      if (missile) {
+        const dir = new T.Vector3(p.x-prev.x,p.y-prev.y,p.z-prev.z);
+        if (dir.lengthSq() < 1e-9 || emerge < 1) dir.set(0,1,0);
+        fx.ascent(new T.Vector3(p.x,p.y,p.z),dir.normalize(),emerge,time);
+      }
     }
     for (const key of tracks.keys()) if (!active.has(key)) tracks.delete(key);
     for (const [key, hit] of contacts)
@@ -222,21 +255,29 @@ export function action(
     pass.aim.x = point.x;
     pass.aim.z = point.z;
     const t = clamp01((time - pass.start) / (time + left - pass.start));
-    const head = pass.at(t);
-    // A single short vapor sprite balloons into a detached cloud at
-    // tactical zoom. Sample the last stretch of the same curve instead.
-    let front = head;
-    for (let j = 1; j <= 5; j++) {
-      const tail = pass.at(Math.max(0, t - j * 0.025));
-      fx.line(front, tail, "release", (6 - j) * 0.195);
-      front = tail;
-      if (t <= j * 0.025) break;
+    const heavy = !!a.userData.highWing;
+    // The fighter crosses the same distance by impact. Give the missile
+    // a head start, with a nonzero exit speed through the final frame.
+    const progress = heavy ? t : .29*t+.71*(1-(1-t)**4);
+    const head = pass.at(progress);
+    const tangent = pass.at(Math.min(1, progress + 0.005)).sub(pass.at(Math.max(0, progress - 0.005)));
+    fx.release(head, tangent, heavy);
+    if (!heavy) {
+      // Keep the exhaust on the aft end of the model during the bank.
+      const dir = tangent.normalize();
+      const tail = head.clone().addScaledVector(dir,-.077);
+      const power = smooth(t/.045);
+      fx.tracer(tail.clone().addScaledVector(dir,-.16*power),tail,.066,power);
+      fx.stamp(tail.x,tail.y,tail.z,.17,.17,0,0,1,.39,.08,power);
+      const stride = Math.min(.008,.00014/Math.max(.001,pass.at(progress).distanceTo(pass.at(Math.max(0,progress-.01)))));
+      for(let i=1;i<=32;i++){
+        const u=progress-i*stride;
+        if(u<=0)break;
+        const q=pass.at(u).addScaledVector(dir,-.095);
+        const w=.041+.0018*i;
+        fx.stamp(q.x,q.y,q.z,w,w,0,14,0,.1,.86,.38*(1-i/33));
+      }
     }
-    fx.head(
-      head,
-      angle(pass.at(Math.min(1, t + 0.005)), pass.at(Math.max(0, t - 0.005))),
-      "drop",
-    );
   }
   function air(time: number) {
     for (const [id, hit] of exchanges) {
@@ -354,12 +395,7 @@ export function action(
                   (other ? 0.68 : 0.82) * gap
               ) {
                 const q = (burst * 12) % 1;
-                fx.line(
-                  point(start, aim.position, q),
-                  point(start, aim.position, Math.max(0, q - 0.29)),
-                  "gold",
-                  0.96,
-                );
+                fx.tracer(point(start,aim.position,Math.max(0,q-.22)),point(start,aim.position,q),.087,.98);
               }
             }
           }
@@ -430,6 +466,7 @@ export function action(
     draw(time: number, displayTime: number) {
       clock = displayTime;
       defending.clear();
+      for(const [id,shot] of bursts)if(time-shot.at>.38 || time<shot.at)bursts.delete(id);
       surface(time);
       air(time);
       for (const [id] of poses) {

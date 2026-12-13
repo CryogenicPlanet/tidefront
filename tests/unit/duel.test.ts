@@ -521,6 +521,9 @@ test("serves build assets one folder deep and refuses paths outside the build", 
   mkdirSync(resolve(root, "assets/game"), { recursive: true });
   writeFileSync(resolve(root, "assets/game/shot.webp"), "webp");
   writeFileSync(resolve(root, "assets/flat.png"), "png");
+  mkdirSync(resolve(root, "assets/sfx"));
+  writeFileSync(resolve(root, "assets/sfx/wave.mp3"), "mp3");
+  writeFileSync(resolve(root, "assets/sfx/click.wav"), "wav");
   const app = openDuel({ root, create: () => world(178, 1) });
   try {
     app.http.listen(0, "127.0.0.1");
@@ -531,6 +534,10 @@ test("serves build assets one folder deep and refuses paths outside the build", 
     const nested = await get("/assets/game/shot.webp");
     expect(nested.status).toBe(200);
     expect(nested.headers.get("content-type")).toBe("image/webp");
+    const wave = await get("/assets/sfx/wave.mp3");
+    const click = await get("/assets/sfx/click.wav");
+    expect(wave.headers.get("content-type")).toBe("audio/mpeg");
+    expect(click.headers.get("content-type")).toBe("audio/wav");
     expect((await get("/assets/flat.png")).status).toBe(200);
     // Raw request paths: fetch would normalise the dot segments away.
     const raw = (path: string) =>
