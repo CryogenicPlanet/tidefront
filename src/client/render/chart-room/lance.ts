@@ -11,10 +11,10 @@ type Burst = {
   center: T.Vector3;
   released: boolean;
   struck: boolean;
-  yaw: number;
+  turn?: number;
+  charge: number;
 };
-const charge = 0.32,
-  travel = 0.115,
+const travel = 0.115,
   wakeLifetime = 4.2;
 export function lances(
   g: State,
@@ -29,17 +29,31 @@ export function lances(
       if (played.has(shot)) continue;
       played.add(shot);
       const tile = g.grid.tiles[shot.from];
+      const hull = objects.get("u" + shot.source);
+      const target = g.grid.tiles[shot.to];
+      const arc = hull
+        ? Math.abs(
+            angleDelta(
+              hull.rotation.y,
+              Math.atan2(
+                target.x - hull.position.x,
+                target.z - hull.position.z,
+              ),
+            ),
+          )
+        : 0;
       active.set(shot, {
+        charge: Math.max(0.32, arc / 2.55),
         sparks: new Set(),
         start: now,
         origin: new T.Vector3(tile.x, 0.34, tile.z),
         center: new T.Vector3(tile.x, 0, tile.z),
         released: false,
         struck: false,
-        yaw: objects.get("u" + shot.source)?.children[0]?.rotation.y ?? 0,
       });
     }
     for (const [shot, burst] of active) {
+      const { charge } = burst;
       const age = now - burst.start,
         fire = age - charge;
       const obj = objects.get("u" + shot.source),
@@ -51,29 +65,26 @@ export function lances(
           obj.rotation.y,
           Math.atan2(target.x - obj.position.x, target.z - obj.position.z),
         );
-        const excess = Math.sign(delta) * Math.max(0, Math.abs(delta) - 1.12);
+        // The split bow is part of the silhouette. Turn the hull as a
+        // whole and unwrap the bearing through the stern to avoid a flip.
+        burst.turn =
+          burst.turn === undefined
+            ? delta
+            : burst.turn + angleDelta(burst.turn, delta);
         obj.rotation.y +=
-          excess * smooth(age / 0.24) * (1 - smooth((fire - 0.38) / 0.64));
-        const pivot = gun.getWorldPosition(muzzle);
-        const aim = angleDelta(
-          obj.rotation.y,
-          Math.atan2(target.x - pivot.x, target.z - pivot.z),
-        );
-        const bearing =
-          burst.yaw + angleDelta(burst.yaw, aim) * smooth(age / 0.24);
-        gun.rotation.y =
-          T.MathUtils.clamp(bearing, -1.55, 1.55) *
-          (1 - smooth((fire - 0.38) / 0.64));
+          burst.turn *
+          smooth(age / charge) *
+          (1 - smooth((fire - 0.38) / 1.26));
         // The mount snaps back first, then the hull takes the impulse.
         // The muzzle and displaced water stay anchored to the release pose.
         const t = Math.max(0, fire);
         const slide =
-          0.105 * smooth(t / 0.048) * (1 - smooth((t - 0.055) / 0.34));
-        gun.position.z = 0.2925 - slide * Math.cos(gun.rotation.y);
-        gun.position.x = -slide * Math.sin(gun.rotation.y);
+          0.047 * smooth(t / 0.048) * (1 - smooth((t - 0.055) / 0.34));
+        gun.position.z = 0.2925 - slide;
+
         if (!burst.released) {
           burst.center.copy(obj.position);
-          o.copy(gun.localToWorld(muzzle.set(0, 0.04, 0.69)));
+          o.copy(gun.localToWorld(muzzle.set(0, -0.068, 0.706)));
           burst.released = fire >= 0;
         }
         const yaw = Math.atan2(target.x - o.x, target.z - o.z);
@@ -107,7 +118,7 @@ export function lances(
           for (let j = 0; j < 6; j++) {
             const wave = (u * 2.0 - j * 0.054 + 1) % 1;
             const p = gun.localToWorld(
-              muzzle.set(0, 0.012 + 0.043 * wave, 0.08 + 0.57 * wave),
+              muzzle.set(0, -0.037 - 0.009 * wave, 0.08 + 0.57 * wave),
             );
             const strength =
               Math.sin(Math.PI * wave) * (1 - j / 7) * smooth(u / 0.27);

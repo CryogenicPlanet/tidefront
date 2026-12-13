@@ -32,7 +32,7 @@ export function rig(mesh: T.Mesh, kind: string) {
   guard.name = "guard";
   guard.position.set(0, hatch ? 0.216 : 0.152, hatch ? 0.5655 : -0.4728);
   if(part.bow)guard.position.set(0,.13,.38*.985*.88);
-  if(part.rail)guard.position.set(0,.1615,-.7605);
+  if(part.rail)guard.position.set(0,.222,-.7605);
   guard.geometry.translate(0, -guard.position.y, -guard.position.z);
   if(part.bow){mesh.add(guard);return mesh;}
   const child = remove(part.start, part.end);

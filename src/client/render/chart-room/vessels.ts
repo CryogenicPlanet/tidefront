@@ -320,54 +320,91 @@ export function buildVesselGeometry(
     k.add(dome,roof,x+2,y+17.7,z+3,1.55,1.9,1.55);
   }
   if(variant==="battleship"){
-    const glow=team?"#ffaa71":"#75e4de";
-    const shape=profile([[14,-101],[23,-88],[28,-47],[27,19],[21,69],[15,104],[4,104],[3,46],[0,43]]);
-    layer(shadow,0,-6,0,shape,13,1.02,1);
-    layer(plate,0,7,0,shape,8,.88,.986);
-    layer(roof,0,15,0,shape.map(([x,z])=>[x*.88,z*.986]),.6,.98,.997);
-    // Continuous sloped shoulders run almost the length of the hull.
-    for(const s of sides){
-      const shoulder:Point[]=[[4,14],[15,-64],[23,-49],[23,14],[13,101],[4,101]];
-      const shell=shoulder.map(([x,z]):Point=>[s*x,z]);
-      if(s<0)shell.reverse();
-      layer(plate,0,15,0,shell,4,.87,.98);
-      block(glow,s*3.9,17,70,.6,.8,58);
-      for(let j=0;j<5;j++){
-        const z=-50+j*16;
-        block(shadow,s*26.5,8,z,1.8,3.8,13);
-        block(j===1?"#ef7852":roof,s*27.48,8.5,z,.35,.47,4);
+    const glow = team ? "#ff965b" : "#62eae6";
+    const bow = profile([
+      [13,-102],[21,-89],[30,-43],[30,6],[25,47],[17,100],
+      [7,102],[5,33],[0,29],
+    ]);
+    // One deep cut through the prow. The hull falls away beneath the moving
+    // halves, leaving just a narrow shadow line along the chine.
+    layer(shadow,0,-5,0,bow,12,1.01,1);
+    layer(plate,0,7,0,bow,4,.97,1);
+    const sweep = (from: number, to: number, rise: number) => {
+      const part = k.parts.at(-1)!;
+      const positions = part.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        const t = T.MathUtils.clamp((positions.getZ(i)-from)/(to-from),0,1);
+        positions.setY(i,positions.getY(i)+rise*t);
       }
-      for(const z of [-45,-16,4]){
-        cabin(shadow,16*s,18.5,z,6,1.4,10,.91);
-        for(let j=0;j<4;j++)block(plate,16*s,20,z-3+j*2,5.6,.5,1);
-      }
-      rod(shadow,new T.Vector3(s*2,56,-32),new T.Vector3(s*13,18,-74),.12);
+      part.computeVertexNormals();
+    };
+    // The glacis rises all the way to the aft island.
+    layer(plate,0,11,0,profile([[13,-99],[21,-84],[29,-43],[29,6],[26,28],[0,31]]),5,.89,.98);
+    sweep(28,-68,10.5);
+    layer(roof,0,16.28,0,profile([[10,-68],[19,-48],[20,-22],[16,19],[0,28]]),.65,.97,1);
+    sweep(28,-68,10.5);
+    // A single unbroken plane catches the light from the bow to the bridge.
+    for (const side of sides) {
+      block(shadow,side*10,20.9,-14,.38,.23,56,0,.109);
+      for(const z of [-29,-26,-23])
+        block(plate,side*8,16.68+(28-z)*.109,z,3,.32,1.3,0,.109);
     }
-    layer(plate,0,15,0,profile([[10,-75],[19,-54],[20,-13],[12,12],[0,23]]),6,.71,.83,-4);
-    island(0,21,-26,17);
-    cabin(shadow,0,21,-52,14,6,14,.79,-2);
-    for(let j=-2;j<=2;j++)block(plate,0,27,-54+j*2,10,.48,.8);
-    disc(shadow,0,16,30,14,3);
+    island(0,24.7,-49,13);
+    for (const side of sides) {
+      // Swept fins and slender signal spars break the stern silhouette.
+      layer(plate,side*17,19,-70,chamfer(3.2,24),19,.35,.3,-10);
+      block(shadow,side*17,39,-80,.6,7,.64);
+      rod(shadow,new T.Vector3(side*17,40,-80),new T.Vector3(0,55,-55),.1);
+      rod(shadow,new T.Vector3(side*17,40,-80),new T.Vector3(side*23,24,-44),.12);
+      for (const z of [-44,-26,-8]) {
+        const y=15+9*T.MathUtils.clamp((23-z)/66,0,1);
+        cabin(shadow,side*22,y,z,5.6,1.8,12,.84);
+        for(let j=-2;j<=2;j++) block(plate,side*22,y+1.9,z+j*2,4,.32,1);
+      }
+      for(let j=0;j<7;j++){
+        const z=-54+j*10;
+        block(shadow,side*(j?29.5:28),11,z,1.6,2.7,8);
+        block(j===3?"#ff974f":roof,side*(j?30.4:28.9),11.5,z,.35,.44,3);
+      }
+      for(let j=0;j<3;j++)block(ink,side*14,25.4,-51+j*4,4,.32,1.6);
+    }
+    disc(shadow,0,13,30,15,4);
     start=vertexCount();
-    cabin(plate,0,19,30,28,7,27,.78,-1);
-    cabin(roof,0,26,28,18,1,16,.87);
-    const tiltStart=k.parts.length;
+    cabin(plate,0,16,29,31,3,19,.86,-2);
     for(const side of sides){
-      const x=side*6.55;
-      layer(shadow,x,21,0,profile([[5,-14],[6,6],[4,54],[3,64]]).map(([u,v])=>[u,v+37]),6,.94,.99);
-      layer(plate,x,27,0,profile([[5,-14],[6,6],[4,54],[3,64]]).map(([u,v])=>[u*.94,(v+37)*.99]),1.6,.76,.99);
-      block(glow,side*2.8,27.1,70,1.18,1.23,57);
-      for(const z of [42,57,72,87])block(shadow,x,28.63,z,z>62?6:8,.18,.45);
-      block("#ef7643",x,28.6,94,5,.32,1.2);
-      block(glow,x,24.5,101,3,.9,.45);
+      // Mirror the two tapered shells while retaining outward face winding.
+      const shell = (points: Point[]) => {
+        const ring = points.map(([x,z]):Point => [x*side,z]);
+        return side<0 ? ring.reverse() : ring;
+      };
+      const blade = shell([[3,19],[14,18],[24,31],[22,61],[16,102],[7,103],[4,66]]);
+      layer(shadow,0,11.45,0,blade,6.7,.97,1);
+      sweep(35,104,-.37);
+      layer(plate,0,18,0,blade.map(([x,z]):Point=>[x*.97,z]),3,.86,.992);
+      sweep(34,104,-.9);
+      layer(team ? "#735853" : "#465f69",0,21,0,shell([[4,21],[12,21],[19,32],[17,64],[12,99],[7,99],[5,61]]),.36,.99,1);
+      sweep(34,104,-.9);
+      const line = (x:number,z:number,length:number,width:number,c:string) =>
+        block(c,side*x,20.91-.013*(z-34),z,width,.44,length,side*.082,.013);
+      line(5.35,63,74,1.35,glow);
+      line(6.55,63,74,.44,shadow);
+      for (let i=0;i<4;i++)
+        block(shadow,side*10,21.38,30+i*1.35,4,.2,.53);
+      block("#ea7749",side*10,20.65,91,5,.3,1.2);
+      for(const z of [39,58,77,95])block(shadow,side*11,21.42-.013*(z-34),z,z>70?8:11,.19,.38);
+      for(const z of [38,82]){
+        const x=side*(z===38?17:12.6);
+        const y=21.32-.013*(z-34);
+        cabin(shadow,x,y,z,4,.8,6,.85);
+        block("#ff8141",x,y+.9,z,2.6,.38,1.1);
+      }
+      block(glow,side*9,15,102.8,2.4,.72,.5);
     }
-    for(const part of k.parts.slice(tiltStart))
-      part.translate(0,-26,-30).rotateX(-.085).translate(0,26,30);
     end=vertexCount();
     watchStart=vertexCount();
-    cabin(plate,0,15.6,-78,9,4,11,.75);
-    k.add(dome,roof,0,19.6,-78,2.6,2.5,2.6);
-    block(shadow,0,18,-85,1.45,1.6,9);
+    cabin(plate,0,24.8,-78,8,3,10,.75);
+    k.add(dome,roof,0,27.8,-78,2,1.8,2);
+    block(shadow,0,26,-85,1.45,1.6,9);
     watchEnd=vertexCount();
   } else if(variant==="frigate"){
     hull(profile([[11,-68],[16,-53],[15,20],[8,49],[0,72]]),7);
