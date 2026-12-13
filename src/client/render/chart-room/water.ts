@@ -340,6 +340,10 @@ export function createPelagicOcean(opts: {
       vec3 strokeWater=mix(water*vec3(.78,.88,1.05),water*vec3(.78,1.13,1.04)+vec3(.0,.058,.045),faceLight);
       strokeWater=mix(strokeWater,vec3(.55,.83,.84),lipLight*.39*shadow);
       water=mix(water,strokeWater,.62*smoothstep(.12,.85,d));
+      // Ease deep-water contrast at fleet scale, ahead of reflections from fire.
+      float calm=(1.-smoothstep(27.,75.,uScale))*smoothstep(1.2,3.8,d);
+      vec3 blueWash=vec3(.018,.114,.22)*(.7+.56*wash.b);
+      water=mix(water,blueWash,.36*calm);
       vec2 reef=p*vec2(.26,.37)+.052*wind.rg+.04*swell.rg;
       vec2 reefDx=dFdx(reef),reefDy=dFdy(reef);
       if(d<2.6){
