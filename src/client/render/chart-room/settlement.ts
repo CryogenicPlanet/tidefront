@@ -49,7 +49,6 @@ flagMaterial.onBeforeCompile = (shader) => {
   `,
   );
 };
-const cypress = new T.OctahedronGeometry(1);
 const sides = [-1, 1];
 
 // Plan in local maritime coordinates, then face the quays toward open water.
@@ -256,36 +255,6 @@ export function buildSettlement(
           rect(lit, x + 0.054, 0.562 + h, z, 0.013, 0.012, 0.013);
         }
       }
-  }
-  // Tall windbreaks frame the waterfront, leaving the central axis open.
-  for (const side of sides) {
-    if (side === -1 && has("tower")) continue;
-    for (let j = 0; j < 3; j++) {
-      const height = 0.24 + 0.053 * ((j + id + (side + 1)) % 3);
-      const x = side * (0.773 + 0.032 * (j % 2)),
-        z = 0.23 - j * 0.226;
-      round("#75503a", x, 0.31, z, 0.023, 0.39);
-      kit.add(
-        cypress,
-        "#08383e",
-        x,
-        0.27 + height,
-        z,
-        0.065,
-        height * 0.73,
-        0.065,
-      );
-      kit.add(
-        cypress,
-        "#34625a",
-        x - 0.018,
-        0.317 + height,
-        z - 0.02,
-        0.057,
-        height * 0.64,
-        0.057,
-      );
-    }
   }
   if (level >= 2 && !has("walls")) {
     // The hillside gate faces inland, opposite the two piers.

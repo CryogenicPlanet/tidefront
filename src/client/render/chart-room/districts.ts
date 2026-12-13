@@ -109,7 +109,6 @@ function embankment(x: number, z: number) {
 }
 const bank = embankment(1.19, 1.09),
   verge = embankment(1.27, 1.29);
-const shrub = new T.IcosahedronGeometry();
 const pave = "#928978",
   white = "#dcd7c7",
   dark = "#343f4a",
@@ -127,29 +126,6 @@ export function addDistricts(
   const roads = new Set<number>();
   let gateBuilt = false;
 
-  function grove(x: number, z: number, n: number) {
-    for (let i = 0; i < n; i++) {
-      const px = x + 0.081 * Math.sin(2.4 * i),
-        pz = z + 0.086 * Math.cos(2.4 * i);
-      const r = 0.081 + 0.029 * Math.sin(i * 1.8 + x);
-      kit.add(cylinder, "#694832", px, 0.343, pz, 0.016, 0.155, 0.016);
-      for (let j = 0; j < 3; j++)
-        kit.add(
-          shrub,
-          ["#425329", "#5b7333", "#778a39"][j],
-          px + r * 0.28 * Math.sin(j * 2.1 + i),
-          0.38 + r * 0.41 * j,
-          pz + r * 0.27 * Math.cos(j * 2.1 + i),
-          r * 0.91,
-          r,
-          r * 0.91,
-          i,
-          j,
-          0,
-          0.45,
-        );
-    }
-  }
   const gx = -Math.sin(yaw) * radius,
     gz = -Math.cos(yaw) * radius;
   function road(x: number, z: number, endX: number, endZ: number) {
@@ -294,12 +270,6 @@ export function addDistricts(
       site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
       site.add(verge, "#889058", 0, 0.284, 0, 0.98, 0.045, 0.9);
       block(pave, 0, 0.31, 0, 0.965, 0.008, 0.883);
-      // Plant the two verges facing away from the approach road.
-      const sx = Math.sign(dx - vx) || 1,
-        sz = Math.sign(dz - vz) || 1;
-      grove(dx + sx * 0.56, dz + sz * 0.382, 3);
-      if (Math.abs(dx - vx) > 0.6) grove(dx + sx * 0.548, dz - sz * 0.237, 2);
-      else grove(dx - sx * 0.386, dz + sz * 0.54, 2);
       if (use === "center") {
         for (const [x, z, h] of [
           [-0.244, -0.144, 0.958],
