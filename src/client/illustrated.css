@@ -134,3 +134,91 @@ body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #tr
 @media (max-width: 860px) {
   .report-masthead::before { display:none; }
 }
+
+/* Mission briefing as an illustrated dispatch: the painted plate runs down
+   the left edge and the orders read on the right. Narrow or short screens
+   keep the stacked layout above. */
+@media (min-width: 1360px) and (min-height: 620px) {
+  #briefing:popover-open {
+    width: min(820px, calc(100vw - 2rem));
+    grid-template-columns: 290px minmax(0, 1fr);
+    column-gap: 30px;
+    row-gap: 18px;
+    padding: 28px 30px 26px 0;
+    max-height: 92dvh;
+  }
+  #briefing::before {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    height: auto;
+    margin: -28px 0 -26px;
+    border-bottom: 0;
+    border-right: 3px solid var(--paint);
+    background-position: 24% 50%;
+  }
+  #briefing > * {
+    grid-column: 2;
+  }
+  #briefingTitle {
+    font-size: 40px;
+    line-height: 0.92;
+  }
+}
+#briefing footer button:last-child {
+  height: 48px;
+  padding-inline: 26px;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#briefing ol > li > b {
+  border-radius: 0;
+  border-color: var(--surf);
+  color: var(--surf);
+}
+
+/* Coaching line above the command dock: square, printed, easy to spot. */
+body:not(.duel) #message {
+  border-radius: 3px;
+  padding: 9px 16px 9px 14px;
+  font-size: 14px;
+  background-color: #0d2230f7;
+  box-shadow: var(--ink-shadow);
+}
+
+/* Turn panel: a printed plate with a paint rule, matching the lobby cards. */
+body:not(.duel) #turnControls {
+  gap: 6px;
+}
+body:not(.duel) #go {
+  height: 52px;
+  font-size: 21px;
+  letter-spacing: 0.03em;
+}
+body:not(.duel) #phase {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+/* Score bar: team names in the display face so it reads like a scoreboard. */
+body:not(.duel) .goal :is(#blue, #red) {
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+body:not(.duel) .goal #objective {
+  font: 600 13px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* Secondary order buttons stay quiet until needed. */
+body:not(.duel) #orderDetails,
+body:not(.duel) #unitAlert {
+  color: var(--color-mist);
+  background: transparent;
+}
+body:not(.duel) #orderDetails:hover,
+body:not(.duel) #unitAlert:hover {
+  color: var(--color-foam);
+}

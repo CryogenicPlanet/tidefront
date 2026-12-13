@@ -29,13 +29,9 @@ try {
     await page.goto("https://lab.invalid/");
     await page.getByText("Play solo", { exact: true }).click();
   await page.getByRole("button", { name: "Custom game" }).click();
-    for (const [name, value] of [
-      ["Victory rules", mode],
-      ["Island shape", layout],
-    ]) {
-      await page.getByRole("combobox", { name }).click();
-      await page.getByRole("option", { name: value }).click();
-    }
+    await page.getByRole("radio", { name: mode }).check();
+    await page.getByRole("combobox", { name: "Island shape" }).click();
+    await page.getByRole("option", { name: layout }).click();
     const canal = layout === "Twin Locks canal";
     if (canal) {
       await page.getByRole("combobox", { name: "Map size" }).click();

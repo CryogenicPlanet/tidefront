@@ -99,7 +99,7 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
 
 function Heading({ children }: { children: ReactNode }) {
   return (
-    <h3 className="m-0 font-display text-[26px] leading-none font-bold tracking-[0.04em] uppercase text-ink">
+    <h3 className="m-0 border-t-[3px] border-ink pt-3 font-display text-[26px] leading-none font-bold tracking-[0.04em] uppercase text-ink">
       {children}
     </h3>
   );
@@ -269,7 +269,7 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
       aria-labelledby={`${id}-title`}
       className="scroll-mt-0 bg-ivory text-ink"
     >
-      <div className="relative aspect-[1456/816] max-h-[72svh] w-full overflow-hidden bg-ink">
+      <div className="relative h-[clamp(260px,52svh,560px)] w-full overflow-hidden bg-ink">
         <img
           src={guideArt}
           width={1456}
@@ -278,36 +278,40 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
           aria-hidden="true"
           loading="lazy"
           decoding="async"
-          className="absolute inset-0 block size-full object-cover object-[50%_60%]"
+          className="absolute inset-0 block size-full object-cover object-[50%_58%]"
         />
         <span
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-[3px] bg-vermilion"
+          className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/10 to-transparent"
         />
-      </div>
-      <div className="mx-auto max-w-[1360px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-        <header className="flex flex-wrap items-end justify-between gap-6 border-b-2 border-ink pb-6">
+        <header className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1360px] flex-wrap items-end justify-between gap-6 px-5 pb-8 sm:px-8 lg:px-12">
           <div className="grid gap-3">
-            <span className="flex items-center gap-2.5 font-display text-[14px] font-semibold tracking-[0.2em] text-ink uppercase">
+            <span className="flex items-center gap-2.5 font-display text-[14px] font-semibold tracking-[0.2em] text-ivory uppercase">
               <span aria-hidden="true" className="size-2.5 bg-vermilion" />
               Field guide
             </span>
             <h2
               id={`${id}-title`}
-              className="font-display text-[min(12vw,72px)] leading-[0.88] font-bold tracking-[0.005em] text-ink uppercase"
+              className="font-display text-[min(12vw,76px)] leading-[0.88] font-bold tracking-[0.005em] text-ivory uppercase [text-shadow:0_2px_24px_#0d2230]"
             >
               {mode.title}
             </h2>
           </div>
           <button
             type="button"
-            className="cursor-pointer font-display text-[14px] font-semibold tracking-[0.14em] text-ink uppercase underline decoration-vermilion decoration-2 underline-offset-[6px] hover:text-vermilion"
+            className="cursor-pointer bg-ink px-3 py-2 font-display text-[14px] font-semibold tracking-[0.14em] text-ivory uppercase transition-colors hover:bg-vermilion hover:text-ink"
             onClick={() => document.getElementById("lobby")?.scrollIntoView()}
           >
             Back to menu ↑
           </button>
         </header>
-        <div className="grid gap-x-12 gap-y-10 pt-8 md:grid-cols-2 xl:grid-cols-[1.15fr_0.85fr_1.2fr]">
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-[3px] bg-vermilion"
+        />
+      </div>
+      <div className="mx-auto max-w-[1360px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
+        <div className="grid gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-[1.15fr_0.85fr_1.2fr]">
           <HowToPlay />
           <Scoring />
           <div className="md:col-span-2 xl:col-span-1">

@@ -26,7 +26,7 @@ try {
     assert((await guide.boundingBox())!.y < height * 0.5);
     assert.equal(
       await guide.locator("table").last().locator("tbody tr").count(),
-      7,
+      13,
     );
     assert.match(await guide.innerText(), /AWACS/);
     assert(
@@ -44,7 +44,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop guide, seven unit rows, navigation, setup isolation",
+    "PASS desktop guide, thirteen unit rows, navigation, setup isolation",
   );
 } finally {
   await browser.close();

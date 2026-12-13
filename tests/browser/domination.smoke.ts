@@ -59,13 +59,13 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#go")?.textContent?.includes("Next unit"),
   );
-  assert.match(await ui("#phase").innerText(), /Turn 2/);
+  assert.match(await ui("#phase").innerText(), /Turn 2/i);
   assert.match(await ui("#go").innerText(), /Next unit · 7/);
   await page.keyboard.press("Shift+Enter");
   await page.waitForFunction(() =>
     document.querySelector("#go")?.textContent?.includes("Next unit"),
   );
-  assert.match(await ui("#phase").innerText(), /Turn 3/);
+  assert.match(await ui("#phase").innerText(), /Turn 3/i);
   await page.goto("https://tidefront.localhost");
   await page.getByText("Play solo", { exact: true }).click();
   await page.getByRole("button", { name: "Custom game" }).click();
