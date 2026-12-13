@@ -1,0 +1,68 @@
+import { grid } from "../game/grid";
+import { match, setDice, type Command } from "./duel";
+import type { Team } from "../game/isles";
+
+export type SavedRoom = {
+  code: string;
+  map?: string;
+  active: number;
+  names: [string, string];
+  proofs: string[];
+  game?: ReturnType<typeof match>;
+  pending?: { team: Team; round: number; orders: readonly Command[] };
+  failed: number[][];
+};
+
+export function checkpoint(room: SavedRoom) {
+  const { game, code, map, active, names, proofs, pending, failed } = room;
+  const meta = { code, map, active, names, proofs, pending, failed };
+  if (!game) return { ...meta, state: undefined, keys: undefined };
+  const { state, keys } = game.checkpoint();
+  // Only these methods are closures. Keep tile references, maps, sets and
+  // the RNG cursor in the same structured clone as the rest of the world.
+  const {
+    id: _id,
+    nearest: _nearest,
+    neighbors: _neighbors,
+    islands: _islands,
+    ...board
+  } = state.grid;
+  // Per-frame effects can reference live units (including their grid closures).
+  // Recovery always opens on the planning boundary, never mid-animation.
+  const { roll: _roll, saves: _saves, outcomes: _outcomes, ...air } = state.air;
+  const units = state.units.map(({ grid: _grid, ...unit }) => unit);
+  return {
+    ...meta,
+    keys,
+    state: { ...state, grid: board, air: { ...air, saves: [] }, units },
+  };
+}
+
+export type Checkpoint = ReturnType<typeof checkpoint>;
+
+export function restore(data: Checkpoint): SavedRoom {
+  const { state, keys, ...meta } = data;
+  const room: SavedRoom = meta;
+  if (state) {
+    const { width, height, tiles } = state.grid;
+    const board = grid(width, height, () => false);
+    // nearest closes over this exact array.
+    board.tiles.splice(0, tiles.length, ...tiles);
+    board.islands = board.tiles.filter((t) => t.land);
+    // Keep object identity: other game structures can refer to these same units.
+    const units = state.units.map((u) => Object.assign(u, { grid: board }));
+    const world = {
+      ...state,
+      grid: board,
+      units,
+      air: { ...state.air, roll: Math.random },
+    };
+    if (world.dice === undefined) throw Error("Missing random state");
+    setDice(world, world.dice);
+    room.game = match(world, true, keys);
+    const p = room.pending;
+    if (p && room.game.submit(p.team, p.round, p.orders) !== "waiting")
+      throw Error("Pending plan incompatible");
+  }
+  return room;
+}

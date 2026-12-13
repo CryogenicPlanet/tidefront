@@ -1,7 +1,6 @@
-import { optionsFrom } from "../game/archipelago-map";
 import { agentApi } from "./agent-api";
 import { roomStore, type SavedRoom } from "./room-store";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -9,34 +8,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Effect, Option } from "effect";
-import { decodeDuel, match, world, type Reply, type Command } from "./duel";
+import { decodeDuel, type Reply, type Command } from "./duel";
 import type { Team, State } from "../game/isles";
 
-function playerName(value: string | undefined, fallback: string) {
-  return (
-    Array.from(
-      (value ?? "")
-        .replace(/[\p{Cc}\p{Cf}]/gu, "")
-        .trim()
-        .replace(/\s+/g, " "),
-    )
-      .slice(0, 18)
-      .join("") || fallback
-  );
-}
+import { playerName, generate, snapshot, unavailable, proof, join as seatGuest, applyPlan } from "./room-core";
+
 type Room = SavedRoom & { players: (WebSocket | undefined)[] };
 const send = (p: WebSocket, data: Reply) => {
   if (p.readyState !== 1) return;
   if (p.bufferedAmount > 1024 * 1024) return p.terminate();
   p.send(JSON.stringify(data));
 };
-function generate(map?: string) {
-  const random = () => randomInt(1, 2147483647);
-  return world(random(), random(), "human", {
-    ...optionsFrom(new URLSearchParams(map)),
-    markers: false,
-  });
-}
 const productionOrigins = new Set([
   "https://tidefront.slop.cryo.wtf",
   "https://tidefront-production.up.railway.app",
@@ -169,24 +151,6 @@ export function openDuel({
         p.close(1000);
       }
   }
-  function snapshot(
-    room: Room,
-    team: Team,
-    replay = false,
-  ): Extract<Reply, { type: "state" }> {
-    const game = room.game!;
-    return {
-      type: "state",
-      names: room.names,
-      view: game.view(team),
-      failed: room.failed[team],
-      locked: room.pending?.team === team,
-      peerReady: room.pending?.team === 1 - team,
-      ...(replay
-        ? { tracks: game.tracks[team], replay: game.replays[team] }
-        : {}),
-    };
-  }
   function save(room: Room) {
     room.active = now();
     try {
@@ -209,13 +173,8 @@ export function openDuel({
       room.players.forEach((p) => p?.close(1000));
     }
   }
-  const unavailable = { type: "error", message: "Room unavailable" } as const;
-  const proof = (token: string) =>
-    createHash("sha256").update(token).digest("hex");
   function join(room: Room, token: string, name?: string) {
-    room.names[1] = playerName(name, "East");
-    room.proofs.push(proof(token));
-    room.game = match(create(room.map), true);
+    seatGuest(room, create, token, name);
     publish(room, false);
   }
   function submit(
@@ -224,21 +183,18 @@ export function openDuel({
     round: number,
     orders: readonly Command[],
   ): Reply | undefined {
-    const result = room.game!.submit(team, round, orders);
+    const result = applyPlan(room, team, round, orders);
     if (result === "timeout") {
       finish(room, "Turn could not settle");
       return unavailable;
     }
     if (typeof result === "string") {
       if (result !== "waiting") return { type: "error", message: result };
-      room.pending = { team, round, orders };
       save(room);
       room.players.forEach((p) => {
         if (p) send(p, { type: "ready", team });
       });
     } else {
-      room.failed = result;
-      room.pending = undefined;
       publish(room, true);
     }
   }

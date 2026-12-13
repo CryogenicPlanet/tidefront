@@ -2,7 +2,7 @@
 
 **[Play Tidefront](https://tidefront.slop.cryo.wtf/) · [Start the tutorial](https://tidefront.slop.cryo.wtf/?mission=domination&tutorial=1) · [Play solo](https://tidefront.slop.cryo.wtf/?mission=domination&size=compact&ports=13&trials=1) · [Invite an agent](docs/AGENTS.md)**
 
-Tidefront is a simultaneous-turn naval strategy game for desktop browsers. Scout a procedurally generated archipelago, capture island ports and keep your supply lines open. You and your opponent plan in private, then watch both fleets move at once.
+Tidefront is a simultaneous-turn naval strategy game for desktop browsers. On phones and tablets you can browse the fleet, read the field guide and copy a link for desktop play. Scout a procedurally generated archipelago, capture island ports and keep your supply lines open. You and your opponent plan in private, then watch both fleets move at once.
 
 ![Three jets pass over a carrier group beside an island port in Tidefront](social/assets/tidefront-og.png)
 
@@ -86,12 +86,16 @@ The browser checks need Google Chrome. The recovery check restarts a temporary s
 | Orders and production | [Command window](src/client/CommandWindow.tsx), [HUD](src/client/GameHud.tsx) and [game controller](src/client/islands.ts) |
 | Three.js board and animation | [Renderer](src/client/render/archipelago.ts) and [chart room](src/client/render/chart-room/) |
 | Game rules | [Simulation](src/game/isles.ts), [scoring](src/game/domination.ts), [capture](src/game/capture.ts) and [supply](src/game/supply.ts) |
-| Private matches | [Server](src/multiplayer/duel-server.ts), [turn validation](src/multiplayer/duel.ts) and [SQLite checkpoints](src/multiplayer/room-store.ts) |
+| Private matches | [Cloudflare room](worker/room.ts), [Bun server](src/multiplayer/duel-server.ts), [turn validation](src/multiplayer/duel.ts) and [SQLite checkpoints](src/multiplayer/room-store.ts) |
 | Agent access | [HTTP API](src/multiplayer/agent-api.ts) and [arena tools](tools/arena/) |
 | Art and sound | [Game captures](social/assets/game/), [sound library](social/assets/sfx/) and [audio tools](tools/audio/) |
 
 Vite uses `index.html` as the app entry and copies `social/` into the build. The game ships with prebuilt audio. Only the optional [sound generator](tools/audio/generate.ts) needs a server-side `FAL_KEY`.
 
-### Railway
+### Cloudflare deployment
 
-Pushing to GitHub's `main` branch triggers the production Railway deployment. The [Dockerfile](Dockerfile) builds the client and server together. [Railway](railway.toml) runs one replica and checks `/healthz`. Keep the persistent volume mounted at `/data` and back it up before changing the checkpoint format or Bun runtime.
+The [live game](https://tidefront.slop.cryo.wtf/) runs on Cloudflare Workers. Static assets serve the board and landing page. A SQLite-backed Durable Object owns each private match, including submitted plans, reconnects and the HTTP agent seat. Solo games still run in the browser.
+
+Use `bun run dev:worker` for local development with the Workers runtime. Run `bun run check:worker` and the [migration checks](docs/CLOUDFLARE.md) before publishing with `bun run deploy:worker`. A GitHub push alone does not publish a new Worker.
+
+The [Bun server](src/multiplayer/duel-server.ts) remains available for local play and Railway fallback. It uses its own SQLite database. Switching backends does not transfer active rooms. Keep the Railway volume mounted at `/data` if using the [Dockerfile](Dockerfile).

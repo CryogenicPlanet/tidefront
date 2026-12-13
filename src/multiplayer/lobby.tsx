@@ -798,7 +798,9 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   const room = useRef<WebSocket | null>(null);
 
   const retry = useRef<number | undefined>(undefined);
+  const connectionId = useRef(0);
   function closeRoom(leave = false) {
+    connectionId.current++;
     clearTimeout(retry.current);
     const socket = room.current;
     room.current = null;
@@ -865,7 +867,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         : { type: "host", name: player, map, token },
     );
   }
-  function open(request: {
+  async function open(request: {
     type: "host" | "join" | "resume";
     token: string;
     code?: string;
@@ -873,7 +875,9 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     name?: string;
   }) {
     setStage({ kind: "connecting" });
-    const socket = connectRoom();
+    const id = ++connectionId.current;
+    const socket = await connectRoom(request.code);
+    if (connectionId.current !== id) return socket.close();
     room.current = socket;
     const timeout = window.setTimeout(() => socket.close(), 8000);
     const fail = (message: string) => {

@@ -14,7 +14,11 @@
     "mcp": "bun tools/arena/arena-mcp.ts",
     "arena": "bun tools/arena/play.ts referee",
     "series": "bun tools/analysis/series.ts",
-    "gallery": "bun tools/replays/gallery.ts"
+    "gallery": "bun tools/replays/gallery.ts",
+    "build:worker": "vite build --mode duel --outDir service/dist",
+    "dev:worker": "bun run build:worker && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --local",
+    "check:worker": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types worker/worker-configuration.d.ts && effect-tsgo tsc --noEmit -p worker",
+    "deploy:worker": "bun run build:worker && wrangler deploy"
   },
   "keywords": [],
   "author": "",
@@ -50,7 +54,8 @@
     "prettier": "^3.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
-    "vite": "8.4.2"
+    "vite": "8.4.2",
+    "wrangler": "4.173.1"
   },
   "type": "module",
   "private": true,

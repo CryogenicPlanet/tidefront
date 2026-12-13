@@ -1,15 +1,20 @@
+import { Buffer } from "node:buffer";
 import { glossaryText } from "./glossary";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Option, Schema } from "effect";
 import { brief, rules } from "./agent-brief";
 import { decodeDuel, jobs, Order, type Command, type Reply } from "./duel";
 
-type Action =
+export type Action =
   | { type: "join"; name: string }
   | { type: "view" }
   | { type: "submit"; round: number; orders: readonly Command[] };
 
-type Interact = (code: string, token: string, action: Action) => Reply;
+type Interact = (
+  code: string,
+  token: string,
+  action: Action,
+) => Reply | Promise<Reply>;
 
 const instructions = `# Tidefront private multiplayer
 
@@ -125,24 +130,41 @@ export async function agentApi(
   res: ServerResponse,
   interact: Interact,
 ): Promise<void> {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  const send = (status: number, data: unknown) => {
-    res
-      .writeHead(status, { "Content-Type": "application/json; charset=utf-8" })
-      .end(JSON.stringify(data));
-  };
-  const path = req.url;
-  if ((req.method === "GET" || req.method === "HEAD") && path === "/llms.txt") {
-    res
-      .writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
-      .end(instructions + "\n# Tidefront glossary\n\n" + glossaryText());
-    return;
+  const response = await agentResponse(
+    req.method,
+    req.url,
+    req.headers.authorization,
+    req.headers["content-type"],
+    req,
+    interact,
+  );
+  res
+    .writeHead(response.status, Object.fromEntries(response.headers.entries()))
+    .end(await response.text());
+}
+
+export async function agentResponse(
+  method: string | undefined,
+  path: string | undefined,
+  authorization: string | undefined,
+  contentType: string | undefined,
+  body: AsyncIterable<Uint8Array> | null,
+  interact: Interact,
+): Promise<Response> {
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  const send = (status: number, data: unknown) =>
+    Response.json(data, { status, headers });
+  if ((method === "GET" || method === "HEAD") && path === "/llms.txt") {
+    headers.set("Content-Type", "text/plain; charset=utf-8");
+    return new Response(
+      instructions + "\n# Tidefront glossary\n\n" + glossaryText(),
+      { headers },
+    );
   }
-  if (
-    (req.method === "GET" || req.method === "HEAD") &&
-    path === "/api/agent"
-  ) {
+  if ((method === "GET" || method === "HEAD") && path === "/api/agent") {
     return send(200, {
       instructions,
       rules,
@@ -157,23 +179,18 @@ export async function agentApi(
   }
   const route = path?.match(/^\/api\/agent\/(join|view|submit)$/)?.[1];
   if (!route) return send(404, { error: "Unknown endpoint. Read /llms.txt" });
-  if (req.method !== "POST") return send(405, { error: "POST required" });
-  const token = req.headers.authorization?.match(
-    /^Bearer ([0-9a-f]{64})$/,
-  )?.[1];
+  if (method !== "POST") return send(405, { error: "POST required" });
+  const token = authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
   if (!token)
     return send(401, {
       error: "Use a private bearer token as described in /llms.txt",
     });
-  if (
-    req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !==
-    "application/json"
-  )
+  if (contentType?.split(";")[0].trim().toLowerCase() !== "application/json")
     return send(415, { error: "Send application/json" });
   try {
-    const chunks: Buffer[] = [];
+    const chunks: Uint8Array[] = [];
     let size = 0;
-    for await (const chunk of req) {
+    for await (const chunk of body ?? []) {
       size += chunk.length;
       if (size > limit)
         return send(413, { error: "Request exceeds 8192 bytes" });
@@ -193,7 +210,7 @@ export async function agentApi(
       return send(400, {
         error: "Send at most 64 valid orders. Read /api/agent",
       });
-    const reply = interact(code, token, action);
+    const reply = await interact(code, token, action);
     if (reply.type === "error" || reply.type === "closed")
       return send(409, {
         error: reply.message,
@@ -215,19 +232,18 @@ export async function agentApi(
       locked &&
       view.winner === null
     ) {
-      res.setHeader("Retry-After", "3");
+      headers.set("Retry-After", "3");
       return send(200, { ...status, unchanged: true });
     }
-    send(200, {
+    return send(200, {
       ...status,
       failed,
       brief: brief(view),
       ...(format === "full" ? { view } : {}),
     });
   } catch {
-    if (!res.destroyed && !res.headersSent)
-      send(503, {
-        error: "Temporarily unavailable. Read view before retrying.",
-      });
+    return send(503, {
+      error: "Temporarily unavailable. Read view before retrying.",
+    });
   }
 }

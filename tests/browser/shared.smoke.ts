@@ -136,12 +136,17 @@ if (import.meta.main) {
     }
     const carrier = (page: Page) =>
       page.locator('.unit.blue[data-name^="Carrier"]').first();
+    async function openFleet(page: Page) {
+      await carrier(page).click();
+      const more = page.getByRole("button", { name: "More orders" });
+      if (await more.isVisible()) await more.click();
+    }
     for (const page of pages) {
       const capital = views.get(page)?.cities.find((c) => c.own && c.capital);
       assert(capital);
       await buyDestroyer(page, capital.name);
       await page.keyboard.press("Escape");
-      await carrier(page).click();
+      await openFleet(page);
       await page
         .locator("#actions button")
         .filter({ hasText: "Form fleet" })
@@ -157,7 +162,7 @@ if (import.meta.main) {
           const v = views.get(page)!;
           assert(v.units.some((u) => u.own?.leader != null));
           assert(v.cash < 32);
-          await carrier(page).click();
+          await openFleet(page);
           await page.locator("#fleetEmissionMode").click();
           await page
             .locator('#fleetEmissionModeMenu [data-value="quiet"]')
@@ -171,7 +176,8 @@ if (import.meta.main) {
               ?.own?.signal?.radar,
             0,
           );
-          await carrier(page).click();
+          await openFleet(page);
+          await page.getByRole("button", { name: "Stats", exact: true }).click();
           await page
             .locator(".signalReadout")
             .filter({ hasText: "Contact 3 hexes" })

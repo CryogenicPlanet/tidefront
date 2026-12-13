@@ -60,9 +60,10 @@ export function createSession(socket: WebSocket, first: Snapshot) {
     message = "Reconnecting…";
     changed(false);
     window.setTimeout(
-      () => {
+      async () => {
         if (phase !== "reconnecting") return;
-        const next = connectRoom();
+        const next = await connectRoom(seat.code);
+        if (phase !== "reconnecting") return next.close();
         socket = next;
         const timeout = window.setTimeout(() => next.close(), 10000);
         next.onopen = () => next.send(JSON.stringify(seat));

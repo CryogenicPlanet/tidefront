@@ -1,7 +1,22 @@
-export function connectRoom() {
+export async function connectRoom(code?: string) {
   const url = new URL("/domination", location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  return new WebSocket(url);
+  // Route the upgrade before the first frame. The hint cannot claim a
+  // seat: the invite and seat secret are still verified inside the room.
+  let protocol = "tidefront.v1";
+  if (code && !crypto.subtle) return new WebSocket(url);
+  if (code) {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(code),
+    );
+    protocol +=
+      "." +
+      Array.from(new Uint8Array(digest), (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join("");
+  }
+  return new WebSocket(url, protocol);
 }
 export const seatKey = (code: string) => "tidefront.seat." + code;
 export const newToken = () =>
