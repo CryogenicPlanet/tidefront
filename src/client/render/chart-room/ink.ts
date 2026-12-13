@@ -12,6 +12,10 @@ export function markCreases(
   variant?: Variant,
 ) {
   // The sign chooses the fleet. Leave articulated fittings out of the hull bands.
+  // Store the hull pennant number in the fractional part of the surface style.
+  const pennants: Partial<Record<VesselKind | Variant, number>> = {
+    frigate: 11, destroyer: 17, cruiser: 80, supply: 70, landing: 18, transport: 10,
+  };
   const style =
     variant === "battleship"
       ? 8
@@ -27,7 +31,7 @@ export function markCreases(
                 ? 7
                 : model === "carrier" && !variant
                   ? 2
-                  : 1;
+                  : 1 + (pennants[variant ?? model] ?? 0) / 1000;
   const p = geometry.getAttribute("position");
   const livery = new Float32Array(p.count).fill(team ? -style : style);
   const rig = geometry.userData.articulation;
@@ -100,9 +104,10 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
     vec3 bone=vec3(1.,.86,.61), navy=vec3(.009,.026,.054);
     vec3 signal=panel.w<0.?vec3(1.,.066,.018):vec3(.012,.27,.83);
     float style=abs(panel.w), x=abs(panel.x), z=panel.z;
-    float aa=clamp(fwidth(z)+fwidth(x),.002,.07)*.5;
+
     bool carrier=style>1.5 && style<2.5;
-    bool capital=carrier || style>7.5;
+    bool capital=carrier || (style>7.5 && style<8.5);
+    vec3 fleet=panel.w<0.?vec3(.86,.097,.033):vec3(.014,.279,.385);
     if(capital) {
       float h=panel.y;
       vec3 flash=panel.w<0.?vec3(.9,.128,.048):vec3(.036,.38,.49);
@@ -129,13 +134,31 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
         }
       }
     } else if(style>.5 && style<1.5){
-      float stripe=z-.44*x;
-      float belt=1.-smoothstep(.042-aa,.042+aa,abs(stripe-.29));
-      float trim=1.-smoothstep(.012-aa,.012+aa,abs(stripe-.36));
-      float side=1.-smoothstep(.084,.113,panel.y);
-      enamel=mix(enamel,mix(navy,signal,step(.044,panel.y)),side*.8);
-      enamel=mix(enamel,signal,belt*(1.-smoothstep(.155,.185,panel.y)));
-      enamel=mix(enamel,bone,trim*side);
+      float h=panel.y;
+      vec2 uv=vec2(z*11.+floor(h*28.)*.44,h*28.+x*6.);
+      float seam=1.-smoothstep(.01,.08,min(fract(uv.x),fract(uv.y)));
+      enamel*=1.-.24*seam+.115*sin(dot(floor(uv),vec2(73.,12.)));
+      if(style<1.0005 && h>.195 && h<.242){
+        enamel=h>.231 ? bone : fleet;
+      }
+      if(h<.15){
+        float sash=z+.285+.46*h+.23*x;
+        if(sash>-.04 && sash<.048) enamel=fleet;
+        if(abs(sash-.066)<.008) enamel=bone;
+        if(abs(sash+.022)<.005) enamel=navy;
+        if(z>.22+h*.55 && h>.038) enamel=mix(enamel,fleet,.39);
+        if(h<.018)enamel=navy;
+        // Small stencil alphabet for 0, 1, 7 and 8 on the flat stern panels.
+        float number=floor((style-1.)*1000.+.5);
+        float station=number==11.?-.405:number==17.?-.487:-.454;
+        vec2 n=vec2(z-station,number==11.?(h-.041)*1.4:h-.056);
+        float digit=n.x>0.?floor(number*.1):mod(number,10.);
+        n=abs(vec2(abs(n.x)-.016,n.y));
+        bool bar=n.y>.018 && (digit!=7. || h>.056);
+        bool upright=n.x>.007 && (digit!=7. || abs(z-station)>.016);
+        if(number>0. && x>.067 && (number!=11. || h<.062) && n.x<.013 && n.y<.024 &&
+           (digit==1.? n.x<.003 : (upright || bar || (digit==8. && n.y<.003))))enamel=bone;
+      }
     } else if(style>2.5 && style<5.5){
       vec2 uv=vec2(panel.x/1.5996,-z/1.32)+.5;
       uv=(uv+vec2(style-3.,panel.w<0.?1.:0.))/vec2(3.,2.);
@@ -157,7 +180,33 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
       }
       if(panel.y>=0. && !(z<-.35 && x<.155 && panel.y<.05)) enamel=skin;
     } else if(style>5.5 && style<6.5){
-      enamel=mix(enamel,signal,smoothstep(.54-aa,.54+aa,x));
+      float sweep=x+.48*z;
+      if(x>.31 && z>-.18){
+        if(sweep>.425)enamel=fleet;
+        if(sweep>.49 && sweep<.504)enamel=bone;
+        if(sweep>.59)enamel=navy;
+        if(sweep>.645)enamel=vec3(.92,.19,.045);
+        if(abs(z+.06)<.003 || abs(x-.378)<.003)enamel*=.37;
+      }
+      if(z<-.35 && panel.y>.12)enamel=panel.y>.166?bone:fleet;
+      if(z>.405)enamel=navy;
+    } else if(style>8.5){
+      // A rising sun and a broken horizon rotate with the dish.
+      float r=length(panel.xz);
+      enamel=navy;
+      if(panel.y>.001){
+        if(z>.018 && r<.214)enamel=fleet;
+        if(length(panel.xz-vec2(.064,.041))<.088 && z>.018)enamel=bone;
+        if(abs(z)<.008 || abs(r-.215)<.004)enamel=bone;
+        if(z<-.024 && z>-.049 && abs(panel.x)<.164)enamel=fleet;
+        if(abs(z+.077)<.004 && x<.104)enamel=bone;
+      }
+    } else if(style>6.5 && style<7.5){
+      vec2 cellId=floor(vec2(panel.x*9.+z*4.,z*10.-panel.y*6.));
+      float camo=sin(dot(cellId,vec2(35.,57.)));
+      if(panel.y>.14)enamel*=camo>.48?1.23:camo<-.39?.58:1.;
+      if(x>.25 && panel.y>.15 && abs(z-.16+panel.y*.42)<.071)enamel=fleet;
+      if(x>.25 && panel.y>.15 && abs(z-.25+panel.y*.42)<.014)enamel=bone;
     }
     float facing=abs(normal.z);
     float sunSide=dot(normal, normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.)));
@@ -166,7 +215,7 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
     bool jet=style>2.5 && style<5.5;
     if(!jet && !capital)shade+=vec3(.23,.125,.049)*smoothstep(.79,.87,sunSide);
     outgoingLight=jet?shade:mix(outgoingLight,shade,.76);
-    if(capital) {
+    if(capital || (!jet && style>.5)) {
       vec3 sun=mix(vec3(.33,.54,.71),vec3(1.21,1.08,.95),key);
       outgoingLight=enamel*sun+outgoingLight*.058;
     }

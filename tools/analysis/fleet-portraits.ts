@@ -15,7 +15,7 @@ try{
  await p.setContent('<style>body{margin:0}</style>');
  await p.addScriptTag({content:await result.outputs[0].text(),type:"module"});
  await p.waitForFunction(()=>"portrait" in window);
- for(const mode of ["carrier","liveries","battleship","fleet","air","overhead","red","jet-multi","jet-v","jet-bank"]){
+ for(const mode of process.argv.length>3?process.argv.slice(3):["carrier","liveries","battleship","fleet","air","overhead","red","jet-multi","jet-v","jet-bank"]){
   console.log(mode,await p.evaluate(m=>(window as any).portrait(m),mode));
   if(errors.length)throw new Error(errors.join("\n"));
   await p.screenshot({path:resolve(folder,mode+".png")});

@@ -167,113 +167,44 @@ export function buildVesselGeometry(
       );
     }
   }
-  const mast = (x: number, y: number, z: number, size: number) => {
-    cabin(steel, x, y, z, 9 * size, 14 * size, 12 * size, 0.5, -2 * size);
-    block(ink, x, y + 12 * size, z - 2 * size, 18 * size, 1.6 * size, 2 * size);
-    block(
-      ink,
-      x,
-      y + 18 * size,
-      z - 2 * size,
-      1.4 * size,
-      14 * size,
-      1.4 * size,
-    );
-    block(
-      light,
-      x,
-      y + 19 * size,
-      z - 2 * size,
-      11 * size,
-      2.6 * size,
-      2 * size,
-      0.28,
-    );
-
-    for (const s of sides) {
-      disc(
-        ink,
-        x + s * 6 * size,
-        y + 15 * size,
-        z - 2 * size,
-        0.5 * size,
-        8 * size,
-      );
-      rod(
-        deck,
-        new T.Vector3(x + s * 4 * size, y, z),
-        new T.Vector3(x + s * 8 * size, y + 12 * size, z - 2 * size),
-        0.42,
-      );
-      block(
-        glass,
-        x + s * 3.68 * size,
-        y + 6 * size,
-        z - 1 * size,
-        0.8 * size,
-        6 * size,
-        6 * size,
-        0,
-        -0.12,
-        0.16 * s,
-      );
+  const mast = (x:number,y:number,z:number,u:number) => {
+    cabin(plate,x,y,z,10*u,16*u,13*u,.29,-4*u);
+    block(shadow,x,y+21*u,z-4*u,1*u,20*u,1*u);
+    for(const side of sides){
+      rod(ink,new T.Vector3(x+side*8*u,y+12*u,z-3*u),new T.Vector3(x,y+28*u,z-4*u),.15);
+      block(roof,x+side*8*u,y+15*u,z-3*u,.6*u,7*u,.7*u);
     }
-    disc(bright, x, y + 25 * size, z - 2 * size, 0.97 * size, 1.1 * size);
-    block(
-      paint,
-      x + 5 * size,
-      y + 22 * size,
-      z - 3 * size,
-      10 * size,
-      5.2 * size,
-      0.53 * size,
-      0.25,
-    );
-    block(
-      ivory,
-      x + 2 * size,
-      y + 22 * size,
-      z - 2.2 * size,
-      1.5 * size,
-      5.4 * size,
-      0.66 * size,
-      0.25,
-    );
+    for(const [level,width] of [[12,21],[19,14],[25,8]])
+      block(shadow,x,y+level*u,z-3.7*u,width*u,1.25*u,2*u);
+    block(gold,x,y+31*u,z-4*u,1.6*u,2*u,1.6*u);
+    block(paint,x+4*u,y+23*u,z-4*u,8*u,3*u,.48*u,.15);
   };
-
   function smallMount(y: number, z: number, facing: number) {
     disc(deck, 0, y + 1.5, z, 7, 3);
     watchStart = vertexCount();
     disc(steel, 0, y + 4.5, z, 5.7, 4);
     disc(ink, 0, y + 6.8, z, 5.9, 1.3);
-    cabin(light, 0, y + 7, z, 9, 5, 9, 0.92);
-    k.add(dome, ivory, 0, y + 13, z, 4.38, 5.1, 4.38);
+    cabin(plate,0,y+7,z,10,5,10,.7);
+    k.add(dome,roof,0,y+12,z,3.6,3,3.6);
     block(ink, 0, y + 8, z + facing * 7, 3.4, 3.3, 9, 0, -0.1 * facing);
     block(alloy, 0, y + 8.8, z + facing * 13, 2.7, 2.8, 4, 0, -0.1 * facing);
     watchEnd = vertexCount();
   }
   function bridge(x: number, y: number, z: number, w: number, l: number) {
-    cabin(steel, x, y, z, w, 7, l, 0.87, -1);
-    cabin(paint, x, y + 6, z, w * 0.91, 2, l * 0.9, 1.07);
-    cabin(glass, x, y + 8, z, w, 4, l * 0.96, 1.06);
-    cabin(light, x, y + 12, z, w * 1.12, 1.3, l * 1.08, 0.93);
-    cabin(deck, x, y + 13, z, w * 0.84, 1, l * 0.82);
-    for (let j = -2; j <= 2; j++)
-      block(alloy, x + j * w * 0.133, y + 10, z + l * 0.494, 0.52, 4, 1);
-    for (const s of sides)
-      k.add(dome, ivory, x + s * w * 0.31, y + 14, z + l * 0.23, 1.8, 1.8, 1.8);
-    for (const s of sides) {
-      for (const f of [-0.22, 0, 0.22])
-        block(alloy, x + s * w * 0.522, y + 10, z + l * f, 0.6, 4, 0.6);
-      block(
-        s === 1 ? "#05efae" : "#ff472a",
-        x + s * w * 0.55,
-        y + 13.9,
-        z,
-        1.5,
-        1.5,
-        2,
-      );
+    cabin(plate,x,y,z,w,8,l,.8,-2);
+    cabin(shadow,x,y+6,z-1,w*.96,2,l*.9,1.08);
+    cabin(glass,x,y+8,z-1,w,3.4,l*.95,1.08);
+    cabin(roof,x,y+11.4,z-1,w*1.12,1,l*1.05,.96);
+    cabin(plate,x,y+12.4,z-1,w*.73,1.75,l*.72);
+    for(let j=-2;j<=2;j++)
+      block(shadow,x+j*w*.14,y+9.7,z-1+l*.49,.45,3.5,.83);
+    for(const s of sides){
+      for(let j=-2;j<=2;j++){
+        block(shadow,x+s*w*.517,y+9.7,z-1+j*l*.137,.82,3.5,.49);
+        if(j===s)block("#ff9755",x+s*w*.524,y+9.8,z+j*l*.137,.6,1.45,1.3);
+      }
+      block(steel,x+s*w*.43,y+13,z-l*.25,.39,6,.45);
+      block(s===1?"#70ebbd":"#ff6337",x+s*w*.52,y+12.55,z,1,.85,2);
     }
   }
   function chevron(x: number, y: number, z: number, w: number, c: string) {
@@ -284,9 +215,9 @@ export function buildVesselGeometry(
     const scaled = (w: number, l: number): Point[] =>
       ring.map(([x, z]) => [x * w, z * l]);
     layer(rubber, 0, -9, 0, scaled(0.8, 0.94), 9, 1.25, 1 / 0.94);
-    layer(steel, 0, 0, 0, ring, h, 0.92, 0.99);
-    layer(light, 0, h, 0, scaled(0.92, 0.99), 1.8, 0.95, 0.99);
-    layer(deck, 0, h + 1.8, 0, scaled(0.874, 0.9801), 0.43, 0.96, 0.99);
+    layer(plate,0,0,0,ring,h,.92,.99);
+    layer(shadow, 0, h, 0, scaled(0.92, 0.99), 1.8, 0.95, 0.99);
+    layer(roof, 0, h + 1.8, 0, scaled(0.874, 0.9801), 0.43, 0.96, 0.99);
     if (!variant && (kind === "cruiser" || kind === "destroyer"))
       rail(scaled(0.857, 0.97), h + 2.2);
   }
@@ -408,40 +339,55 @@ export function buildVesselGeometry(
     watchEnd=vertexCount();
   } else if(variant==="frigate"){
     hull(profile([[11,-68],[16,-53],[15,20],[8,49],[0,72]]),7);
-    cabin(paint,0,9,-3,24,7,61,.75);
+    layer(plate,0,9,0,profile([[10,-30],[13,-15],[11,14],[0,35]]),8,.74,.79,-2);
     bridge(0,16,6,17,17);
-    mast(0,30,3,.53);
-    disc(ink,0,17,-18,8,3);
-    k.add(dome,ivory,0,20,-18,8,8,8);
+    mast(0,30,3,.72);
+    disc(ink,0,17,-18,6,2);
+    k.add(dome,"#c8c3aa",0,19,-18,5.8,5,5.8);
+    for(const side of sides){
+      block(shadow,side*9,12,-41,.65,8,30);
+      block(roof,side*9,16,-41,1,.7,30);
+      rod(ink,new T.Vector3(side*9,16,-54),new T.Vector3(0,43,0),.12);
+    }
     smallMount(9,38,1);
-    cabin(steel,0,9,-47,20,2,23);
-    chevron(0,11.2,-48,15,paint);
+    cabin(shadow,0,9,-47,18,2,23);
+    chevron(0,11.2,-48,14,light);
     for(const s of sides)for(let i=0;i<3;i++)block(ink,s*11,13,-18+i*6,2,3,4);
   } else if(variant==="supply"||variant==="landing"){
     const supply=variant==="supply";
     hull(profile([[16,-78],[22,-71],[22,40],[13,67],[0,80]]),10);
     if(supply){
-      cabin(ivory,0,12,-51,34,9,28,.86);
+      cabin(plate,0,12,-51,34,9,28,.86);
       bridge(0,21,-48,26,14);mast(0,35,-51,.53);
       for(const s of sides){
         for(let i=0;i<3;i++){
           const z=-18+i*25;
           cabin(ink,s*9,12,z,16,5,22);
-          k.add(disk,i===1?gold:paint,s*9,17,z,7,20,7,0,Math.PI/2);
-          for(const j of [-6,6])k.add(disk,light,s*9,17,z+j,7.35,1.8,7.35,0,Math.PI/2);
+          k.add(disk,i===1?"#b9532f":roof,s*9,17,z,7,20,7,0,Math.PI/2);
+          for(const j of [-6,6])k.add(disk,shadow,s*9,17,z+j,7.35,1.1,7.35,0,Math.PI/2);
         }
         block(gold,s*17,22,-32,2,20,2);
         block(gold,s*11,32,-32,15,2,2);
       }
-      cabin(paint,0,12,53,16,1,14);
+      // Offset lifting boom and diagonal stays above the cargo.
+      cabin(shadow,-15,12,19,7,23,8,.6);
+      rod("#cf6632",new T.Vector3(-15,34,19),new T.Vector3(-9,44,-15),1.35);
+      rod(ink,new T.Vector3(-15,47,22),new T.Vector3(-9,44,-15),.34);
+      block(ink,-15,40,22,.7,15,.7);
+      block(ink,-9,38,-15,.44,12,.44);
+      block(gold,-9,32,-15,2,3,2);
+      cabin("#b43e26",0,12,53,16,1,14);
       for(const i of [0,Math.PI/2])block(ivory,0,13.4+i*.02,53,3,.6,11,i);
     } else {
-      cabin(steel,0,12,34,34,6,53,.9);
+      cabin(plate,0,12,34,34,6,53,.9);
       bridge(0,18,32,29,19);mast(0,32,28,.62);
       cabin(ink,0,12,-32,28,1,81);
       for(const s of sides){
-        cabin(paint,s*14,12,-33,8,10,79,.8);
-        block(light,s*14,22.25,-32,2,.55,71);
+        cabin(plate,s*14,12,-33,8,10,79,.8);
+        block(shadow,s*14,22.25,-32,4,.55,71);
+        for(let j=0;j<9;j++)block(roof,s*14,22.8,-64+j*8,4,.9,6);
+        block(ink,s*15,24,4,1,21,1);
+        rod(shadow,new T.Vector3(s*15,34,4),new T.Vector3(s*14,23,-62),.19);
         for(let i=0;i<5;i++)block(gold,s*10,13.2,-64+i*13,2,.6,7);
       }
       for(const z of [-35,-4]){
@@ -557,7 +503,7 @@ export function buildVesselGeometry(
         k.add(dome, "#ad7746", s * (big ? 16 : 11), top + 2, z, 2, 2, 4);
     }
     if (big) {
-      cabin(steel, 0, top, -5, 34, 11, 81, 0.81, -3);
+      layer(plate,0,top,0,profile([[13,-46],[18,-28],[17,13],[9,32],[0,36]]),12,.77,.86,-4);
       cabin(deck, 0, top + 10, -1, 28, 3, 62, 0.91);
       bridge(0, top + 12, 13, 27, 26);
 
@@ -579,7 +525,7 @@ export function buildVesselGeometry(
       }
 
       for (const z of [-22, -8]) {
-        cabin(light, 0, top + 12, z, 19, 10, 12, 0.78, -3);
+        cabin(roof, 0, top + 12, z, 19, 10, 12, 0.78, -3);
         cabin(ink, 0, top + 22, z - 3, 16, 2, 10);
         for (const s of sides) block(alloy, s * 4, top + 23.3, z - 3, 1, 1, 8);
       }
@@ -643,7 +589,11 @@ export function buildVesselGeometry(
         -3,
       );
       bridge(0, top + 7, 4, 19, 28);
-      mast(0, top + 21, 0, 0.79);
+      mast(0, top + 21, 0, 1);
+      for(const s of sides){
+        rod(ink,new T.Vector3(0,top+45,-4),new T.Vector3(s*10,top+10,-48),.14);
+        for(let j=0;j<5;j++)block(shadow,s*9,top+7,-12+j*4,2,2,2.8);
+      }
       cabin(steel, 0, top + 8, -22, 13, 7, 13, 0.86, -3);
       cabin(ink, 0, top + 15, -25, 11, 2, 11);
 
@@ -655,15 +605,15 @@ export function buildVesselGeometry(
           [0, 39],
         ]);
         layer(steel, s * 21, -7, -21, runner, 14, 0.84);
-        layer(paint, s * 21, 7, -21, runner, 2, 0.67);
+        layer(shadow, s * 21, 7, -21, runner, 2, 0.67);
         block(steel, s * 13, top - 3, -29, 17, 5, 27, 0, -0.08, 0.15 * s);
         for (const z of [-33, -26]) block(ink, s * 12, top + 1, z, 8, 2, 3);
-        block(paint, s * 10, top + 5, -42, 3, 10, 23, -0.13 * s, -0.24);
+        block(plate, s * 10, top + 5, -42, 3, 10, 23, -0.13 * s, -0.24);
       }
       disc(ink, 0, top + 4, 34, 11.9, 5);
       disc(paint, 0, top + 6.9, 34, 11.1, 2.1);
       start = vertexCount();
-      cabin(light, 0, top + 7, 34, 21, 11.5, 19, 0.68, -2);
+      cabin(plate, 0, top + 7, 34, 21, 11.5, 19, 0.68, -2);
       cabin(steel, 0, top + 18, 32, 12, 1.3, 11, 0.88);
       block(deck, 0, top + 13, 44, 7, 6, 12, 0, -0.1);
       block(alloy, 0, top + 14, 55, 3.2, 3.3, 25, 0, -0.1);
@@ -691,9 +641,9 @@ export function buildVesselGeometry(
       20,
     ).rotateX(Math.PI / 2);
 
-    k.add(body, "#394b5b", 0, -3, 0, 1, 0.92, 1);
+    k.add(body, "#192f40", 0, -3, 0, 1, 0.92, 1);
     layer(
-      "#677c8c",
+      "#344551",
       0,
       7,
       0,
@@ -708,14 +658,17 @@ export function buildVesselGeometry(
       0.78,
       0.77,
     );
-    cabin(deck, 0, 9, 9, 11, 16, 24, 0.66, 3);
+    layer(shadow,0,9,0,profile([[0,-18],[5,-5],[6,13],[3,22],[0,26]]),16,.67,.62,3);
+    block(plate,0,5,-54,2,18,10,0,-.36);
+    disc(ink,0,10,31,4,1);
+    disc(roof,0,10.6,31,3,.5);
     cabin(paint, 0, 19, 11, 9, 6, 20, 0.82, 1);
     cabin(ink, 0, 25, 12, 7, 2, 16);
-    block(steel, 0, 16, 13, 27, 2.5, 6);
+    layer(plate,0,15,11,profile([[5,-1],[18,-6],[17,-2],[3,6]]),2,.9);
     for (const s of sides) {
       block(alloy, 12 * s, 16, 13, 3, 2.7, 6);
       block(deck, s * 9, 1, -55, 15, 2.2, 8, s * 0.39);
-      block(paint, 0, 5, -54, 2, 18, 10, 0, -0.36);
+      for(let j=0;j<8;j++)block(ink,s*9.6,6,-20+j*5,1,1.3,3);
       disc(steel, s * 1.6, 31, 11 + s * 3, 0.77, 11);
       disc(gold, s * 1.6, 37, 11 + s * 3, 0.94, 2);
     }
@@ -735,12 +688,15 @@ export function buildVesselGeometry(
       cabin(steel, s * 22, 10, -6, 9, 10, 94);
       block(paint, s * 22, 20, -8, 7, 1, 70);
       for (const z of [-40, 24, 39]) block(ivory, s * 22, 20.5, z, 9, 1, 6);
-      for (const z of [-11, 13]) {
-        block(z > 0 ? "#ac643d" : deck, s * 8, 16, z, 14, 10, 22);
-        for (let i = 0; i < 4; i++)
-          block(deck, s * 8, 21.5, z - 7 + i * 5, 13, 1, 1.8);
-      }
+      for(let j=0;j<9;j++)block(roof,s*22,21,-30+j*7,6,1,5);
+      block(rubber,s*11,16,2,7,9,42);
+      for(let j=0;j<8;j++)block(deck,s*11,21,-16+j*5,7,.8,3.4);
     }
+    cabin("#70795e",0,15,2,24,10,41,.83);
+    cabin("#535f4b",0,25,1,18,7,21,.8);
+    block(ink,0,29,19,2,2,23);
+    disc(roof,4,33,-2,3,1);
+    cabin(plate,0,11,-39,38,4,23);
     bridge(0, 14, -39, 37, 20);
     mast(-9, 28, -39, 0.65);
     block(alloy, 0, 14, 45, 35, 4, 26, 0.0, -0.17);
@@ -749,8 +705,8 @@ export function buildVesselGeometry(
   } else if (kind === "armor") {
     // Low, broad tracked silhouette. Distinct castings, layered skirts and
     // cool enamel keep the land unit in the same light as the ships.
-    const body = team ? "#77675b" : "#6a7e86",
-      edge = team ? "#a5947f" : "#a0b0af";
+    const body = team ? "#865340" : "#546652",
+      edge = team ? "#a0795c" : "#858e6e";
     cabin(rubber, 0, 4, -4, 62, 16, 103, 0.96);
     cabin(body, 0, 14, -4, 74, 12, 115, 0.91, -3);
     cabin(edge, 0, 25, -6, 65, 4, 107, 0.95, -2);
@@ -796,6 +752,15 @@ export function buildVesselGeometry(
       block(ink, side * 32, 18, -60, 9, 6, 3);
       block("#bd5b36", side * 32, 19, -62, 6, 2, 1);
     }
+    for(const s of sides){
+      for(let j=0;j<15;j++)block(shadow,32*s,2,-51+j*6.6,16,2,4.5);
+      for(let j=0;j<4;j++){
+        block(body,s*27,31,-42+j*10,10,9,9,.04*s);
+        block(shadow,s*27,36,-42+j*10,10,.75,1.4);
+      }
+      block(body,s*17,36,13,12,12,22,.49*s,0,.24*s);
+      for(let j=0;j<3;j++)block(ink,s*24,39,-13+j*5,4,5,3,0,-.29);
+    }
     disc(deck, 0, 30, -4, 24, 4);
     layer(
       body,
@@ -837,7 +802,9 @@ export function buildVesselGeometry(
     k.add(disk, alloy, 0, 38.7, 51, 2.57, 56, 2.57, 0, Math.PI / 2);
     k.add(disk, ink, 0, 38.7, 77, 3.14, 9, 3.14, 0, Math.PI / 2);
     k.add(disk, steel, 0, 38.7, 34, 3.68, 19, 3.68, 0, Math.PI / 2);
-    block(paint, 0, 43, -31, 26, 7, 7);
+    block(shadow,0,40,-32,37,9,10);
+    for(let j=-2;j<=2;j++) block(edge,j*7,42,-33,6,7,10);
+    block(paint,-11,62,-27,9,4,.55);
     rod(deck, new T.Vector3(-15, 43, -23), new T.Vector3(-15, 67, -28), 0.41);
   } else {
     const eye = kind === "awacs";
@@ -967,7 +934,10 @@ export function buildVesselGeometry(
           block(steel, s * f, 10, -42, 1.9, 14, 11, 0, -0.34);
           block(paint, s * f, 16, -44, 2.2, 5, 11, 0, -0.34);
         }
-        block(paint, s * 61, 8.72, -1.6, 8, 0.78, 12, 0.08 * s);
+        for(const x of [33,44,56])block(deck,s*x,8.52,-2,.32,.23,11);
+        block(shadow,45*s,8.56,-6,31,.22,.5,.08*s);
+        block("#dd592c",25*s,10,14,7,.6,3);
+        block(roof,s*67,8,-3,1,5,7,0,-.3,-s*.22);
         // End the cabin windows before the windshield pillars. The
         // window reveals follow the fuselage instead of floating cubes.
         for (let j = 0; j < 3; j++) {
