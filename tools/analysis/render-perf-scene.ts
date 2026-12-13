@@ -1,7 +1,8 @@
 // Deterministic browser renderer benchmark scene for Tidefront.
-// Drives real board() WebGL2 rendering across four fixed scenarios:
+// Drives real board() WebGL2 rendering across five fixed scenarios:
 //   1. normal-play          - midgame standard map, mixed fleet/air, pan+zoom, live ticks
-//   2. large-fleet-combat   - vast canal map, ~80 units, ~30 planes, missiles/torpedoes/rail/AA/releases
+//   2a. dense-fleet         - 216 ships, 8 armor and 64 aircraft at tactical zoom
+//   2b. large-fleet-combat   - vast canal map, ~80 units, ~30 planes, missiles/torpedoes/rail/AA/releases
 //   3. heavy-damage-losses  - overlapping damage plumes, 10 plane crashes, 12 ship/tank sinkings, bursts
 //   4. pan-zoom-fog         - rapid pan/zoom across forested islands, ports & dynamic fog transitions
 import * as T from "three";
@@ -18,6 +19,7 @@ export type Quality = "low" | "high" | "ultra";
 export type ScenarioName =
   | "normal-play"
   | "large-fleet-combat"
+  | "dense-fleet"
   | "heavy-damage-losses"
   | "pan-zoom-fog";
 
@@ -49,6 +51,7 @@ declare global {
     runBenchmark?: (opts: {
       scenario: ScenarioName;
       quality: Quality;
+      uncapped: boolean;
       warmupFrames: number;
       measureFrames: number;
       snapshotFrames: number[];
@@ -187,7 +190,7 @@ function setupNormalPlay(quality: Quality) {
   };
 }
 
-function setupLargeFleetCombat(quality: Quality) {
+function setupLargeFleetCombat(quality: Quality, dense = false) {
   const g = create("domination", 13, {
     ...defaults,
     size: "vast",
@@ -250,8 +253,8 @@ function setupLargeFleetCombat(quality: Quality) {
     const sideSea = seaTiles.filter((t) =>
       team === 0 ? t.x < center.x - 1 : t.x > center.x + 1,
     );
-    // 2 waves of fleetKinds = 36 naval units per team = 72 ships
-    for (let wave = 0; wave < 2; wave++) {
+    // Each wave adds 18 ships per team.
+    for (let wave = 0; wave < (dense ? 6 : 2); wave++) {
       for (const kind of fleetKinds) {
         let tile = sideSea[Math.floor(rng() * sideSea.length)];
         for (let tries = 0; tries < 20 && usedTiles.has(tile.id); tries++) {
@@ -297,7 +300,7 @@ function setupLargeFleetCombat(quality: Quality) {
   const enemyShips = newUnits.filter((u) => u.team === 1);
   const friendlyShips = newUnits.filter((u) => u.team === 0);
 
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < (dense ? 64 : 32); i++) {
     const team = (i % 2) as 0 | 1;
     const model = planeModels[i % 4];
     const targetPool = team === 0 ? enemyShips : friendlyShips;
@@ -476,7 +479,7 @@ function setupLargeFleetCombat(quality: Quality) {
       }
 
       // Smooth pan + slight zoom across the battle theater
-      const targetScale = 44 + 14 * Math.sin(t * 0.8);
+      const targetScale = dense ? 21 + 3 * Math.sin(t * 0.8) : 44 + 14 * Math.sin(t * 0.8);
       view.magnify(targetScale / view.scale);
       view.recenter(
         center.x + 7 * Math.sin(t * 0.55),
@@ -793,6 +796,8 @@ function createScenario(name: ScenarioName, quality: Quality) {
   switch (name) {
     case "normal-play":
       return setupNormalPlay(quality);
+    case "dense-fleet":
+      return setupLargeFleetCombat(quality, true);
     case "large-fleet-combat":
       return setupLargeFleetCombat(quality);
     case "heavy-damage-losses":
@@ -814,6 +819,9 @@ window.runBenchmark = async (opts) => {
   if (!perf) throw new Error("Benchmark instrumentation hook __perf missing");
 
   const gl = perf.renderer.getContext();
+  // Block until the frame is complete when measuring uncapped throughput.
+  // A single pixel is enough to serialize the GPU and the compositor.
+  const pixel = opts.uncapped ? new Uint8Array(4) : null;
   const dbg = gl.getExtension("WEBGL_debug_renderer_info");
   const webglRenderer = dbg
     ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
@@ -860,6 +868,7 @@ window.runBenchmark = async (opts) => {
       run.step(frame, 1 / 60);
       const drawElapsed = performance.now() - t0;
       const stats = perf!.endFrame();
+      if (pixel) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 
       if (frame >= warmupFrames) {
         const mFrame = frame - warmupFrames;

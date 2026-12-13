@@ -31,7 +31,9 @@ export function effects(scene: T.Scene) {
   const releases = releaseArt(scene);
   const ascents = ascentArt(scene);
   const pending: Event[] = [];
-  const capacity = 4096;
+  // Large battles combine persistent fires, contrails and several simultaneous
+  // impacts. Only the written prefix is uploaded to the GPU each frame.
+  const capacity = 8192;
   const geo = new T.InstancedBufferGeometry();
   const plane = new T.PlaneGeometry(1, 1);
   geo.setIndex(plane.index);

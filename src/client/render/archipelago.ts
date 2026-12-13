@@ -1,3 +1,4 @@
+import { fleetBatches } from "./chart-room/fleet-batches";
 import { casualties } from "./chart-room/casualties";
 import { createCrashes } from "./chart-room/crash";
 import { createDamage } from "./chart-room/damage";
@@ -37,7 +38,7 @@ import { buildVesselGeometry, type UnitKind } from "./fleet-models";
 import { closeAttack } from "../../game/matchups";
 import { trails } from "./trails";
 import { angleDelta, clamp01, smooth, type Point } from "../../game/motion";
-import { visible, seen } from "../../game/missions";
+import { visible, seen, sources } from "../../game/missions";
 import {
   aircraftHP,
   missileTime,
@@ -550,6 +551,7 @@ export function board(
   }
   const immersed = immersedHull();
   const objects = new Map<string, T.Mesh>();
+  const fleet = chart ? fleetBatches(scene, enamel) : null;
   function place(
     id: string,
     key: string,
@@ -1105,6 +1107,7 @@ export function board(
         new T.Mesh(hullWarmup, immersed),
         new T.Mesh(hullWarmup, subWreckWarm),
         makeHullWarmup(enamel),
+        new T.InstancedMesh(hullWarmup, enamel, 1),
         makeHullWarmup(friendlyAir),
         makeHullWarmup(surfaced),
         makeHullWarmup(armorEnamel),
@@ -1253,10 +1256,11 @@ export function board(
     unitsById.clear();
     visibleUnits.clear();
     unitLand.clear();
+    const vision = g.op && !g.remote ? sources(g, 0) : undefined;
     for (let i = 0; i < g.units.length; i++) {
       const u = g.units[i];
       unitsById.set(u.id, u);
-      if (visible(g, u)) visibleUnits.add(u.id);
+      if (visible(g, u, 0, vision)) visibleUnits.add(u.id);
     }
     for (const [id, m] of objects)
       if (id.charCodeAt(0) === 117 && !visibleUnits.has(Number(id.slice(1)))) {
@@ -1622,7 +1626,7 @@ export function board(
       for (const e of effects) {
         if (simTime < e.start) continue;
         const f = clamp01((simTime - e.start) / e.duration);
-        if (planning || !visible(g, e.target)) continue;
+        if (planning || !visible(g, e.target, 0, vision)) continue;
         if (!e.lit) {
           const hull = objects.get("u" + e.source);
           const child = hull?.children[0];
@@ -1654,14 +1658,16 @@ export function board(
     }, viewBounds);
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i];
-      if (planning || simTime - e.start >= 0.64 || !visible(g, e.target)) {
+      if (planning || simTime - e.start >= 0.64 || !visible(g, e.target, 0, vision)) {
         effects.splice(i, 1);
         continue;
       }
       e.to.set(e.target.x, 0.35, e.target.z);
     }
+    fleet?.prepare(objects, cam, scale * renderer.getPixelRatio(), visibleUnits.size);
     chart?.reflect(cam);
     renderer.render(scene, cam);
+    fleet?.restore();
   }
   return {
     draw,

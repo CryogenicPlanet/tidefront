@@ -6,6 +6,7 @@
 //   bun tools/analysis/render-perf.ts --scenarios heavy-damage-losses --trials 5
 //   bun tools/analysis/render-perf.ts --save-ref /tmp/tidefront-ref
 //   bun tools/analysis/render-perf.ts --check-ref /tmp/tidefront-ref
+//   bun tools/analysis/render-perf.ts --uncapped --width 1920 --height 1080 --dpr 1
 //   bun tools/analysis/render-perf.ts --json
 import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -56,6 +57,7 @@ type TrialResult = {
 type ScenarioReport = {
   scenario: ScenarioName;
   quality: Quality;
+  uncapped: boolean;
   webglRenderer: string;
   canvasSize: [number, number];
   trials: TrialResult[];
@@ -97,6 +99,7 @@ type ScenarioReport = {
 const ALL_SCENARIOS: ScenarioName[] = [
   "normal-play",
   "large-fleet-combat",
+  "dense-fleet",
   "heavy-damage-losses",
   "pan-zoom-fog",
 ];
@@ -139,6 +142,7 @@ function fmt(n: number, digits = 2): string {
 }
 
 function parseArgs(argv: string[]) {
+  const uncapped = argv.includes("--uncapped");
   let trials = 3;
   let warmupFrames = 30;
   let measureFrames = 180;
@@ -172,6 +176,7 @@ function parseArgs(argv: string[]) {
   }
   return {
     trials,
+    uncapped,
     warmupFrames,
     measureFrames,
     qualities,
@@ -243,7 +248,7 @@ async function buildBundle() {
       scene,
       cam,
       getEffectQuads: () => particles.batch.geometry.instanceCount ?? 0,
-      getTrailVerts: () => ribbons.mesh.geometry.drawRange.count ?? 0,
+      getTrailVerts: () => ribbons.mesh.geometry.drawRange.count / 6 * 4,
       beginFrame() {
         __reflectCalls = __reflectTris = __mainCalls = __mainTris = 0;
         __reflectCpuMs = __renderCpuMs = 0;
@@ -436,7 +441,10 @@ async function main() {
 
   const browser = await chromium.launch({
     channel: "chrome",
-    args: ["--enable-precise-memory-info"],
+    args: [
+      "--enable-precise-memory-info",
+      ...(args.uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : []),
+    ],
   });
 
   const reports: ScenarioReport[] = [];
@@ -478,6 +486,7 @@ async function main() {
             {
               scenario,
               quality,
+              uncapped: args.uncapped,
               warmupFrames: args.warmupFrames,
               measureFrames: args.measureFrames,
               snapshotFrames: trial === 0 ? snapshotFrames : [],
@@ -540,6 +549,7 @@ async function main() {
         const report: ScenarioReport = {
           scenario,
           quality,
+          uncapped: args.uncapped,
           webglRenderer,
           canvasSize,
           trials: trialResults,
@@ -620,6 +630,7 @@ async function main() {
   if (args.json) {
     console.log(JSON.stringify(reports, null, 2));
   } else {
+    if (args.uncapped) console.log("Uncapped rAF with synchronous 1px GPU readback per frame");
     printReports(reports);
   }
 }

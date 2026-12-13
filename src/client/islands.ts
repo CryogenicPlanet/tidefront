@@ -1200,6 +1200,7 @@ export function mountGame(
   }
   let suggestedMarker = "";
   const marker = new Map<string, HTMLButtonElement>();
+  const visibleById = new Map<number, Unit>();
   type Reserved = { x: number; y: number; w: number; h: number };
   const reserved: Reserved[] = [];
   type Badge = Reserved & {
@@ -1217,14 +1218,36 @@ export function mountGame(
   function layoutBadges() {
     // Keep anchor points fixed. Test full sizes for both labels before collapsing
     // either, so drawing order cannot make neighboring badges oscillate.
+    // Index crowded fleets by screen row. A full badge extends 15px from
+    // its center, plus at most 9px of clearance. Keep insertion order so
+    // stacked labels still move around the same first obstacle.
+    const dense = badges.length >= 48;
+    const rows = new Map<number, Reserved[]>();
+    const occupied = new Map<number, Reserved[]>();
     const placed = reserved.filter((r) => r.h === 22);
+    function index(map: Map<number, Reserved[]>, r: Reserved) {
+      const reach = r.h + 15 + 9;
+      for (let i = Math.floor((r.y - reach) / 80); i <= Math.floor((r.y + reach) / 80); i++) {
+        const row = map.get(i);
+        if (row) row.push(r);
+        else map.set(i, [r]);
+      }
+    }
+    if (dense) {
+      for (const r of reserved) index(rows, r);
+      for (const b of badges) index(rows, b);
+      for (const r of placed) index(occupied, r);
+    }
+    function obstacles(r: Reserved) {
+      return dense ? occupied.get(Math.floor(r.y / 80)) ?? [] : placed;
+    }
     badges.sort((a, b) => b.priority - a.priority);
     for (const b of badges) {
       const margin = compact.has(b.id) ? 9 : 3;
       const crowded =
         (!!contest && view.scale < 17 && b.priority !== 2) ||
-        reserved.some((r) => !fits(b, r, margin)) ||
-        badges.some((r) => r !== b && !fits(b, r, margin));
+        (!dense && reserved.some((r) => !fits(b, r, margin))) ||
+        (dense ? rows.get(Math.floor(b.y / 80))! : badges).some((r) => r !== b && !fits(b, r, margin));
       if (crowded) compact.add(b.id);
       else compact.delete(b.id);
       b.button.classList.toggle("compact", crowded);
@@ -1235,8 +1258,8 @@ export function mountGame(
         : b;
       // Stacked coastal units can have their normal badge obscured by a port.
       // Use the nearest free edge on the same column, within 50px of the unit.
-      if (g.op && crowded && placed.some((r) => !fits(size, r, 1))) {
-        const obstacle = placed.find((r) => !fits(size, r, 1))!;
+      const obstacle = obstacles(size).find((r) => !fits(size, r, 1));
+      if (g.op && crowded && obstacle) {
         const above = { ...size, y: obstacle.y - obstacle.h - size.h - 3 };
         const below = { ...size, y: obstacle.y + obstacle.h + size.h + 3 };
         const anchor = b.y - 15 - view.scale * 0.85;
@@ -1244,15 +1267,18 @@ export function mountGame(
           .sort((a, b) => Math.abs(a.y - anchor) - Math.abs(b.y - anchor))
           .find(
             (p) =>
-              Math.abs(p.y - anchor) < 50 && placed.every((r) => fits(p, r, 1)),
+              Math.abs(p.y - anchor) < 50 && obstacles(p).every((r) => fits(p, r, 1)),
           );
         if (closest) {
           size = closest;
           b.button.style.top = size.y - size.h + "px";
         }
       }
-      b.button.hidden = placed.some((r) => !fits(size, r, 1));
-      if (!b.button.hidden) placed.push(size);
+      b.button.hidden = !!obstacle && obstacles(size).some((r) => !fits(size, r, 1));
+      if (!b.button.hidden) {
+        if (dense) index(occupied, size);
+        else placed.push(size);
+      }
     }
   }
   const compact = new Set<string>();
@@ -3742,6 +3768,10 @@ export function mountGame(
     return svg;
   }
   function overlay(renderTime: number) {
+    const vision = g.op ? sources(g, 0) : [];
+    visibleById.clear();
+    for (const a of g.units)
+      if (visible(g, a, 0, vision)) visibleById.set(a.id, a);
     const u = unit(),
       focused = u ?? receipt();
     let svg = "";
@@ -3776,7 +3806,6 @@ export function mountGame(
             `data-blockade="area" stroke="${ink}" stroke-width="2" stroke-dasharray="11 5" fill="${ink}12"`,
           );
         }
-      const vision = sources(g, 0);
       const inView = (p: { x: number; z: number }) =>
         vision.some((s) => inSight(g, s, p));
       if (!contest)
@@ -4021,7 +4050,7 @@ export function mountGame(
         const hiddenLaunch =
           torpedo &&
           r.team &&
-          !g.units.some((v) => v.id === r.from && visible(g, v));
+          !visibleById.has(r.from);
         const first = hiddenLaunch
           ? 1 - (2 * Math.sqrt(3)) / Math.hypot(end.x - from.x, end.z - from.z)
           : 0;
@@ -4117,8 +4146,8 @@ export function mountGame(
         const p = view.project(tiles[g.op.target].x, tiles[g.op.target].z);
         svg += `<g data-objective="" transform="translate(${p.x} ${p.y})"><circle r="22" fill="#ffdb6915" stroke="#ffda66" stroke-dasharray="5 4" stroke-width="2"/><path d="M0 -9L7 0L0 9L-7 0Z" fill="#ffda66"/><text y="41" text-anchor="middle" font-family="B" font-size="17" fill="#ffdf91">Meridian</text></g>`;
       }
-      for (const ship of g.units)
-        if (ship.team && visible(g, ship) && !seen(g, ship)) {
+      for (const ship of visibleById.values())
+        if (ship.team && !(g.remote ? seen(g, ship) : inView(ship))) {
           svg += ellipse(
             ship,
             1,
@@ -4126,7 +4155,7 @@ export function mountGame(
           );
         }
       for (const [id, last] of g.op.contacts) {
-        if (g.units.some((u) => u.id === id && visible(g, u))) continue;
+        if (visibleById.has(id)) continue;
         const p = view.project(last.x, last.z);
         svg += `<g data-contact="" transform="translate(${p.x} ${p.y})" opacity=".8"><circle r="11" stroke="#ffb69e" fill="#482d39" stroke-dasharray="3 3"/><text y="5" text-anchor="middle" fill="#ffdfc2" font-family="B" font-size="16">?</text><text y="26" text-anchor="middle" stroke="#122c40" stroke-width="3" paint-order="stroke" fill="#ffe3cd" font-family="I" font-size="11">${names[last.kind]} · ${Math.floor(g.time - last.seen)}s ago</text></g>`;
       }
@@ -4314,8 +4343,7 @@ export function mountGame(
         reserved.push({ x: stop.x, y: stop.y - 12, w: 33, h: 21 });
       }
     }
-    for (const a of g.units) {
-      if (!visible(g, a)) continue;
+    for (const a of visibleById.values()) {
       const v = projected(a);
       reserved.push({
         x: v.x,
@@ -4419,30 +4447,20 @@ export function mountGame(
       );
     }
     for (const [key, b] of marker)
-      if (
-        key.startsWith("u") &&
-        !g.units.some((v) => "u" + v.id === key && visible(g, v))
-      ) {
+      if (key.startsWith("u") && !visibleById.has(Number(key.slice(1)))) {
         b.remove();
         marker.delete(key);
         compact.delete(key);
       }
-    for (const a of g.units) {
-      if (!visible(g, a)) continue;
+    for (const a of visibleById.values()) {
       const v = projected(a);
       const state = !a.team && progress(a);
       // Never draw a route to an unseen flagship or show hidden members.
       const enemyLeader =
         a.team && a.leader !== null && scouting === null
-          ? g.units.find(
-              (v) =>
-                v.id === a.leader &&
-                v.team === a.team &&
-                visible(g, v) &&
-                protects(v, a),
-            )
+          ? visibleById.get(a.leader)
           : undefined;
-      if (enemyLeader) {
+      if (enemyLeader && enemyLeader.team === a.team && protects(enemyLeader, a)) {
         const center = projected(enemyLeader);
         svg += `<line data-enemy-fleet-link="" x1="${center.x}" y1="${center.y}" x2="${v.x}" y2="${v.y}" stroke="#ff927c" stroke-width="2" stroke-dasharray="4 4"/>`;
       }
@@ -4823,7 +4841,7 @@ export function mountGame(
     last = ms;
     if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
     const quiet =
-      locked() &&
+      running() && locked() &&
       !g.units.some(
         (u) =>
           u.path.length &&

@@ -58,7 +58,8 @@ const BOW_GAIN = BOW_F.map(
 
 export function trails(scene: T.Scene, prime = false) {
   const tracks = new Map<number, Track>();
-  const limit = 32768;
+  // Reserve the final Uint16 index for WebGL's primitive restart.
+  const limit = 65532;
   const posArr = new Float32Array(limit * 3);
   const parArr = new Float32Array(limit * 4);
   const positions = new T.BufferAttribute(posArr, 3).setUsage(
@@ -299,6 +300,27 @@ export function trails(scene: T.Scene, prime = false) {
       n += 2;
     }
 
+    // In a very crowded frame, coarsen the water ribbons before dropping
+    // whole ships' wakes or aircraft trails. Leave a bow and a partial final
+    // segment per track. Air paths keep more detail for their faster turns.
+    let water = 0, sky = 0, fixed = 0;
+    if (tracks.size > 40) {
+      for (const track of tracks.values()) {
+        if (track.seen !== time) continue;
+        const segments = track.samples.length - track.head - (track.tip ? 0 : 1);
+        if (segments <= 0) continue;
+        if (track.air) {
+          sky += segments * 8;
+          fixed += 8;
+        } else {
+          water += segments * 12;
+          fixed += 60;
+        }
+      }
+    }
+    const budget = Math.max(1, limit - fixed);
+    const airStep = Math.max(1, Math.ceil((sky + water / 4) / budget));
+    const wakeStep = Math.max(1, Math.ceil(water / Math.max(1, budget - sky / airStep)));
     for (const [id, track] of tracks) {
       const { samples, air, power, seen, tip } = track;
       if (seen !== time) {
@@ -324,9 +346,9 @@ export function trails(scene: T.Scene, prime = false) {
       if (tip) samples.push(tip);
       const startIdx = track.head;
       const lastIdx = samples.length - 1;
-      // Start at the youngest end so capacity pressure shortens old wakes.
-      for (let i = lastIdx; i > startIdx && n + 12 <= limit; i--) {
-        const a = samples[i - 1],
+      const stride = air ? airStep : wakeStep;
+      for (let i = lastIdx; i > startIdx && n + 12 <= limit; i -= stride) {
+        const a = samples[Math.max(startIdx, i - stride)],
           b = samples[i];
         const speed = b.speed;
         if (air ? speed < 0.032 : !a.taper && !b.taper) continue;

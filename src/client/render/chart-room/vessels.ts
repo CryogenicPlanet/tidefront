@@ -1518,7 +1518,20 @@ export function buildVesselGeometry(
     armor: [1, 1, 1],
     awacs: [1, 1, 1.18],
   }[kind];
+  // Track the original sculpt boundaries for the tactical hull index buffers.
+  // rig() extracts articulated parts from the merged geometry after lighting.
+  const hullParts: number[] = [];
+  if (kind === "carrier" || kind === "destroyer" || kind === "cruiser" || kind === "transport") {
+    let offset = 0;
+    for (const part of k.parts) {
+      const count = part.attributes.position.count;
+      if ((offset < start || offset >= end) && (offset < watchStart || offset >= watchEnd))
+        hullParts.push(count);
+      offset += count;
+    }
+  }
   const g = k.buildGeometry().scale(beam * 0.01, height * 0.01, length * 0.01);
+  if (hullParts.length) g.userData.hullParts = hullParts;
   if(variant==="frigate")g.scale(1.32,1,.88);
   if (end > start||variant==="frigate")
     g.userData.articulation = { start, end, watchStart, watchEnd, bow:variant==="frigate",rail:variant==="battleship" };
