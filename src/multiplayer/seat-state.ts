@@ -223,8 +223,6 @@ export function syncSeat(g: State, v: View): void {
   g.air.fighters = v.planes.map((f) => plane(g, f));
   g.air.nextId = Math.max(0, ...v.planes.map((f) => f.id)) + 1;
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
-  for (const u of g.units)
-    if (u.waypoint !== null) u.path = route(u, u.waypoint, g);
 
   const network = contest.network;
   g.lanes!.clear();
@@ -252,6 +250,8 @@ export function syncSeat(g: State, v: View): void {
       }
     }
   }
+  for (const u of g.units)
+    if (u.waypoint !== null) u.path = route(u, u.waypoint, g);
   for (const c of owned) {
     const { lane, partners } = c.own!;
     network.partners.set(c.tile, partners);

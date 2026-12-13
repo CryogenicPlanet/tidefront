@@ -20,7 +20,7 @@ import {
   patrolRange,
   patrolIssue,
   awacsSight,
-  fighterPosition,
+  flightPosition,
   strikeHexes,
   available,
   setEscort,
@@ -178,14 +178,12 @@ export function sources(g: State, team: Team) {
   if (g.air.flights.size) {
     const tCombat = combatTime(g);
     for (const [key, flight] of g.air.flights) {
-      const base = flight.home ?? key;
-      const home = basePosition(g, base);
-      if (!home) continue;
       for (let slot = 0; slot < flight.ids.length; slot++) {
         const id = flight.ids[slot];
         if (!fighters.some((f) => f.id === id && f.team === team && f.hp > 0))
           continue;
-        const p = fighterPosition(flight, home, base, slot, tCombat);
+        const p = flightPosition(g, key, flight, slot, tCombat);
+        if (!p) continue;
         list.push({ x: p.x, z: p.z, airborne: true, radius: hex * 3 });
       }
     }

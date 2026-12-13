@@ -327,8 +327,8 @@ export function addDistricts(
       for (let j = -4; j <= 4; j++)
         block(white, -0.145, 0.337, j * 0.118, 0.019, 0.009, 0.069);
       block(slate, 0.297, 0.32, 0, 0.53, 0.023, 1.29);
-      for (let j = 0; j < 5; j++)
-        block(white, 0.178, 0.334, -0.616 + j * 0.308, 0.21, 0.007, 0.012);
+      for (let j = 0; j < 6; j++)
+        block(white, 0.178, 0.334, -0.675 + j * 0.27, 0.21, 0.007, 0.012);
       if (use === "airfield") {
         for (const z of [-0.251, 0.127]) {
           site.add(

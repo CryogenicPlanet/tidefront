@@ -23,7 +23,7 @@ import {
 import { generateMap, defaults, mirror } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
-import { canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
+import { matchups, canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
 import {
   type Mission,
   type Operation,
@@ -39,6 +39,7 @@ import {
   score,
   supplied,
   tradePartners,
+  fastWaters,
   updateSupply,
   type Lane,
 } from "./supply";
@@ -48,6 +49,7 @@ import {
   slotCount,
   supportFull,
   capacity,
+  airfieldCapacity,
   cityBase,
   available,
   recordFlights,
@@ -232,7 +234,7 @@ export const costs: Record<JobKind, number> = {
   landing: 40,
   cruiser: 16,
   interceptor: 25,
-  bomber: 85,
+  bomber: 75,
   fighter: 8,
   awacs: 60,
   armor: 6,
@@ -277,11 +279,11 @@ export const stats = {
   landing: { moves: 5, hp: 130, speed: 1.85, range: 2 * dx, hit: 6 },
   frigate: { moves: 7, hp: 80, speed: 2.35, range: 3 * dx, hit: 8 },
   battleship: {
-    moves: 5,
+    moves: 6,
     hp: 250,
     speed: 2,
     range: railBaseRange * dx,
-    hit: 120,
+    hit: matchups.battleship.surface,
   },
   submarine: {
     moves: 5,
@@ -325,16 +327,16 @@ export function attackRange(
     ? ridgeRange(g.grid, from, target, max)
     : max;
 }
+function sailingCost(tile: Tile, waters?: ReadonlySet<number>) {
+  if (waters?.has(tile.id)) return tile.littoral ? 1 : 0.6;
+  return tile.littoral === undefined ? 1 : tile.littoral ? 1.5 : 0.8;
+}
 export function travelCost(u: Unit, t: Tile, g?: State) {
   return u.kind === "armor"
     ? t.land || logisticsAt(g, u, "landing", t)
       ? 1
       : 2
-    : t.littoral === undefined
-      ? 1
-      : t.littoral
-        ? 1.5
-        : 0.8;
+    : sailingCost(t, fastWaters(g, u.team));
 }
 export function tradeBonus(g: State, c: City) {
   const lane = g.lanes?.get(c.tile);
@@ -821,7 +823,8 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
       (landOnly && !endTile.land));
   const stopRange = endInvalid ? dx + 1e-6 : range;
   const useHeuristic = hasEnd;
-  const minRate = isArmor ? 1 : 0.8;
+  const waters = isArmor ? undefined : fastWaters(g, u.team);
+  const minRate = isArmor ? 1 : waters?.size ? 0.6 : 0.8;
   const hScale = (minRate * 0.999999) / dx;
   const isRangeCheckedContest =
     !!g?.op?.contest &&
@@ -939,11 +942,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
           ? b.land || assisted
             ? 1
             : 2
-          : b.littoral === undefined
-            ? 1
-            : b.littoral
-              ? 1.5
-              : 0.8;
+          : sailingCost(b, waters);
         if (isStart && !u.crossing) {
           const ex = b.x - px,
             ez = b.z - pz;
@@ -1187,7 +1186,7 @@ function movingWing(g: State, leader: Unit, goal: Tile) {
     if (
       tile.land ||
       gateClosed(tile, v.team) ||
-      v.remaining + 1e-6 < (dist(leader, goal) * travelCost(v, tile)) / dx ||
+      v.remaining + 1e-6 < (dist(leader, goal) * travelCost(v, tile, g)) / dx ||
       dist(tile, p) > 1e-6 ||
       !clear(outside, v, v, tile)
     ) {
@@ -1493,9 +1492,12 @@ export const unlockLevel = (kind: JobKind) =>
               ].includes(kind)
             ? 2
             : 1;
-export function buildLock(level: number, kind: JobKind, recovery: number) {
+export function buildLock(city: Pick<City, "level" | "buildings">, kind: JobKind, recovery: number) {
+  const {level, buildings} = city;
   const required = unlockLevel(kind);
   if (level < required) return "Needs Lv " + required;
+  if (kind === "battleship" && !buildings.includes("shipyard")) return "Needs Shipyard";
+  if (kind === "bomber" && !buildings.includes("aviation")) return "Needs Airfield works";
   if ((kind === "carrier" || kind === "battleship") && recovery)
     return "Recovering · " + recovery + "t";
   return null;
@@ -1555,7 +1557,7 @@ export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
   )
     return false;
   const { paid } = quote(g, city, kind);
-  if (g.op?.contest && buildLock(city.level, kind, recoveryTurns(g, city)))
+  if (g.op?.contest && buildLock(city, kind, recoveryTurns(g, city)))
     return false;
   if (
     !g.op?.contest &&
@@ -1580,7 +1582,7 @@ export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
         supportFull(g, cityBase(city.tile)))) ||
     ((kind === "fighter" || kind === "interceptor" || kind === "bomber") &&
       (city.level < 2 ||
-        slotCount(g, cityBase(city.tile)) >= capacity(cityBase(city.tile)))) ||
+        slotCount(g, cityBase(city.tile)) >= capacity(cityBase(city.tile), g))) ||
     (kind === "upgrade" &&
       (city.level >= (g.op ? 4 : 3) ||
         city.jobs.some((j) => j.kind === "upgrade")))
@@ -2073,7 +2075,8 @@ function trialProduction(g: State, fleet: Unit[], ports: City[]) {
   const field = ports
     .filter(
       (c) =>
-        slotCount(g, cityBase(c.tile)) < capacity(cityBase(c.tile)) &&
+        (c.buildings.includes("aviation") || c.level < 4 || canSpecialize(c)) &&
+        slotCount(g, cityBase(c.tile)) < airfieldCapacity &&
         inReach(c),
     )
     .sort((a, b) => b.level - a.level)[0];
@@ -2083,7 +2086,8 @@ function trialProduction(g: State, fleet: Unit[], ports: City[]) {
     field.jobs.some((j) => j.kind === "upgrade")
   )
     return false;
-  const kind = field.level < 4 ? "upgrade" : "bomber";
+  if (field.jobs.some(j => j.kind === "aviation")) return false;
+  const kind = field.level < 4 ? "upgrade" : field.buildings.includes("aviation") ? "bomber" : "aviation";
   if (purchase(g, 1, field, kind)) return false;
   const price = quote(g, field, kind).paid;
   return (
@@ -2216,8 +2220,14 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
           } else if (needsEscort) {
             for (const c of front) if (purchase(g, 1, c, "destroyer")) break;
           } else if (fleet.length < desired + 5) {
-            if (!heavy || !front.some((c) => purchase(g, 1, c, "battleship")))
-              for (const c of front) if (purchase(g, 1, c, "cruiser")) break;
+            const buildHeavy = () => {
+              const yards = front.filter((c) => c.level === 4);
+              if (yards.some((c) => reservedBuilding(c, "shipyard")))
+                return yards.some((c) => purchase(g, 1, c, "battleship"));
+              return yards.some((c) => purchase(g, 1, c, "shipyard"));
+            };
+            if (!heavy || !buildHeavy())
+              front.some((c) => purchase(g, 1, c, "cruiser"));
           }
           for (const c of cities) {
             if (
@@ -2435,6 +2445,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
             travelCost(
               v,
               nearest(stationAt(v, goal).x, stationAt(v, goal).z),
+              g,
             )) /
             dx,
       );
@@ -2542,8 +2553,11 @@ export function movement(g: State, u: Unit) {
 export function reachable(g: State, u: Unit) {
   if (u.crossing) return [];
   const available = search(u, g).available;
+  const minCost = u.kind === "armor" || !g.op?.contest
+    ? 1
+    : fastWaters(g, u.team)?.size ? 0.6 : 0.8;
   return (10 - (g.time % 10)) * stats[u.kind].speed >=
-    dx * u.remaining * (g.op?.contest && u.kind !== "armor" ? 1.25 : 1) - 1e-6
+    dx * u.remaining / minCost - 1e-6
     ? available
     : available.filter(
         (p) => !splitRoute(g, u, route(u, p.id, g)).later.length,

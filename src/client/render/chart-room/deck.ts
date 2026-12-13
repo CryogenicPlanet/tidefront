@@ -15,8 +15,8 @@ export const apron = (slot: number) => [0.112, 0.131, 0.099][slot] ?? -0.107;
 export const parkedSize = 0.245;
 // Support aircraft stage directly on the strip, separate from all four fighter stands.
 export const stand = (slot: number) =>
-  slot === 4 ? -0.49 : -0.462 + 0.308 * slot;
-export const taxiway = (slot: number) => (slot === 4 ? 0 : 0.324);
+  slot === 5 ? -0.49 : -0.54 + 0.27 * slot;
+export const taxiway = (slot: number) => (slot === 5 ? 0 : 0.324);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 // Parked jets finish aligned fore and aft. Blend out the steering limit

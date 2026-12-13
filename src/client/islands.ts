@@ -75,6 +75,7 @@ import {
   updateSupply,
   tradeRoutes,
   tradePartners,
+  fastWaters,
   score,
   supplied,
   contested,
@@ -97,7 +98,8 @@ import {
   interceptorRange,
   missileTime,
   combatTime,
-  fighterPosition,
+  flightPosition,
+  strikeEscorts,
   flightsAt,
   flightFor,
   strikeHexes,
@@ -152,6 +154,7 @@ import {
   fleetPreview,
   rank,
   moveLimit,
+  travelCost,
   tradeBonus,
   cityIncome,
   quote,
@@ -356,7 +359,7 @@ export function mountGame(
     market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
     shipyard: "Ships −1 turn · +40 HP",
     aviation: contest
-      ? "All aircraft −⅓ cost · ½ time"
+      ? "+1 slot · Faster repair"
       : "Fighters ◆5 · ½ turn",
     factory: contest ? "+2 credits / turn" : "+3 credits / turn",
   };
@@ -1460,16 +1463,9 @@ export function mountGame(
   });
   function escortNote(c: City, kind: CityStrike, target: Unit) {
     if (!expandedFleet || kind === "battery") return "";
-    const escorts = interceptors(g, cityBase(c.tile)).filter(
-      (f) => f.model === "interceptor" && f.escort === kind,
-    );
-    if (!escorts.length) return "";
-    const origin = tiles[c.tile];
-    if (
-      Math.hypot(origin.x - target.x, origin.z - target.z) >
-      interceptorRange * Math.sqrt(3) + 1e-6
-    )
-      return " · Beyond escort range";
+    const base = cityBase(c.tile);
+    const escorts = strikeEscorts(g,base,kind,target);
+    if (!escorts.length) return strikeEscorts(g,base,kind).length ? " · Beyond escort range" : "";
     return (
       " · " + escorts.length + (escorts.length === 1 ? " escort" : " escorts")
     );
@@ -1815,7 +1811,7 @@ export function mountGame(
               : kind === "aviation" && c.level < 2
                 ? "Requires level 2"
                 : benefit(c.tile, kind);
-            add(
+            const buildingButton = add(
               names[kind] +
                 (existing ? "" : " · ◆" + paid) +
                 "<small>" +
@@ -1836,6 +1832,8 @@ export function mountGame(
               },
               changed || !canBuy(g, 0, c, kind),
             );
+            if (contest && kind === "aviation")
+              buildingButton.title = "Five combat slots · Faster repairs · All aircraft cost ⅓ less and take half the time";
           }
         }
       }
@@ -1956,7 +1954,7 @@ export function mountGame(
           if (kind === "awacs" && !contest) continue;
           const { paid, duration: seconds } = quote(g, c, kind);
           const lock = contest
-            ? buildLock(c.level, kind, recoveryTurns(g, c))
+            ? buildLock(c, kind, recoveryTurns(g, c))
             : null;
           const duration = lock ?? durationLabel(seconds);
           if (dock && kind === "upgrade") row = tabs;
@@ -2012,7 +2010,7 @@ export function mountGame(
                 : "Lv 3 · Carriers, ") +
                 "5% unit discount, two build slots, veteran ships with shipyard, 60 HP repair with airfield works",
               (expandedFleet
-                ? "Lv 4 unlocks battleships and stealth bombers · "
+                ? "Lv 4 · Battleship with Shipyard · Stealth bomber with Airfield works · "
                 : "Lv 4 · ") +
                 "10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
               "Maximum level",
@@ -2591,7 +2589,7 @@ export function mountGame(
       return c.level < 2
         ? "Upgrade to level 2 to build aircraft."
         : c.buildings.includes("aviation")
-          ? "Airfield works · All aircraft cost one third less and take half the time."
+          ? "Airfield works · +1 combat slot · Faster repairs · Aircraft cost ⅓ less and take half the time."
           : "Build Airfield works under Buildings → Industry to cut aircraft costs and build time.";
     if (c && recoveryTurns(g, c) && production === "units")
       return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
@@ -3034,7 +3032,7 @@ export function mountGame(
               : "1 per land hex")
           : contest
             ? " move points left</small>" +
-              '<small class="text-haze!">Faster offshore: 0.8 a hex vs 1.5 on the coast'
+              '<small class="text-haze!">Open sea 0.8 · Coast 1.5 · Faster on trade lanes'
             : " hexes left") +
         (u.search
           ? "</small><small>Noise " +
@@ -3808,14 +3806,12 @@ export function mountGame(
           "</g></g>";
       }
       for (const [key, flight] of g.air.flights) {
-        const base = flight.home ?? key;
-        const home = basePosition(g, base);
-        if (!home) continue;
         const friendly = g.air.fighters.some(
           (f) => !f.team && flight.ids.includes(f.id),
         );
         for (const i of flight.ids.keys()) {
-          const p = fighterPosition(flight, home, base, i, renderTime);
+          const p = flightPosition(g,key,flight,i,renderTime);
+          if (!p) continue;
           if (inView(p)) continue;
           if (
             !friendly &&
@@ -4365,7 +4361,9 @@ export function mountGame(
             ? "Mountain · Blocks surface sight"
             : hover.land
               ? "Land"
-              : hover.littoral
+              : a.kind !== "armor" && fastWaters(g, a.team)?.has(hover.id)
+                ? `Trade lane · ${travelCost(a, hover, g)} a hex`
+                : hover.littoral
                 ? "Coast · 1.5 a hex · slow"
                 : "Open sea · 0.8 a hex · fast";
         const hint =

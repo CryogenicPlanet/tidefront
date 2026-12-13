@@ -13,6 +13,32 @@ export type Lane = {
   reserve: number;
 };
 export type TradeRoute = Omit<Lane, "reserve"> & { port: number };
+// Rebuild only when the supply graph changes, never per pathfinding edge.
+const openWaters = new WeakMap<TradeRoute[], [Set<number>, Set<number>]>();
+export function fastWaters(
+  g: State | undefined,
+  team: Team,
+): ReadonlySet<number> | undefined {
+  const network = g?.op?.contest?.network;
+  if (!network?.routes.length) return;
+  const { routes, connected } = network;
+  let waters = openWaters.get(routes);
+  if (!waters) {
+    waters = [new Set(), new Set()];
+    for (const r of routes) {
+      if (
+        r.blockedAt !== null ||
+        !connected.has(r.source) ||
+        !connected.has(r.port)
+      )
+        continue;
+      for (const tile of r.path) waters[r.team].add(tile);
+    }
+    openWaters.set(routes, waters);
+  }
+  return waters[team];
+}
+
 export function* tradeRoutes(g: State) {
   const network = g.op?.contest?.network;
   if (network) yield* network.routes;
@@ -642,6 +668,7 @@ export function updateSupply(
     teamClosedUnchanged[1];
 
   if (network && !skipGraph) {
+    openWaters.delete(network.routes);
     network.connected.clear();
     network.partners.clear();
     network.feeders.clear();

@@ -173,13 +173,15 @@ test("only solo trials replace a starting destroyer with a frigate on both sides
   }
 });
 
-test("solo trials unlock battleship production at level 4", () => {
+test("solo trials unlock battleship production at level 4 with a shipyard", () => {
   const g = create("domination", 13, trials);
   const home = g.cities[0];
   g.cash[0] = 1000;
   home.level = 3;
   expect(buy(g, home.tile, "battleship")).toBeFalse();
   home.level = 4;
+  expect(buy(g, home.tile, "battleship")).toBeFalse();
+  home.buildings.push("shipyard");
   expect(buy(g, home.tile, "battleship")).toBeTrue();
   expect(rush(g, home, 0)).toBeTrue();
   expect(g.units.at(-1)?.kind).toBe("battleship");

@@ -92,7 +92,7 @@ test("Airfield works halve all flight builds and stack with port discounts befor
   c.level = 4;
   c.buildings.push("aviation");
   for(const [kind,paid,duration] of [
-    ["fighter",9,5],["interceptor",15,10],["awacs",36,10],["bomber",51,15],
+    ["fighter",9,5],["interceptor",15,10],["awacs",36,10],["bomber",45,15],
   ] as const) {
     expect(quote(g,c,kind)).toEqual({paid,duration});
     expect(buildQuote(c,kind,true,1)).toEqual({paid,duration:duration+10});

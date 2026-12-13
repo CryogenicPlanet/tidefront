@@ -419,9 +419,13 @@ function Rules({ format, trials }: Ruleset) {
                   per turn up to Veteran).
                 </li>
                 <li>
-                  Airfield works cut all aircraft costs by a third and halve
-                  build time. At level 3 they repair idle aircraft by 60 HP per
-                  turn. At level 4 they fully restore them.
+                  Airfield works add a fifth combat slot, cut aircraft costs by
+                  a third and halve build time. Idle aircraft repair 50 HP per
+                  turn at level 2, 60 at level 3 and fully at level 4.
+                </li>
+                <li>
+                  In Fleet trials, level 4 ports need a Shipyard for battleships
+                  and Airfield works for stealth bombers.
                 </li>
                 <li>
                   Rush completes one job per city each turn for extra credits.
@@ -433,7 +437,9 @@ function Rules({ format, trials }: Ruleset) {
               <ul>
                 <li>
                   <b>Open sea is fast</b>: deep blue water costs ships 0.8 a
-                  hex. <b>Teal coastal water is slow</b>: 1.5 a hex.
+                  hex. <b>Teal coastal water is slow</b> at 1.5 a hex. On your
+                  connected, unblocked trade lanes ships pay 0.6 offshore or 1
+                  on the coast.
                 </li>
                 <li>
                   Ships launch up to 4 connected water hexes from a crowded

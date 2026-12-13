@@ -90,7 +90,7 @@ test("line, target and splash have distinct values with a shared experience cap"
     path.max - path.hp,
     center.max - center.hp,
     splash.max - splash.hp,
-  ]).toEqual([45, 120, 60]);
+  ]).toEqual([45, 145, 60]);
   expect(ship.xp).toBe(40);
 });
 test("hidden contacts and friendly fire award no experience", () => {
@@ -102,7 +102,7 @@ test("hidden contacts and friendly fire award no experience", () => {
   expect(queueRail(g, ship, tile(35))).toBeTrue();
   tick(g, 0.05, "turn");
   expect(ally.max - ally.hp).toBe(45);
-  expect(hidden.max - hidden.hp).toBe(120);
+  expect(hidden.max - hidden.hp).toBe(145);
   expect(ship.xp).toBe(0);
 });
 test("automatic shots avoid allies, hidden sources do not draw a flash", () => {
@@ -119,7 +119,7 @@ test("automatic shots avoid allies, hidden sources do not draw a flash", () => {
   expect(queueRail(g, enemy, tile(30))).toBeTrue();
   g.time = 3.95;
   tick(g, 0.05, "turn");
-  expect(ship.hp).toBe(ship.max - 120);
+  expect(ship.hp).toBe(ship.max - 145);
   expect(g.flashes?.length ?? 0).toBe(0);
 });
 test("replacement orders cancel committed shots only on success", () => {
@@ -230,16 +230,16 @@ test("auto gun covers nearby ships independently of a queued rail shot and its c
   const close = place(1,"destroyer",28);
   const far = place(1,"battleship",34);
   ship.stance = "auto";
-  expect(ship.remaining).toBe(6);
+  expect(ship.remaining).toBe(7);
   expect(queueRail(g,ship,tile(34))).toBeTrue();
   tick(g,.05,"turn");
   expect(ship.reloadAt).toBe(14);
-  expect(far.hp).toBe(far.max-120);
+  expect(far.hp).toBe(far.max-145);
   expect(g.air.rounds.filter(r=>r.secondary).map(r=>r.to)).toEqual([close.id]);
   for(let i=0;i<49;i++) tick(g,.05,"turn");
   expect(close.hp).toBe(close.max-12);
   expect(ship.reloadAt).toBe(14);
-  expect(far.hp).toBe(far.max-120);
+  expect(far.hp).toBe(far.max-145);
 });
 
 test("automatic gun respects hold fire and stops at two hexes", () => {

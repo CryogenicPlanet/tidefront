@@ -75,7 +75,7 @@ export function airPair(strike: Flight, index: number) {
 // the entire attacking flight mid-turn. Never write into simulation state.
 const encounters = new WeakMap<
   Flight,
-  { strike: Flight; source: Point; ids: number[] }
+  { strike: Flight; source: Point; origins: Map<number, Point>; ids: number[] }
 >();
 export function formation(g: State, flight: Flight) {
   const saved = encounters.get(flight);
@@ -84,7 +84,14 @@ export function formation(g: State, flight: Flight) {
   if (!strike || strike.role !== "strike") return;
   const source = basePosition(g, strike.home ?? flight.target);
   if (!source) return;
+  const origins = new Map<number, Point>();
+  for (const id of strike.escorts ?? []) {
+    const plane = g.air.fighters.find((f) => f.id === id);
+    const home = plane && basePosition(g, plane.home);
+    if (home) origins.set(id, { x: home.x, z: home.z });
+  }
   const snapshot = {
+    origins,
     ids: [...flight.ids],
     source: { x: source.x, z: source.z },
     strike: {
@@ -126,9 +133,10 @@ export function bankedPass(
   if (t <= -1.45 || t >= 1.48) return p;
   const group = formation(g, flight);
   if (!group) return p;
-  const { strike, source, ids } = group;
+  const { strike, ids } = group;
   const { primary, second } = airPair(strike, ids.indexOf(f.id));
   if (primary === undefined) return p;
+  const source = group.origins.get(primary) ?? group.source;
   const goal = encounterPoint(source, strike, primary);
   const dx = strike.aim.x - source.x,
     dz = strike.aim.z - source.z;
@@ -268,7 +276,12 @@ export function flightPoint(
         const i = ids.indexOf(f.id);
         const { primary: assigned } = airPair(strike, i);
         if (assigned !== undefined)
-          goal = encounterPoint(source, strike, assigned, true);
+          goal = encounterPoint(
+            group.origins.get(assigned) ?? source,
+            strike,
+            assigned,
+            true,
+          );
       }
     }
     const pair =
@@ -360,8 +373,8 @@ export function sampleFlights(
   const slots = new Map<number, number>();
   for (const f of g.air.fighters) {
     const base = f.transit?.to ?? f.home;
-    let slot = slots.get(base) ?? 0;
-    slots.set(base, slot + 1);
+    let slot = f.model === "awacs" ? 5 : (slots.get(base) ?? 0);
+    if (f.model !== "awacs") slots.set(base, slot + 1);
     const flight = flightFor(g, f);
     if (
       f.hp <= 0 ||

@@ -2,12 +2,12 @@ import type { State, Unit, Tile } from "./isles";
 import { seen, visible } from "./missions";
 import { acrossRidge } from "./grid";
 import { damageWalls, wallHP } from "./capture";
-import { targetClass } from "./matchups";
+import { matchups, targetClass } from "./matchups";
 
 export type RailRule = "standard" | "friendly" | "pulse";
 export const railBaseRange=16;
 export const railReach=(u:Unit)=>railBaseRange+(u.xp>=100?2:0);
-export const railDamage=(rule?:RailRule)=>rule==="pulse"?{direct:105,splash:45,path:30}:{direct:120,splash:60,path:45};
+export const railDamage=(rule?:RailRule)=>rule==="pulse"?{direct:105,splash:45,path:30}:{direct:matchups.battleship.surface,splash:60,path:45};
 export const railCooldown = (u: Unit) => (u.xp >= 200 ? 10 : 12);
 export type Flash = {
   source:number;

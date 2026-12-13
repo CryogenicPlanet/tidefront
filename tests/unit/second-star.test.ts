@@ -10,9 +10,10 @@ const advance = (g: ReturnType<typeof world>) => {
 test("level three specializes production and level four trains returning ships without demoting veterans", () => {
   const g = world(178, 3),
     c = g.op!.contest!.capitals[0];
+  expect(repairRate(g, cityBase(c.tile))).toBe(40);
   c.buildings = ["shipyard", "aviation"];
   const base = cityBase(c.tile);
-  expect(repairRate(g, base)).toBe(40);
+  expect(repairRate(g, base)).toBe(50);
   c.level = 3;
   expect(repairRate(g, base)).toBe(60);
   const ids = new Set(g.units.map((u) => u.id));

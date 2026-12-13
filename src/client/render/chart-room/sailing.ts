@@ -1,6 +1,6 @@
 import { angleDelta, smooth, clamp01, type Point } from "../../../game/motion";
 import { inStation, stations } from "../../../game/fleet";
-import { stats, travelCost, type Unit } from "../../../game/isles";
+import { stats, travelCost, type State, type Unit } from "../../../game/isles";
 
 type Heading = Point & { yaw: number };
 type Leg = { start: Point; dir: Point; length: number; at: number };
@@ -17,14 +17,14 @@ const clamp = (v: number, n: number) => Math.max(-n, Math.min(n, v));
 
 // Snapshot the friendly course once. Retain the incoming tangent when a
 // simulation step consumes a waypoint just ahead of the displayed position.
-function routeFor(u: Unit, p: Point, yaw: number): Route {
+function routeFor(u: Unit, p: Point, yaw: number, g?: State): Route {
   let start = p,
     at = 0,
     budget = u.remaining * Math.sqrt(3);
   const legs: Leg[] = [];
   for (const id of u.path) {
     const goal = u.grid.tiles[id],
-      cost = travelCost(u, goal);
+      cost = travelCost(u, goal, g);
     const dx = goal.x - start.x,
       dz = goal.z - start.z,
       d = Math.hypot(dx, dz);
@@ -135,6 +135,7 @@ export function sailing() {
     time: number,
     leader?: Unit,
     planning = false,
+    g?: State,
   ) {
     const state: Course = courses.get(u.id) ?? {
       blockedFor: 0,
@@ -169,7 +170,7 @@ export function sailing() {
         !old.legs[i] ||
         !guide.path.every((id, j) => old.ids[i + j] === id)
       )
-        state.route = routeFor(guide, relative, pose.yaw);
+        state.route = routeFor(guide, relative, pose.yaw, g);
       const route = state.route!;
       bend = rounded(route, route.ids.length - guide.path.length, relative);
       if (bend && offset) {

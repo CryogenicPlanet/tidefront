@@ -335,8 +335,9 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             defaultChecked
           />
           <p className="m-0 text-[13px] leading-relaxed text-mist">
-            Start with a frigate, destroyer, carrier, cruiser and submarine.
-            Level 4 ports can build battleships.
+            Start with a frigate, destroyer, carrier, cruiser and submarine. At
+            level 4, build battleships with a Shipyard or stealth bombers with
+            Airfield works.
           </p>
           {trials && (
             <SelectField

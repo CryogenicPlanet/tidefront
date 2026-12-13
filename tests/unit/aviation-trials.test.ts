@@ -40,22 +40,26 @@ function trial() {
   const deck = ship.id;
   return { g, home, base, ship, deck };
 }
-test("Trials unlock production by level and count specialists against the same four city slots", () => {
+test("Trials unlock production by level and count specialists against the five city slots with Airfield Works", () => {
   const { g, home, base } = trial();
   expect(canBuy(g, 0, home, "interceptor")).toBeFalse();
   home.level = 3;
   expect(canBuy(g, 0, home, "bomber")).toBeFalse();
   expect(buy(g, home.tile, "interceptor")).toBeTrue();
   home.level = 4;
+  expect(canBuy(g, 0, home, "bomber")).toBeFalse();
+  home.buildings.push("aviation");
   expect(buy(g, home.tile, "bomber")).toBeTrue();
   expect(slotCount(g, base)).toBe(3);
   for (let i = 0; i < 600; i++) tick(g, 0.05, "turn");
-  expect(stationed(g, base).map((f) => f.model)).toEqual([
-    "multirole",
-    "interceptor",
+  expect(stationed(g, base).map((f) => f.model).sort()).toEqual([
     "bomber",
+    "interceptor",
+    "multirole",
   ]);
   expect(buy(g, home.tile, "interceptor")).toBeTrue();
+  expect(buy(g, home.tile, "bomber")).toBeTrue();
+  expect(slotCount(g, base)).toBe(5);
   expect(canBuy(g, 0, home, "bomber")).toBeFalse();
   const regular = create("domination");
   regular.cash[0] = 1000;
@@ -214,7 +218,7 @@ test("An escort ties up one defender without adding surface damage or defending 
     for (let i = 0; i < defenders; i++)
       commission(g, 1, enemy.id, "interceptor");
     expect(setEscort(g, fighter.id, "air")).toBeFalse();
-    expect(setEscort(g, escort.id, "bomber")).toBeFalse();
+    expect(setEscort(g, escort.id, "bomber")).toBeTrue();
     expect(setEscort(g, escort.id, "air")).toBeTrue();
     expect(setEscort(g, escort.id, undefined)).toBeTrue();
     expect(escort.escort).toBeUndefined();

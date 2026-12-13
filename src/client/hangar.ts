@@ -18,6 +18,7 @@ import {
   cityReady,
   orderCityStrike,
   reserved,
+  defenseOnly,
   repairRate,
   setGrounded,
   canRebase,
@@ -95,7 +96,7 @@ export function hangar(
       port?.level,
       port?.buildings,
       port && supplied(g, port),
-      d?.guardOnly.has(base),
+      defenseOnly(g, base),
       base,
       locked,
       transferId,
@@ -243,7 +244,7 @@ export function hangar(
     if (hasInterceptors)
       line(
         "baseNote",
-        `Defense or escort · ${interceptorRange} hexes. Beyond that, escorts stay on defense.`,
+        `Escorts can join strikes from any base if the target is within ${interceptorRange} hexes of this base. Otherwise they defend.`,
       );
     if (hasBombers)
       line(
@@ -303,14 +304,16 @@ export function hangar(
           "Interceptor " + f.id + " assignment",
         );
         assignment.className = "escortAssignment";
-        assignment.title =
-          "Escorts take on defending aircraft instead of covering this base while away.";
-        assignment.disabled = locked;
+        const defending = defenseOnly(g, base);
+        assignment.title = defending
+          ? "Escort assignments pause while this base is set to Defend only."
+          : `Escort the first matching strike from any friendly base if the target is within ${interceptorRange} hexes of this interceptor’s home.`;
+        assignment.disabled = locked || defending;
+        if (defending) assignment.add(new Option("Defend only", "paused"));
         assignment.add(new Option("Air defense", ""));
         assignment.add(new Option("Escort fighters", "air"));
-        if (port) assignment.add(new Option("Escort bombers", "bomber"));
-        assignment.value =
-          f.escort === "bomber" && !port ? "" : (f.escort ?? "");
+        assignment.add(new Option("Escort bombers", "bomber"));
+        assignment.value = defending ? "paused" : (f.escort ?? "");
         assignment.onchange = () => {
           const mode = assignment.value;
           const role = mode === "air" || mode === "bomber" ? mode : undefined;

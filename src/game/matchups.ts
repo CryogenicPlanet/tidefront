@@ -7,7 +7,7 @@ export const matchups = {
   supply: {surface:0,land:0,submarine:0},
   landing: {surface:6,land:4,submarine:0},
   frigate:{surface:8,land:0,submarine:0},
-  battleship:{surface:120,land:120,submarine:20},
+  battleship:{surface:145,land:145,submarine:20},
   cruiser: { surface: 85, land: 32, submarine: 0 },
   destroyer: { surface: 18, land: 6, submarine: 24 },
   submarine: { surface: 110, land: 0, submarine: 48 },

@@ -157,7 +157,7 @@ function plan(g: State, turn: number, rail: RailRule) {
       order(g, u.id, target.id);
     }
   }
-  const need = (kind: "landing" | "supply") =>
+  const need = (kind: "landing" | "supply" | "battleship") =>
     !own.some((u) => u.kind === kind) &&
     !houses.some((c) => c.jobs.some((j) => j.kind === kind));
   const forward = houses.find(
@@ -186,6 +186,15 @@ function plan(g: State, turn: number, rail: RailRule) {
           !g.air.fighters.some((f) => !f.team && f.model === "interceptor") &&
           buy(g, h.tile, "interceptor")
         )
+          continue;
+        if (h.level === 4 && need("battleship")) {
+          const job = h.buildings.includes("shipyard")
+            ? "battleship"
+            : "shipyard";
+          if (buy(g, h.tile, job)) continue;
+          if (job === "battleship") break;
+        }
+        if (!h.buildings.includes("aviation") && buy(g, h.tile, "aviation"))
           continue;
         if (buy(g, h.tile, "bomber")) continue;
       }
@@ -250,6 +259,7 @@ function game(seed: number, rail: RailRule) {
   const units = new Set<number>(),
     aircraft = new Set<number>();
   const sides = [0, 1].map(() => ({
+    battleship: 0,
     supply: 0,
     landing: 0,
     interceptor: 0,
@@ -294,7 +304,12 @@ function game(seed: number, rail: RailRule) {
           repairSite(g, u).site === "Supply ship"
         )
           side.shipRepairTurns++;
-        if ((u.kind === "supply" || u.kind === "landing") && !units.has(u.id)) {
+        if (
+          (u.kind === "supply" ||
+            u.kind === "landing" ||
+            u.kind === "battleship") &&
+          !units.has(u.id)
+        ) {
           units.add(u.id);
           side[u.kind]++;
         }

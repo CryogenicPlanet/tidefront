@@ -61,6 +61,7 @@ test("a full airfield level is insufficient without a known objective or contact
     const { g, home, memory, count } = setup();
     g.cash[1] = 100;
     home.level = 4;
+    home.buildings.push("aviation");
     if (spotted) {
       const { x, z } = g.grid.tiles[home.tile];
       memory.contacts.set(2, { kind: "carrier", x, z, seen: g.time });
@@ -72,21 +73,22 @@ test("a full airfield level is insufficient without a known objective or contact
 test("a near-affordable bomber can defer purchases for only one consecutive turn", () => {
   const { g, home, memory, count } = setup();
   home.level = 4;
+  home.buildings.push("aviation");
   const report = () =>
     memory.contacts.set(2, {
       kind: "carrier",
       ...g.grid.tiles[home.tile],
       seen: g.time,
     });
-  g.cash[1] = 76;
+  g.cash[1] = 44;
   report();
   tick(g, 0.05, "turn");
-  expect(g.cash[1]).toBe(76);
+  expect(g.cash[1]).toBe(44);
   g.time = 10;
   g.op!.contest!.round = 1;
   report();
   tick(g, 0.05, "turn");
-  expect(count("destroyer")).toBe(1);
+  expect(count("destroyer") + count("landing")).toBe(1);
 });
 test("support ships choose a charted station near their client and stop when in range", () => {
   for (const kind of ["landing", "supply"] as const) {

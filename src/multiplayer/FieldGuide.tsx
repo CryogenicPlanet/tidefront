@@ -60,7 +60,19 @@ const units = (
     name,
     role: aircraft ? aircraftRoles[kind] : roles[kind],
     level,
-    cost: buildQuote({ level, buildings: [] }, kind, true).paid,
+    cost: buildQuote(
+      {
+        level,
+        buildings:
+          kind === "bomber"
+            ? ["aviation"]
+            : kind === "battleship"
+              ? ["shipyard"]
+              : [],
+      },
+      kind,
+      true,
+    ).paid,
     hp: aircraft ? aircraftHP : startingHP(kind, true),
   };
 });
@@ -240,7 +252,8 @@ function UnitRoles() {
         </tbody>
       </table>
       <p className="text-[12.5px] leading-normal text-haze">
-        Prices assume the minimum port level. Fleet trials are on by default in
+        Prices include required upgrades. Battleships need a Shipyard and
+        stealth bombers need Airfield works. Fleet trials are on by default in
         solo. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
         HP and trial units are unavailable.
       </p>

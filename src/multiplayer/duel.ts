@@ -464,7 +464,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
       return true;
     }
     const count = (arrivals.get(base) ?? 0) + 1;
-    if (slotCount(g, base) + count > capacity(base)) return false;
+    if (slotCount(g, base) + count > capacity(base, g)) return false;
     arrivals.set(base, count);
     return true;
   }

@@ -753,7 +753,7 @@ export function board(
         old = berths.get(f);
       if (old?.base === base) continue;
       if (f.model === "awacs") {
-        berths.set(f, { base, slot: 4, origin: 4 });
+        berths.set(f, { base, slot: 5, origin: 5 });
         continue;
       }
       const used = occupied.get(base) ?? 0;
@@ -1150,6 +1150,7 @@ export function board(
                 ? undefined
                 : g.units.find((v) => v.id === u.leader),
               planning,
+              g,
             )
           : undefined;
       if (!seaPose) {
