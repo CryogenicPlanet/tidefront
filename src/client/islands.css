@@ -843,6 +843,15 @@ body.compactOrders #selection .unitReadout {
 .domination .pin.unit.named.red:not(:hover):not(:focus-visible) {
   border-color: #ff90784d;
 }
+/* Size the tag to its name and centre it on the ship. The layout width is
+   only a collision estimate; the zero-size label text must not add a gap. */
+.domination .pin.unit.named:not(:hover):not(:focus-visible) {
+  width: max-content !important;
+  min-width: 0;
+  justify-content: center;
+  gap: 0;
+  padding-inline: 7px;
+}
 .domination .pin.unit.named:not(:hover):not(:focus-visible):before {
   content: attr(data-name);
   font: 500 12.5px/1 Inter, I, sans-serif;
@@ -853,7 +862,11 @@ body.compactOrders #selection .unitReadout {
   color: #ffe0d6;
 }
 .domination .pin.unit.named:not(:hover):not(:focus-visible) em {
+  position: absolute;
+  left: 0;
+  bottom: 0;
   height: 1.5px;
+  margin: 0;
   border-radius: 1px;
 }
 .domination .pin.unit.compact:not(:hover):not(:focus-visible) {

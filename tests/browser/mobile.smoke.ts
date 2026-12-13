@@ -64,6 +64,58 @@ async function checkSheet(page: Page, name: string, height: number) {
   assert.equal(await detent(page), "peek");
 }
 
+async function checkHud(page: Page, width: number) {
+  // Score: one row of equal-height parts, with the real win target.
+  const parts = await Promise.all(
+    ["#logo", ".goal", "#blue", "#objective", "#red", "#cash"].map((q) =>
+      page.locator("#root > header " + q).first().boundingBox(),
+    ),
+  );
+  for (const box of parts) {
+    assert(box, "score part missing");
+    assert(box.height <= 46, "score row wraps: " + box.height);
+    assert(Math.abs(box.y + box.height / 2 - (parts[0]!.y + parts[0]!.height / 2)) < 3, "score row uneven");
+  }
+  const [blue, red] = [parts[2]!, parts[4]!];
+  assert(blue.x + blue.width <= parts[3]!.x + 1 && parts[3]!.x + parts[3]!.width <= red.x + 1, "score sides overlap the target");
+  assert.match((await page.locator("#objective").getAttribute("data-short")) ?? "", /^100 VP$/);
+  // No standing coaching strip on phones while a unit waits for orders.
+  assert.equal(await page.locator("#message").textContent(), "");
+  // Ship tags hug their names and stay on screen.
+  const tags = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("#markers .pin.unit.named")]
+      .filter((pin) => !pin.hidden)
+      .map((pin) => {
+        const style = getComputedStyle(pin, "::before");
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.font = style.font;
+        const rect = pin.getBoundingClientRect();
+        return {
+          name: pin.dataset.name ?? "",
+          slack: rect.width - ctx.measureText(pin.dataset.name ?? "").width,
+          left: rect.left,
+          right: rect.right,
+        };
+      }),
+  );
+  assert(tags.length > 0, "no ship tags");
+  for (const tag of tags) {
+    assert(tag.slack > 10 && tag.slack < 22, tag.name + " tag is not centred: " + tag.slack);
+    if (tag.right > 0 && tag.left < width)
+      assert(tag.left >= 0 && tag.right <= width, tag.name + " tag clipped at the edge");
+  }
+  // Turn bar: one line, everything centred on the same axis.
+  const bar = await Promise.all(
+    ["#phase", "#go", "#endEarly"].map((q) => page.locator(q).boundingBox()),
+  );
+  for (const box of bar) {
+    assert(box, "turn bar part missing");
+    assert(Math.abs(box.y + box.height / 2 - (bar[1]!.y + bar[1]!.height / 2)) < 3, "turn bar uneven");
+  }
+  assert(bar[2]!.height <= 44, "End turn wraps");
+  assert.match((await page.locator("#go .goMain").textContent()) ?? "", /\S/);
+}
+
 async function checkGestures(page: Page) {
   // Drive real multi-pointer input and verify the tutorial observes the
   // camera changes. A pinch must never select the ship underneath it.
@@ -166,6 +218,9 @@ try {
     await p.locator("#go").tap();
     await p.locator("#selection .unitOverview").waitFor();
     await fits("#unitWindow");
+    await fits("#root > header");
+    await fits("#root > footer");
+    await checkHud(p, width);
     await checkSheet(p, device.replaceAll(" ", "-"), height);
     await fits("#unitWindow");
     await p.locator("#sheetToggle").tap();

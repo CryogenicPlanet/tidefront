@@ -31,12 +31,25 @@
     gap: 0;
     min-width: 44px;
   }
+  /* Score: one balanced row. Each side is dot, VP and supplied stars,
+     mirrored, with the win target between them. A hairline track along the
+     bottom fills from each edge toward the target. */
   #root .goal {
-    position: static;
+    position: relative;
+    left: auto;
     translate: none;
     height: 44px;
     min-width: 0;
     align-items: center;
+    justify-content: space-between;
+  }
+  #root .goal::before {
+    content: "";
+    position: absolute;
+    inset: auto 10px 0;
+    height: 2px;
+    border-radius: 1px;
+    background: #efe6d214;
   }
   #root .goal :is(#blue, #red), #root #cash {
     padding: 0 8px;
@@ -44,13 +57,80 @@
     font-size: 15px;
     flex-shrink: 0;
   }
+  #root .goal :is(#blue, #red):has(.score-points) {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    gap: 6px;
+    padding: 0 12px;
+    box-shadow: none;
+    flex-shrink: 0;
+  }
+  #root .goal #red:has(.score-points) { flex-direction: row-reverse; }
+  /* Mirror the dot and score, but keep "2★ +2" reading left to right. */
+  #root .goal #red .score-pay { order: 1; }
+  #root .goal #red .score-stars { order: 2; }
+  #root .goal :is(#blue, #red):has(.score-points)::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 10px;
+    width: calc((50% - 10px) * var(--race, 0));
+    max-width: calc(50% - 10px);
+    height: 2px;
+    border-radius: 1px;
+    background: #5cc8c4;
+    transition: width .4s ease-out;
+  }
+  #root .goal #red:has(.score-points)::after {
+    left: auto;
+    right: 10px;
+    background: #ef7a52;
+  }
+  .goal .score-dot { width: 7px; height: 7px; }
+  .goal .score-name { max-width: 9ch; }
+  .goal .score-unit { display: none; }
+  #root .goal .score-points {
+    font: 600 19px/1 Inter, I, sans-serif;
+    letter-spacing: -0.01em;
+  }
+  #root .goal :is(.score-stars, .score-pay) {
+    margin: 0;
+    font: 500 11.5px/1 Inter, I, sans-serif;
+    color: #f1c36bd9;
+    white-space: nowrap;
+  }
   #root .goal #objective {
-    font-size: 11px;
+    align-self: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: auto;
+    max-height: 100%;
     padding: 0 6px;
+    border: 0;
+    background: none;
+    font: 600 11px/1.15 Inter, I, sans-serif;
     white-space: normal;
     text-align: center;
-    line-height: 1.15;
+    color: var(--color-foam);
+    text-wrap: balance;
+    overflow: hidden;
   }
+  /* The target, as a quiet caption. Longer states (a capital about to
+     fall, the canal) keep their full text. */
+  #root .goal #objective[data-short] {
+    font-size: 0;
+    white-space: nowrap;
+  }
+  #root .goal #objective[data-short]::before {
+    content: "First to " attr(data-short);
+    font: 600 10px/1 Inter, I, sans-serif;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-mist);
+  }
+  #root #cash { gap: 5px; }
+  #root #cash > span:last-child { font-size: 11.5px; }
   #root > aside:has(#home) {
     top: calc(var(--phone-top) + 52px);
     right: var(--phone-right);
@@ -79,22 +159,83 @@
     width: min(100%, 380px);
     gap: 4px;
   }
+  /* Turn bar: turn number over the phase, the next stop as the one lit
+     plate, End turn as a quiet text button. Everything centres on one line. */
   #root #phase {
-    flex-direction: column;
-    padding: 0 6px;
+    flex-direction: column-reverse;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 0 4px 0 8px;
     border: none;
-    font-size: 14px;
-    line-height: 1.2;
-    flex: 1;
+    font: 400 11.5px/1 Inter, I, sans-serif;
+    color: var(--color-mist);
+    flex: none;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  #root #phase small {
+    font: 600 15px/1 Inter, I, sans-serif;
+    color: var(--color-foam);
   }
   #root #turnControls {
     display: flex;
+    flex: 1;
+    min-width: 0;
     align-items: center;
+    justify-content: flex-end;
     gap: 2px;
-    max-width: 75%;
   }
-  #root #go { padding: 0 14px; }
-  #endEarly { height: 44px; padding: 0 9px; letter-spacing: .05em; }
+  #root #go {
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 44px;
+    padding: 0 14px 0 24px;
+  }
+  #root #go:has(.goMain) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto;
+    align-content: center;
+    justify-content: start;
+    column-gap: 9px;
+    row-gap: 3px;
+    text-align: left;
+  }
+  #go span { color: inherit; font-family: inherit; font-weight: inherit; text-transform: inherit; }
+  #go .goKicker {
+    grid-column: 1;
+    font-size: 9px;
+    letter-spacing: 0.16em;
+    opacity: 0.7;
+  }
+  #go .goMain {
+    grid-column: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+  }
+  #go .goCount {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    min-width: 20px;
+    padding: 4px 5px;
+    border-radius: 999px;
+    background: #0b1a2426;
+    font-size: 11px;
+    letter-spacing: 0;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  #root #endEarly {
+    flex: none;
+    height: 44px;
+    padding: 0 8px 0 10px;
+    white-space: nowrap;
+    letter-spacing: .08em;
+  }
   #root #message {
     position: fixed;
     top: calc(var(--phone-top) + 54px);
@@ -151,17 +292,19 @@
     font-size: 0;
     color: transparent;
   }
+  /* Expand and close sit on the name's row, centred on it, below the
+     grab handle. */
   #root :is(#sheetExpand, #sheetDismiss) {
     position: absolute;
-    top: 0;
+    top: 18px;
     display: grid;
     place-items: center;
     padding: 0;
-    right: 6px;
+    right: 4px;
     width: 44px;
     height: 44px;
   }
-  #root #sheetExpand { right: 50px; }
+  #root #sheetExpand { right: 46px; }
   #sheetToggle::before {
     content: "";
     position: absolute;
@@ -360,26 +503,29 @@
   }
 }
 @media (pointer: coarse) and (max-width: 670px) {
-  #root #cash { display: grid; grid-template-columns: auto auto; gap: 0 4px; }
-  #cash span:last-child { grid-column: span 2; font-size: 10px; }
-  #root .goal { flex: 1; justify-content: space-evenly; }
-  #root .goal :is(#red, #blue):has(.truncate) {
-    display: grid;
-    grid-template-columns: auto auto auto;
-    gap: 0 3px;
-    padding: 0 5px;
-    justify-items: center;
-  }
-  .goal .truncate { display: none; }
-  .goal .text-brass { grid-column: span 3; margin: 0; font-size: 10px; }
-  .goal .tabular-nums { font-size: 18px; }
-  #root #go {
-    padding: 0 13px;
-    font-size: 11px;
-    white-space: normal;
-    line-height: 1.25;
-    text-wrap: balance;
-  }
+  /* Portrait phones: drop the side names and the per-turn suffix so the
+     score stays on one line. */
+  #root .goal { flex: 1; }
+  .goal .score-name, #cash .cash-per { display: none; }
+  #root .goal :is(#blue, #red):has(.score-points) { padding: 0 10px; gap: 5px; }
+  #root .goal :is(#blue, #red):has(.score-points) .score-pay { margin-left: -2px; }
+  /* Once either side earns VP the caption shortens to the target. During
+     a capital countdown the payout steps aside for the warning. */
+  #root .goal:has(.score-pay) #objective[data-short]::before { content: attr(data-short); }
+  #root .goal:has(#objective:not([data-short])) .score-pay { display: none; }
+  #root #go { padding: 0 12px 0 22px; }
   #unitWindow .productionTabs { gap: 4px; padding: 0 12px 0 16px; height: 52px; }
   #unitWindow .productionTabs button { padding: 0 7px; }
+}
+/* The narrowest phones: the target shortens to "100 VP" and the per-turn
+   payout waits in the score's accessible label and the rules. */
+@media (pointer: coarse) and (max-width: 359px) {
+  #root > header { gap: 4px; }
+  #root .goal :is(#blue, #red):has(.score-points) { padding: 0 8px; gap: 4px; }
+  #root .goal .score-points { font-size: 17px; }
+  #root .goal .score-pay { display: none; }
+  #root .goal:has(#objective:not([data-short])) .score-stars { display: none; }
+  #root .goal #objective { padding: 0 2px; }
+  #root .goal #objective[data-short]::before { content: attr(data-short); letter-spacing: 0.06em; }
+  #root #cash { padding: 0 7px; gap: 4px; }
 }

@@ -55,7 +55,7 @@ import {
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
 import { experiment, formats } from "../game/experiments";
-import { controlled, payout, turnIncome } from "../game/domination";
+import { controlled, payout, turnIncome, winPoints } from "../game/domination";
 import { openWater } from "../game/grid";
 import {
   missions,
@@ -543,25 +543,61 @@ export function mountGame(
       s.textContent = text;
       return s;
     };
+    const income =
+      contest?.options.format === "trade" ||
+      contest?.options.format === "crown";
+    const pay = stars === null || income ? 0 : payout(stars);
+    const perTurn =
+      stars === null
+        ? null
+        : income && contest
+          ? "+" + turnIncome(g, contest, team) + "/turn"
+          : stars + "★" + (pay ? " +" + pay : "");
+    // Progress toward the win target drives the phone score track.
+    node.style.setProperty(
+      "--race",
+      String(Math.min(1, Math.max(0, points / winPoints))),
+    );
+    node.setAttribute(
+      "aria-label",
+      name +
+        " " +
+        points +
+        " of " +
+        winPoints +
+        " VP" +
+        (perTurn === null ? "" : " · " + perTurn.replace("★", " stars")),
+    );
     node.replaceChildren(
       part(
-        "size-2 shrink-0 rounded-full " + (team ? "bg-coral" : "bg-ally"),
+        "score-dot size-2 shrink-0 rounded-full " +
+          (team ? "bg-coral" : "bg-ally"),
         "",
       ),
-      part("truncate font-sans text-[12.5px] font-medium text-mist", name),
-      part("text-[22px] leading-none tabular-nums text-foam", String(points)),
-      part("font-sans text-[11px] font-normal text-haze", "VP"),
-      ...(stars === null
+      part(
+        "score-name truncate font-sans text-[12.5px] font-medium text-mist",
+        name,
+      ),
+      part(
+        "score-points text-[22px] leading-none tabular-nums text-foam",
+        String(points),
+      ),
+      part("score-unit font-sans text-[11px] font-normal text-haze", "VP"),
+      ...(perTurn === null
         ? []
         : [
             part(
-              "ml-1 font-sans text-[12px] font-medium text-brass",
-              contest &&
-                (contest.options.format === "trade" ||
-                  contest.options.format === "crown")
-                ? "+" + turnIncome(g, contest, team) + "/turn"
-                : stars + "★" + (payout(stars) ? " +" + payout(stars) : ""),
+              "score-stars ml-1 font-sans text-[12px] font-medium text-brass",
+              pay ? perTurn.replace(/ \+\d+$/, "") : perTurn,
             ),
+            ...(pay
+              ? [
+                  part(
+                    "score-pay -ml-1 font-sans text-[12px] font-medium text-brass",
+                    " +" + pay,
+                  ),
+                ]
+              : []),
           ]),
     );
   };
@@ -1409,6 +1445,16 @@ export function mountGame(
         ? Math.max(29, 3.4 * className.length + 12)
         : Math.max(29, 3.6 * label.length + 10)
       : Math.max(69, 4.5 * label.length + 40);
+    // Slide labels that would straddle a screen edge back inside it, so a
+    // ship or port near the border never shows a clipped name.
+    const half = isUnit
+      ? contest && !active
+        ? 3.4 * className.length + 12
+        : w
+      : 3.8 * label.length + (level !== undefined ? 36 : 16);
+    const width = innerWidth;
+    if (x > -half && x < width + half && width > 2 * half + 12)
+      x = Math.min(Math.max(x, half + 6), width - half - 6);
     const center = y + (isUnit ? 15 : -22);
     if (isUnit)
       badges.push({
@@ -3208,18 +3254,23 @@ export function mountGame(
         attacker < 0
           ? (controlled(g, contest, 0) === 1
               ? "1 more ★ for +" + payout(2) + " · "
-              : "") + "First to 100 VP"
+              : "") + "First to " + winPoints + " VP"
           : contest.capitals[attacker ? 0 : 1].name +
             " falls in " +
             durationLabel(30 - contest.occupation[attacker]);
+      // Phones show only the target unless a capital is about to fall.
+      if (attacker < 0) el("objective").dataset.short = winPoints + " VP";
+      else delete el("objective").dataset.short;
       const format = contest.options.format;
       if (format && format !== "domination") {
         el("objective").title = formats[format].rule;
         if (attacker < 0)
-          el("objective").textContent = formats[format].title + " · 100 VP";
+          el("objective").textContent =
+            formats[format].title + " · " + winPoints + " VP";
       }
     }
     if (canal && contest && !contest.occupation.some(Boolean)) {
+      delete el("objective").dataset.short;
       el("objective").textContent =
         "Twin Locks · " +
         (canal.team === -1 ? "Open" : canal.team === 0 ? "Yours" : "Closed");
@@ -3232,7 +3283,7 @@ export function mountGame(
       g.cash[0] +
       '<span class="font-sans text-[12px] font-normal text-mist">+' +
       (match?.view.income ?? income(g, 0)) +
-      " / turn</span>";
+      '<span class="cash-per"> / turn</span></span>';
     const compact = compactOrders();
     document.body.classList.toggle("compactOrders", compact);
     controls.setAttribute("aria-pressed", String(guided));
@@ -3608,8 +3659,36 @@ export function mountGame(
                 ? "Locked"
                 : "Resolving…"
               : "End turn";
-      const text = touch.matches ? label.replace(/^Select /, "") : label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
-      if (go.textContent !== text) go.textContent = text;
+      if (touch.matches) {
+        // Phones: the unit to visit is the headline, "Next" a quiet kicker
+        // and the remaining count a badge, so the button reads on one line.
+        const [head, count = ""] = label.split(" · ");
+        const visit = head.match(/^(?:Select|Next) (?!unit$|city$)(.+)$/);
+        const main = visit
+          ? visit[1][0].toUpperCase() + visit[1].slice(1)
+          : head;
+        const key = [visit ? "Next" : "", main, count].join("|");
+        // Lessons write the plate's text directly, so check the parts exist.
+        if (go.dataset.label !== key || !go.querySelector(".goMain")) {
+          go.dataset.label = key;
+          const part = (className: string, text: string) => {
+            const span = document.createElement("span");
+            span.className = className;
+            span.textContent = text;
+            return span;
+          };
+          go.setAttribute("aria-label", label);
+          go.replaceChildren(
+            ...(visit ? [part("goKicker", "Next")] : []),
+            part("goMain", main),
+            ...(count ? [part("goCount", count)] : []),
+          );
+        }
+      } else {
+        const text =
+          label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
+        if (go.textContent !== text) go.textContent = text;
+      }
       if (move) go.setAttribute("aria-keyshortcuts", "Enter");
       else go.removeAttribute("aria-keyshortcuts");
       go.title = move?.next
@@ -3630,8 +3709,21 @@ export function mountGame(
     }
     document.body.classList.toggle("cityAim", !!aiming);
     suggestedMarker = "";
-    const message = training && expires <= performance.now() ? "" : hint();
-    el("message").textContent = touch.matches ? message.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap") : message;
+    const noting = performance.now() < expires;
+    const message = training && !noting ? "" : hint();
+    // Phones keep the board clear: only short-lived notes and instructions
+    // for an active targeting mode, never the standing coaching tips.
+    const targeting = !!aiming || scouting !== null || intent !== "move";
+    el("message").textContent = !touch.matches
+      ? message
+      : noting || targeting
+        ? message
+            .replace(/\bClick\b/g, "Tap")
+            .replace(/\bclick\b/g, "tap")
+            .replace(/ · (Enter skips · )?Esc cancels$/, "")
+            .replace(/\.? Esc cancels\.$/, ".")
+            .replace(/ or press Esc(\.?)$/, ".")
+        : "";
     document.body.classList.toggle(
       "aim",
       intent !== "move" && !!selectedUnit && !locked(),

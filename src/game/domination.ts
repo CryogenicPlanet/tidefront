@@ -55,6 +55,8 @@ export function turnIncome(g: State, d: Contest, t: Team) {
       return payout(controlled(g, d, t));
   }
 }
+/** VP that wins a Domination match outright. */
+export const winPoints = 100;
 export function resolveDomination(g: State, d: Contest, dt: number) {
   const turn = Math.floor(g.time / 10);
   for (const t of [0, 1] as const) {
@@ -63,7 +65,7 @@ export function resolveDomination(g: State, d: Contest, dt: number) {
       capital.team === t ? Math.round((d.occupation[t] + dt) * 1e6) / 1e6 : 0;
     if (turn > d.round) d.points[t] += turnIncome(g, d, t);
   }
-  const won = (t: Team) => d.occupation[t] >= 30 || d.points[t] >= 100;
+  const won = (t: Team) => d.occupation[t] >= 30 || d.points[t] >= winPoints;
   if (won(0) || won(1)) {
     g.winner = won(0) && won(1) ? -1 : won(0) ? 0 : 1;
     d.reason =
