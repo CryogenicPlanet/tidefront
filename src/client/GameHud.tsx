@@ -123,6 +123,14 @@ function GameMenu() {
           How to win
         </button>
         <button
+          id="simpleControls"
+          className="hud-item"
+          hidden
+          aria-pressed="false"
+        >
+          Simple controls
+        </button>
+        <button
           id="rulesButton"
           popoverTarget="rules"
           hidden
@@ -221,7 +229,7 @@ function Briefing({ format, trials }: Ruleset) {
             id="briefingFog"
             className="font-sans text-[12.5px] leading-snug text-mist"
           >
-            Star cities start hidden in the fog. Once scouted they get a gold
+            Star ports start hidden in the fog. Once scouted they get a gold
             tag.
           </span>
         </div>
@@ -231,12 +239,12 @@ function Briefing({ format, trials }: Ruleset) {
               1
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              Find and capture them
+              Give your first order
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
               {trials
-                ? "Scout with your AWACS. Move frigates, destroyers or landed tanks alongside a port. Group them to capture it faster."
-                : "Scout with ships and your carrier’s AWACS, then move a destroyer or landed tank in. Stay uncontested for 2 turns (3 with walls)."}
+                ? "Select a destroyer or frigate, then click a neutral port. End turn to sail. Stay beside the port to capture it."
+                : "Select a destroyer, then click a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -642,6 +650,14 @@ function CommandDock() {
             id="actions"
             className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:thin]"
           ></div>
+          <button
+            id="orderDetails"
+            className="hud-action"
+            hidden
+            aria-expanded="false"
+          >
+            More orders
+          </button>
           <button
             id="unitAlert"
             aria-keyshortcuts="A"

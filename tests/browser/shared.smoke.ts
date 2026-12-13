@@ -9,7 +9,7 @@ export async function checkBoard(page: Page, opponent: string) {
   await page.locator("#overview").waitFor();
   assert.match(
     await page.locator("#briefingFog").innerText(),
-    /five star cities/,
+    /five star ports/,
   );
   assert.equal(await page.locator(".city.red").count(), 0);
   assert.equal(await page.locator("#chart").count(), 0);

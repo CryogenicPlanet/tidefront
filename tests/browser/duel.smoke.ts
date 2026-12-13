@@ -86,6 +86,7 @@ try {
     await buyDestroyer(p, port);
     await p.keyboard.press("Escape");
     await p.locator('.unit.blue[data-name^="Carrier"]').first().click();
+    await p.getByRole("button", { name: "More orders" }).click();
     await p
       .locator("#hangar .planeRow")
       .filter({ hasText: "✈" })

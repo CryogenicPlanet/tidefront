@@ -223,6 +223,28 @@ export function mountGame(
         contest?.capitals.some((c) => c.tile === tile)));
 
   const el = (id: string) => document.getElementById(id)!;
+  // A presentation choice only. Both seats keep exactly the same legal orders.
+  let guided =
+    !!contest &&
+    !training &&
+    (!!match || new URLSearchParams(location.search).get("guided") === "1");
+  let showDetails = false;
+  const compactOrders = () =>
+    guided && !showDetails && scouting === null && !aiming && intent === "move";
+  const controls = el("simpleControls");
+  const details = el("orderDetails");
+  controls.hidden = !contest || !!training;
+  controls.onclick = () => {
+    guided = !guided;
+    showDetails = false;
+    el("gameMenu").hidePopover();
+    refresh();
+  };
+  details.onclick = () => {
+    showDetails = !showDetails;
+    expires = 0;
+    refresh();
+  };
   const menu = el("missions") as HTMLSelectElement;
   menu.hidden = !!contest;
   menu.onchange = () => {
@@ -313,8 +335,8 @@ export function mountGame(
       el("briefingButton").hidden = !!training;
       // PvP only sends discovered objectives. The map always has five.
       el("briefingFog").textContent = contest.options.markers
-        ? "Gold tags mark all five star cities on the map and minimap, even in fog."
-        : "Scout to find the five star cities hidden in the fog. Look for gold tags.";
+        ? "Gold tags mark all five star ports on the map and minimap, even in fog."
+        : "Scout to find the five star ports hidden in the fog. Look for gold tags.";
       if (contest.options.format === "trade")
         el("briefingFog").textContent =
           "Scout for any port. Every connected city can score, including ordinary ports.";
@@ -358,9 +380,7 @@ export function mountGame(
     depot: "3 turns of reserves",
     market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
     shipyard: "Ships −1 turn · +40 HP",
-    aviation: contest
-      ? "+1 slot · Faster repair"
-      : "Fighters ◆5 · ½ turn",
+    aviation: contest ? "+1 slot · Faster repair" : "Fighters ◆5 · ½ turn",
     factory: contest ? "+2 credits / turn" : "+3 credits / turn",
   };
   const benefit = (tile: number, k: keyof typeof benefits) =>
@@ -598,6 +618,11 @@ export function mountGame(
   }
   function choose(p: Pick, strike: CityStrike | null = null) {
     showReport(false);
+    if (
+      p.tag !== selected.tag ||
+      (p.tag !== "none" && selected.tag !== "none" && p.id !== selected.id)
+    )
+      showDetails = false;
     strikeVisit = strike;
     aiming = strike;
     production = "units";
@@ -828,6 +853,9 @@ export function mountGame(
       next:
         list.find((p) => p.tag === "unit" && alerts.pending.has(p.id)) ??
         list.find((p) => p.tag === "strike") ??
+        (guided && contest?.round === 0 && current.tag === "none"
+          ? list.find((p) => p.tag === "unit" && unit(p)?.kind === "destroyer")
+          : undefined) ??
         list.find((p) => p.tag !== "strike" && position(p) > cursor) ??
         list[0],
       count: list.length,
@@ -1099,6 +1127,7 @@ export function mountGame(
     expires = 0;
     refresh();
   }
+  let suggestedMarker = "";
   const marker = new Map<string, HTMLButtonElement>();
   type Reserved = { x: number; y: number; w: number; h: number };
   const reserved: Reserved[] = [];
@@ -1189,6 +1218,7 @@ export function mountGame(
       el("markers").append(b);
     }
     b.onclick = click;
+    b.toggleAttribute("data-suggested", id === suggestedMarker);
     const isUnit = id.startsWith("u");
     const className = label.startsWith("Flagship")
       ? "Carrier"
@@ -1473,8 +1503,11 @@ export function mountGame(
   function escortNote(c: City, kind: CityStrike, target: Unit) {
     if (!expandedFleet || kind === "battery") return "";
     const base = cityBase(c.tile);
-    const escorts = strikeEscorts(g,base,kind,target);
-    if (!escorts.length) return strikeEscorts(g,base,kind).length ? " · Beyond escort range" : "";
+    const escorts = strikeEscorts(g, base, kind, target);
+    if (!escorts.length)
+      return strikeEscorts(g, base, kind).length
+        ? " · Beyond escort range"
+        : "";
     return (
       " · " + escorts.length + (escorts.length === 1 ? " escort" : " escorts")
     );
@@ -1623,7 +1656,9 @@ export function mountGame(
             )
             .slice(0, stations.length - members.length)
         : [];
+    const compact = compactOrders();
     const key = [
+      compact,
       members.map((v) => [
         v.id,
         v.radarOff,
@@ -1692,12 +1727,14 @@ export function mountGame(
     const dock = !!(g.op && c && !aiming && scouting === null);
     group.closest("footer")!.classList.toggle("cityDock", dock);
     let row = group;
+    let advanced = false;
     function add(label: string, fn: () => void, disabled = false, style = "") {
       const b = document.createElement("button");
       b.innerHTML = label;
       b.onclick = fn;
       b.className = dock ? style : ("hud-action " + style).trim();
       b.disabled = locked() || disabled;
+      if (compact && advanced) return b;
       if (training && u && !c && scouting === null) {
         const action = label.split("<")[0];
         if (
@@ -1842,7 +1879,8 @@ export function mountGame(
               changed || !canBuy(g, 0, c, kind),
             );
             if (contest && kind === "aviation")
-              buildingButton.title = "Five combat slots · Faster repairs · All aircraft cost ⅓ less and take half the time";
+              buildingButton.title =
+                "Five combat slots · Faster repairs · All aircraft cost ⅓ less and take half the time";
           }
         }
       }
@@ -1962,9 +2000,7 @@ export function mountGame(
           if (kind === "fighter" && c.level < 2 && !contest) continue;
           if (kind === "awacs" && !contest) continue;
           const { paid, duration: seconds } = quote(g, c, kind);
-          const lock = contest
-            ? buildLock(c, kind, recoveryTurns(g, c))
-            : null;
+          const lock = contest ? buildLock(c, kind, recoveryTurns(g, c)) : null;
           const duration = lock ?? durationLabel(seconds);
           if (dock && kind === "upgrade") row = tabs;
           const choice = add(
@@ -2078,7 +2114,13 @@ export function mountGame(
           "s reload";
         if (u.railTarget !== undefined) add("Cancel shot", () => cancelShot(u));
       }
-      if (!training && contest && (hasRadar(u) || u.kind === "submarine")) {
+      advanced = true;
+      if (
+        !compact &&
+        !training &&
+        contest &&
+        (hasRadar(u) || u.kind === "submarine")
+      ) {
         const ships = u.kind === "carrier" ? [u, ...members] : [u];
         row.append(sensorPicker(g, ships, locked(), refresh));
       }
@@ -2283,6 +2325,7 @@ export function mountGame(
           !interceptors(g, u.id).length,
           guarding(g, u) ? "defending" : "",
         );
+      advanced = false;
       if (u.kind !== "supply")
         add(
           special(u),
@@ -2297,7 +2340,7 @@ export function mountGame(
             ? "attacking"
             : "",
         );
-      if (!u.blockading && u.kind !== "supply")
+      if (!compact && !u.blockading && u.kind !== "supply")
         add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
           setDefense(g, u, false);
           clearShot(u);
@@ -2310,7 +2353,7 @@ export function mountGame(
           );
           refresh();
         });
-      if (contest && canCapture(u) && u.leader === null)
+      if (!compact && contest && canCapture(u) && u.leader === null)
         add("Stand ground<small>Auto fire</small>", () => {
           if (standGround(g, u))
             finishOrder(u, "Holding position · Auto fire on · No pursuit");
@@ -2374,6 +2417,21 @@ export function mountGame(
       ![...g.air.flights.values()].some((f) => f.role === "scoutIntercept")
     );
   }
+  function nearbyPort(u: Unit) {
+    // Recommend only visible neutral ports, even on maps with revealed objectives.
+    let best: City | undefined;
+    let distance = Infinity;
+    for (const c of g.cities) {
+      if (c.team !== -1 || !g.op?.ports.has(c.tile)) continue;
+      const p = tiles[c.tile];
+      const d = Math.hypot(u.x - p.x, u.z - p.z);
+      if (d < distance && seen(g, p)) {
+        best = c;
+        distance = d;
+      }
+    }
+    return best;
+  }
   function hint() {
     if (g.settling)
       return returningOnly()
@@ -2383,6 +2441,60 @@ export function mountGame(
       c = city();
     if (performance.now() < expires) return note;
     if (locked()) return "Both sides are moving · Orders reopen next turn.";
+    if (compactOrders()) {
+      if (receipt())
+        return "Order queued. Select another unit, or end the turn to carry out your orders.";
+      if (
+        c &&
+        !c.jobs.length &&
+        supplied(g, c) &&
+        !hasStrike(c.tile) &&
+        production === "units" &&
+        branch === "naval"
+      ) {
+        if (
+          canBuy(g, 0, c, "destroyer") ||
+          (expandedFleet && canBuy(g, 0, c, "frigate"))
+        )
+          return "Choose a ship to start building. Prices are in gold and build times are in turns.";
+        return "Save gold for a ship, or check Land and Buildings for other options.";
+      }
+      if (
+        u &&
+        !u.path.length &&
+        !u.blocked &&
+        u.target === null &&
+        u.leader === null &&
+        !u.blockading &&
+        !u.submerged &&
+        !guarding(g, u) &&
+        u.hp === u.max &&
+        u.remaining > 0
+      ) {
+        if (u.kind === "destroyer" || u.kind === "frigate") {
+          const port = nearbyPort(u);
+          if (port) {
+            const p = tiles[port.tile];
+            if (Math.hypot(u.x - p.x, u.z - p.z) < 1.85)
+              return (
+                "Stay beside " +
+                port.name +
+                " to capture it. Enemy units can contest the port."
+              );
+            suggestedMarker = "c" + port.tile;
+            return (
+              "Click " +
+              port.name +
+              " to sail there, or choose a highlighted hex. Ships move at the end of the turn."
+            );
+          }
+        }
+        if (u.kind === "carrier")
+          return "Click a highlighted hex to sail. Open More orders to launch aircraft or form a fleet.";
+        if (u.kind !== "armor" && u.railTarget === undefined)
+          return "Click a highlighted hex to sail this turn. A longer course continues next turn.";
+      }
+    }
     if (intent === "rail" && u)
       return (
         `Pick a visible hex · ${shotValues.direct} center / ${shotValues.splash} adjacent / ${shotValues.path} along line · ` +
@@ -2465,6 +2577,14 @@ export function mountGame(
         : "Click within " +
             scoutHexes(g.air.fighters.find((f) => f.id === scouting)) +
             " hexes · Scout reveals 5 hexes around its flight for one turn · Esc cancels";
+    if (guided && contest?.round === 0 && !u && !c && !receipt()) {
+      const next = nextMove().next;
+      if (next?.tag === "unit" && unit(next)?.kind === "destroyer") {
+        suggestedMarker = "u" + next.id;
+        return "Select the highlighted destroyer, then click a destination. End turn moves your fleet.";
+      }
+      return "Select a blue unit, then click a destination. Enter cycles through orders. End turn moves your fleet.";
+    }
     if (
       contest &&
       !u &&
@@ -2871,11 +2991,30 @@ export function mountGame(
       '<span class="font-sans text-[12px] font-normal text-mist">+' +
       (match?.view.income ?? income(g, 0)) +
       " / turn</span>";
+    const compact = compactOrders();
+    document.body.classList.toggle("compactOrders", compact);
+    controls.setAttribute("aria-pressed", String(guided));
+    controls.textContent = guided ? "Simple controls ✓" : "Simple controls";
+    details.hidden =
+      !guided ||
+      !!aiming ||
+      scouting !== null ||
+      intent !== "move" ||
+      (!selectedUnit &&
+        !(c && (c.level >= 2 || c.buildings.includes("battery"))));
+    details.setAttribute("aria-expanded", String(showDetails));
+    details.textContent = showDetails ? "Fewer orders" : "More orders";
+    details.title = showDetails
+      ? "Back to movement and basic orders"
+      : c
+        ? "Open airfield and view ranges"
+        : "Show ranges, sensors, fleet and aircraft controls";
     renderHangar(
-      (training &&
-        (training.index < 3 ||
-          training.index === 4 ||
-          (training.index === 5 && g.op!.ports.has(training.atlas.tile)))) ||
+      (compact && !(c && hasStrike(c.tile))) ||
+        (training &&
+          (training.index < 3 ||
+            training.index === 4 ||
+            (training.index === 5 && g.op!.ports.has(training.atlas.tile)))) ||
         aiming ||
         scouting !== null ||
         intent !== "move"
@@ -3201,21 +3340,32 @@ export function mountGame(
     if (!training) {
       const move = planning() ? nextMove() : null;
       early.hidden = !move?.next;
-      const label = move?.next
-        ? (move.next.tag === "strike"
-            ? strikeLabel(move.next.kind)
-            : move.next.tag === "city"
-              ? "Next city"
-              : alerts.pending.has(move.next.id)
-                ? "View alert"
-                : "Next unit") +
-          " · " +
-          move.count
-        : locked()
-          ? match
-            ? "Locked"
-            : "Resolving…"
-          : "End turn";
+      const suggested = move?.next;
+      const label =
+        guided &&
+        suggested &&
+        suggested.tag !== "strike" &&
+        !(suggested.tag === "unit" && alerts.pending.has(suggested.id))
+          ? suggested.tag === "city"
+            ? "Choose production"
+            : (selectedUnit?.kind === unit(suggested)!.kind
+                ? "Next "
+                : "Select ") + names[unit(suggested)!.kind].toLowerCase()
+          : move?.next
+            ? (move.next.tag === "strike"
+                ? strikeLabel(move.next.kind)
+                : move.next.tag === "city"
+                  ? "Next city"
+                  : alerts.pending.has(move.next.id)
+                    ? "View alert"
+                    : "Next unit") +
+              " · " +
+              move.count
+            : locked()
+              ? match
+                ? "Locked"
+                : "Resolving…"
+              : "End turn";
       const text = label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
       if (go.textContent !== text) go.textContent = text;
       if (move) go.setAttribute("aria-keyshortcuts", "Enter");
@@ -3237,6 +3387,7 @@ export function mountGame(
         (!!contest && scouting !== null);
     }
     document.body.classList.toggle("cityAim", !!aiming);
+    suggestedMarker = "";
     el("message").textContent =
       training && expires <= performance.now() ? "" : hint();
     document.body.classList.toggle(
@@ -3819,7 +3970,7 @@ export function mountGame(
           (f) => !f.team && flight.ids.includes(f.id),
         );
         for (const i of flight.ids.keys()) {
-          const p = flightPosition(g,key,flight,i,renderTime);
+          const p = flightPosition(g, key, flight, i, renderTime);
           if (!p) continue;
           if (inView(p)) continue;
           if (
@@ -3936,10 +4087,14 @@ export function mountGame(
         Math.sin((i * Math.PI) / 3) * r,
         0.8 * Math.cos((i * Math.PI) / 3) * r,
       ]);
+      const dots = compactOrders() && view.scale > 9;
+      const points: string[] = [];
       const region = reachable(g, u)
         .filter((t) => !g.op || g.op.chart.has(t.id))
         .map((t) => {
           const p = view.project(t.x, t.z);
+          if (dots && !t.land && t.id !== nearest(u.x, u.z).id)
+            points.push("M" + p.x.toFixed(1) + "," + p.y.toFixed(1) + "h.01");
           return (
             "M" +
             corners
@@ -3955,6 +4110,8 @@ export function mountGame(
         '<path data-movement="" d="' +
         region +
         '" fill="#7bf9ec" fill-opacity=".17" stroke="#b0fff8" stroke-opacity=".5"/>';
+      if (points.length)
+        svg += `<path data-move-dots="" d="${points.join("")}" stroke="#bcfff6" stroke-opacity=".85" stroke-width="4.5" stroke-linecap="round"/>`;
     }
     const selectedPort = city();
     const selectedHub = u?.kind === "supply" ? nearest(u.x, u.z).id : undefined;
@@ -4373,8 +4530,8 @@ export function mountGame(
               : a.kind !== "armor" && fastWaters(g, a.team)?.has(hover.id)
                 ? `Trade lane · ${travelCost(a, hover, g)} a hex`
                 : hover.littoral
-                ? "Coast · 1.5 a hex · slow"
-                : "Open sea · 0.8 a hex · fast";
+                  ? "Coast · 1.5 a hex · slow"
+                  : "Open sea · 0.8 a hex · fast";
         const hint =
           a.kind === "armor" && logisticsAt(g, a, "landing", hover)
             ? "Assisted · 1 a hex"

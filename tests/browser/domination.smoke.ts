@@ -68,7 +68,9 @@ try {
   assert.match(await ui("#phase").innerText(), /Turn 3/);
   await page.goto("https://tidefront.localhost");
   await page.getByText("Play solo", { exact: true }).click();
+  await page.getByRole("button", { name: "Custom game" }).click();
   await ui("#lobby form [name=seed]").fill("178");
+  await page.getByRole("checkbox", { name: /Fleet trials/ }).click();
   await page
     .getByRole("checkbox", { name: "Show objectives and capitals through fog" })
     .click();
@@ -84,6 +86,9 @@ try {
   assert.equal(await action("Build").count(), 0);
   await action("Boost defense").click();
   assert.match(await ui("#selection").innerText(), /Missile 65%/);
+  await page.keyboard.press("-");
+  await page.keyboard.press("-");
+  await page.keyboard.press("-");
   await port("Atlas").click();
   assert.match(await ui("#message").innerText(), /Capture Atlas/);
   await port("Haven").click();

@@ -246,13 +246,15 @@ function BackButton({ onBack }: { onBack: () => void }) {
 }
 
 function LocalSetup({ onBack }: { onBack: () => void }) {
+  const [custom, setCustom] = useState(false);
   const [trials, setTrials] = useState(true);
   const [seed, setSeed] = useState(randomSeed);
 
   return (
     <div className="grid gap-6">
       <PanelHead title="Play solo">
-        Play against the computer. Reuse a seed to sail the same islands again.
+        Play against the computer. Plan your moves, then end the turn to see
+        both fleets move.
       </PanelHead>
       <form
         method="get"
@@ -260,6 +262,14 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
         onSubmit={(event) => {
           event.preventDefault();
           const params = new URLSearchParams({ mission: "domination", seed });
+          if (!custom) {
+            params.set("size", "large");
+            params.set("ports", "19");
+            params.set("markers", "1");
+            params.set("guided", "1");
+            location.search = params.toString();
+            return;
+          }
           mapParams(event.currentTarget).forEach((value, key) =>
             params.set(key, value),
           );
@@ -277,86 +287,124 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
           location.search = params.toString();
         }}
       >
-        <div className="grid grid-cols-2 gap-3">
-          <SelectField
-            label="Victory rules"
-            name="format"
-            defaultValue="domination"
-            options={[
-              { value: "domination", label: "Domination" },
-              { value: "crown", label: "Crown Island" },
-              { value: "trade", label: "Trading League" },
-            ]}
-          />
-          <SelectField
-            label="Island shape"
-            name="layout"
-            defaultValue="classic"
-            options={[
-              { value: "classic", label: "Archipelago" },
-              { value: "fjords", label: "Fjords" },
-              { value: "atolls", label: "Atolls" },
-              { value: "canal", label: "Twin Locks canal" },
-            ]}
-          />
+        <div
+          role="group"
+          aria-label="Game setup"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-rule bg-abyss/70 p-1"
+        >
+          {["First game", "Custom game"].map((name, i) => (
+            <Button
+              key={name}
+              type="button"
+              variant="ghost"
+              aria-pressed={custom === !!i}
+              className="h-10 text-mist aria-pressed:bg-deck aria-pressed:text-foam aria-pressed:shadow-sm"
+              onClick={() => setCustom(!!i)}
+            >
+              {name}
+            </Button>
+          ))}
         </div>
-        <MapSettings solo />
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="mapSeed" className={ui.label}>
-              Seed
-            </Label>
-            <Input
-              id="mapSeed"
-              name="seed"
-              min="1"
-              max="2147483646"
-              type="number"
-              value={seed}
-              onChange={(e) => setSeed(e.target.value)}
-              required
-              className={`${ui.field} tabular-nums`}
-            />
+        {!custom && (
+          <div className="grid gap-2">
+            <strong className="font-display text-[22px] text-foam">
+              Archipelago Domination
+            </strong>
+            <p className="text-sm leading-relaxed text-mist">
+              Start with 19 ports and all five ★ objectives marked. Learn to
+              move and capture with a simpler set of controls. Open More orders
+              any time.
+            </p>
+            <a className={ui.link + " justify-self-start"} href={lessonURL(0)}>
+              Practice moving a ship in the tutorial
+            </a>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setSeed(randomSeed())}
-            className="h-10 px-4"
-          >
-            Roll
-          </Button>
-        </div>
-        <div className="grid gap-3 rounded-lg border border-rule bg-deck/50 p-3">
-          <CheckField
-            label="Fleet trials"
-            name="trials"
-            onChange={setTrials}
-            defaultChecked
-          />
-          <p className="m-0 text-[13px] leading-relaxed text-mist">
-            Start with a frigate, destroyer, carrier, cruiser and submarine. At
-            level 4, build battleships with a Shipyard or stealth bombers with
-            Airfield works.
-          </p>
-          {trials && (
+        )}
+        <fieldset
+          disabled={!custom}
+          className={custom ? "m-0 grid min-w-0 gap-5 border-0 p-0" : "hidden"}
+        >
+          <div className="grid grid-cols-2 gap-3">
             <SelectField
-              label="Railgun effect"
-              name="rail"
-              defaultValue="friendly"
+              label="Victory rules"
+              name="format"
+              defaultValue="domination"
               options={[
-                { value: "friendly", label: "Friendly fire" },
-                { value: "standard", label: "Enemies only" },
-                { value: "pulse", label: "Sensor pulse" },
+                { value: "domination", label: "Domination" },
+                { value: "crown", label: "Crown Island" },
+                { value: "trade", label: "Trading League" },
               ]}
             />
-          )}
-        </div>
-        <CheckField
-          label="Show objectives and capitals through fog"
-          name="markers"
-          defaultChecked={defaults.markers}
-        />
+            <SelectField
+              label="Island shape"
+              name="layout"
+              defaultValue="classic"
+              options={[
+                { value: "classic", label: "Archipelago" },
+                { value: "fjords", label: "Fjords" },
+                { value: "atolls", label: "Atolls" },
+                { value: "canal", label: "Twin Locks canal" },
+              ]}
+            />
+          </div>
+          <MapSettings solo />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="mapSeed" className={ui.label}>
+                Seed
+              </Label>
+              <Input
+                id="mapSeed"
+                name="seed"
+                min="1"
+                max="2147483646"
+                type="number"
+                value={seed}
+                onChange={(e) => setSeed(e.target.value)}
+                required
+                className={`${ui.field} tabular-nums`}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSeed(randomSeed())}
+              className="h-10 px-4"
+            >
+              Roll
+            </Button>
+          </div>
+          <div className="grid gap-3 rounded-lg border border-rule bg-deck/50 p-3">
+            <CheckField
+              label="Fleet trials"
+              name="trials"
+              onChange={setTrials}
+              defaultChecked
+            />
+            <p className="m-0 text-[13px] leading-relaxed text-mist">
+              Start with a frigate, destroyer, carrier, cruiser and submarine.
+              At level 4, build battleships with a Shipyard or stealth bombers
+              with Airfield works.
+            </p>
+            {trials && (
+              <SelectField
+                label="Railgun effect"
+                name="rail"
+                defaultValue="friendly"
+                options={[
+                  { value: "friendly", label: "Friendly fire" },
+                  { value: "standard", label: "Enemies only" },
+                  { value: "pulse", label: "Sensor pulse" },
+                ]}
+              />
+            )}
+          </div>
+          <CheckField
+            label="Show objectives and capitals through fog"
+            name="markers"
+            defaultChecked={defaults.markers}
+          />
+        </fieldset>
         <Button type="submit" className={`${ui.primary} mt-1`}>
           Start game
         </Button>

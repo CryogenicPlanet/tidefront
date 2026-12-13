@@ -24,6 +24,7 @@ try {
   page.on("pageerror", console.error);
   await page.goto(process.env.TIDEFRONT_URL ?? "https://lab.invalid/");
   await page.getByText("Play solo", { exact: true }).click();
+  await page.getByRole("button", { name: "Custom game" }).click();
   assert.equal(
     await page
       .getByRole("checkbox", { name: "Fleet trials" })

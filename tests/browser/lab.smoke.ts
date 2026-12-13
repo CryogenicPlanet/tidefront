@@ -28,6 +28,7 @@ try {
   ]) {
     await page.goto("https://lab.invalid/");
     await page.getByText("Play solo", { exact: true }).click();
+  await page.getByRole("button", { name: "Custom game" }).click();
     for (const [name, value] of [
       ["Victory rules", mode],
       ["Island shape", layout],

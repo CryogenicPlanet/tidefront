@@ -2,7 +2,7 @@
 export const formats = {
   domination: {
     title: "Archipelago Domination",
-    goal: "Hold the star cities",
+    goal: "Hold the star ports",
     rule: "Only supplied stars score. Each turn, 2★ earn 2 VP, 3★ earn 5 VP, 4★ earn 8 VP and 5★ earn 11 VP.",
   },
   crown: {
