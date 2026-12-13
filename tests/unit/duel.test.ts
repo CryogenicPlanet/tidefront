@@ -1,5 +1,9 @@
 import { test, expect } from "bun:test";
 import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import WebSocket from "ws";
 import {
   world,
@@ -510,4 +514,40 @@ test("Portless accepts only the exact local Tidefront origin outside Railway", (
   expect(acceptsOrigin(host, local)).toBe(true);
   expect(acceptsOrigin(host, "https://other.localhost")).toBe(false);
   expect(acceptsOrigin(host, local, "https://host.example")).toBe(false);
+});
+
+test("serves build assets one folder deep and refuses paths outside the build", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "tide-assets-"));
+  mkdirSync(resolve(root, "assets/game"), { recursive: true });
+  writeFileSync(resolve(root, "assets/game/shot.webp"), "webp");
+  writeFileSync(resolve(root, "assets/flat.png"), "png");
+  const app = openDuel({ root, create: () => world(178, 1) });
+  try {
+    app.http.listen(0, "127.0.0.1");
+    await once(app.http, "listening");
+    const a = app.http.address();
+    if (!a || typeof a === "string") throw Error("Missing port");
+    const get = (path: string) => fetch("http://127.0.0.1:" + a.port + path);
+    const nested = await get("/assets/game/shot.webp");
+    expect(nested.status).toBe(200);
+    expect(nested.headers.get("content-type")).toBe("image/webp");
+    expect((await get("/assets/flat.png")).status).toBe(200);
+    // Raw request paths: fetch would normalise the dot segments away.
+    const raw = (path: string) =>
+      new Promise<number | undefined>((done) =>
+        request({ host: "127.0.0.1", port: a.port, path }, (r) => {
+          r.resume();
+          done(r.statusCode);
+        }).end(),
+      );
+    for (const path of [
+      "/assets/../../package.json",
+      "/assets/game/../../../package.json",
+      "/assets/a/b/c.png",
+    ])
+      expect(await raw(path)).toBe(404);
+  } finally {
+    app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

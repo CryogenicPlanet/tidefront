@@ -98,7 +98,9 @@ export function openDuel({
       return res.writeHead(405).end();
     if (name === "/healthz")
       return res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
-    if (!name || !/^\/(index\.html|assets\/[\w.-]+)$/.test(name))
+    // Assets may sit one folder deep (assets/game/…); folder names carry
+    // no dots, so a path can never climb out of the build.
+    if (!name || !/^\/(index\.html|assets\/(?:[\w-]+\/)?[\w.-]+)$/.test(name))
       return res.writeHead(404).end();
     const file = await Effect.runPromise(
       Effect.promise(() => readFile(root + name)).pipe(
@@ -112,6 +114,9 @@ export function openDuel({
       css: "text/css",
       woff2: "font/woff2",
       png: "image/png",
+      webp: "image/webp",
+      jpg: "image/jpeg",
+      svg: "image/svg+xml",
     };
     res
       .writeHead(200, {
