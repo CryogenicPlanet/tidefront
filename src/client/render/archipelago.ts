@@ -606,12 +606,22 @@ export function board(
       y: ((1 - pt.y) * innerHeight) / 2,
     };
   }
+  function groundHeight(x: number, z: number) {
+    return chart && nearest(x, z).land ? Math.max(0, chart.elevation(x, z)) : 0;
+  }
   function pick(x: number, y: number) {
     ray.setFromCamera(
       new T.Vector2((2 * x) / innerWidth - 1, 1 - (2 * y) / innerHeight),
       cam,
     );
     ray.ray.intersectPlane(floor, pt);
+    // Project high ridges back onto their own hex, including the far slope.
+    if (chart) {
+      for (let h = 2.25; h > 0.36; h -= 0.09) {
+        const z = pt.z + (ray.ray.direction.z * h) / ray.ray.direction.y;
+        if (chart.elevation(pt.x, z) >= h) return nearest(pt.x, z);
+      }
+    }
     return nearest(pt.x, pt.z);
   }
   function pan(dx: number, dy: number) {
@@ -1266,7 +1276,11 @@ export function board(
         (variant ?? kind) + u.team,
         () => vessel(kind, u.team, !!chart, variant),
         pose.x,
-        land ? 0.34 : (seaPose?.y ?? 0.014 * Math.sin(time * 2 + u.id)),
+        land
+          ? chart
+            ? groundHeight(pose.x, pose.z) + 0.032
+            : 0.34
+          : (seaPose?.y ?? 0.014 * Math.sin(time * 2 + u.id)),
         pose.z,
       );
       obj.scale.setScalar(
@@ -1289,6 +1303,36 @@ export function board(
         obj.rotation.z + ((seaPose?.roll ?? roll) - obj.rotation.z) * blend,
         "YXZ",
       );
+      if (chart && land && kind === "armor") {
+        // Sample under both tracks, keeping the body above a convex crest.
+        const sx = Math.sin(pose.yaw),
+          sz = Math.cos(pose.yaw);
+        const contact = (along: number, across: number) =>
+          chart.elevation(
+            pose.x + along * sx + across * sz,
+            pose.z + along * sz - across * sx,
+          );
+        const front = contact(0.24, 0),
+          rear = contact(-0.24, 0),
+          left = contact(0, -0.14),
+          right = contact(0, 0.14);
+        obj.position.y = Math.max(
+          obj.position.y,
+          (front + rear) * 0.5 + 0.02,
+          (left + right) * 0.5 + 0.02,
+        );
+        obj.rotation.x = T.MathUtils.clamp(
+          Math.atan2(rear - front, 0.48),
+          -0.66,
+          0.66,
+        );
+        obj.rotation.z = T.MathUtils.clamp(
+          Math.atan2(right - left, 0.28),
+          -0.54,
+          0.54,
+        );
+      }
+
       // A visible change in hull health excites a short, damped motion.
       // Newly seen units start at their current health with no inferred hit.
       if (chart && !land) {
@@ -1487,6 +1531,7 @@ export function board(
     position,
     planePosition: (id: number) => planes.get(id)?.position,
     project,
+    groundHeight,
     pick,
     pickHull,
     pan,

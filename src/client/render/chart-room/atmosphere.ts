@@ -44,6 +44,7 @@ export function groundFinish(
         "#include <color_fragment>",
         `
     #include <color_fragment>
+    vec3 pigment=diffuseColor.rgb;
     vec2 planar=wp.xz+vec2(.31,.45)*wp.y;
     vec4 weather=texture2D(grain,wp.xz*.012+vec2(.0009*airTime,.001*airTime));
     vec4 detail=texture2D(grain,planar*.22);
@@ -56,17 +57,35 @@ export function groundFinish(
     diffuseColor.rgb*=.58+.45*smoothstep(.39,.42,dab)+.42*smoothstep(.59,.61,dab);
     #ifdef FOLIAGE
       float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),normalize(vec3(-13.,19.,-19.)));
-      diffuseColor.rgb=mix(vec3(.005,.047,.067),diffuseColor.rgb*vec3(1.49,1.22,.78),smoothstep(.13,.24,lit+.38*(dab-.5)));
-      diffuseColor.rgb+=vec3(.19,.183,.033)*smoothstep(.71,.79,lit+.52*(dab-.5));
+      diffuseColor.rgb=mix(vec3(.019,.061,.06),diffuseColor.rgb*vec3(1.49,1.22,.78),smoothstep(.13,.24,lit+.38*(dab-.5)));
+      diffuseColor.rgb+=vec3(.108,.112,.028)*smoothstep(.71,.79,lit+.52*(dab-.5));
     #else
       vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
       float rock=(1.-smoothstep(.41,.8,abs(face.y)))*(1.-smoothstep(.6,.98,wp.y));
       float seam=texture2D(grain,wp.xz*.34+wp.y*.031).b;
-      vec3 chalk=mix(vec3(.29,.206,.16),vec3(.95,.759,.53),smoothstep(.32,.42,seam));
-      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,rock*.83);
+      vec3 chalk=mix(vec3(.045,.078,.108),vec3(.51,.367,.23),smoothstep(.32,.42,seam));
+      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,rock*.47);
+      float alpine=smoothstep(.51,1.09,wp.y+.15*(dab-.5));
+      float sun=dot(face,normalize(vec3(-.73,1.,-.4)));
+      float drift=pigment.r+.24*(detail.b-.5)+.16*(tufts-.5);
+      vec3 strata=mix(vec3(.044,.073,.103),vec3(.119,.246,.326),smoothstep(.013,.126,drift));
+      vec3 stonePaint=mix(strata,pigment,smoothstep(.13,.37,drift));
+      vec3 paint=stonePaint*mix(vec3(.36,.53,.71),vec3(1.12,1.01,.92),smoothstep(.08,.16,sun+.3*(detail.b-.5)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,paint*grainMask,alpine);
     #endif
   `,
       );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+    #ifdef FOLIAGE
+      outgoingLight=max(outgoingLight, pigment*.44);
+    #else
+      outgoingLight=mix(outgoingLight,paint*.87,alpine*.61);
+    #endif
+    #include <opaque_fragment>
+    `,
+    );
   };
   return out;
 }

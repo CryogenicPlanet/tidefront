@@ -347,5 +347,13 @@ export function chartBoard(
     const v = pulses.shift()!;
     pulses.push(v.set(x, z, sea.uniforms.uTime.value));
   }
-  return { update, reflect, plans, angles, swell, airfields };
+  return {
+    elevation: terrain.elevation,
+    update,
+    reflect,
+    plans,
+    angles,
+    swell,
+    airfields,
+  };
 }

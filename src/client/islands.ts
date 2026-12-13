@@ -1686,7 +1686,11 @@ export function mountGame(
   }
   function projected(u: Unit) {
     const p = view.position(u);
-    return view.project(p.x, p.z);
+    return view.project(
+      p.x,
+      p.z,
+      u.kind === "armor" ? view.groundHeight(p.x, p.z) : 0,
+    );
   }
   function special(u: Unit) {
     if (u.submerged) return "Attack sub";
@@ -3485,11 +3489,9 @@ export function mountGame(
     if (!click) return;
     hover = null;
     const p = view.pick(e.clientX, e.clientY);
+    const center = view.project(p.x, p.z, view.groundHeight(p.x, p.z));
     if (
-      Math.hypot(
-        view.project(p.x, p.z).x - e.clientX,
-        view.project(p.x, p.z).y - e.clientY,
-      ) >
+      Math.hypot(center.x - e.clientX, center.y - e.clientY) >
       view.scale * 1.3
     )
       return notify("Choose a hex inside the map.", true);
@@ -4581,13 +4583,19 @@ export function mountGame(
         g.op?.chart.has(hover.id) &&
         !locked()
       ) {
-        const q = view.project(hover.x, hover.z);
+        const q = view.project(
+          hover.x,
+          hover.z,
+          a.kind === "armor" ? view.groundHeight(hover.x, hover.z) : 0,
+        );
         const tip = hover.lock
           ? hover.lock.team === 1
             ? "Twin Locks · Closed to your fleet"
             : "Twin Locks · Passage open"
           : hover.mountain
-            ? "Mountain · Blocks surface sight"
+            ? a.kind === "armor"
+              ? `Mountain · ${travelCost(a, hover, g)} per hex overland · Blocks surface sight`
+              : "Mountain · Blocks surface sight"
             : hover.land
               ? "Land"
               : a.kind !== "armor" && fastWaters(g, a.team)?.has(hover.id)
@@ -4596,7 +4604,9 @@ export function mountGame(
                   ? "Coast · 1.5 a hex · slow"
                   : "Open sea · 0.8 a hex · fast";
         const hint =
-          a.kind === "armor" && logisticsAt(g, a, "landing", hover)
+          a.kind === "armor" &&
+          !hover.land &&
+          logisticsAt(g, a, "landing", hover)
             ? "Assisted · 1 a hex"
             : a.kind === "armor" && !hover.land
               ? "Embarked · 2 a hex"
@@ -4614,7 +4624,12 @@ export function mountGame(
       const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
       if (!path.length && !terrainTip && !unknown) continue;
       const { now, later } = splitRoute(g, a, path);
-      const point = (p: { x: number; z: number }) => view.project(p.x, p.z);
+      const point = (p: { x: number; z: number }) =>
+        view.project(
+          p.x,
+          p.z,
+          a.kind === "armor" ? view.groundHeight(p.x, p.z) : 0,
+        );
       // Put the labels on the outside of the two markers, even on southbound routes.
       const stopAbove =
         later.length && terrainTip && terrainTip.y > point(now.at(-1) ?? a).y;

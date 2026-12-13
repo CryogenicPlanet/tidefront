@@ -87,6 +87,79 @@ const extra =
   "Alder Aluna Ardent Ashby Aurora Basalt Beacon Bellport Beryl Birch Bluebell Bracken Breaker Brine Cairn Cape Cascara Cinder Clove Cloudbank Coast Copper Crest Crown Cypress Dapple Deepwell Dune Estuary Falls Finch Fjord Foam Frost Glass Granite Gull Harbor Heath Indigo Iris Isle Ivory Juniper Kelpie Kestrel Lagoon Larch Lark Laurel Lotus Mako Marble Moss Nacre Narrows Navy Nimbus Oak Orchid Osprey Oyster Palm Pelican Pepper Pike Pilot Quartz Rain Raven Reach Ripple Rose Rowan Salt Sapphire Shoal Slate Sound Spruce Steel Storm Summit Swan Teal Umber Vale Violet Willow Wren Zephyr".split(
     " ",
   );
+// A separate noise field keeps sea routes and port placement stable. Sample
+// both halves of the map together so a range can cross the central meridian.
+function uplift(seed: number, x: number, z: number) {
+  const ix = Math.floor(x),
+    iz = Math.floor(z);
+  const dot = (i: number, j: number) => {
+    let h =
+      Math.imul(i, 0x27d4eb2d) ^
+      Math.imul(j, 0x165667b1) ^
+      Math.imul(seed, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    const angle = (h ^ (h >>> 13)) * (Math.PI / 2147483648);
+    return (x - i) * Math.cos(angle) + (z - j) * Math.sin(angle);
+  };
+  const fade = (v: number) => v * v * v * (v * (v * 6 - 15) + 10);
+  const u = fade(x - ix),
+    v = fade(z - iz);
+  const row = (j: number) => dot(ix, j) * (1 - u) + dot(ix + 1, j) * u;
+  return row(iz) * (1 - v) + row(iz + 1) * v;
+}
+
+function shapeRanges(
+  map: Grid,
+  cities: City[],
+  spines: Set<number>,
+  opts: MapOptions,
+  coast: number,
+) {
+  const protectedTiles = new Set<number>();
+  for (const c of cities) {
+    protectedTiles.add(c.tile);
+    for (const n of map.neighbors[c.tile]) protectedTiles.add(n);
+  }
+  const threshold =
+    opts.layout === "fjords"
+      ? -0.24
+      : opts.layout === "atolls"
+        ? 0.26
+        : coast === 1
+          ? -0.14
+          : coast === 2
+            ? 0.17
+            : 0.055;
+  const field = (x: number, z: number) =>
+    uplift(opts.seed, x / 15 + 0.37, z / 15 + 0.83) +
+    0.47 * uplift(opts.seed, x / 5 + 0.6, z / 5 + 0.4);
+  for (const t of map.islands) {
+    const opposite = map.id(
+      ...mirror(map, t.id % map.width, Math.floor(t.id / map.width)),
+    );
+    if (
+      t.id > opposite ||
+      !map.tiles[opposite]?.land ||
+      protectedTiles.has(t.id) ||
+      protectedTiles.has(opposite)
+    )
+      continue;
+    const spine = spines.has(t.id);
+    const adjacent = map.neighbors[t.id];
+    // A sheltered inland hex can carry the crest around a bend. Bare
+    // reefs and narrow beaches stay low, even in a high-uplift region.
+    if (
+      !spine &&
+      (!adjacent.every((i) => map.tiles[i].land) ||
+        !adjacent.some((i) => spines.has(i)))
+    )
+      continue;
+    const rise = (field(t.x, t.z) + field(-t.x, -t.z)) * 0.7071;
+    if (rise > threshold + (spine ? 0 : 0.32))
+      t.mountain = map.tiles[opposite].mountain = true;
+  }
+}
+
 type Island = { x: number; y: number; w: number; h: number; side: number };
 export function generateMap(opts: MapOptions) {
   const compact = !opts.grand && opts.size === "compact";
@@ -418,10 +491,10 @@ export function generateMap(opts: MapOptions) {
         p.land = true;
         map.islands.push(p);
       }
+    shapeRanges(map, cities, ridges, opts, coast);
     const depths = new Uint8Array(map.tiles.length);
     const queue = map.islands.map((t) => t.id);
     for (const i of queue) {
-      if (ridges.has(i) && map.tiles[i].land) map.tiles[i].mountain = true;
       if (depths[i] >= 4) continue;
       for (const j of map.neighbors[i])
         if (!map.tiles[j].land && !depths[j]) {

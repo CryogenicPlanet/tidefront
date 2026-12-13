@@ -4,6 +4,7 @@ import {
   attackRange,
   order,
   reachable,
+  route,
   setLeader,
   splitRoute,
   tick,
@@ -65,6 +66,36 @@ test("ridge interrupts surface sight and reduces effective range independently o
   g.units.push({ ...cruiser, id: 700, x: p.x + 2 });
   expect(cityTarget(g, city, "battery", target)).toBeFalse();
   expect(cityTarget(g, city, "air", target)).toBeTrue();
+});
+test("tanks cross ridges at 1.5 points per hex while ships stay offshore", () => {
+  const g = field(),
+    m = g.grid;
+  const tank = g.units.find((u) => u.kind === "armor" && !u.team)!;
+  const ship = g.units[0];
+  g.units = [tank];
+  g.air.fighters = [];
+  const [start, hill, summit, plain, end] = [3, 4, 5, 6, 7].map(
+    (x) => m.tiles[m.id(x, 10)],
+  );
+  for (const t of [start, hill, summit, plain, end]) t.land = true;
+  hill.mountain = summit.mountain = true;
+  Object.assign(tank, { x: start.x, z: start.z, remaining: 4 });
+  Object.assign(ship, { x: start.x - Math.sqrt(3), z: start.z });
+  expect(route(ship, summit.id, g).every((i) => !m.tiles[i].land)).toBeTrue();
+  expect(travelCost(tank, hill, g)).toBe(1.5);
+  expect(travelCost(tank, plain, g)).toBe(1);
+  const reach = reachable(g, tank).map((t) => t.id);
+  expect(reach).toContain(summit.id);
+  expect(reach).toContain(plain.id);
+  expect(reach).not.toContain(end.id);
+  expect(order(g, tank.id, end.id)).toBeTrue();
+  expect(tank.path).toEqual([hill.id, summit.id, plain.id, end.id]);
+  const stop = splitRoute(g, tank, tank.path).now.at(-1)!;
+  expect(stop.x).toBeCloseTo(plain.x);
+  for (let i = 0; i < 199; i++) tick(g, 0.05, "turn");
+  expect(tank.x).toBeCloseTo(stop.x);
+  expect(tank.z).toBeCloseTo(stop.z);
+  expect(tank.remaining).toBe(0);
 });
 test("ship routes, reach and movement agree on a shallow crossing", () => {
   const g = world(178, 7),
@@ -178,4 +209,35 @@ test("ridge edges give both fleets the same result in either direction", () => {
     expect(acrossRidge(map, p, q)).toBe(acrossRidge(map, q, p));
     expect(acrossRidge(map, p, q)).toBe(acrossRidge(map, mirror(p), mirror(q)));
   }
+});
+
+test("regional uplift keeps ports clear, mirrors ranges and favours mountain straits", () => {
+  const counts = { banks: 0, ridges: 0 };
+  for (const sea of ["banks", "ridges"] as const) {
+    for (const seed of [1, 7, 13, 21, 178]) {
+      const opts = {
+        ...defaults,
+        seed,
+        sea,
+        size: "compact" as const,
+        ports: 13,
+      };
+      const { map, cities } = generateMap(opts);
+      const peaks = map.islands.filter((t) => t.mountain);
+      const again = generateMap(opts).map;
+      expect(peaks.map((t) => t.id)).toEqual(
+        again.islands.filter((t) => t.mountain).map((t) => t.id),
+      );
+      expect(peaks.every((t) => map.nearest(-t.x, -t.z).mountain)).toBeTrue();
+      expect(
+        cities.every((c) =>
+          [c.tile, ...map.neighbors[c.tile]].every(
+            (id) => !map.tiles[id].mountain,
+          ),
+        ),
+      ).toBeTrue();
+      counts[sea] += peaks.length;
+    }
+  }
+  expect(counts.ridges).toBeGreaterThan(counts.banks * 2);
 });

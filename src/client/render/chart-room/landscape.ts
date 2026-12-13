@@ -1,3 +1,5 @@
+import { pine, oak, parasol, cypress } from "./woodland";
+import { peak, rockColor } from "./peaks";
 import * as T from "three";
 import type { State, Tile } from "../../../game/isles";
 import { SculptKit } from "./palette";
@@ -29,75 +31,6 @@ function noise(x: number, z: number) {
   );
 }
 
-function pine() {
-  const k = new SculptKit(),
-    stem = new T.CylinderGeometry(0.013, 0.034, 0.64, 5);
-  k.add(stem, "#533d2f", 0, 0.28);
-  // Overlapping skirts of irregular branch tips, dark undersides and a pale crown.
-  for (let i = 0; i < 6; i++) {
-    const r = 0.214 - 0.025 * i;
-    const pts: number[] = [];
-    const limbs = 11;
-    const ring = Array.from({ length: limbs }, (_, j) => {
-      const a = (2 * Math.PI * j) / limbs + i * 1.4;
-      const rad = r * (0.63 + 0.55 * hash(i, j));
-      return [
-        Math.sin(a) * rad,
-        0.12 + i * 0.136 + hash(i + 6, j) * 0.083,
-        Math.cos(a) * rad,
-      ];
-    });
-    for (let j = 0; j < limbs; j++)
-      pts.push(
-        ...ring[j],
-        ...ring[(j + 1) % limbs],
-        0.018,
-        0.49 + i * 0.113,
-        -0.01,
-      );
-    const geom = new T.BufferGeometry();
-    geom.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
-    k.add(
-      geom,
-      ["#132b32", "#173636", "#1e4140", "#285047", "#365e50", "#4a7357"][i],
-      0,
-      0,
-      0,
-      1,
-      1,
-      1,
-      0,
-      0,
-      0,
-      0.57,
-    );
-  }
-  return k.buildGeometry();
-}
-function oak() {
-  const k = new SculptKit(),
-    stem = new T.CylinderGeometry(0.027, 0.043, 0.42, 5),
-    leaves = new T.IcosahedronGeometry();
-  k.add(stem, "#593e27", 0, 0.2);
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.4;
-    k.add(
-      leaves,
-      ["#1f3736", "#234940", "#355c4c", "#477159", "#65865e"][i >> 1],
-      0.15 * Math.sin(a),
-      0.25 + i * 0.04,
-      0.15 * Math.cos(a),
-      0.2,
-      0.19,
-      0.17,
-      a,
-      0.4,
-      0.3,
-      0.57,
-    );
-  }
-  return k.buildGeometry();
-}
 function basalt() {
   const k = new SculptKit(),
     stone = new T.DodecahedronGeometry();
@@ -118,32 +51,65 @@ function basalt() {
   );
   return k.buildGeometry();
 }
-const foliage = [pine(), oak(), basalt()];
-const distant = ["#24443d", "#456856", "#78796c"].map((color, i) => {
-  const k = new SculptKit();
-  k.add(
-    new T.ConeGeometry(1, 1, 4, 1, true),
-    color,
+const foliage = [pine(), oak(), basalt(), parasol(), cypress()];
+// Below a 35px canopy, preserve the crown shape without individual twigs.
+const middle = foliage.map((model, i) => {
+  if (i === 2) return model;
+  const kit = new SculptKit(),
+    leaf = new T.IcosahedronGeometry();
+  const conifer = i === 0 || i === 4;
+  kit.add(
+    new T.CylinderGeometry(0.018, 0.036, 0.54, 4, 1, true),
+    "#805339",
     0,
-    0.39,
-    0,
-    0.27,
-    i ? 0.68 : 0.9,
-    0.27,
-    0,
-    0,
-    0,
-    0.49,
+    0.23,
   );
-  return k.buildGeometry();
+  for (let j = 0; j < 3; j++) {
+    const r = conifer ? 0.23 - 0.045 * j : i === 3 ? 0.28 : 0.245;
+    const a = j * 2.4;
+    const offset = conifer ? 0.026 : 0.14;
+    kit.add(
+      leaf,
+      ["#234742", "#416244", "#80a259"][j],
+      Math.sin(a) * offset,
+      conifer ? 0.3 + j * 0.223 : 0.46 + j * 0.101,
+      Math.cos(a) * offset,
+      r,
+      conifer ? 0.3 : i === 3 ? 0.125 : 0.23,
+      r,
+      a,
+      0,
+      0,
+      0.58,
+    );
+  }
+  return kit.buildGeometry();
 });
+const distant = ["#24443d", "#456856", "#78796c", "#537454", "#274a42"].map(
+  (color, i) => {
+    const k = new SculptKit();
+    k.add(
+      new T.ConeGeometry(1, 1, 4, 1, true),
+      color,
+      0,
+      0.39,
+      0,
+      0.27,
+      i ? 0.68 : 0.9,
+      0.27,
+      0,
+      0,
+      0,
+      0.49,
+    );
+    return k.buildGeometry();
+  },
+);
 const sand = new T.Color("#f5d8ae"),
   wet = new T.Color("#b18970"),
-  turf = new T.Color("#628564"),
-  moss = new T.Color("#214744"),
-  stone = new T.Color("#797b77"),
-  shade = new T.Color("#25384a"),
-  snow = new T.Color("#f5f5eb");
+  turf = new T.Color("#91a963"),
+  moss = new T.Color("#265850"),
+  slate = new T.Color("#384c58");
 export function landscape(g: State, renderer: T.WebGLRenderer) {
   // Ground is rebuilt by chart patch. Foliage draws in one reusable
   // buffer per species, shared by the main, reflection and shadow passes.
@@ -152,23 +118,28 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
   group.add(ground);
   let material: T.Material, leaves: T.MeshStandardMaterial;
   type Grove = { matrices: Float32Array; bounds: T.Box3; visible: boolean };
-  type Chunk = { terrain: T.Mesh; plants: (Grove | undefined)[] };
+  type Chunk = {
+    heights: Float32Array;
+    terrain: T.Mesh;
+    plants: (Grove | undefined)[];
+  };
   const chunks = new Map<number, Chunk>();
   const batches: T.InstancedMesh[] = [];
   let dirtyPlants = true,
-    far = false;
+    models = foliage;
   let lastX = Infinity,
     lastZ = Infinity,
     lastWidth = 0,
     lastHeight = 0;
   function detail(scale: number, cam: T.OrthographicCamera, z: number) {
-    const distantView = scale < 14;
+    const far = scale < 14;
+    const next = far ? distant : scale < 67 ? middle : foliage;
     const x = cam.position.x,
       w = cam.right,
       h = cam.top * 1.25;
     if (
       !dirtyPlants &&
-      far === distantView &&
+      models === next &&
       x === lastX &&
       z === lastZ &&
       w === lastWidth &&
@@ -179,12 +150,12 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     lastZ = z;
     lastWidth = w;
     lastHeight = h;
-    let repack = dirtyPlants || far !== distantView;
-    far = distantView;
+    let repack = dirtyPlants || models !== next;
+    models = next;
     dirtyPlants = false;
-    const counts = [0, 0, 0];
+    const counts = foliage.map(() => 0);
     for (const chunk of chunks.values()) {
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < foliage.length; i++) {
         const grove = chunk.plants[i];
         if (!grove) continue;
         const { min, max } = grove.bounds;
@@ -202,9 +173,9 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
       }
     }
     if (!repack) return;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < foliage.length; i++) {
       const count = counts[i],
-        model = (far ? distant : foliage)[i];
+        model = models[i];
       let mesh = batches[i];
       if (!count) {
         if (mesh) mesh.visible = false;
@@ -282,7 +253,8 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     for (const t of land) {
       const city = g.op!.ports.has(t.id) || clearings.has(t.id);
       const mountain = t.mountain;
-      const amplitude = 1.52 + hash(t.id, 4) * 1.76;
+      const amplitude =
+        0.94 + noise(t.x * 0.23, t.z * 0.23) * 0.48 + hash(t.id, 4) * 0.26;
       const lean = hash(t.id, 5) - 0.5;
       const startX = Math.max(0, Math.ceil((t.x - x - 5) * resolution));
       const endX = Math.min(m - 1, Math.floor((t.x - x + 5) * resolution));
@@ -298,17 +270,12 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           const blend = Math.max(1.36 - Math.abs(coast[id] - delta), 0);
           coast[id] = Math.min(delta, coast[id]) - blend * blend * 0.184;
           if (city) urban[id] = Math.max(urban[id], 1 - ramp(0.85, 2.45, d));
-          if (mountain && d < 1.74) {
-            const px = dx + lean * 0.5,
-              pz = dz + lean * 0.33;
-            const r = Math.sqrt(px * px + pz * pz * 1.35);
-            const strata = Math.sin(Math.atan2(pz, px) * 5 + t.id) * 0.14;
-            const h = amplitude * Math.max(0, 1 - r * (0.62 + strata)) ** 1.52;
+          if (mountain && d < 2.65) {
+            const h = peak(dx, dz, t.id, amplitude, lean);
+            const overlap = Math.max(0, 0.46 - Math.abs(ridge[id] - h));
             ridge[id] =
               Math.max(ridge[id], h) +
-              0.24 *
-                Math.max(0, 1 - Math.abs(ridge[id] - h)) ** 2 *
-                Math.min(1, h * 3);
+              overlap * overlap * 0.52 * Math.min(1, h * 5, ridge[id] * 5);
           }
         }
       }
@@ -326,39 +293,42 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           grit = hash(Math.round(tx * 8), Math.round(tz * 8));
         const d =
           coast[id] +
-          (fine - 0.5) * 0.15 +
-          (broad - 0.5) * 0.24 +
+          (fine - 0.5) * 0.24 +
+          (broad - 0.5) * 0.37 +
           (grit - 0.5) * 0.038;
         coast[id] = d;
         const uv =
           (tz + size * 0.5) * resolution * n + (tx + size * 0.5) * resolution;
         depth[uv] = Math.max(0, Math.min(255, Math.round(32 + 55 * d)));
         if (d > 0.86) continue;
-        const cliff = ramp(0.5, 0.86, noise(tz * 0.25 + 2, tx * 0.25));
+        const cliff = ramp(
+          0.47,
+          0.8,
+          noise(tz * 0.5 + 2, tx * 0.5) + (fine - 0.5) * 0.19,
+        );
         const inland = 1 - ramp(-0.38, 0.01, d);
-        const rocks = ridge[id] * (0.74 + 0.41 * fine + 0.23 * grit);
+        const rocks = ridge[id] * (1 - ramp(-0.66, 0.01, d)) * (1 - urban[id]);
         const low =
           0.028 +
-          Math.min(0.09, -d * 0.52) +
-          inland * (0.068 + 0.21 * broad + 0.048 * fine) +
-          cliff * 0.48 * (1 - ramp(-0.24, -0.015, d));
+          Math.min(0.066, -d * 0.52) +
+          inland * (0.021 + 0.122 * broad + 0.037 * fine) +
+          cliff * 0.14 * (1 - ramp(-0.24, -0.015, d));
         const y = mix(low, 0.289, urban[id] * inland) + rocks;
         points[id * 3] = tx + (grit - 0.5) * 0.048;
         points[id * 3 + 1] = y;
         points[id * 3 + 2] =
           tz + (hash(Math.round(tz * 8), Math.round(tx * 8)) - 0.5) * 0.048;
         color.copy(wet).lerp(sand, ramp(-0.04, 0.13, y));
-        color.lerp(sand, cliff * 0.84).lerp(turf, ramp(0.44, 0.92, inland));
-        color.lerp(moss, inland * (0.1 + 0.8 * fine * broad + 0.23 * broad));
-        if (rocks > 0.08) {
-          color
-            .lerp(stone, ramp(0.08, 0.48, rocks))
-            .lerp(shade, ramp(0.42, 0.98, rocks) * (0.35 + 0.62 * fine));
-          color.lerp(
-            snow,
-            ramp(1.76, 2.04, y + (fine - 0.5) * 0.72 + (grit - 0.5) * 0.35),
-          );
-        }
+        color
+          .lerp(slate, cliff * 0.95)
+          .lerp(turf, ramp(0.28, 0.73, inland + (0.5 - fine) * 0.22));
+        const meadow = noise(tx * 0.76 + 7, tz * 0.57);
+        color.lerp(
+          moss,
+          inland *
+            (0.08 + 0.83 * ramp(0.26, 0.72, meadow + 0.21 * (fine - 0.5))),
+        );
+        if (rocks > 0.08) rockColor(color, tx, tz, y, rocks, fine, grit);
         color
           .multiplyScalar(0.86 + 0.18 * grit + 0.13 * fine)
           .toArray(colors, id * 3);
@@ -377,12 +347,14 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
         indices[used++] = first ? id - m : id;
       }
     if (!used) return;
-    const plants: number[][] = [[], [], []];
+    const heights = new Float32Array(countMax);
+    for (let i = 0; i < countMax; i++) heights[i] = points[3 * i + 1];
+    const plants: number[][] = foliage.map(() => []);
     const bounds = plants.map(() => new T.Box3());
     for (const t of land) {
       let seed = (t.id + 1) * 701 + 1;
       const rand = () => hash(seed++, t.id);
-      const woods = noise(t.x * 0.36, t.z * 0.36);
+      const climate = noise(t.x * 0.26, t.z * 0.26);
       for (let j = 0; j < 52; j++) {
         const a = rand() * Math.PI * 2,
           r = Math.sqrt(rand()) * 1.13;
@@ -399,24 +371,55 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           ports.some((p) => (p.x - px) ** 2 + (p.z - pz) ** 2 < 2.55)
         )
           continue;
-        const rocky = d > -0.23 || ridge[id] > 0.43;
+        const rocky = d > -0.23 || ridge[id] > 0.53;
+        const woods = noise(px * 0.98 + 5, pz * 0.98);
+        const bank = noise(pz * 0.5 + 2, px * 0.5);
         if (
           rocky
-            ? rand() > 0.13 || y > 1.7
-            : rand() > 0.012 + woods ** 2 * 0.87 || urban[id] > 0.5
+            ? rand() > 0.035 + 0.34 * ramp(0.48, 0.83, bank) || y > 0.68
+            : rand() >
+                0.025 +
+                  0.59 * ramp(0.44, 0.79, woods + 0.14 * (climate - 0.5)) ||
+              urban[id] > 0.5
         )
           continue;
         const species = rocky
           ? 2
-          : rand() < 0.03 + 0.39 * ramp(0.4, 0.85, noise(px * 0.8, pz * 0.8))
-            ? 1
-            : 0;
+          : ridge[id] > 0.1 || climate > 0.68
+            ? 0
+            : rand() < 0.2
+              ? 4
+              : climate < 0.4
+                ? 3
+                : 1;
         const scale = rocky
-          ? 0.18 + rand() * 0.67
-          : 0.21 + 0.5 * rand() ** 1.15;
-        obj.position.set(px, y - (rocky ? 0.06 : 0.049), pz);
+          ? 0.14 + rand() * 0.56
+          : 0.19 + 0.46 * rand() ** 1.15;
+        // Barycentric placement on the same diagonal as the terrain indices.
+        const fx = (px - x) * resolution,
+          fz = (pz - z) * resolution;
+        const ix = Math.floor(fx),
+          iz = Math.floor(fz),
+          a0 = iz * m + ix;
+        const main =
+          hash(x * resolution + ix + 1, z * resolution + iz + 1) < 0.5;
+        const v = fz - iz,
+          u = main ? fx - ix : 1 - (fx - ix);
+        const start = a0 + (main ? 0 : 1),
+          step = main ? 1 : -1;
+        const end = start + step + m,
+          mid = start + (u > v ? step : m);
+        const sample = (k: number) =>
+          points[3 * start + k] * (1 - Math.max(u, v)) +
+          points[3 * mid + k] * Math.abs(u - v) +
+          points[3 * end + k] * Math.min(u, v);
+        obj.position.set(
+          sample(0),
+          sample(1) - (rocky ? 0.095 : 0.016),
+          sample(2),
+        );
         obj.rotation.set(0, rand() * 6.28, 0);
-        obj.scale.set(scale, scale * (0.95 + 0.35 * rand()), scale);
+        obj.scale.set(scale, scale * (0.87 + 0.3 * rand()), scale);
         obj.updateMatrix();
         const entries = plants[species];
         obj.matrix.toArray(entries, entries.length);
@@ -462,6 +465,7 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     terrain.receiveShadow = terrain.castShadow = true;
     return {
       terrain,
+      heights,
       plants: plants.map((entries, i) =>
         entries.length
           ? {
@@ -535,6 +539,21 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
   return {
     group,
     bathymetry,
+    elevation(x: number, z: number) {
+      const c = Math.floor(x / side),
+        r = Math.floor(z / side);
+      const heights = chunks.get(r * 1024 + c)?.heights;
+      if (!heights) return 0.29;
+      const u = (x - c * side) * resolution,
+        v = (z - r * side) * resolution;
+      const i = Math.floor(v) * m + Math.floor(u),
+        f = u % 1;
+      return mix(
+        mix(heights[i], heights[i + 1], f),
+        mix(heights[i + m], heights[i + m + 1], f),
+        v % 1,
+      );
+    },
     refresh,
     detail,
     finish(next: T.MeshStandardMaterial) {

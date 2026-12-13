@@ -335,12 +335,13 @@ function sailingCost(tile: Tile, waters?: ReadonlySet<number>) {
   if (waters?.has(tile.id)) return tile.littoral ? 1 : 0.6;
   return tile.littoral === undefined ? 1 : tile.littoral ? 1.5 : 0.8;
 }
+function armorLandCost(t: Tile) {
+  return t.mountain ? 1.5 : 1;
+}
 export function travelCost(u: Unit, t: Tile, g?: State) {
-  return u.kind === "armor"
-    ? t.land || logisticsAt(g, u, "landing", t)
-      ? 1
-      : 2
-    : sailingCost(t, fastWaters(g, u.team));
+  if (u.kind !== "armor") return sailingCost(t, fastWaters(g, u.team));
+  if (t.land) return armorLandCost(t);
+  return logisticsAt(g, u, "landing", t) ? 1 : 2;
 }
 export function tradeBonus(g: State, c: City) {
   const lane = g.lanes?.get(c.tile);
@@ -943,9 +944,11 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
         cost = Math.ceil((ci + 2 - 1e-7) / max) * max;
       } else {
         const weight = isArmor
-          ? b.land || assisted
-            ? 1
-            : 2
+          ? aLand && b.land
+            ? armorLandCost(b)
+            : assisted
+              ? 1
+              : 2
           : sailingCost(b, waters);
         if (isStart && !u.crossing) {
           const ex = b.x - px,
