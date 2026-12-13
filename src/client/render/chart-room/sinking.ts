@@ -1,0 +1,494 @@
+import * as T from "three";
+import type { Unit } from "../../../game/isles";
+import { smooth } from "../../../game/motion";
+import type { effects } from "./effects";
+import { inkFinish } from "./ink";
+import { hulls } from "./scale";
+
+type Kind = Unit["kind"];
+type Profile = {
+  seconds: number;
+  pitch: number;
+  list: number;
+  turn: number;
+  flood: number;
+  // Longitudinal fire stations, in fractions of waterline length from amidships.
+  fires: number[];
+};
+const profiles: Record<Kind | "transport" | "deep", Profile> = {
+  frigate: {
+    seconds: 2.45,
+    pitch: 0.23,
+    list: -1.92,
+    turn: -0.16,
+    flood: 0.32,
+    fires: [0.24, -0.09],
+  },
+  destroyer: {
+    seconds: 2.85,
+    pitch: -1.03,
+    list: 0.46,
+    turn: 0.27,
+    flood: 0.24,
+    fires: [-0.29, -0.06],
+  },
+  cruiser: {
+    seconds: 3.35,
+    pitch: 0.09,
+    list: 1.04,
+    turn: 0.18,
+    flood: 0.43,
+    fires: [0.21, 0.04, -0.26],
+  },
+  carrier: {
+    seconds: 4.3,
+    pitch: -0.2,
+    list: -1.88,
+    turn: -0.12,
+    flood: 0.48,
+    fires: [-0.24, 0.04, 0.33],
+  },
+  battleship: {
+    seconds: 4.65,
+    pitch: 0.83,
+    list: -0.64,
+    turn: 0.09,
+    flood: 0.42,
+    fires: [0.29, -0.28, 0.04],
+  },
+  submarine: {
+    seconds: 2.45,
+    pitch: 1.2,
+    list: 0.26,
+    turn: -0.16,
+    flood: 0.19,
+    fires: [0.09],
+  },
+  deep: {
+    seconds: 1.65,
+    pitch: -0.51,
+    list: 0.78,
+    turn: 0.1,
+    flood: 0.12,
+    fires: [],
+  },
+  supply: {
+    seconds: 3.1,
+    pitch: -0.44,
+    list: -1.55,
+    turn: -0.29,
+    flood: 0.35,
+    fires: [-0.2, 0.09, 0.28],
+  },
+  landing: {
+    seconds: 3.45,
+    pitch: 0.055,
+    list: 0.16,
+    turn: -0.07,
+    flood: 0.18,
+    fires: [0.36, 0.16, -0.21],
+  },
+  transport: {
+    seconds: 2.1,
+    pitch: -0.36,
+    list: 2.14,
+    turn: 0.49,
+    flood: 0.29,
+    fires: [-0.22, 0.14],
+  },
+  armor: {
+    seconds: 4,
+    pitch: 0.14,
+    list: -0.22,
+    turn: 0.18,
+    flood: 0,
+    fires: [-0.11],
+  },
+};
+
+const Glow = 0,
+  Mist = 1,
+  Spark = 2,
+  Flame = 5,
+  Smoke = 6,
+  Scorch = 7,
+  Breaker = 10;
+type Fx = ReturnType<typeof effects>;
+function wreck(
+  source: T.Mesh,
+  kind: Kind,
+  v: T.Vector3,
+  submerged: boolean,
+  land: boolean,
+  fx: Fx,
+) {
+  const mesh = source.clone();
+  const deep = kind === "submarine" && submerged;
+  const ground = kind === "armor" && land;
+  // The chart mirror sees through the sea plane. Keep the wreck in the
+  // main camera and shadow pass only, including articulated deck fittings.
+  if (!ground) mesh.traverse((part) => part.layers.set(1));
+  const key = deep ? "deep" : kind === "armor" && !ground ? "transport" : kind;
+  const { seconds, pitch, list, turn, flood, fires } = profiles[key];
+  const { length, width } = hulls[deep ? "submarine" : key] ?? {
+    length: 0.65,
+    width: 0.34,
+  };
+  const castsShadow = mesh.castShadow;
+  const origin = mesh.position.clone(),
+    initial = mesh.rotation.clone();
+  const velocity = v.clone().setY(0);
+  const drag =
+    (ground ? 0.09 : 0.15 + 0.1 * length) / (1 + 0.22 * velocity.length());
+  const phase = origin.x * 0.74 + origin.z * 0.53;
+  const size = ground ? 0.94 : 0.48 + 0.31 * length;
+  const { stamp } = fx;
+  const fade = { value: 1 };
+  let owned: T.Material | undefined;
+  // Only the projected silhouette remains visible below the opaque water.
+  // Keep the original shared shader and its animated tide uniforms untouched.
+  const below = mesh.children[0];
+  if (
+    kind === "submarine" &&
+    below instanceof T.Mesh &&
+    below.material instanceof T.ShaderMaterial
+  ) {
+    const mat = below.material.clone();
+    mat.uniforms = { ...below.material.uniforms, lossFade: fade };
+    mat.fragmentShader =
+      "uniform float lossFade;\n" +
+      mat.fragmentShader.replace(/}\s*$/, "gl_FragColor.a*=lossFade; }");
+    below.material = owned = mat;
+  }
+  if (ground && mesh.material instanceof T.MeshStandardMaterial) {
+    const material = mesh.material.clone();
+    material.transparent = true;
+    // Drop the living tank’s depth bias so fire can appear over its tracks.
+    material.onBeforeCompile = (shader, renderer) => {
+      inkFinish(shader, renderer);
+      shader.uniforms.lossFade = fade;
+      shader.fragmentShader =
+        "uniform float lossFade;\n" +
+        shader.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `float charred = (1.-lossFade)*(.43+.52*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
+          outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.55,.36,.27),charred);
+          diffuseColor.a=1.-smoothstep(.0,.65,1.55*(1.-diffuseColor.a)-.7*clamp(panel.y*2.+.47*panel.z,.0,1.));
+#include <opaque_fragment>`,
+        );
+    };
+    mesh.material = owned = material;
+  }
+  // Evaluate the rigid body at emission time too. Detached smoke and spray
+  // retain their launch points even as the deck rolls out from under them.
+  const position = new T.Vector3(),
+    rotation = new T.Euler(0, 0, 0, "YXZ"),
+    point = new T.Vector3();
+  function pose(t: number) {
+    const u = t / seconds;
+    const kick = Math.sin(t * 12) * Math.exp(-4 * t);
+    const fill = smooth((u - flood * 0.76) / (1 - flood * 0.76));
+    const heel =
+      key === "frigate"
+        ? smooth(u / 0.62)
+        : key === "cruiser"
+          ? 0.68 * smooth(u / 0.41) + 0.32 * smooth((u - 0.51) / 0.4)
+          : 0.29 * smooth(u / 0.43) + 0.71 * smooth((u - 0.28) / 0.59);
+    const trim = smooth((u - 0.08) / 0.73);
+    position
+      .copy(origin)
+      .addScaledVector(velocity, drag * (1 - Math.exp(-t / drag)));
+    if (ground) {
+      position.y += 0.09 * kick - 0.014 * smooth(t / 0.48);
+    } else {
+      const plunge =
+        0.5 * length * Math.abs(Math.sin(pitch)) + 0.5 * width + 0.19;
+      position.y +=
+        0.055 * kick - 0.035 * smooth(u / 0.68) - plunge * fill ** 1.55;
+    }
+    rotation.set(
+      initial.x + pitch * (ground ? smooth(t / 0.48) : trim) + 0.068 * kick,
+      initial.y + turn * (1 - Math.exp(-t * 1.4)) ** 2,
+      initial.z +
+        list * (ground ? smooth(t / 0.36) : heel) +
+        Math.sign(list) * (key === "landing" ? 0.05 : 0.21) * kick,
+      "YXZ",
+    );
+  }
+  function station(z: number, x = 0, y = 0.14) {
+    return point
+      .set(x, y, z * length)
+      .applyEuler(rotation)
+      .add(position);
+  }
+  function burn(t: number) {
+    for (const [i, at] of fires.entries()) {
+      const start = i * (kind === "battleship" ? 0.44 : 0.24);
+      const elapsed = t - start;
+      if (elapsed < 0) continue;
+      const side = Math.sin(i * 4 + phase) * width * 0.21;
+      // Oldest puffs first, followed by the hotter, sharper flame cores.
+      for (
+        let j = Math.floor((elapsed - 1.64) * 10);
+        j <= Math.floor(elapsed * 10);
+        j++
+      ) {
+        if (j < 0) continue;
+        const birth = start + j * 0.1,
+          age = Math.max(0, t - birth);
+        if (birth > seconds * 0.84) continue;
+        pose(birth);
+        const p = station(at, side, ground ? 0.25 : 0.16);
+        // Steam lifts off the water as the fire station goes under.
+        if (!ground && p.y < 0.09 && p.y > -0.1 && age < 0.94) {
+          const r = (0.12 + 0.36 * age) * size;
+          const steam =
+            (1 - smooth(Math.abs(p.y) / 0.1)) *
+            smooth(age / 0.13) *
+            (1 - smooth((age - 0.25) / 0.69));
+          stamp(
+            p.x + 0.22 * age * age,
+            0.04 + 0.33 * age,
+            p.z - 0.12 * age,
+            r,
+            r * 1.3,
+            phase + j * 0.7,
+            Mist,
+            0.96,
+            0.98,
+            0.93,
+            0.59 * steam,
+          );
+        }
+        if (p.y < -0.04) continue;
+        const a = j * 2.4 + i + phase;
+        const power =
+          (1 - smooth((birth / seconds - 0.53) / 0.31)) *
+          smooth((p.y + 0.04) / 0.14);
+        const r =
+          size * (0.18 + 0.51 * Math.sqrt(age)) * (0.93 + 0.17 * Math.cos(a));
+        const x =
+          p.x + (0.32 + i * 0.08) * age * age + 0.16 * Math.sin(a) * age;
+        const y = p.y + 0.78 * age + 0.21 * Math.sin(3 * a) * age;
+        const z = p.z - 0.18 * age + 0.09 * Math.cos(a) * age;
+        stamp(
+          x,
+          y,
+          z,
+          r,
+          r * 1.19,
+          a + 0.24 * age,
+          Smoke,
+          0.39 * Math.exp(-6 * age),
+          0,
+          0,
+          power * (1 - smooth((age - 0.62) / 1.02)),
+        );
+        if (age < 0.45) {
+          const w =
+            size * (0.21 + 0.2 * Math.sin(7 * age)) * (1 + 0.23 * Math.sin(a));
+          stamp(
+            x,
+            y,
+            z,
+            w,
+            w * 1.42,
+            a * 0.31,
+            Flame,
+            0.85 - age * 1.94,
+            0,
+            0,
+            power * (1 - smooth((age - 0.22) / 0.23)),
+          );
+        }
+      }
+      if (elapsed > 1.05) continue;
+      pose(start);
+      const p = station(at, side, 0.19);
+      const flash = Math.exp(-elapsed * 10);
+      stamp(p.x, p.y, p.z, 2 * size, 1.6 * size, 0, Glow, 1, 0.44, 0.09, flash);
+      for (let j = 0; j < 14; j++) {
+        const a = phase + j * 2.4 + i,
+          speed = 0.34 + Math.sin(a * 7) ** 2;
+        const age = elapsed - 0.014 * (j % 7);
+        if (age < 0) continue;
+        const vx = Math.cos(a) * speed,
+          vz = Math.sin(a) * speed,
+          vy = 1.1 + 1.84 * Math.sin(a * 5) ** 2;
+        const h = p.y + age * (vy - 3.6 * age);
+        if (h < (ground ? origin.y : 0)) {
+          if (!ground && p.y > 0) {
+            const hit = (vy + Math.sqrt(vy * vy + 14.4 * p.y)) / 7.2;
+            const cool = age - hit;
+            if (cool < 0.23)
+              stamp(
+                p.x + vx * hit,
+                0.025 + cool * 0.29,
+                p.z + vz * hit,
+                0.055 + cool * 0.21,
+                0.045 + cool * 0.36,
+                a,
+                Mist,
+                0.96,
+                0.94,
+                0.84,
+                0.72 * (1 - smooth(cool / 0.23)),
+              );
+          }
+          continue;
+        }
+        stamp(
+          p.x + vx * age,
+          h,
+          p.z + vz * age,
+          0.078,
+          0.018,
+          Math.atan2(0.6 * (vy - 7.2 * age) - 0.8 * vz, vx),
+          Spark,
+          1,
+          0.67,
+          0.19,
+          1 - age,
+        );
+      }
+    }
+  }
+  function foam(t: number) {
+    // Short strips of broken water travel out from successive sections of
+    // the hull. Hold the launch pose fixed while the wreck moves beneath them.
+    for (let j = 0; j < 22; j++) {
+      const a = phase + j * 2.4;
+      const side = j % 2 ? 1 : -1;
+      const f = (j % 11) / 10;
+      const at = Math.sign(-pitch) * (f - 0.5) * 0.86;
+      const birth =
+        seconds *
+        (0.07 +
+          0.42 * f +
+          0.24 * Math.sin(a * 3) ** 2 +
+          0.06 * side * Math.sign(list));
+      const age = t - birth;
+      if (age < 0 || age > 2.05) continue;
+      pose(birth);
+      const p = station(at, side * width * (deep ? 0.1 : 0.39), 0);
+      const yaw = rotation.y + 0.46 * Math.cos(a);
+      const d =
+        side *
+        (0.025 + 0.068 * Math.sin(a * 5) + age * (0.055 + 0.084 * Math.sin(a)));
+      const x = p.x + d * Math.cos(yaw);
+      const z = p.z - d * Math.sin(yaw);
+      const alpha =
+        smooth(age / 0.13) *
+        (1 - smooth((age - 0.41) / 1.64)) *
+        (1 - smooth((t - seconds) / 1.33));
+      const span = (0.23 + 0.23 * length) * (0.86 + 0.26 * Math.cos(3 * a));
+      stamp(
+        x,
+        0.016,
+        z,
+        span,
+        0.34 + 0.2 * age,
+        Math.PI / 2 - yaw,
+        Breaker,
+        age,
+        0.18,
+        span / 0.44,
+        (deep ? 0.12 : 0.35) * alpha,
+      );
+      const lift = Math.sin(a * 4) ** 2;
+      const r = (0.09 + 0.19 * lift + 0.21 * age) * size;
+      stamp(
+        x + 0.13 * age * age,
+        0.026 + age * (0.065 + 0.17 * lift),
+        z - 0.06 * age,
+        r,
+        r * (0.72 + 0.55 * lift),
+        a + 0.21 * age,
+        Mist,
+        0.89,
+        0.95,
+        0.93,
+        alpha * (0.59 + 0.29 * lift),
+      );
+    }
+  }
+  let age = 0;
+  return {
+    mesh,
+    draw(dt: number) {
+      age += dt;
+      if (age > seconds + 1.4) return false;
+      if (!ground) foam(age);
+      burn(age);
+      pose(age);
+      if (ground) {
+        const ash =
+          smooth(age / 0.52) * (1 - smooth((age - seconds - 0.42) / 0.95));
+        for (let j = 0; j < 6; j++) {
+          const p = station(
+            0.32 * Math.sin(j * 2.4),
+            0.09 * Math.cos(j * 2.4),
+            0.014,
+          );
+          stamp(
+            p.x,
+            p.y,
+            p.z,
+            0.65,
+            0.52,
+            j,
+            Scorch,
+            0.067,
+            0.041,
+            0.031,
+            0.73 * ash,
+          );
+        }
+      }
+      mesh.position.copy(position);
+      mesh.rotation.copy(rotation);
+      mesh.visible = age < seconds + (ground ? 0.85 : 0);
+      if (ground && owned) {
+        owned.opacity = 1 - smooth((age - seconds) / 0.85);
+        // The depth pass ignores opacity and would leave a solid tank shadow.
+        mesh.castShadow = castsShadow && owned.opacity > 0.55;
+      }
+      fade.value = ground ? 1 - smooth(age / 0.43) : 1 - smooth(age / seconds);
+      return true;
+    },
+    remove() {
+      mesh.removeFromParent();
+      owned?.dispose();
+    },
+  };
+}
+
+export function createSinkings(scene: T.Scene, fx: Fx) {
+  const active: ReturnType<typeof wreck>[] = [];
+  return {
+    start(
+      mesh: T.Mesh,
+      kind: Kind,
+      velocity: T.Vector3,
+      submerged: boolean,
+      land: boolean,
+    ) {
+      if (active.length >= 12) active.shift()?.remove();
+      const loss = wreck(mesh, kind, velocity, submerged, land, fx);
+      scene.add(loss.mesh);
+      active.push(loss);
+    },
+    draw(dt: number) {
+      for (let i = active.length - 1; i >= 0; i--) {
+        if (!active[i].draw(dt)) {
+          active[i].remove();
+          active.splice(i, 1);
+        }
+      }
+    },
+    clear() {
+      for (const loss of active) loss.remove();
+      active.length = 0;
+    },
+  };
+}

@@ -58,6 +58,7 @@ Object.assign(window, {
     );
     if (n === 48) {
       g.air.rounds = [];
+      ship.hp = Math.round(ship.max * 0.44);
       view.burst(p.x, p.z, false);
     }
     view.draw(4 + g.time, g.time - last, g.time, false);

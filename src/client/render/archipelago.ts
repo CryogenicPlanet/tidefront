@@ -1,3 +1,7 @@
+import { casualties } from "./chart-room/casualties";
+import { createCrashes } from "./chart-room/crash";
+import { createDamage } from "./chart-room/damage";
+import { createSinkings } from "./chart-room/sinking";
 import {hulls} from "./chart-room/scale";
 import { SonicPass } from "./chart-room/sonic";
 import { inkFinish, markCreases } from "./chart-room/ink";
@@ -31,6 +35,7 @@ import { trails } from "./trails";
 import { angleDelta, clamp01, smooth, type Point } from "../../game/motion";
 import { visible, seen } from "../../game/missions";
 import {
+  aircraftHP,
   missileTime,
   surfaceTime,
   fighterPosition,
@@ -862,6 +867,7 @@ export function board(
         if (child.name === "dish") child.rotation.y = clock * 1.63;
       }
     }
+    mesh.userData.airborne = p.lift > 0.04;
     mesh.userData.highWing = f.model === "bomber";
     const error = angleDelta(mesh.rotation.y, yaw);
     const heavy = f.model === "bomber",
@@ -993,6 +999,7 @@ export function board(
     }
     for (const [id, m] of planes) {
       if (presented.has(id)) continue;
+      losses.remove(m);
       scene.remove(m);
       planes.delete(id);
       passes.delete(id);
@@ -1004,6 +1011,10 @@ export function board(
   >();
 
   const particles = createEffects(scene);
+  const crashes = createCrashes(scene, particles, groundHeight);
+  const sinkings = createSinkings(scene, particles);
+  const damage = createDamage(particles);
+  const losses = casualties(crashes, sinkings);
   // Camera-facing effects already lie on the water or above it. Keep
   // them out of the mirror and compile their programs before the first move.
   cam.layers.enable(1);
@@ -1155,6 +1166,7 @@ export function board(
         id.startsWith("u") &&
         !g.units.some((u) => "u" + u.id === id && visible(g, u))
       ) {
+        losses.remove(m);
         scene.remove(m);
         objects.delete(id);
       }
@@ -1425,29 +1437,33 @@ export function board(
       if (chart) {
         // Apply recoil before sampling the hull for spray and tracers.
         drawLances?.(time);
+        damage.draw(dt);
+        crashes.draw(dt);
+        sinkings.draw(dt);
+        const replay = g.remote?.planes;
+        for (const p of replay ?? []) {
+          const mesh = planes.get(p.id);
+          if (!mesh) continue;
+          losses.sample(mesh, p, poseDt, false, mesh.userData.airborne);
+          damage.plane({ id: p.id, model: p.model, hp: p.hp ?? aircraftHP }, mesh);
+        }
+        for (const f of g.air.fighters) {
+          if (replay?.some(p => p.id === f.id)) continue;
+          const mesh = planes.get(f.id);
+          if (!mesh) continue;
+          losses.sample(mesh, f, poseDt, false, mesh.userData.airborne);
+          damage.plane(f, mesh);
+        }
         for (const u of g.units) {
           const pose = poses.get(u.id);
-          const depth =
-            u.kind === "submarine"
-              ? (objects.get("u" + u.id)?.userData.depth ?? 1)
-              : 0;
-          if (
-            !pose ||
-            depth >= 0.87 ||
-            (u.kind === "armor" && nearest(pose.x, pose.z).land)
-          )
-            continue;
-          if (!u.submerged && u.hp < u.max * 0.8 && scale > 19) {
-            particles.damage(
-              pose.x,
-              pose.z,
-              pose.yaw,
-              time,
-              1 - u.hp / u.max,
-              u.id,
-            );
-          }
-          const capital = u.kind === "battleship" ? objects.get("u" + u.id) : undefined;
+          const mesh = objects.get("u" + u.id);
+          if (!pose || !mesh?.visible) continue;
+          const land = u.kind === "armor" && nearest(pose.x, pose.z).land;
+          losses.sample(mesh, u, poseDt, land);
+          damage.unit(u, mesh, land);
+          const depth = u.kind === "submarine" ? (mesh.userData.depth ?? 1) : 0;
+          if (depth >= 0.87 || land) continue;
+          const capital = u.kind === "battleship" ? mesh : undefined;
           particles.wash(
             capital?.position.x ?? pose.x,
             capital?.position.z ?? pose.z,

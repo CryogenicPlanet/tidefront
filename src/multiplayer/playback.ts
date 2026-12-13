@@ -1,3 +1,4 @@
+import { aircraftHP } from "../game/air";
 import type { TurnReplay } from "./turn-replay";
 import type { PlaneSample } from "./flight-replay";
 import type { ProjectileSample } from "./projectile-replay";
@@ -12,16 +13,28 @@ export function playbackFrame(
   tick: number,
   show: ShowEffect,
 ) {
-  const planes: PlaneSample[] = [];
+  const planes: (PlaneSample & { hp: number })[] = [];
   const projectiles: ProjectileSample[] = [];
-  for (const { id, model, team, at, path } of replay.flights) {
+  for (const { id, model, team, at, path, wear } of replay.flights) {
     const t = (tick - at) / 2;
-    if (t < 0 || t >= path.length) continue;
+    if (
+      t < 0 ||
+      t >= path.length ||
+      replay.losses.some((loss) => loss.id === id && loss.at <= tick)
+    )
+      continue;
     const i = Math.floor(t),
       a = path[i],
       b = path[i + 1] ?? a;
     const mix = (k: 0 | 1 | 2 | 3 | 4) => a[k] + (b[k] - a[k]) * (t - i);
-    const plane: PlaneSample = {
+    let hp: number = aircraftHP;
+    if (wear)
+      for (const [index, amount] of wear) {
+        if (index > i) break;
+        hp = aircraftHP - amount;
+      }
+    const plane: PlaneSample & { hp: number } = {
+      hp,
       id,
       model,
       team,

@@ -1,7 +1,7 @@
 import { combatTime } from "../game/air";
 import { seen } from "../game/missions";
 import type { State, Team } from "../game/isles";
-import { sampleFlights, type PlaneSample } from "./flight-replay";
+import { sampleFlights, visibleLoss, type PlaneSample } from "./flight-replay";
 import { sampleProjectiles, type ProjectileSample } from "./projectile-replay";
 
 // One clock across the movement window and its combat tail, in 50 ms ticks.
@@ -19,6 +19,7 @@ type Flight = {
   id: number;
   team: Team;
   model: PlaneSample["model"];
+  wear?: [index: number, percent: number][];
   path: [
     ...Position,
     size: number,
@@ -53,6 +54,8 @@ export function recordTurn(
     effects: [],
   };
   const flights = new Map<number, Flight>();
+  const shown = new Map<number, number>();
+  const bands = new Map<number, number>();
   const releasing = new Set<number>();
   const ids = new Map<object, number>();
   const shots = new Map<number, Shot>();
@@ -63,13 +66,25 @@ export function recordTurn(
   function sample(at: number) {
     const now = combatTime(g);
     if (at % 2 === 0) {
-      for (const p of sampleFlights(g, team, now, planeId)) {
+      for (const p of sampleFlights(
+        g,
+        team,
+        now,
+        planeId,
+        (internal, handle, wear) => {
+          shown.set(internal, handle);
+          bands.set(handle, wear);
+        },
+      )) {
         let f = flights.get(p.id);
         if (!f || f.at + 2 * f.path.length !== at) {
           f = { at, id: p.id, team: p.team, model: p.model, path: [] };
           flights.set(p.id, f);
           replay.flights.push(f);
         }
+        const wear = bands.get(p.id) ?? 0;
+        if ((f.wear?.at(-1)?.[1] ?? 0) !== wear)
+          (f.wear ??= []).push([f.path.length, wear]);
         const pose: [...Position, number, number] = [
           round(p.x),
           round(p.z),
@@ -107,11 +122,24 @@ export function recordTurn(
       replay.ticks = Math.max(replay.ticks, at + 1);
     }
     if (!at) return;
-    for (const f of g.air.losses)
-      if (f.team === team) {
-        replay.losses.push({ at, id: planeId(f.id) });
-        replay.ticks = Math.max(replay.ticks, at + 1);
+    for (const f of g.air.losses) {
+      // Never allocate a handle or report an unseen enemy loss.
+      const id = f.team === team ? planeId(f.id) : shown.get(f.id);
+      if (id === undefined) continue;
+      if (f.team !== team) {
+        const flight = flights.get(id);
+        const last = flight?.path.at(-1);
+        if (
+          !flight ||
+          !last ||
+          flight.at + flight.path.length * 2 < at ||
+          !visibleLoss(g, f, team, now)
+        )
+          continue;
       }
+      replay.losses.push({ at, id });
+      replay.ticks = Math.max(replay.ticks, at + 1);
+    }
     for (const [r, result] of g.air.outcomes ?? []) {
       const s = shots.get(ids.get(r) ?? -1);
       if (!s || s.at + s.path.length !== at || s.warningOnly) continue;

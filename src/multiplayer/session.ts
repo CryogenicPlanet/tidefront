@@ -148,25 +148,39 @@ export function createSession(socket: WebSocket, first: Snapshot) {
       if (!playback) return;
       const { start, next, previous } = playback;
       const tick = Math.max(0, (ms - start) / 13.5);
+      const lastPlanes = state.remote?.planes;
       if (next.replay && state.remote)
         Object.assign(
           state.remote,
           playbackFrame(next.replay, previous, tick, show),
           { playbackTime: snapshot.view.time + tick / 20 },
         );
+      for (const plane of state.remote?.planes ?? []) {
+        if (plane.team || plane.hp === undefined) continue;
+        const own = state.air.fighters.find((f) => f.id === plane.id);
+        if (own) own.hp = plane.hp;
+      }
       for (const loss of next.replay?.losses ?? [])
-        if (previous < loss.at && loss.at <= tick)
+        if (previous < loss.at && loss.at <= tick) {
+          const lost = state.air.fighters.find((f) => f.id === loss.id);
+          if (lost) lost.hp = 0;
           state.air.fighters = state.air.fighters.filter(
             (f) => f.id !== loss.id,
           );
+          const plane = lastPlanes?.find((p) => p.id === loss.id);
+          if (plane) plane.hp = 0;
+        }
       playback.previous = tick;
-      if (tick >= (next.replay?.ticks ?? 200)) return finish(next);
+
       const t = Math.min(1, tick / 200);
       state.time = snapshot.view.time + t * 10;
       for (const { id, samples, sunkAt } of next.tracks ?? []) {
         if (sunkAt !== undefined && tick >= sunkAt) {
-          if (previous < sunkAt)
+          if (previous < sunkAt) {
+            const lost = state.units.find((u) => u.id === id);
+            if (lost) lost.hp = 0;
             state.units = state.units.filter((u) => u.id !== id);
+          }
           continue;
         }
         const unit = state.units.find((u) => u.id === id);
@@ -180,6 +194,7 @@ export function createSession(socket: WebSocket, first: Snapshot) {
 
         unit.hp = a[2];
       }
+      if (tick >= (next.replay?.ticks ?? 200)) return finish(next);
     },
     get view() {
       return snapshot.view;
