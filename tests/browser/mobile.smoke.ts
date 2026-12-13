@@ -13,8 +13,20 @@ try {
     p.setDefaultTimeout(7000);
     const sockets: string[] = [];
     p.on("websocket", (ws) => sockets.push(ws.url()));
+    await p.goto(origin);
+    await p.getByRole("heading", { name: "Play on desktop" }).waitFor();
+    await p.getByRole("button", { name: "Copy link" }).click();
+    await p.getByText("Link copied").waitFor();
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), p.url());
+    await p.getByRole("button", { name: "How to play" }).click();
+    await p.getByRole("button", { name: /Browse the glossary/ }).click();
+    await p.locator("#glossary summary").first().click();
+    await p.getByText("Opening orders", {exact:true}).waitFor();
+    assert.equal(await p.locator("canvas,#actions").count(), 0);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await p.getByRole("button", { name: "Back to menu" }).click();
     for (const path of [
-      "/",
+      "/#" + "a".repeat(32),
       "/?mission=domination",
       "/islands.html?mission=domination&duel#" + "a".repeat(32),
     ]) {
@@ -41,7 +53,7 @@ try {
   await desktop.goto(origin);
   await desktop.getByText("Play solo", { exact: true }).waitFor();
   console.log(
-    "PASS mobile gate on phone and tablet, solo and invite URLs, clipboard, no WebSockets, desktop lobby",
+    "PASS mobile landing, glossary and game gate on phone and tablet, solo and invite URLs, clipboard, no WebSockets, desktop lobby",
   );
 } finally {
   await browser.close();

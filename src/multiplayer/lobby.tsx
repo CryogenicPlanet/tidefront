@@ -734,7 +734,7 @@ const agentPrompt =
   "Play this Tidefront match as my opponent. Read /llms.txt on the invite origin, claim the guest seat, and keep playing until the match ends.";
 
 /** Hosting for an AI agent: the exact prompt to paste with the invite. */
-function AgentPrompt({ onHost }: { onHost: () => void }) {
+function AgentPrompt({ onHost }: { onHost?: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <section
@@ -750,19 +750,19 @@ function AgentPrompt({ onHost }: { onHost: () => void }) {
           the invite link with this prompt. It reads the rules, claims the
           second seat and plays every turn.
         </p>
-        <button
+        {onHost ? <button
           type="button"
           onClick={onHost}
           className={`${ui.link} cursor-pointer justify-self-start`}
         >
           Host a match for an agent
-        </button>
+        </button> : <a className="text-sm text-star" href="/llms.txt">Read the agent guide ↗</a>}
       </div>
       <div className="grid content-between gap-4 rounded-lg border border-parch/12 bg-sea-deep/80 p-4">
         <p className="font-serif text-[17px] leading-relaxed text-parch/90 italic">
           {agentPrompt}
         </p>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[12.5px] text-slate">
             Paste it with the full invite link.
           </span>
@@ -1036,16 +1036,6 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     );
 
   const home = stage.kind === "home";
-  // The guide sits below the fold on the home menu only. Scroll to it rather
-  // than linking a #hash, which this page reads as an invite code.
-  const guideId = "field-guide";
-  const showGuide = () =>
-    document.getElementById(guideId)?.scrollIntoView({
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
-    });
-
   // Each stage frames a different moment of real play.
   const shot: Shot =
     stage.kind === "home"
@@ -1057,13 +1047,33 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
           : "east";
   const solo = stage.kind === "local";
 
+  return <Landing home={home} solo={solo} shot={shot} panel={panel} onHost={() => setStage({ kind: "setup" })} />;
+}
+
+export function Landing({ home = true, solo = false, shot = "home", panel, onHost }: {
+  home?: boolean;
+  solo?: boolean;
+  shot?: Shot;
+  panel: ReactNode;
+  onHost?: () => void;
+}) {
+  // The guide sits below the fold on the home menu only. Scroll to it rather
+  // than linking a #hash, which this page reads as an invite code.
+  const guideId = "field-guide";
+  const showGuide = () =>
+    document.getElementById(guideId)?.scrollIntoView({
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+
   return (
     <main
       id="lobby"
       aria-labelledby="lobbyTitle"
       className="relative min-h-dvh bg-sea font-sans text-parch antialiased"
     >
-      <header className="relative z-10 mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8">
+      <header className="relative z-10 mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-8">
         <h1 id="lobbyTitle" className="m-0 font-normal">
           <Wordmark />
         </h1>
@@ -1073,7 +1083,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
               type="button"
               onClick={showGuide}
               aria-controls={guideId}
-              className="cmd h-9 [--cmd:var(--color-parch)]"
+              className="cmd h-11 sm:h-9 [--cmd:var(--color-parch)] max-sm:!px-4"
             >
               How to play
             </button>
@@ -1120,10 +1130,10 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       </div>
 
       {home && (
-        <div className="mx-auto grid max-w-[1440px] gap-24 px-5 py-24 sm:px-8 lg:px-10">
+        <div className="mx-auto grid grid-cols-1 max-w-[1440px] gap-14 px-5 py-14 sm:gap-24 sm:py-24 sm:px-8 lg:px-10">
           <FleetLane />
           <TurnStrip />
-          <AgentPrompt onHost={() => setStage({ kind: "setup" })} />
+          <AgentPrompt onHost={onHost} />
         </div>
       )}
       {home && <FieldGuide id={guideId} />}

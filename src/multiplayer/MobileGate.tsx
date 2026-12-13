@@ -3,15 +3,6 @@ import { portraitShot } from "./GameArt";
 
 /** Shown on phones and tablets: Tidefront needs a keyboard and mouse. */
 export function MobileGate() {
-  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setStatus("copied");
-    } catch {
-      setStatus("manual");
-    }
-  }
   return (
     <main className="fixed inset-0 overflow-y-auto bg-sea font-sans text-parch antialiased">
       <div className="p-2">
@@ -44,8 +35,26 @@ export function MobileGate() {
           Tidefront needs a keyboard and mouse. Open this link on a laptop or
           desktop to play.
         </p>
+        <CopyLink />
+      </div>
+    </main>
+  );
+}
+
+export function CopyLink() {
+  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setStatus("copied");
+    } catch {
+      setStatus("manual");
+    }
+  }
+  return (
+    <>
         <button
-          className="mt-7 h-12 w-full cursor-pointer rounded-md border-0 bg-star text-[16px] font-semibold text-sea"
+          className="cmd mt-4 h-12 w-full cursor-pointer"
           onClick={copyLink}
           aria-live="polite"
         >
@@ -60,7 +69,6 @@ export function MobileGate() {
             onFocus={(event) => event.currentTarget.select()}
           />
         )}
-      </div>
-    </main>
+    </>
   );
 }
