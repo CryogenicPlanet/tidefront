@@ -1,4 +1,8 @@
 import { test, expect } from "bun:test";
+import { SculptKit } from "../../src/client/render/chart-room/palette";
+import { airfield } from "../../src/client/render/chart-room/airfield";
+import { stand, taxiway } from "../../src/client/render/chart-room/deck";
+import { Mesh, MeshBasicMaterial, DoubleSide } from "three";
 import { Raycaster, Vector3 } from "three";
 import { create, specialties } from "../../src/game/isles";
 import { harbor } from "../../src/client/render/chart-room/board";
@@ -51,5 +55,27 @@ test("each improvement changes the visible town even on a small island", () => {
     expect(town.geometry.attributes.position.count, b).not.toBe(
       empty.geometry.attributes.position.count,
     );
+  }
+});
+
+test("the runway and every taxi path stay clear below parked aircraft", () => {
+  const ray = new Raycaster();
+  for (const upgraded of [false, true]) {
+    const site = new SculptKit();
+    airfield(site, upgraded, "#ffcc55");
+    const mesh = new Mesh(
+      site.buildGeometry(),
+      new MeshBasicMaterial({ side: DoubleSide }),
+    );
+    function check(x: number, z: number) {
+      ray.set(new Vector3(x, 1, z), new Vector3(0, -1, 0));
+      const surface = ray.intersectObject(mesh)[0].point.y;
+      expect(surface).toBeGreaterThan(0.31);
+      expect(surface).toBeLessThan(0.359);
+    }
+    for (let i = -69; i <= 69; i += 3) check(-0.145, i / 100);
+    for (let slot = 0; slot <= 5; slot++)
+      for (let i = 0; i <= 10; i++)
+        check(-0.145 + (taxiway(slot) * i) / 10, stand(slot));
   }
 });

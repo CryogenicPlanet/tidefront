@@ -1,0 +1,233 @@
+import * as T from "three";
+import type { SculptKit } from "./palette";
+
+const box = new T.BoxGeometry();
+const drum = new T.CylinderGeometry(1, 1, 1, 12);
+const vault = new T.CylinderGeometry(1, 1, 1, 8, 1, false, 0, Math.PI);
+const ink = "#172e38",
+  zinc = "#567979",
+  cream = "#d6ceb4",
+  orange = "#fc6736",
+  amber = "#f1ae59";
+
+// Local +Z follows the runway. Painted lines are flat so the moving aircraft
+// can cross them at deck height, including the wing sweep of the large planes.
+export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
+  const slab = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    yaw = 0,
+  ) => site.add(box, c, x, y, z, w, h, d, yaw);
+  const line = (
+    c: string,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    yaw = 0,
+    y = 0.335,
+  ) => slab(c, x, y, z, w, 0.0018, d, yaw);
+  const axis = -0.145;
+  // Stone coping and piles on exposed shores. Keep both runway ends flush.
+  for (const side of [-1, 1]) {
+    slab("#66716b", 0.088, 0.156, side * 0.747, 0.961, 0.313, 0.025);
+    slab(cream, 0.088, 0.314, side * 0.75, 0.964, 0.014, 0.032);
+    for (let j = 0; j < 8; j++)
+      slab(
+        "#485960",
+        -0.354 + j * 0.126,
+        0.148,
+        side * 0.766,
+        0.025,
+        0.304,
+        0.023,
+      );
+    slab("#526562", 0.088 + side * 0.481, 0.146, 0, 0.022, 0.322, 1.492);
+    slab(cream, 0.088 + side * 0.482, 0.31, 0, 0.026, 0.015, 1.5);
+  }
+  const paint = upgraded ? orange : cream;
+  slab("#988e77", 0.088, 0.311, 0, 0.956, 0.015, 1.48);
+  slab("#637070", 0.297, 0.325, 0, 0.536, 0.014, 1.382);
+  // Expansion joints, parking boxes and taxi lead-ins.
+  for (let i = 0; i < 5; i++) {
+    const z = (i - 2) * 0.27;
+    line("#4a585b", 0.298, z - 0.13, 0.525, 0.004, 0, 0.3331);
+    for (const side of [-1, 1]) {
+      line(cream, 0.211, z + side * 0.116, 0.134, 0.006);
+      line(cream, 0.276, z + side * 0.091, 0.006, 0.05);
+    }
+    line(amber, 0.114, z, 0.125, 0.006);
+    line(amber, 0.178, z, 0.006, 0.059);
+  }
+  slab(upgraded ? "#454e50" : "#66665c", axis, 0.326, 0, 0.385, 0.015, 1.448);
+  for (const sign of [-1, 1]) {
+    const x = axis + sign * 0.172;
+    line(paint, x, 0, upgraded ? 0.013 : 0.006, 1.4);
+    line(cream, x + sign * 0.012, 0, 0.0035, 1.4);
+    line(paint, axis, sign * 0.696, 0.343, 0.01, 0, 0.337);
+    for (const side of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        line(
+          cream,
+          axis + side * (0.032 + i * 0.031),
+          sign * 0.642,
+          0.013,
+          0.078,
+        );
+      }
+    for (let i = 0; i < 2; i++) {
+      line(cream, axis + sign * 0.104, (i ? 1 : -1) * 0.362, 0.022, 0.078);
+      line(
+        "#343f42",
+        axis + sign * 0.042,
+        (i ? 1 : -1) * 0.261,
+        0.021,
+        0.389,
+        0,
+        0.3347,
+      );
+    }
+    for (let i = 0; i < 9; i++) {
+      const z = (i - 4) * 0.158;
+      slab(ink, x + 0.037 * sign, 0.334, z, 0.016, 0.009, 0.024);
+      slab(
+        i === 0 || i === 8 ? orange : amber,
+        x + 0.037 * sign,
+        0.341,
+        z,
+        0.011,
+        0.006,
+        0.013,
+      );
+    }
+  }
+  for (let j = -5; j <= 5; j++) line(cream, axis, j * 0.096, 0.006, 0.047);
+  // Inset threshold number, facing each approach.
+  for (const sign of [-1, 1]) {
+    const z = sign * 0.532;
+    // Runway 18 / 36, read from the approaching end.
+    for (const [i, digit] of [...(sign > 0 ? "18" : "36")].entries()) {
+      const x = axis + sign * (i === 0 ? -0.017 : 0.017);
+      if (digit !== "1")
+        for (const end of [-1, 0, 1])
+          line(cream, x, z + end * 0.025, 0.025, 0.005);
+      for (const side of [-1, 1]) {
+        if (side < 0 && (digit === "1" || digit === "3")) continue;
+        const half = digit === "6" && side > 0;
+        line(
+          cream,
+          x + sign * side * 0.011,
+          z + (half ? sign * 0.013 : 0),
+          0.005,
+          half ? 0.026 : 0.052,
+        );
+      }
+    }
+  }
+  if (!upgraded) {
+    slab("#ada28a", 0.446, 0.392, -0.408, 0.158, 0.126, 0.278);
+    slab(zinc, 0.446, 0.463, -0.408, 0.182, 0.023, 0.298);
+    slab(ink, 0.365, 0.39, -0.408, 0.008, 0.09, 0.183);
+    slab(ink, 0.421, 0.461, 0.349, 0.009, 0.267, 0.009);
+    for (let i = 0; i < 4; i++)
+      slab(
+        i % 2 ? cream : orange,
+        0.442 + i * 0.038,
+        0.59 - i * 0.009,
+        0.349,
+        0.04,
+        0.036 - i * 0.006,
+        0.034 - i * 0.005,
+      );
+    return;
+  }
+  // Segmented barrel roofs. The cylinder's local +X points up after rotation.
+  for (const z of [-0.218, 0.117]) {
+    slab("#a9aa96", 0.451, 0.38, z, 0.248, 0.105, 0.288);
+    site.add(
+      vault,
+      zinc,
+      0.451,
+      0.431,
+      z,
+      0.093,
+      0.264,
+      0.15,
+      0,
+      0,
+      Math.PI / 2,
+    );
+    for (const x of [0.323, 0.385, 0.45, 0.515, 0.579])
+      site.add(
+        vault,
+        "#374f55",
+        x,
+        0.431,
+        z,
+        0.096,
+        0.006,
+        0.153,
+        0,
+        0,
+        Math.PI / 2,
+      );
+    slab("#193440", 0.317, 0.392, z, 0.01, 0.119, 0.25);
+    for (const side of [-1, 1]) {
+      slab("#455d61", 0.31, 0.391, z + 0.089 * side, 0.011, 0.114, 0.066);
+      slab(amber, 0.302, 0.439, z + 0.092 * side, 0.006, 0.012, 0.043);
+    }
+    slab(cream, 0.311, 0.458, z, 0.018, 0.014, 0.282);
+    slab(trim, 0.31, 0.478, z, 0.012, 0.019, 0.121);
+    for (const side of [-1, 1])
+      slab("#b7b49c", 0.45, 0.516, z + 0.036 * side, 0.218, 0.008, 0.017);
+  }
+  // Octagonal glazed cab, overhanging canopy and a narrow sun-facing window.
+  const tower = (c: string, y: number, r0: number, r1: number, h: number) =>
+    site.add(
+      new T.CylinderGeometry(r1, r0, h, 8),
+      c,
+      0.459,
+      y,
+      0.491,
+      1,
+      1,
+      1,
+      Math.PI / 8,
+    );
+  slab("#92998e", 0.455, 0.39, 0.477, 0.181, 0.12, 0.25);
+  slab(ink, 0.455, 0.439, 0.477, 0.193, 0.016, 0.25);
+  tower("#adb1a4", 0.52, 0.077, 0.056, 0.15);
+  tower(ink, 0.602, 0.064, 0.103, 0.033);
+  tower(cream, 0.623, 0.111, 0.111, 0.011);
+  tower("#1e3d48", 0.661, 0.085, 0.103, 0.066);
+  tower("#adbaa9", 0.702, 0.117, 0.117, 0.016);
+  tower(zinc, 0.717, 0.083, 0.077, 0.017);
+  for (let j = 0; j < 8; j++) {
+    const a = ((j + 0.5) * Math.PI) / 4;
+    slab(
+      ink,
+      0.459 + Math.sin(a) * 0.094,
+      0.661,
+      0.491 + Math.cos(a) * 0.094,
+      0.007,
+      0.068,
+      0.007,
+    );
+  }
+  slab(amber, 0.368, 0.67, 0.493, 0.008, 0.012, 0.05);
+  slab(ink, 0.453, 0.799, 0.49, 0.007, 0.156, 0.007);
+  slab(orange, 0.453, 0.881, 0.49, 0.012, 0.017, 0.012);
+  slab(ink, 0.453, 0.821, 0.49, 0.081, 0.007, 0.008);
+  for (const x of [0.381, 0.511]) {
+    site.add(drum, "#d6cab1", x, 0.404, -0.532, 0.056, 0.143, 0.056);
+    site.add(drum, ink, x, 0.471, -0.532, 0.058, 0.009, 0.058);
+    site.add(drum, "#bdbba4", x, 0.478, -0.532, 0.052, 0.009, 0.052);
+  }
+  slab(ink, 0.453, 0.376, -0.639, 0.196, 0.088, 0.071);
+  slab(zinc, 0.453, 0.425, -0.639, 0.203, 0.012, 0.081);
+}

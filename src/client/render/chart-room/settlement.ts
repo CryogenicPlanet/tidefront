@@ -463,6 +463,27 @@ export function buildSettlement(
 
   if (has("market")) {
     warehouse(0.404, 0.31, 0.468, 0.31, 0.208, zinc);
+    for (let j = 0; j < 4; j++) {
+      rect(
+        j % 2 === 0 ? rust : chalk,
+        0.245 + 0.106 * j,
+        0.592,
+        0.377,
+        0.106,
+        0.014,
+        0.155,
+        0.23,
+      );
+      rect(
+        [bronze, trim, slate, rust][j],
+        0.238 + j * 0.092,
+        0.374,
+        0.498,
+        0.079,
+        0.082,
+        0.056,
+      );
+    }
     for (let i = 0; i < 4; i++) {
       rect(
         i % 2 === 0 ? rust : chalk,
@@ -478,53 +499,74 @@ export function buildSettlement(
     }
   }
   if (has("tower")) {
-    round(slate, -0.833, 0.679, -0.06, 0.059, 1.275);
-    for (const side of sides)
+    const x = -0.807,
+      z = -0.198;
+    rect(stone, x, 0.18, z, 0.225, 0.412, 0.278);
+    rect(slate, x, 0.406, z, 0.218, 0.041, 0.252);
+    round(ink, x, 0.895, z, 0.026, 0.97);
+    for (const side of sides) {
       rect(
         rust,
-        -0.833 + 0.072 * side,
-        0.953,
-        -0.06,
-        0.028,
-        0.86,
-        0.028,
+        x + 0.055 * side,
+        0.761,
+        z,
+        0.018,
+        0.701,
+        0.032,
         0,
-        0.154 * side,
+        side * 0.094,
       );
-    for (let j = 0; j < 4; j++)
-      rect(
-        chalk,
-        -0.833,
-        1.064 + 0.126 * j,
-        -0.06,
-        0.25 - 0.028 * j,
-        0.033,
-        0.067,
-      );
-    round(ink, -0.833, 1.485, -0.06, 0.025, 0.331);
-    round("#ff9243", -0.833, 1.665, -0.06, 0.032, 0.064);
+      for (let j = 0; j < 3; j++)
+        rect(
+          slate,
+          x,
+          0.527 + 0.202 * j,
+          z,
+          0.014,
+          0.235,
+          0.017,
+          0,
+          side * 0.56,
+        );
+    }
+    round(slate, x, 1.098, z, 0.148, 0.044);
+    round(chalk, x, 1.14, z, 0.112, 0.055);
+    round(glass, x, 1.217, z, 0.124, 0.106);
+    round(zinc, x, 1.281, z, 0.149, 0.028);
+    round(trim, x, 1.305, z, 0.104, 0.02);
+    rect(ink, x, 1.433, z, 0.013, 0.258, 0.013);
+    rect(ink, x, 1.4, z, 0.205, 0.017, 0.016);
+    round("#ff7041", x, 1.576, z, 0.016, 0.032);
   }
   if (has("walls")) {
     // A poured seawall wraps the site and leaves the inland road open.
     for (const side of sides) {
       const x = 0.923 * side;
-      rect("#7b847f", x, 0.26, -0.257, 0.076, 0.538, 1.543);
-      rect(slate, x, 0.535, -0.257, 0.087, 0.032, 1.55);
+      rect("#697f80", x, 0.315, -0.257, 0.107, 0.666, 1.543);
+      rect(ink, x, 0.579, -0.257, 0.114, 0.047, 1.55);
+      rect(stone, x, 0.66, -0.257, 0.132, 0.05, 1.56);
+
       for (let i = 0; i < 10; i++)
         rect(
           stone,
-          x + side * 0.04,
-          0.285,
+          x + side * 0.058,
+          0.33,
           -0.966 + i * 0.154,
           0.027,
-          0.467,
+          0.598,
           0.024,
         );
       for (const z of [-0.956, 0.446]) {
-        rect(slate, x, 0.294, z, 0.148, 0.599, 0.169);
-        rect(glass, x, 0.615, z, 0.15, 0.071, 0.173);
-        rect(alloy, x, 0.661, z, 0.18, 0.023, 0.195);
-        rect(lit, x, 0.62, z + 0.087, 0.084, 0.023, 0.006);
+        rect(slate, x, 0.344, z, 0.187, 0.688, 0.218);
+        rect(glass, x, 0.718, z, 0.202, 0.064, 0.224);
+        rect(alloy, x, 0.759, z, 0.215, 0.026, 0.241);
+        rect(lit, x, 0.716, z + 0.114, 0.085, 0.016, 0.007);
+        if (z > 0) {
+          round(ink, x, 0.794, z, 0.093, 0.047);
+          round(zinc, x, 0.838, z, 0.075, 0.066);
+          rect(ink, x, 0.846, z + 0.117, 0.032, 0.035, 0.21, -0.18);
+          rect(trim, x, 0.89, z, 0.089, 0.013, 0.078);
+        }
       }
       rect("#808882", 0.548 * side, 0.25, -1.014, 0.746, 0.508, 0.081);
       rect(slate, 0.548 * side, 0.516, -1.014, 0.757, 0.026, 0.099);
@@ -533,14 +575,23 @@ export function buildSettlement(
     }
   }
   if (has("battery")) {
-    rect(slate, 0.012, 0.393, 0.773, 0.466, 0.362, 0.332);
-    rect(trim, 0.012, 0.585, 0.773, 0.478, 0.056, 0.343);
-    for (let i = 0; i < 4; i++) {
-      const x = -0.153 + 0.11 * i;
-      rect(ink, x, 0.754, 0.767, 0.098, 0.112, 0.455, -0.72);
-      rect("#788073", x, 0.785, 0.738, 0.091, 0.115, 0.317, -0.72);
-      rect("#cb994c", x, 0.895, 0.882, 0.098, 0.124, 0.047, -0.72);
-      rect(ink, x, 0.916, 0.912, 0.082, 0.102, 0.032, -0.72);
+    // Twin silhouettes on a dark waterfront plinth, recognizable from overhead.
+    rect(slate, 0, 0.216, 0.844, 0.544, 0.447, 0.378);
+    rect("#82938c", 0, 0.429, 0.844, 0.561, 0.05, 0.39);
+    for (const side of sides) {
+      const x = side * 0.137;
+      for (const offset of [-0.067, 0, 0.067])
+        rect(ink, x + offset, 0.324, 1.036, 0.044, 0.063, 0.009);
+      rect(trim, x, 0.401, 1.041, 0.205, 0.019, 0.015);
+      round(ink, x, 0.476, 0.844, 0.119, 0.057);
+      rect("#536e71", x, 0.538, 0.844, 0.189, 0.108, 0.19);
+      for (const d of [-1, 1]) {
+        const cx = x + d * 0.056;
+        rect(ink, cx, 0.67, 0.835, 0.104, 0.115, 0.423, -0.74);
+        rect("#8d9b90", cx, 0.675, 0.841, 0.09, 0.123, 0.351, -0.74);
+        rect(rust, cx, 0.793, 0.971, 0.1, 0.129, 0.045, -0.74);
+        rect(ink, cx, 0.812, 0.992, 0.08, 0.084, 0.021, -0.74);
+      }
     }
   }
 

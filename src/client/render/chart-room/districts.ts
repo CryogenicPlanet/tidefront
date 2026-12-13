@@ -1,3 +1,4 @@
+import { airfield } from "./airfield";
 import type { State, Tile, City } from "../../../game/isles";
 import { SculptKit } from "./palette";
 import * as T from "three";
@@ -114,7 +115,6 @@ const pave = "#928978",
   dark = "#343f4a",
   tile = "#884d35",
   slate = "#51565a",
-  gold = "#daa64b",
   glass = "#244556";
 export function addDistricts(
   kit: SculptKit,
@@ -289,134 +289,7 @@ export function addDistricts(
     // Lots are entirely inside a non-mountain land hex.
     if (use === "airfield" || use === "strip") {
       site.add(bank, "#827e55", 0.088, 0.19, 0, 0.956, 0.232, 1.48);
-      block("#95896d", 0.088, 0.31, 0, 0.956, 0.014, 1.48);
-      // Low equipment shed and a striped field marker, clear of the apron.
-      if (use === "strip") {
-        block("#c0b197", 0.438, 0.402, -0.411, 0.172, 0.139, 0.275);
-        block(slate, 0.438, 0.48, -0.411, 0.187, 0.03, 0.299);
-        block(dark, 0.343, 0.397, -0.411, 0.014, 0.102, 0.185);
-        drum(white, 0.43, 0.478, 0.35, 0.012, 0.29);
-        for (let i = 0; i < 4; i++)
-          block(
-            i % 2 ? white : "#c25934",
-            0.45 + i * 0.044,
-            0.61 - i * 0.009,
-            0.35,
-            0.046,
-            0.058 - i * 0.009,
-            0.048 - i * 0.006,
-          );
-      }
-      block("#c6b696", 0.23, 0.321, -0.513, 0.27, 0.013, 0.197);
-      block(slate, 0.193, 0.322, 0.015, 0.41, 0.019, 0.14);
-      block(dark, -0.145, 0.322, 0, 0.41, 0.023, 1.469);
-      for (const side of [-1, 1]) {
-        block(
-          use === "airfield" ? "#ff5e27" : white,
-          -0.145 + side * 0.18,
-          0.337,
-          0,
-          0.017,
-          0.009,
-          1.41,
-        );
-        block("#bca887", -0.145 + side * 0.201, 0.337, 0, 0.006, 0.009, 1.41);
-        for (let j = 0; j < 5; j++)
-          block(
-            white,
-            -0.257 + j * 0.056,
-            0.338,
-            side * 0.617,
-            0.021,
-            0.01,
-            0.126,
-          );
-        for (let j = 0; j < 7; j++)
-          block(
-            gold,
-            -0.145 + side * 0.223,
-            0.353,
-            -0.62 + 0.206 * j,
-            0.026,
-            0.044,
-            0.023,
-          );
-      }
-      for (let j = -4; j <= 4; j++)
-        block(white, -0.145, 0.337, j * 0.118, 0.019, 0.009, 0.069);
-      block(slate, 0.297, 0.32, 0, 0.53, 0.023, 1.29);
-      for (let j = 0; j < 6; j++)
-        block(white, 0.178, 0.334, -0.675 + j * 0.27, 0.21, 0.007, 0.012);
-      if (use === "airfield") {
-        for (const side of [-1, 1]) {
-          block("#fa723c", -0.145, 0.337, side * 0.697, 0.36, 0.009, 0.022);
-          for (let n = 0; n < 5; n++)
-            block(
-              "#b6a895",
-              -0.145 + side * 0.074,
-              0.334,
-              -0.457 + n * 0.206,
-              0.009,
-              0.004,
-              0.131,
-            );
-        }
-
-        // Keep the existing landing centerline and the four parking stands clear.
-        for (const z of [-0.25, 0.117]) {
-          block("#95a6a3", 0.449, 0.39, z, 0.245, 0.119, 0.288);
-          site.add(
-            cylinder,
-            "#527175",
-            0.449,
-            0.439,
-            z,
-            0.147,
-            0.255,
-            0.102,
-            0,
-            0,
-            Math.PI / 2,
-          );
-          for (const x of [0.334, 0.41, 0.488, 0.561])
-            site.add(
-              cylinder,
-              dark,
-              x,
-              0.439,
-              z,
-              0.149,
-              0.009,
-              0.105,
-              0,
-              0,
-              Math.PI / 2,
-            );
-          block("#182c37", 0.316, 0.402, z, 0.013, 0.125, 0.237);
-          block(trim, 0.313, 0.479, z, 0.016, 0.021, 0.25);
-          for (let j = -2; j <= 2; j++)
-            block(
-              j === 1 ? "#ffa857" : glass,
-              0.31,
-              0.452,
-              z + 0.041 * j,
-              0.008,
-              0.017,
-              0.031,
-            );
-        }
-        block(slate, 0.44, 0.492, 0.459, 0.109, 0.332, 0.134);
-        block(white, 0.44, 0.639, 0.459, 0.189, 0.038, 0.194);
-        block(glass, 0.44, 0.692, 0.459, 0.17, 0.075, 0.174);
-        block("#bec1ad", 0.44, 0.742, 0.459, 0.194, 0.024, 0.208);
-        drum(dark, 0.43, 0.826, 0.459, 0.009, 0.163);
-        drum("#ff7844", 0.43, 0.915, 0.459, 0.015, 0.022);
-        for (const x of [0.374, 0.508]) {
-          drum(white, x, 0.421, -0.55, 0.058, 0.194);
-          drum(dark, x, 0.51, -0.55, 0.061, 0.015);
-          drum("#c8b79d", x, 0.522, -0.55, 0.055, 0.012);
-        }
-      }
+      airfield(site, use === "airfield", trim);
     } else {
       site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
       site.add(verge, "#889058", 0, 0.284, 0, 0.98, 0.045, 0.9);

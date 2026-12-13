@@ -26,17 +26,29 @@ try {
     type: "module",
   });
   await page.waitForFunction(() => "portStudy" in window);
-  for (const name of [
-    "1",
-    "2",
-    "3",
-    "4",
-    "region",
-    "map",
-    "field",
-    "compact",
-    "red",
-  ]) {
+  for (const name of process.argv.length > 3
+    ? process.argv.slice(3)
+    : [
+        "1",
+        "2",
+        "3",
+        "4",
+        "region",
+        "map",
+        "field",
+        "compact",
+        "red",
+        "base",
+        "strip",
+        "aviation",
+        "factory",
+        "depot",
+        "tower",
+        "shipyard",
+        "market",
+        "walls",
+        "battery",
+      ]) {
     console.log(name, await page.evaluate((n) => window.portStudy(n), name));
     if (errors.length) throw new Error(errors.join("\n"));
     await page.screenshot({ path: resolve(destination, name + ".png") });
