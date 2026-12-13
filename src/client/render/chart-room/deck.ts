@@ -1,3 +1,5 @@
+import { fieldRoll, runwayEnd, stand, taxiway } from "./runway";
+export { runwayEnd, stand, taxiway } from "./runway";
 import {
   bankedPass,
   formation,
@@ -13,7 +15,6 @@ type Sample = { x: number; y: number; z: number; size: number; lift: number };
 export const parking = (slot: number) => [-0.575, 0.202, 0.596][slot] ?? -0.335;
 export const apron = (slot: number) => [0.112, 0.131, 0.099][slot] ?? -0.107;
 export const parkedSize = 0.245;
-export const runwayEnd = (upgraded: boolean) => (upgraded ? 1.09 : 0.88);
 function fieldEdge(g: State, id: number, leaving: boolean) {
   const city = g.cities.find((c) => c.tile === -1 - id);
   return (
@@ -21,10 +22,6 @@ function fieldEdge(g: State, id: number, leaving: boolean) {
     runwayEnd(city?.buildings.includes("aviation") ?? false)
   );
 }
-// Support aircraft stage directly on the strip, separate from the fighter stands.
-export const stand = (slot: number) =>
-  slot === 5 ? -0.49 : -0.54 + 0.27 * slot;
-export const taxiway = (slot: number) => (slot === 5 ? 0 : 0.324);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 // Parked jets finish aligned fore and aft. Blend out the steering limit
@@ -338,19 +335,21 @@ export function deckRun(
   const covering = recovering && flight.escorts?.includes(f.id);
   const isScreen = flight?.escorts?.includes(f.id);
   const span = Math.min(
-    isScreen && leaving
-      ? 3.65
-      : heavy
-        ? leaving
-          ? 3.52
-          : 4.07
-        : agile
+    field && duration > 9
+      ? 4.92
+      : isScreen && leaving
+        ? 3.65
+        : heavy
           ? leaving
-            ? 2.22
-            : 2.94
-          : leaving
-            ? 2.46
-            : 3.07,
+            ? 3.52
+            : 4.07
+          : agile
+            ? leaving
+              ? 2.22
+              : 2.94
+            : leaving
+              ? 2.46
+              : 3.07,
     duration *
       (covering
         ? f.escort === "air"
@@ -475,10 +474,13 @@ export function deckRun(
   }
   if (!intercept && age >= span)
     return { ...followWing(time, p), size: cruise };
-  const deckTime = Math.min(
-    heavy ? 1.32 : agile ? 0.74 : 0.618,
-    span * (heavy ? 0.39 : agile ? 0.29 : 0.249),
-  );
+  const taxiing = field && slot !== 5;
+  const deckTime = taxiing
+    ? Math.min(heavy ? 2.13 : agile ? 1.62 : 1.8, (span - delay) * 0.56)
+    : Math.min(
+        heavy ? 1.32 : agile ? 0.74 : 0.618,
+        span * (heavy ? 0.39 : agile ? 0.29 : 0.249),
+      );
   const elapsed = age - delay;
   const roll = clamp01(elapsed / deckTime);
   const park = field ? stand(slot) : parking(slot);
@@ -517,26 +519,40 @@ export function deckRun(
   const turnoff = field ? -0.21 : -0.406;
   const brake = clamp01((roll - 0.49) / 0.51);
   const clear = smooth((roll - 0.09) / 0.4);
-  const lane = tow
-    ? mix(field ? taxiway(slot) : apron(slot), field ? 0 : -0.107, clear)
-    : field
-      ? mix(taxiway(slot), 0, taxi)
-      : mix(apron(slot), -0.107, taxi) +
-        (agile && leaving ? 0.084 * smooth((run - 0.46) / 0.54) : 0);
-  const forward = tow
-    ? mix(mix(park, turnoff, smooth(roll / 0.49)), nose, brake ** 1.65)
-    : mix(park, nose, run);
+  const ground = taxiing ? fieldRoll(park, nose, roll) : undefined;
+  const lane = ground
+    ? ground.lane
+    : tow
+      ? mix(field ? taxiway(slot) : apron(slot), field ? 0 : -0.107, clear)
+      : field
+        ? mix(taxiway(slot), 0, taxi)
+        : mix(apron(slot), -0.107, taxi) +
+          (agile && leaving ? 0.084 * smooth((run - 0.46) / 0.54) : 0);
+  const forward = ground
+    ? ground.forward
+    : tow
+      ? mix(mix(park, turnoff, smooth(roll / 0.49)), nose, brake ** 1.65)
+      : mix(park, nose, run);
   const sin = Math.sin(pose.yaw),
     cos = Math.cos(pose.yaw);
   const x = pose.x + sin * forward + cos * lane,
     z = pose.z + cos * forward - sin * lane;
-  const liftOff = heavy
-    ? smooth((roll - 0.68) / 0.32)
-    : smooth((roll - 0.76) / 0.24);
+  const liftOff = ground
+    ? smooth((ground.run - 0.67) / 0.33)
+    : heavy
+      ? smooth((roll - 0.68) / 0.32)
+      : smooth((roll - 0.76) / 0.24);
   const elevator = f.orbit && !field ? 0.13 * (1 - smooth(roll / 0.34)) : 0;
   const deckY = (field ? 0.359 : 0.195) + 0.049 * liftOff - elevator;
   if (elapsed <= deckTime)
-    return { x, y: deckY, z, lift: 0.041 * liftOff, size: parkedSize };
+    return {
+      x,
+      y: deckY,
+      z,
+      lift: 0.041 * liftOff,
+      size: parkedSize,
+      groundYaw: ground ? pose.yaw + ground.yaw : undefined,
+    };
 
   // Join the outbound formation or arc back around the stern. Match the
   // tangent of the original flight at the join instead of crossfading positions.
@@ -603,9 +619,11 @@ export function deckRun(
   const radius = Math.max(1.8, Math.min(4.1, 1.61 + 0.31 * reach));
   // Keep the shape of the turn, but run its clock at the actual
   // wheel speed at the seam. Both position and velocity match here.
-  const wheels = tow
-    ? (Math.abs(nose - turnoff) * 1.65) / (0.51 * deckTime)
-    : (Math.abs(nose - park) * exponent) / deckTime;
+  const wheels = ground?.edgeSpeed
+    ? ground.edgeSpeed / deckTime
+    : tow
+      ? (Math.abs(nose - turnoff) * 1.65) / (0.51 * deckTime)
+      : (Math.abs(nose - park) * exponent) / deckTime;
   const ratio = (wheels * spanAir) / (3 * (intercept ? radius : exit));
 
   const cubic = (a: number, b: number, c: number, d: number) =>

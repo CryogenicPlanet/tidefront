@@ -120,7 +120,7 @@ function render(name: string) {
         0.359,
         base.z + c * stand(slot) - s * taxiway(slot),
       );
-      plane.rotation.y = base.yaw;
+      plane.rotation.y = base.yaw + Math.PI;
       plane.scale.setScalar(parkedSize);
       plane.castShadow = true;
       aircraft.add(plane);

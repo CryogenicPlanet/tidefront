@@ -1,3 +1,8 @@
+import {
+  stripAxis,
+  fieldRoll,
+  parallel,
+} from "../../src/client/render/chart-room/runway";
 import { test, expect } from "bun:test";
 import { SculptKit } from "../../src/client/render/chart-room/palette";
 import { airfield } from "../../src/client/render/chart-room/airfield";
@@ -78,9 +83,58 @@ test("the runway and every taxi path stay clear below parked aircraft", () => {
       expect(surface).toBeLessThan(0.359);
     }
     for (let i = -50; i <= 50; i++)
-      check(-0.145, (runwayEnd(upgraded) * i) / 50);
+      check(stripAxis, (runwayEnd(upgraded) * i) / 50);
     for (let slot = 0; slot <= 5; slot++)
-      for (let i = 0; i <= 10; i++)
-        check(-0.145 + (taxiway(slot) * i) / 10, stand(slot));
+      for (const sign of [-1, 1]) {
+        const edge = sign * runwayEnd(upgraded);
+        for (let i = 0; i <= 50; i++) {
+          const pose =
+            slot === 5
+              ? { lane: 0, forward: stand(slot) }
+              : fieldRoll(stand(slot), edge, i / 50);
+          check(stripAxis + pose.lane, pose.forward);
+        }
+      }
   }
+});
+
+test("all five stands use the parallel lane, turn through the threshold and roll straight", () => {
+  for (const upgraded of [false, true])
+    for (const sign of [-1, 1])
+      for (let slot = 0; slot < 5; slot++) {
+        const edge = sign * runwayEnd(upgraded);
+        const path = Array.from({ length: 601 }, (_, i) =>
+          fieldRoll(stand(slot), edge, i / 600),
+        );
+        expect(path[0].lane).toBeCloseTo(taxiway(slot));
+        expect(path[0].forward).toBeCloseTo(stand(slot));
+        expect(path.some((p) => p.lane === parallel)).toBe(true);
+        expect(path.at(-1)!.forward).toBeCloseTo(edge);
+        let error = 0,
+          clearance = Infinity;
+        for (let i = 1; i < path.length; i++) {
+          const p = path[i],
+            q = path[i - 1];
+          const dx = sign * (p.lane - q.lane),
+            dz = sign * (p.forward - q.forward);
+          error = Math.max(
+            error,
+            Math.abs(Math.sin(p.yaw) * dz - Math.cos(p.yaw) * dx) /
+              Math.hypot(dx, dz),
+          );
+          for (let other = 0; other < 5; other++)
+            if (other !== slot)
+              clearance = Math.min(
+                clearance,
+                Math.hypot(p.lane - taxiway(other), p.forward - stand(other)),
+              );
+        }
+        expect(error).toBeLessThan(0.06);
+        expect(clearance).toBeGreaterThan(0.19);
+        expect(
+          path
+            .filter((p) => p.run > 0)
+            .every((p) => p.lane === 0 && p.yaw === 0),
+        ).toBe(true);
+      }
 });

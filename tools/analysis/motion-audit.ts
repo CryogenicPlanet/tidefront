@@ -195,25 +195,32 @@ function wing(
       const dx = b.x - a.x,
         dz = b.z - a.z,
         speed = Math.hypot(dx, dz);
-      const heading = deckHeading(
-        home.yaw,
-        speed > 0.0001 ? Math.atan2(dx, dz) : home.yaw,
-        speed,
-        p.lift,
-        f.model === "bomber" || f.model === "interceptor",
-      );
+      const steering =
+        "groundYaw" in p && typeof p.groundYaw === "number"
+          ? p.groundYaw
+          : undefined;
+      const heading =
+        steering ??
+        deckHeading(
+          home.yaw,
+          speed > 0.0001 ? Math.atan2(dx, dz) : home.yaw,
+          speed,
+          p.lift,
+          f.model === "bomber" || f.model === "interceptor",
+        );
       // Mirror drawPlane's position and yaw response. Pose derivatives include deck travel.
       const last = tracks[j].at(-1) ?? { ...p, yaw: heading, bank: 0 };
-      const ease = 1 - Math.exp(-dt * 26);
+      const ease = steering === undefined ? 1 - Math.exp(-dt * 26) : 1;
       const yaw =
+        steering ??
         last.yaw +
-        Math.max(
-          -6 * dt,
-          Math.min(
-            6 * dt,
-            angleDelta(last.yaw, heading) * (1 - Math.exp(-dt * 18)),
-          ),
-        );
+          Math.max(
+            -6 * dt,
+            Math.min(
+              6 * dt,
+              angleDelta(last.yaw, heading) * (1 - Math.exp(-dt * 18)),
+            ),
+          );
       const [limit, gain] =
         f.model === "bomber"
           ? [0.41, 0.61]

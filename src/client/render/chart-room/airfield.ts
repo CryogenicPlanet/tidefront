@@ -1,4 +1,10 @@
-import { runwayEnd as stripEnd } from "./deck";
+import {
+  runwayEnd as stripEnd,
+  stripAxis,
+  parallel,
+  turnAt,
+  stand,
+} from "./runway";
 import * as T from "three";
 import type { SculptKit } from "./palette";
 
@@ -33,7 +39,7 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
     yaw = 0,
     y = 0.335,
   ) => slab(c, x, y, z, w, 0.0018, d, yaw);
-  const axis = -0.145;
+  const axis = stripAxis;
   const runwayEnd = stripEnd(upgraded);
   // Extend the paved apron and retaining walls together. The stands stay
   // fixed so returning planes keep their own berth after construction.
@@ -41,24 +47,24 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
   const apronEnd = end - 0.061;
   const piles = Math.ceil(end / 0.215);
   for (const side of [-1, 1]) {
-    slab("#66716b", 0.088, 0.156, side * end, 0.961, 0.313, 0.025);
-    slab(cream, 0.088, 0.314, side * end, 0.964, 0.014, 0.032);
+    slab("#66716b", -0.03, 0.156, side * end, 1.196, 0.313, 0.025);
+    slab(cream, -0.03, 0.314, side * end, 1.199, 0.014, 0.032);
     for (let j = 0; j < 8; j++)
       slab(
         "#485960",
-        -0.354 + j * 0.126,
+        -0.583 + j * 0.158,
         0.148,
         side * (end + 0.018),
         0.025,
         0.304,
         0.023,
       );
-    slab("#526562", 0.088 + side * 0.481, 0.146, 0, 0.022, 0.322, 2 * end);
-    slab(cream, 0.088 + side * 0.482, 0.31, 0, 0.026, 0.015, 2 * end);
+    slab("#526562", -0.03 + side * 0.599, 0.146, 0, 0.022, 0.322, 2 * end);
+    slab(cream, -0.03 + side * 0.6, 0.31, 0, 0.026, 0.015, 2 * end);
     for (let j = 1; j < piles * 2; j++)
       slab(
         "#43555a",
-        0.088 + side * 0.497,
+        -0.03 + side * 0.615,
         0.147,
         ((j - piles) * end) / piles,
         0.023,
@@ -67,31 +73,31 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
   }
   const paint = upgraded ? orange : cream;
-  slab("#988e77", 0.088, 0.311, 0, 0.956, 0.015, 2 * end - 0.012);
-  slab("#637070", 0.297, 0.325, 0, 0.536, 0.014, 2 * apronEnd);
+  slab("#988e77", -0.03, 0.311, 0, 1.191, 0.015, 2 * end - 0.012);
+  slab("#637070", 0.183, 0.325, 0, 0.764, 0.014, 2 * apronEnd);
   // Parallel taxi lane with curved lead-ins at both ends of the strip.
-  const turn = runwayEnd - 0.208;
-  const lane = 0.116;
+  const turn = turnAt(runwayEnd);
+  const lane = axis + parallel;
   line("#505f61", lane, 0, 0.13, 2 * turn, 0, 0.333);
   line(amber, lane, 0, 0.006, 2 * turn);
   for (const side of [-1, 1]) {
     const z = side * (turn + 0.079);
     line("#505f61", lane, z, 0.13, 0.158, 0, 0.333);
     line("#bcbba5", 0.395, z, 0.272, 0.006);
-    for (let j = 0; j < 5; j++) {
-      const theta = ((j + 0.5) * Math.PI) / 10;
+    for (let j = 0; j < 12; j++) {
+      const theta = ((j + 0.5) * Math.PI) / 12;
       line(
         amber,
-        lane - 0.095 + 0.095 * Math.cos(theta),
-        side * (turn + 0.095 * Math.sin(theta)),
+        lane - parallel / 2 + (parallel / 2) * Math.cos(theta),
+        side * (turn + (parallel / 2) * Math.sin(theta)),
         0.006,
-        0.032,
+        0.043,
         -side * theta,
         0.337,
       );
     }
     for (const offset of [-0.007, 0.007])
-      line(cream, 0.082, side * (turn - 0.025 + offset), 0.056, 0.004);
+      line(cream, lane, side * (turn - 0.025 + offset), 0.056, 0.004);
     if (upgraded) {
       for (let i = 0; i < 3; i++) {
         const x = 0.331 + i * 0.078;
@@ -110,13 +116,13 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
   }
   // Expansion joints, parking boxes and taxi lead-ins.
   for (let i = 0; i < 5; i++) {
-    const z = (i - 2) * 0.27;
+    const z = stand(i);
     line("#4a585b", 0.298, z - 0.13, 0.525, 0.004, 0, 0.3331);
     for (const side of [-1, 1]) {
       line(cream, 0.211, z + side * 0.116, 0.134, 0.006);
       line(cream, 0.276, z + side * 0.091, 0.006, 0.05);
     }
-    line(amber, 0.114, z, 0.125, 0.006);
+    line(amber, 0.055, z, 0.245, 0.006);
     line(amber, 0.178, z, 0.006, 0.059);
   }
   slab(

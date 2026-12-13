@@ -1,3 +1,4 @@
+import { fieldRoll } from "./runway";
 import { clamp01, smooth } from "../../../game/motion";
 type Pose = { x: number; z: number; yaw: number };
 type End = Pose & {
@@ -79,7 +80,8 @@ export function transfer(
     plan = { ...route(a, b), a, b, altitude: airborne?.y };
     trips.set(travel, plan);
   }
-  const roll = (p: End) => Math.abs(p.park - p.edge);
+  const roll = (p: End) =>
+    p.runway === 0 && p.lane !== 0 ? 2.7 : Math.abs(p.park - p.edge);
   const takeoff = plan.altitude !== undefined ? 0 : roll(origin),
     landing = roll(destination);
   const speed = (plan.length + 2 * (takeoff + landing)) / 10;
@@ -90,6 +92,16 @@ export function transfer(
     const leaving = elapsed <= t0,
       end = leaving ? origin : destination;
     const u = leaving ? elapsed / t0 : (10 - elapsed) / t1;
+    if (end.runway === 0 && end.lane !== 0) {
+      const ground = fieldRoll(end.park, end.edge, u);
+      return {
+        ...offset(end, ground.forward, ground.lane),
+        groundYaw: end.yaw + ground.yaw,
+        y: end.height + 0.025 * smooth((ground.run - 0.67) / 0.33),
+        lift: 0,
+        size,
+      };
+    }
     const t = u * u;
     const p = offset(
       end,

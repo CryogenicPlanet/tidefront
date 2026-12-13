@@ -712,6 +712,7 @@ export function board(
         x: strip.x + s * stand(slot) + taxiway(slot) * c,
         z: strip.z + c * stand(slot) - taxiway(slot) * s,
         y: 0.359,
+        groundYaw: strip.yaw + (slot === 5 ? 0 : Math.PI),
         size: parkedSize,
       };
     }
@@ -778,7 +779,9 @@ export function board(
   function localPoint(
     f: Fighter,
     time: number,
-  ): Omit<PlaneSample, "team" | "model" | "id"> | undefined {
+  ):
+    | (Omit<PlaneSample, "team" | "model" | "id"> & { groundYaw?: number })
+    | undefined {
     const spot = berths.get(f)!;
     const raw = (t: number) => flightPoint(g, f, t, spot, berth, deckPose);
     const p = raw(time);
@@ -876,7 +879,8 @@ export function board(
         heavy ? -0.185 : -0.42,
         heavy ? 0.18 : 0.37,
       ) * p.lift;
-    const ease = 1 - Math.exp(-dt * 26);
+    const onTaxiway = "groundYaw" in p && typeof p.groundYaw === "number";
+    const ease = onTaxiway ? 1 : 1 - Math.exp(-dt * 26);
     const size = heavy
       ? 0.69 + 0.31 * smooth(p.lift * 2)
       : agile
@@ -889,8 +893,14 @@ export function board(
     mesh.position.z += (p.z - mesh.position.z) * ease;
     mesh.rotation.set(
       mesh.rotation.x + (pitch - mesh.rotation.x) * ease,
-      mesh.rotation.y +
-        T.MathUtils.clamp(error * (1 - Math.exp(-dt * 18)), -dt * 6, dt * 6),
+      onTaxiway
+        ? yaw
+        : mesh.rotation.y +
+            T.MathUtils.clamp(
+              error * (1 - Math.exp(-dt * 18)),
+              -dt * 6,
+              dt * 6,
+            ),
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
@@ -964,7 +974,8 @@ export function board(
       const heading = deckPose(deck)?.yaw ?? 0;
       const tangent = speed > 0.0001 ? Math.atan2(dx, dz) : heading;
       const yaw =
-        deck < 0 && !chart?.airfields.has(deck)
+        p.groundYaw ??
+        (deck < 0 && !chart?.airfields.has(deck)
           ? tangent
           : chart
             ? deckHeading(
@@ -976,7 +987,7 @@ export function board(
               )
             : heading +
               angleDelta(heading, tangent) *
-                Math.max(smooth(p.lift * 3), smooth(speed / 0.056));
+                Math.max(smooth(p.lift * 3), smooth(speed / 0.056)));
       drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
     }
     for (const [id, m] of planes) {

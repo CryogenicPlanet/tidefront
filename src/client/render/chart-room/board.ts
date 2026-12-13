@@ -1,3 +1,4 @@
+import { stripAxis } from "./runway";
 import { portFinish } from "./port-finish";
 import { beaconLights } from "./beacons";
 import { portAngle, districtsFor, type District } from "./districts";
@@ -257,8 +258,8 @@ export function chartBoard(
         );
         if (field)
           airfields.set(-id - 1, {
-            x: field.tile.x - 0.145 * Math.cos(field.angle),
-            z: field.tile.z + 0.145 * Math.sin(field.angle),
+            x: field.tile.x + stripAxis * Math.cos(field.angle),
+            z: field.tile.z - stripAxis * Math.sin(field.angle),
             yaw: field.angle,
           });
       }
