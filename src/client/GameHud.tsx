@@ -1,6 +1,7 @@
 import { formats, type Format } from "../game/experiments";
 import "./illustrated.css";
 import "./phone.css";
+import { bindSheet } from "./mobile-sheet";
 
 function MapLayers() {
   return (
@@ -690,6 +691,7 @@ function CommandDock({ touch }: { touch: boolean }) {
             the defense choice. Stats stay folded under Details. */}
         <div
           id="unitWindow"
+          ref={touch ? bindSheet : undefined}
           className="cmd-window pointer-events-auto col-start-1 grid max-h-[calc(100dvh-96px)] w-[300px] overflow-y-auto [&:has(#selection:empty):has(#actions:empty)]:hidden [.cityDock_&]:w-[340px]"
         >
           {touch && (
@@ -697,16 +699,19 @@ function CommandDock({ touch }: { touch: boolean }) {
               <button
                 id="sheetToggle"
                 aria-expanded="true"
-                aria-controls="selection actionBar mapInfo"
-                onClick={(event) => {
-                  const button = event.currentTarget;
-                  const folded = button
-                    .closest("#unitWindow")
-                    ?.classList.toggle("folded");
-                  button.setAttribute("aria-expanded", String(!folded));
-                }}
+                aria-controls="actionBar mapInfo"
+                title="Swipe up for every order, down to fold"
               >
                 Orders
+              </button>
+              <button
+                id="sheetExpand"
+                aria-expanded="false"
+                aria-controls="actionBar mapInfo"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+                  <path d="M3.5 10 8 5.5 12.5 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
               <button id="sheetDismiss" aria-label="Clear selection">×</button>
             </div>

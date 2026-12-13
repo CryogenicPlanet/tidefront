@@ -2,7 +2,67 @@ import assert from "node:assert/strict";
 import { chromium, devices, type Page } from "playwright";
 
 const origin = process.argv[2] ?? "https://tidefront.localhost";
+// Optional folder for example phone screenshots of each sheet detent.
+const shots = process.env.TIDEFRONT_SHOTS;
 const browser = await chromium.launch({ channel: "chrome" });
+
+async function swipeSheet(page: Page, dy: number) {
+  // A real touch drag on the grab handle, in small steps like a finger.
+  const handle = await page.locator("#sheetToggle").boundingBox();
+  assert(handle, "sheet handle missing");
+  const session = await page.context().newCDPSession(page);
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  const point = (offset: number) => [{ id: 0, x, y: y + offset }];
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+  for (let i = 1; i <= 8; i++)
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point((dy * i) / 8) });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await session.detach();
+  await page.waitForTimeout(320);
+}
+
+const detent = (page: Page) =>
+  page.locator("#unitWindow").getAttribute("data-sheet");
+
+async function checkSheet(page: Page, name: string, height: number) {
+  // Selections open at peek: one row of orders and most of the board clear.
+  const sheet = page.locator("#unitWindow");
+  assert.equal(await detent(page), "peek");
+  const peek = await sheet.boundingBox();
+  assert(peek && peek.height <= Math.max(190, height * 0.3), "peek sheet too tall: " + peek?.height);
+  assert(await page.locator("#actions button").first().isVisible());
+  const expand = page.locator("#sheetExpand");
+  assert.equal(await expand.getAttribute("aria-label"), "Show all orders");
+  if (shots) await page.screenshot({ path: `${shots}/${name}-peek.png` });
+  const stats = page.locator("#unitWindow .cmd-details");
+  await stats.tap();
+  assert.equal(await detent(page), "full");
+  assert.equal(await stats.getAttribute("aria-expanded"), "true");
+  await stats.tap();
+  await expand.tap();
+  await page.waitForTimeout(300);
+  // Tap alternative to the swipe.
+  await expand.tap();
+  assert.equal(await detent(page), "full");
+  assert.equal(await expand.getAttribute("aria-expanded"), "true");
+  await page.waitForTimeout(300);
+  if (shots) await page.screenshot({ path: `${shots}/${name}-full.png` });
+  await swipeSheet(page, 140);
+  assert.equal(await detent(page), "peek");
+  await swipeSheet(page, -140);
+  assert.equal(await detent(page), "full");
+  await swipeSheet(page, 140);
+  await swipeSheet(page, 120);
+  assert.equal(await detent(page), "folded");
+  assert(await page.locator("#actionBar").isHidden());
+  assert.equal(await page.locator("#sheetToggle").getAttribute("aria-expanded"), "false");
+  if (shots) await page.screenshot({ path: `${shots}/${name}-folded.png` });
+  // Keyboard: arrows on the handle move between detents.
+  await page.locator("#sheetToggle").focus();
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await detent(page), "peek");
+}
 
 async function checkGestures(page: Page) {
   // Drive real multi-pointer input and verify the tutorial observes the
@@ -95,6 +155,7 @@ try {
     await fits("#go");
     await p.locator(".pin.city.blue").first().tap();
     await fits("#unitWindow");
+    if (shots) await p.screenshot({ path: `${shots}/${device.replaceAll(" ", "-")}-port.png` });
     await p
       .locator(".productionItems button", { hasText: "Destroyer" })
       .first()
@@ -105,10 +166,20 @@ try {
     await p.locator("#go").tap();
     await p.locator("#selection .unitOverview").waitFor();
     await fits("#unitWindow");
+    await checkSheet(p, device.replaceAll(" ", "-"), height);
+    await fits("#unitWindow");
     await p.locator("#sheetToggle").tap();
-    assert(await p.locator("#selection").isHidden());
-    await p.locator("#sheetToggle").tap();
+    assert(await p.locator("#actionBar").isHidden());
     assert(await p.locator("#selection").isVisible());
+    await p.locator("#sheetToggle").tap();
+    assert(await p.locator("#actionBar").isVisible());
+    // A swipe down from folded clears the selection.
+    await p.locator("#sheetToggle").tap();
+    await swipeSheet(p, 90);
+    await p.locator("#unitWindow").waitFor({ state: "hidden" });
+    await p.locator("#go").tap();
+    await p.locator("#selection .unitOverview").waitFor();
+    assert.equal(await detent(p), "peek");
     await p.locator("#logo").tap();
     await fits("#gameMenu");
     for (const [id, value] of [
@@ -127,6 +198,8 @@ try {
     await p.locator("#rules button").first().tap();
     await p.locator("#endEarly").tap();
     await p.locator("#phase", { hasText: "Resolving" }).waitFor();
+    await p.locator('#unitWindow[data-sheet="folded"]').waitFor({state:"attached"});
+    await p.locator('#unitWindow[data-sheet="peek"]').waitFor({state:"attached"});
     await checkGestures(p);
     assert.deepEqual(errors, []);
     assert.deepEqual(sockets, []);

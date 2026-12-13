@@ -16,7 +16,7 @@ Tidefront is a simultaneous-turn naval strategy game for desktop and mobile brow
 
 ## Touch and playback controls
 
-On a phone, tap a unit or port to open its orders. Drag the map with one finger or pinch with two fingers to zoom. Collapse the orders panel for more space. Use Next to visit units and cities that still need orders, then End turn to watch both fleets move.
+On a phone, tap a unit or port to open its orders. Drag the map with one finger or pinch with two fingers to zoom. Swipe sideways through quick orders. Drag the handle up for all orders or down to fold the panel. Swipe down again to clear the selection. You can also tap the chevron, handle or ×. Use Next to visit units and cities that still need orders, then End turn to watch both fleets move.
 
 In the game menu, **Follow battles** pans to the busiest visible fight. Move the camera yourself to take over for the rest of that turn. **Slow key moments** briefly slows playback during action. Both settings start off and can be used independently. In multiplayer they affect only your view.
 

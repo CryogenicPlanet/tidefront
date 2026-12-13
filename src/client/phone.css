@@ -106,48 +106,101 @@
     padding: 6px 10px;
   }
 
+  /* Bottom sheet: folded (handle and name), peek (name, hull and one row
+     of quick orders; the default) and full (everything). mobile-sheet.ts
+     owns the detents and the drag. */
   #root #unitWindow {
     --row: 44px;
-    --edge: 20px;
+    --edge: 16px;
+    --pad: 14px;
     position: absolute;
     bottom: calc(100% + 6px);
-    width: min(100%, 420px);
-    max-height: min(36dvh, 400px);
+    width: 100%;
+    max-height: min(64dvh, 560px);
     overscroll-behavior: contain;
     grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    border-radius: 16px;
+    overflow-x: hidden;
   }
+  #root #unitWindow.dragging { max-height: 80dvh; overflow: hidden; }
   #unitWindow .sheetHeader {
     position: sticky;
     top: 0;
     z-index: 10;
     display: flex;
-    background: #0a1c29;
-    border-bottom: 1px solid var(--hud-line);
+    height: 30px;
+    background: linear-gradient(#0a1c29 70%, #0a1c2900);
     color: var(--color-brass);
+    touch-action: none;
   }
-  #sheetToggle, #sheetDismiss {
+  #unitWindow #selection { touch-action: pan-x; }
+  #sheetToggle, #sheetExpand, #sheetDismiss {
+    position: relative;
     background: none;
-    min-height: 44px;
-    min-width: 48px;
+    min-height: 36px;
+    min-width: 44px;
     border: none;
     color: inherit;
   }
-  #sheetToggle {
-    font: 600 12px var(--font-sans);
-    letter-spacing: .13em;
-    text-transform: uppercase;
-    text-align: left;
-    padding: 0 var(--edge);
+  /* Grab handle across the top strip. Its label stays for screen readers;
+     the expand and close buttons sit beside the selection's name. */
+  #root #sheetToggle {
     flex: 1;
+    min-height: 30px;
+    font-size: 0;
+    color: transparent;
   }
-  #sheetToggle::after { content: " −"; }
-  #sheetToggle[aria-expanded=false]::after { content: " +"; }
-  #sheetDismiss { font-size: 22px; color: var(--color-mist); }
-  #root #unitWindow.folded > :not(.sheetHeader) { display: none; }
-  #unitWindow .emissionPicker { top: 49px; }
-  #unitWindow button { min-height: 42px; }
-  #unitWindow .productionJob { min-height: 44px; }
-  #unitWindow { scroll-padding-top: 46px; }
+  #root :is(#sheetExpand, #sheetDismiss) {
+    position: absolute;
+    top: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    right: 6px;
+    width: 44px;
+    height: 44px;
+  }
+  #root #sheetExpand { right: 50px; }
+  #sheetToggle::before {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: #efe6d259;
+  }
+  #sheetToggle::after { content: none; }
+  #sheetExpand { color: var(--color-mist); display: grid; place-items: center; }
+  #sheetExpand svg { position: static; transition: rotate .2s; }
+  #sheetExpand[aria-expanded=true] svg { rotate: 180deg; }
+  #sheetDismiss { font-size: 24px; line-height: 44px; color: var(--color-mist); }
+  :is(#sheetToggle, #sheetExpand, #sheetDismiss):focus-visible {
+    outline: 2px solid #f1c36b99;
+    outline-offset: -3px;
+    border-radius: 10px;
+  }
+
+  /* Selection summary: one compact line plus the hull bar. */
+  #root #unitWindow #selection {
+    gap: 4px;
+    padding: 0 var(--pad) 8px var(--edge);
+    font-size: 17px;
+  }
+  #root #unitWindow #selection .unitOverview { row-gap: 6px; }
+  #root #unitWindow #selection .unitOverview > :first-child { font-size: 18px; }
+  #root #unitWindow #selection:not(:has(.unitOverview)) { padding-right: 104px; }
+  #root #unitWindow #selection .unitOverview > :first-child > span { margin-right: 0; }
+  #root #unitWindow #selection .unitOverview { grid-template-columns: minmax(0, 1fr) minmax(92px, auto); }
+  #root #unitWindow #selection small { font-size: 12px; line-height: 1.35; }
+  #root #unitWindow:not(.expanded, .folded) #selection small:not(.economy) { display: none; }
+  #unitWindow .emissionPicker { top: 40px; }
+  #unitWindow button { min-height: 40px; }
+  #unitWindow .productionJob { min-height: 40px; }
+  #unitWindow { scroll-padding-top: 40px; }
   #unitWindow #mapInfo {
     position: static;
     max-height: none;
@@ -157,6 +210,84 @@
     width: 100%;
     max-height: none;
   }
+
+  /* Folded: the handle and the selection's name. */
+  #root #unitWindow.folded > :not(.sheetHeader, #selection),
+  #root #unitWindow.folded #selection :is(small, .unitReadout, [role=meter]) { display: none; }
+  #root #unitWindow.folded #selection { padding-bottom: 10px; padding-right: 104px; font-size: 15px; }
+  #root #unitWindow.folded #selection .unitOverview > :first-child > span { grid-row: 1; }
+
+  /* Peek: the orders become one swipeable row of chips. Stance, sensors and
+     the flight deck wait in the full sheet. */
+  #root #unitWindow:not(.expanded, .folded) {
+    --chip: 40px;
+    overflow-y: hidden;
+  }
+  #unitWindow:not(.expanded, .folded) :is(.emissionPicker, .stancePicker, #mapInfo, .productionJob + .productionJob, .productionItems ~ div) { display: none; }
+  #unitWindow:not(.expanded, .folded) #actionBar {
+    display: flex;
+    gap: 6px;
+    padding: 8px var(--pad) 10px var(--edge);
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) { flex-direction: column; overflow-x: hidden; gap: 0; padding: 0; }
+  #unitWindow:not(.expanded, .folded) :is(#actions, #actions > .flex-col:not(:has(.productionItems)), .cmd-window-foot) { display: contents; }
+  #unitWindow:not(.expanded, .folded) :is(#actions > .flex-col > button, .cmd-window-foot .hud-action, .productionItems > button, .cityUpgrade) {
+    flex: none;
+    width: auto;
+    height: var(--chip);
+    min-height: var(--chip);
+    padding: 0 14px;
+    gap: 8px;
+    border: 1px solid var(--hud-line);
+    border-radius: 999px;
+    background: #efe6d20d;
+    scroll-snap-align: start;
+    font: 500 13.5px/1 Inter, I, sans-serif;
+    color: var(--color-foam);
+  }
+  #unitWindow:not(.expanded, .folded) :is(#actions > .flex-col > button, .productionItems > button) > span:first-child { display: none; }
+  #unitWindow:not(.expanded, .folded) :is(#actions, .productionItems) button :is(.text-\[12px\]) { display: none; }
+  #unitWindow:not(.expanded, .folded) :is(#actions > .flex-col > button, .productionItems > button):is(.active, .attacking, .defending) {
+    border-color: #f1c36b80;
+    background: #f1c36b1f;
+  }
+  #unitWindow:not(.expanded, .folded) #actions > .flex-col > button.attacking { border-color: #ef7a5299; background: #ef7a5224; }
+  #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action { color: var(--color-mist); }
+  #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action[hidden] { display: none; }
+  #unitWindow:not(.expanded, .folded) .cmd-window-foot .cmd-details { margin-left: 0; }
+  /* Ports in peek: tabs, the first job, then the build list as chips. */
+  #unitWindow:not(.expanded, .folded) .productionTabs { height: 44px; padding: 0 var(--pad) 0 var(--edge); }
+  #unitWindow:not(.expanded, .folded) .productionTabs .production { height: 44px; }
+  #unitWindow:not(.expanded, .folded) .productionJob { padding: 0 var(--pad) 0 var(--edge); }
+  #unitWindow:not(.expanded, .folded) .productionJob:first-of-type { min-height: 36px; }
+  #unitWindow:not(.expanded, .folded) .productionItems {
+    flex-direction: row;
+    gap: 6px;
+    padding: 8px var(--pad) 10px var(--edge);
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) .cmd-window-foot { display: none; }
+
+  /* Hint toast: smaller and two lines at most. Vertical borders, not
+     padding, so the clamp hides the third line. */
+  #root #message {
+    padding: 0 10px;
+    border-block: 5px solid transparent;
+    font-size: 12.5px;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #root #message:empty { display: none; }
 
   #root :is(#briefing, #gameMenu, #rules, dialog[open]) {
     max-width: calc(100vw - var(--phone-left) - var(--phone-right));
