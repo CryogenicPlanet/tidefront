@@ -681,55 +681,125 @@ function Wordmark() {
   );
 }
 
-/** The opening fleet, cut from the live board, strung along a trade lane. */
-function FleetLane() {
-  const roles: Record<(typeof fleetShots)[number]["kind"], string> = {
-    carrier: "A mobile airfield. Keep escorts close.",
-    destroyer: "Captures ports and hunts submarines.",
-    frigate: "Fast scout with air cover for the fleet.",
-    cruiser: "The longest guns at sea. Needs a spotter.",
-    submarine: "A hidden raider that cuts trade lanes.",
-  };
+/** True when the visitor asked the system for less motion. */
+function useCalm(): boolean {
+  const [calm, setCalm] = useState(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const query = matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setCalm(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return calm;
+}
+
+/** The trailer's chase shot, rendered by the game: a jet over the strike. */
+function HeroFilm() {
+  const calm = useCalm();
+  return calm ? (
+    <img
+      src="/assets/game/hero-dive.webp"
+      alt="A fighter jet climbs away from a burning ship over the archipelago"
+      width={1600}
+      height={900}
+      fetchPriority="high"
+      className="absolute inset-0 size-full object-cover object-[55%_60%]"
+    />
+  ) : (
+    <video
+      src="/assets/game/hero-dive.mp4"
+      poster="/assets/game/hero-dive.webp"
+      aria-label="A fighter jet climbs away from a burning ship over the archipelago"
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      className="absolute inset-0 size-full object-cover object-[55%_60%]"
+    />
+  );
+}
+
+/** Gold corner brackets, the same frame the menu buttons wear. */
+function Brackets() {
+  const corner = "pointer-events-none absolute size-4 border-star/80";
   return (
-    <section aria-labelledby="fleetTitle" className="grid gap-8">
-      <div className="grid max-w-[60ch] gap-2">
-        <h2 id="fleetTitle" className={`${ui.title} text-[34px] leading-tight`}>
-          The fleet you start with
-        </h2>
-        <p className="text-[15px] leading-relaxed text-parch/70">
-          Five hulls in Fleet trials, each with one job. Every picture on this
-          page is the game itself, captured mid-match.
-        </p>
-      </div>
-      <ul className="relative m-0 grid list-none grid-cols-2 gap-x-5 gap-y-8 p-0 md:grid-cols-5">
-        {fleetShots.map((ship) => (
-          <li key={ship.kind} className="relative grid content-start gap-3">
-            <div className="relative">
-              <span
-                aria-hidden="true"
-                className="absolute inset-x-[-10px] top-1/2 hidden border-t border-dashed border-star/45 md:block"
-              />
-              <img
-                src={ship.src}
-                alt={`A ${ship.name.toLowerCase()} on the chart-room sea`}
-                width={400}
-                height={300}
-                loading="lazy"
-                decoding="async"
-                className="relative aspect-[4/3] h-auto w-full rounded-lg border border-parch/15 object-cover shadow-[0_18px_40px_-22px_#000]"
-              />
-            </div>
-            <div className="grid gap-1">
-              <h3 className="font-serif text-[20px] leading-tight text-parch">
-                {ship.name}
-              </h3>
-              <p className="text-[13.5px] leading-snug text-slate">
-                {roles[ship.kind]}
-              </p>
-            </div>
-          </li>
+    <>
+      <span aria-hidden="true" className={`${corner} top-2 left-2 border-t-2 border-l-2`} />
+      <span aria-hidden="true" className={`${corner} top-2 right-2 border-t-2 border-r-2`} />
+      <span aria-hidden="true" className={`${corner} bottom-2 left-2 border-b-2 border-l-2`} />
+      <span aria-hidden="true" className={`${corner} right-2 bottom-2 border-r-2 border-b-2`} />
+    </>
+  );
+}
+
+const reel = [
+  { clip: "missile", label: "Missile strikes", alt: "A cruiser fires a missile that arcs over an island and hits a carrier" },
+  { clip: "broadside", label: "Broadsides", alt: "A destroyer's guns hit a ship at close range" },
+  { clip: "torpedo", label: "Torpedo runs", alt: "A torpedo hits a destroyer near the coast" },
+  { clip: "fleet", label: "Fleet battles", alt: "A destroyer fires down a line of enemy boats at the edge of the fog" },
+] as const;
+
+/** One looping clip that plays only while it is on screen. */
+function ReelClip({ clip, label, alt }: (typeof reel)[number]) {
+  const calm = useCalm();
+  const video = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = video.current;
+    if (!el || calm) return;
+    const watch = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) void el.play().catch(() => undefined);
+      else el.pause();
+    }, { threshold: 0.35 });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [calm]);
+  return (
+    <figure
+      className="group relative m-0 aspect-[16/9] overflow-hidden bg-sea-deep shadow-[0_30px_60px_-30px_#000]"
+    >
+      <video
+        ref={video}
+        src={`/assets/game/reel-${clip}.mp4`}
+        poster={`/assets/game/reel-${clip}.webp`}
+        aria-label={alt}
+        muted
+        loop
+        playsInline
+        preload="none"
+        className="absolute inset-0 size-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+      />
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ad9_0%,transparent_45%)]"
+      />
+      <Brackets />
+      <figcaption
+        className="absolute bottom-5 left-6 font-display text-[clamp(26px,2.8vw,40px)] leading-none font-bold tracking-[0.04em] text-parch uppercase [text-shadow:0_2px_18px_#07121a]"
+      >
+        {label}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The combat, shown rather than described: real clips from the game. */
+function CombatReel() {
+  return (
+    <section aria-labelledby="reelTitle" className="grid gap-6">
+      <h2
+        id="reelTitle"
+        className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
+      >
+        Every front <span className="text-star">at once</span>
+      </h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {reel.map((item) => (
+          <ReelClip key={item.clip} {...item} />
         ))}
-      </ul>
+      </div>
     </section>
   );
 }
@@ -737,19 +807,23 @@ function FleetLane() {
 /** One turn of an air strike, four frames from the same live replay. */
 function TurnStrip() {
   return (
-    <section aria-labelledby="turnTitle" className="grid gap-8">
-      <div className="grid max-w-[60ch] gap-2">
-        <h2 id="turnTitle" className={`${ui.title} text-[34px] leading-tight`}>
-          Plan together, watch it play out
+    <section aria-labelledby="turnTitle" className="grid gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
+        <h2
+          id="turnTitle"
+          className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
+        >
+          Plan in secret.
+          <br />
+          <span className="text-star">Strike together.</span>
         </h2>
-        <p className="text-[15px] leading-relaxed text-parch/70">
-          Both sides give orders at the same time. When the turn ends, every
-          order resolves at once. This carrier strike took one turn.
+        <p className="m-0 max-w-[34ch] text-[15px] leading-relaxed text-parch/70">
+          Both admirals give orders at once. Then the whole turn plays out.
         </p>
       </div>
-      <ol className="m-0 grid list-none grid-cols-2 gap-4 p-0 lg:grid-cols-4">
+      <ol className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
         {turnShots.map((frame, i) => (
-          <li key={frame.src} className="grid content-start gap-2.5">
+          <li key={frame.src} className="relative overflow-hidden bg-sea-deep">
             <img
               src={frame.src}
               alt={frame.caption}
@@ -757,17 +831,68 @@ function TurnStrip() {
               height={540}
               loading="lazy"
               decoding="async"
-              className="aspect-[16/10] h-auto w-full rounded-lg border border-parch/15 object-cover object-[60%_30%]"
+              className="block aspect-[16/10] h-auto w-full object-cover object-[60%_30%]"
             />
-            <p className="grid grid-cols-[18px_1fr] gap-x-2 text-[13.5px] leading-snug text-parch/80">
-              <span aria-hidden="true" className="font-serif text-star">
-                {i + 1}
-              </span>
-              {frame.caption}
-            </p>
+            <span
+              aria-hidden="true"
+              className="absolute top-3 left-4 font-display text-[34px] leading-none font-bold text-star [text-shadow:0_2px_14px_#07121a]"
+            >
+              0{i + 1}
+            </span>
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/** The four hulls of a Domination fleet: art first, three words each. */
+const hulls = [
+  { kind: "carrier", role: "Strikes from the horizon" },
+  { kind: "destroyer", role: "Takes ports, hunts subs" },
+  { kind: "cruiser", role: "The longest guns" },
+  { kind: "submarine", role: "Unseen. Cuts trade." },
+] as const;
+
+function Fleet() {
+  return (
+    <section aria-labelledby="fleetTitle" className="grid gap-6">
+      <h2
+        id="fleetTitle"
+        className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
+      >
+        Your fleet
+      </h2>
+      <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
+        {hulls.map((hull) => {
+          const ship = fleetShots.find((s) => s.kind === hull.kind);
+          return (
+            ship && (
+              <li key={hull.kind} className="relative overflow-hidden bg-sea-deep">
+                <img
+                  src={ship.src}
+                  alt={`A ${ship.name.toLowerCase()} at sea`}
+                  width={400}
+                  height={300}
+                  loading="lazy"
+                  decoding="async"
+                  className="block aspect-[4/5] h-auto w-full object-cover sm:aspect-[4/3]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)]"
+                />
+                <div className="absolute inset-x-4 bottom-3.5 grid gap-0.5">
+                  <h3 className="m-0 font-display text-[28px] leading-none font-bold tracking-[0.03em] text-parch uppercase">
+                    {ship.name}
+                  </h3>
+                  <p className="m-0 text-[13px] text-parch/75">{hull.role}</p>
+                </div>
+              </li>
+            )
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -781,16 +906,16 @@ function AgentPrompt({ onHost }: { onHost?: () => void }) {
   return (
     <section
       aria-labelledby="agentTitle"
-      className="grid gap-6 rounded-xl border border-parch/12 bg-tide/60 p-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-8"
+      className="relative grid gap-6 border border-parch/12 bg-tide/60 p-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-10"
     >
+      <Brackets />
       <div className="grid content-start gap-3">
-        <h2 id="agentTitle" className={`${ui.title} text-[30px] leading-tight`}>
+        <h2 id="agentTitle" className="m-0 font-display text-[clamp(34px,4vw,56px)] leading-[0.92] font-bold text-parch uppercase">
           Play against your own agent
         </h2>
         <p className="text-[15px] leading-relaxed text-parch/70">
-          Host a private match, then send any agent that can make web requests
-          the invite link with this prompt. It reads the rules, claims the
-          second seat and plays every turn.
+          Host a match, paste this prompt with the invite into any agent, and
+          it takes the second seat.
         </p>
         {onHost ? <button
           type="button"
@@ -1142,22 +1267,28 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
       <div className="mx-auto max-w-[1440px] px-2 sm:px-8">
         <div className="relative isolate flex flex-col overflow-hidden rounded-xl border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[620px]">
           <div className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}>
-            <GameShot shot={shot} priority={home} />
+            {home ? <HeroFilm /> : <GameShot shot={shot} priority={false} />}
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,#07121a55_32%,transparent_60%),linear-gradient(to_left,#07121acc_0%,transparent_45%)] max-lg:bg-[linear-gradient(to_top,#07121a_0%,transparent_45%)]"
+              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,#07121a55_32%,transparent_60%),linear-gradient(to_left,#07121acc_0%,transparent_45%),linear-gradient(to_right,#07121ab3_0%,transparent_42%)] max-lg:bg-[linear-gradient(to_top,#07121a_0%,transparent_45%)]"
             />
           </div>
 
           {home && (
             <div className="relative grid max-w-[620px] gap-4 px-5 pt-2 pb-8 sm:px-8 lg:absolute lg:bottom-10 lg:left-10 lg:p-0">
-              <p className="m-0 font-serif text-[clamp(40px,5.4vw,76px)] leading-[0.98] font-light tracking-[-0.02em] text-parch text-balance [text-shadow:0_2px_30px_#07121a]">
-                Naval strategy
+              <p className="m-0 flex items-center gap-2.5 text-[12px] font-semibold tracking-[0.2em] text-star uppercase [text-shadow:0_1px_12px_#07121a]">
+                <span aria-hidden="true" className="size-1.5 bg-star" />
+                Now playing · Archipelago Domination
               </p>
-              <p className="m-0 max-w-[46ch] text-[16px] leading-relaxed text-parch/80 text-pretty">
-                Plot your orders while your rival plots theirs, then watch every
-                move play out together across a fogged archipelago. First to 100
-                points takes the sea.
+              <p className="m-0 font-display text-[clamp(44px,5.4vw,80px)] leading-[0.88] font-bold tracking-[0.005em] text-parch uppercase [text-shadow:0_2px_30px_#07121a]">
+                Naval combat.
+                <br />
+                Air strikes.
+                <br />
+                <span className="text-star">Hold the sea.</span>
+              </p>
+              <p className="m-0 max-w-[40ch] text-[16px] leading-relaxed text-parch/80 text-pretty [text-shadow:0_1px_14px_#07121a]">
+                Simultaneous-turn naval strategy. First to 100 points wins.
               </p>
               {/* Phones get a gentle pointer to the bigger screen. Play stays
                   one tap away. */}
@@ -1189,8 +1320,9 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
 
       {home && (
         <div className="mx-auto grid grid-cols-1 max-w-[1440px] gap-14 px-5 py-14 sm:gap-24 sm:py-24 sm:px-8 lg:px-10">
-          <FleetLane />
+          <CombatReel />
           <TurnStrip />
+          <Fleet />
           <AgentPrompt onHost={onHost} />
         </div>
       )}
