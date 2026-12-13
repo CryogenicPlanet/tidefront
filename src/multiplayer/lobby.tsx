@@ -23,7 +23,7 @@ import { defaults, portCounts, startingMap } from "../game/archipelago-map";
 import { missions } from "../game/missions";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
-import { TitleArt } from "./TitleArt";
+import { PlateCaption, TitleArt, plates, type Plate } from "./TitleArt";
 
 type FirstState = Extract<Reply, { type: "state" }>;
 type LobbyProps = {
@@ -63,12 +63,14 @@ function mapParams(form: HTMLFormElement) {
 
 // Lobby-specific treatments layered over the shadcn components.
 const ui = {
-  label: "text-[13px] font-normal text-mist",
-  field: "h-10 bg-abyss/60 text-[14px] md:text-[14px]",
+  label:
+    "font-display text-[13px] font-semibold tracking-[0.12em] uppercase text-ivory/65",
+  field:
+    "h-10 rounded-none border-ivory/20 bg-ink-deep text-ivory text-[14px] md:text-[14px] dark:bg-ink-deep",
   primary:
-    "h-12 w-full font-display text-[21px] font-semibold tracking-[0.01em] hover:bg-brass-soft",
-  link: "text-[14px] text-mist underline decoration-rule-strong underline-offset-4 transition-colors hover:text-foam hover:decoration-mist",
-  notice: "text-[13.5px] leading-normal text-brass",
+    "h-13 w-full rounded-none bg-vermilion font-display text-[21px] font-bold tracking-[0.08em] uppercase text-ink shadow-none hover:bg-ivory",
+  link: "text-[14px] text-ivory/70 underline decoration-ivory/30 underline-offset-4 transition-colors hover:text-ivory hover:decoration-vermilion",
+  notice: "text-[13.5px] leading-normal text-teal",
 };
 
 type Option = { readonly value: string; readonly label: string };
@@ -134,24 +136,11 @@ function CheckField({
       />
       <Label
         htmlFor={id}
-        className="cursor-pointer text-[14px] leading-snug font-normal text-foam"
+        className="cursor-pointer text-[14px] leading-snug font-normal text-ivory"
       >
         {label}
       </Label>
     </div>
-  );
-}
-
-function HexMark({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 20 22"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      <path d="M10 0L19.5 5.5V16.5L10 22L0.5 16.5V5.5Z" />
-    </svg>
   );
 }
 
@@ -219,7 +208,7 @@ function MapSettings({ solo = false }: { solo?: boolean }) {
 
 function PanelHead({
   title,
-  tone = "text-foam",
+  tone = "text-ivory",
   children,
 }: {
   title: string;
@@ -227,13 +216,13 @@ function PanelHead({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3 border-b border-ivory/15 pb-5">
       <h2
-        className={`font-display text-[30px] font-semibold leading-none ${tone}`}
+        className={`font-display text-[40px] font-bold uppercase leading-[0.9] tracking-[0.01em] ${tone}`}
       >
         {title}
       </h2>
-      <p className="text-[14.5px] leading-relaxed text-mist text-pretty">
+      <p className="text-[14.5px] leading-relaxed text-ivory/75 text-pretty">
         {children}
       </p>
     </div>
@@ -297,7 +286,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
         <div
           role="group"
           aria-label="Game setup"
-          className="grid grid-cols-2 gap-1 rounded-xl border border-rule bg-abyss/70 p-1"
+          className="grid grid-cols-2 gap-1 border border-ivory/15 bg-ink-deep p-1"
         >
           {["First game", "Custom game"].map((name, i) => (
             <Button
@@ -305,7 +294,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               type="button"
               variant="ghost"
               aria-pressed={custom === !!i}
-              className="h-10 text-mist aria-pressed:bg-deck aria-pressed:text-foam aria-pressed:shadow-sm"
+              className="h-10 rounded-none font-display text-[16px] tracking-[0.06em] uppercase text-ivory/60 hover:bg-ivory/5 hover:text-ivory aria-pressed:bg-ivory aria-pressed:text-ink aria-pressed:hover:bg-ivory aria-pressed:hover:text-ink"
               onClick={() => setCustom(!!i)}
             >
               {name}
@@ -314,10 +303,10 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
         </div>
         {!custom && (
           <div className="grid gap-2">
-            <strong className="font-display text-[22px] text-foam">
+            <strong className="font-display text-[22px] text-ivory">
               Archipelago Domination
             </strong>
-            <p className="text-sm leading-relaxed text-mist">
+            <p className="text-sm leading-relaxed text-ivory/70">
               Start on a compact map with {startingMap.ports} ports and all five
               ★ objectives marked. Learn to move and capture with a simpler set
               of controls. Open More orders any time.
@@ -376,19 +365,19 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               type="button"
               variant="outline"
               onClick={() => setSeed(randomSeed())}
-              className="h-10 px-4"
+              className="h-10 rounded-none border-ivory/25 bg-transparent px-4 font-display text-[16px] tracking-[0.06em] uppercase text-ivory hover:bg-ivory/10 hover:text-ivory"
             >
               Roll
             </Button>
           </div>
-          <div className="grid gap-3 rounded-lg border border-rule bg-deck/50 p-3">
+          <div className="grid gap-3 border-l-2 border-teal bg-ivory/[0.04] p-3">
             <CheckField
               label="Fleet trials"
               name="trials"
               onChange={setTrials}
               defaultChecked
             />
-            <p className="m-0 text-[13px] leading-relaxed text-mist">
+            <p className="m-0 text-[13px] leading-relaxed text-ivory/70">
               Start with a frigate, destroyer, carrier, cruiser and submarine.
               At level 4, build battleships with a Shipyard or stealth bombers
               with Airfield works.
@@ -452,7 +441,7 @@ function Invite({ link }: { link: string }) {
         <Button
           variant="outline"
           onClick={copy}
-          className="h-10 border-brass/60 px-4 text-brass hover:bg-brass/10 hover:text-brass"
+          className="h-10 rounded-none border-teal/60 bg-transparent px-4 font-display text-[16px] tracking-[0.06em] uppercase text-teal hover:bg-teal/10 hover:text-teal"
         >
           Copy invite
         </Button>
@@ -460,7 +449,7 @@ function Invite({ link }: { link: string }) {
       <p role="status" className={`${ui.notice} flex items-center gap-2.5`}>
         <span
           aria-hidden="true"
-          className="size-[7px] shrink-0 rounded-full bg-brass motion-safe:animate-[beacon_2.4s_ease-in-out_infinite]"
+          className="size-[7px] shrink-0 rounded-full bg-teal motion-safe:animate-[beacon_2.4s_ease-in-out_infinite]"
         />
         {notice}
       </p>
@@ -472,28 +461,52 @@ function MenuChoice({
   title,
   detail,
   mark,
+  index,
   onClick,
 }: {
   title: string;
   detail: string;
   mark: string;
+  index: number;
   onClick: () => void;
 }) {
   return (
     <button
       onClick={onClick}
-      className="group grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 rounded-md px-4 py-4 text-left transition-colors hover:bg-deck"
+      className="group grid w-full cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)_auto] items-baseline gap-x-3 border-t border-ivory/15 py-5 text-left transition-colors first:border-t-0 hover:bg-ivory/[0.03]"
     >
-      <HexMark
-        className={`mt-[5px] size-[15px] ${mark} transition-transform group-hover:scale-110`}
-      />
+      <span
+        aria-hidden="true"
+        className={`font-display text-[15px] font-semibold tracking-[0.08em] tabular-nums ${mark}`}
+      >
+        {String(index).padStart(2, "0")}
+      </span>
       <span className="grid gap-1.5">
-        <span className="font-display text-[28px] font-semibold leading-none text-foam">
+        <span className="font-display text-[34px] font-bold uppercase leading-[0.9] tracking-[0.01em] text-ivory transition-colors group-hover:text-vermilion sm:text-[38px]">
           {title}
         </span>
-        <span className="text-[14px] leading-snug text-mist">{detail}</span>
+        <span className="text-[14px] leading-snug text-ivory/70">{detail}</span>
+      </span>
+      <span
+        aria-hidden="true"
+        className="self-center font-display text-[24px] text-ivory/30 transition-[color,translate] group-hover:translate-x-1 group-hover:text-vermilion"
+      >
+        →
       </span>
     </button>
+  );
+}
+
+// A carved name seal, stamped beside the wordmark. 潮 is "tide".
+function Seal({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      lang="ja"
+      className={`grid size-9 shrink-0 place-items-center bg-vermilion font-serif text-[22px] leading-none font-bold text-ink ${className}`}
+    >
+      潮
+    </span>
   );
 }
 
@@ -639,7 +652,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   );
   const panel =
     stage.kind === "home" ? (
-      <div className="grid gap-1">
+      <div className="grid border-t border-ivory/15">
         <MenuChoice
           title={
             tutorialProgress && nextLesson >= 0 ? "Resume tutorial" : "Tutorial"
@@ -649,21 +662,22 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
               ? lessons[nextLesson]
               : "Learn by playing six short missions."
           }
-          mark="fill-brass"
+          mark="text-teal"
+          index={1}
           onClick={() => location.assign(lessonURL(Math.max(0, nextLesson)))}
         />
-        <div className="mx-4 h-px bg-rule" />
         <MenuChoice
           title="Play solo"
           detail="Against the computer, on a map you set up."
-          mark="fill-brass"
+          mark="text-teal"
+          index={2}
           onClick={() => setStage({ kind: "local" })}
         />
-        <div className="mx-4 h-px bg-rule" />
         <MenuChoice
           title="Play a friend"
           detail="Invite a friend or an AI agent with one link."
-          mark="fill-coral"
+          mark="text-vermilion"
+          index={3}
           onClick={() => setStage({ kind: "setup" })}
         />
       </div>
@@ -673,7 +687,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       <div className="grid gap-6">
         <PanelHead
           title={code ? "You’ve been invited" : "Play a friend"}
-          tone={code ? "text-coral" : "text-foam"}
+          tone={code ? "text-vermilion" : "text-ivory"}
         >
           {code
             ? "Join your opponent’s private match."
@@ -708,14 +722,14 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={code ? "East" : "West"}
-                className={`${ui.field} placeholder:text-haze`}
+                className={`${ui.field} placeholder:text-ivory/35`}
               />
             </div>
             {!code && (
-              <Collapsible className="group rounded-md border border-rule">
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2.5 text-[14px] text-foam hover:bg-deck/60">
+              <Collapsible className="group border border-ivory/15">
+                <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between px-3 py-2.5 font-display text-[15px] font-semibold tracking-[0.1em] uppercase text-ivory hover:bg-ivory/5">
                   Map settings
-                  <ChevronDownIcon className="size-4 text-mist transition-transform group-data-[state=open]:rotate-180" />
+                  <ChevronDownIcon className="size-4 text-ivory/60 transition-transform group-data-[state=open]:rotate-180" />
                 </CollapsibleTrigger>
                 {/* Kept mounted while closed so the form still submits these fields. */}
                 <CollapsibleContent
@@ -738,14 +752,17 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         )}
         {stage.kind === "waiting" && <Invite link={stage.invite} />}
         {stage.kind === "failed" && (
-          <p role="alert" className="text-[14.5px] leading-normal text-coral">
+          <p
+            role="alert"
+            className="border-l-2 border-vermilion pl-3 text-[14.5px] leading-normal text-vermilion"
+          >
             {stage.message}
           </p>
         )}
         <BackButton onBack={backToMenu} />
         <p
-          className={`border-t border-rule pt-4 text-[12.5px] leading-normal ${
-            stage.kind === "waiting" ? "text-brass/80" : "text-haze"
+          className={`border-t border-ivory/15 pt-4 text-[12.5px] leading-normal ${
+            stage.kind === "waiting" ? "text-teal/80" : "text-ivory/50"
           }`}
         >
           Reopen the match link in this browser to reconnect. Rooms expire after
@@ -765,74 +782,97 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
         : "smooth",
     });
 
+  // Each stage gets its own painted plate; the menu card sits on its quiet side.
+  const plate: Plate =
+    stage.kind === "home"
+      ? "fleet"
+      : stage.kind === "local"
+        ? "breakwater"
+        : code
+          ? "escort"
+          : "sunwing";
+  const side = plates[plate].side;
+  const far = side === "left" ? "lg:right-8" : "lg:left-8";
+
   return (
     <main
       id="lobby"
       aria-labelledby="lobbyTitle"
-      className="flex min-h-dvh flex-col bg-abyss px-3 pb-3 font-sans text-foam antialiased sm:px-6 sm:pb-6"
+      className="relative min-h-dvh bg-ink font-sans text-ivory antialiased"
     >
-      {/* Header and hero fill the first screen, so the guide never pushes the menu down. */}
-      <div className="flex min-h-[calc(100dvh-0.75rem)] flex-1 flex-col sm:min-h-[calc(100dvh-1.5rem)]">
-        <div className="flex h-14 shrink-0 items-center justify-between px-1 sm:h-16">
-          <h1
-            id="lobbyTitle"
-            className="flex items-center gap-2.5 font-display text-[24px] font-bold leading-none tracking-[0.01em] text-foam"
+      <header className="relative z-10 flex h-16 items-center justify-between gap-4 border-b-[3px] border-vermilion bg-ink px-5 sm:px-8">
+        <h1
+          id="lobbyTitle"
+          className="flex items-center gap-3 font-display text-[28px] font-bold uppercase leading-none tracking-[0.08em] text-ivory"
+        >
+          <Seal />
+          Tidefront
+        </h1>
+        <div className="flex items-center gap-6">
+          <p className="font-display text-[13px] font-semibold tracking-[0.2em] text-ivory/55 uppercase max-md:hidden">
+            Turn-based naval strategy
+          </p>
+          {home && (
+            <button
+              type="button"
+              onClick={showGuide}
+              aria-controls={guideId}
+              className="cursor-pointer font-display text-[14px] font-semibold tracking-[0.14em] text-ivory uppercase underline decoration-vermilion decoration-2 underline-offset-[6px] transition-colors hover:text-vermilion"
+            >
+              How to play
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* The plate fills the first screen almost uncropped; the menu is a
+          solid ink card on the plate's quiet side. */}
+      <div className="relative isolate flex flex-col lg:block lg:h-[calc(100dvh-4rem)] lg:min-h-[640px]">
+        <div className="relative aspect-[1456/816] w-full overflow-hidden bg-ink-deep lg:absolute lg:inset-0 lg:aspect-auto">
+          <TitleArt plate={plate} />
+          <p
+            aria-hidden="true"
+            lang="ja"
+            className={`absolute top-6 hidden bg-ink px-2 py-3 font-serif text-[15px] font-semibold tracking-[0.45em] text-ivory [writing-mode:vertical-rl] lg:block ${side === "left" ? "right-8" : "left-8"}`}
           >
-            <HexMark className="size-[17px] fill-brass" />
-            Tidefront
-          </h1>
-          <div className="flex items-center gap-5">
-            <p className="text-[13px] text-haze max-sm:hidden">
-              Turn-based naval strategy
-            </p>
-            {home && (
-              <button
-                type="button"
-                onClick={showGuide}
-                aria-controls={guideId}
-                className={`${ui.link} cursor-pointer`}
-              >
-                How to play
-              </button>
-            )}
+            潮の前線
+          </p>
+          <div className={`absolute bottom-8 hidden lg:block ${far}`}>
+            <PlateCaption plate={plate} />
           </div>
         </div>
 
-        <div className="relative isolate flex flex-1 flex-col overflow-hidden rounded-xl border border-rule bg-hull">
-          <div className="relative h-[32svh] min-h-[150px] shrink-0 [mask-image:linear-gradient(#000_70%,transparent)] lg:absolute lg:inset-0 lg:h-auto lg:[mask-image:linear-gradient(#000_32%,transparent_81%)]">
-            <TitleArt />
-          </div>
-
-          <div className="relative -mt-10 grid grid-cols-1 gap-6 lg:mt-auto p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:items-end lg:gap-12 lg:p-12">
-            <div
-              className={`min-w-0 max-w-[680px] gap-4 ${home ? "grid" : "hidden lg:grid"}`}
-            >
-              {home && (
+        <div
+          className={`relative w-full bg-ink lg:absolute lg:inset-y-8 lg:my-auto lg:h-fit lg:max-h-[calc(100%-4rem)] lg:w-[440px] lg:overflow-y-auto ${side === "left" ? "lg:left-8" : "lg:right-8"}`}
+        >
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-[3px] bg-vermilion max-lg:hidden"
+          />
+          <div className="grid gap-7 px-5 py-8 sm:px-8 lg:px-9 lg:py-9">
+            {home && (
+              <div className="grid gap-4">
                 <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+                  <span className="font-display text-[14px] font-semibold tracking-[0.18em] text-vermilion uppercase">
                     {missions.domination.title}
                   </span>
-                  <span className="text-[12.5px] text-haze">
+                  <span className="text-[12.5px] text-ivory/55">
                     Crown Island and Trading League in solo
                   </span>
                 </p>
-              )}
-              <p className="font-display text-[min(9vw,68px)] lg:text-[min(5vw,76px)] font-bold leading-[0.92] tracking-[-0.005em] text-foam">
-                <span className="block whitespace-nowrap">Hold the ports.</span>
-                <span className="block whitespace-nowrap">
-                  Keep the lanes open.
-                </span>
-              </p>
-              <p className="max-w-[44ch] text-[16px] leading-relaxed text-mist text-pretty">
-                Choose how to score in solo play. Reach 100 points or hold the
-                enemy capital for three turns.
-              </p>
-            </div>
-
-            <section
-              aria-label="Play"
-              className={`w-full rounded-lg border border-rule bg-hull/90 shadow-[0_30px_70px_-30px_#000a] backdrop-blur-md ${home ? "p-2" : "p-6"}`}
-            >
+                <p className="font-display text-[min(11vw,52px)] lg:text-[44px] font-bold uppercase leading-[0.9] tracking-[0.005em]">
+                  <span className="block text-ivory">Hold the ports.</span>
+                  <span className="block text-vermilion">
+                    Keep the lanes open.
+                  </span>
+                </p>
+                <p className="max-w-[44ch] text-[15px] leading-relaxed text-ivory/80 text-pretty">
+                  Choose how to score in solo play. Reach 100 points or hold the
+                  enemy capital for three turns.
+                </p>
+              </div>
+            )}
+            <section aria-label="Play" className="w-full">
               {panel}
             </section>
           </div>

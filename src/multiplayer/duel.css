@@ -55,6 +55,13 @@
   --color-ally: #8cc4ff;
   --color-deck-hover: #1d3b4c;
 
+  /* Lobby art direction: an illustrated naval adventure printed in four inks. */
+  --color-ink: #0d2230;
+  --color-ink-deep: #081923;
+  --color-ivory: #ffedce;
+  --color-vermilion: #fa6946;
+  --color-teal: #79cccc;
+
   --shadow-hud: 0 18px 40px -18px #000c, 0 2px 6px -2px #0006;
 
   --ease-tide: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -78,7 +85,8 @@
   --color-destructive: var(--color-coral);
 }
 
-html, body:has(#root:empty) {
+html,
+body:has(#root:empty) {
   background: var(--color-abyss);
 }
 
@@ -236,5 +244,13 @@ body.duel {
 @keyframes beacon {
   50% {
     opacity: 0.25;
+  }
+}
+
+/* Painted plates settle in rather than pop (see TitleArt). */
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
   }
 }

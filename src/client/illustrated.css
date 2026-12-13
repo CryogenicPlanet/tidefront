@@ -1,0 +1,136 @@
+/* Keep chart controls legible at sea. Reserve full illustrations for pauses. */
+body:not(.duel) {
+  --color-abyss: #091a24;
+  --color-hull: #0d2230;
+  --color-deck: #1e3b47;
+  --color-deck-hover: #2b525b;
+  --color-rule: #34505b;
+  --color-rule-strong: #54717b;
+  --color-foam: #ffedce;
+  --color-brass: #ffbb83;
+  --color-brass-soft: #ffdfac;
+  --color-mist: #b0c9c8;
+  --paint: #ff794e;
+  --surf: #79cccc;
+  --ink-shadow: 0 3px 0 #081820b3, 0 8px 20px #03131d42;
+}
+body:not(.duel) :is(.hud-panel, #training, #hangar, #rangeKey, #events, dialog[open]) {
+  background-color: #0d2230f7;
+  border: 1px solid #55717a;
+  border-radius: 4px;
+  box-shadow: var(--ink-shadow);
+  backdrop-filter: none;
+}
+body:not(.duel) :is(.hud-panel,dialog) :is(button, kbd, .hud-action, label.emissionPicker, .hud-item),
+body:not(.duel) :is(#hangar, #events) button,
+#markers .pin.city {
+  border-radius: 3px;
+}
+body:not(.duel) :is(#cash, #selection, #gameMenu, #training, #damageGuide, #message) {
+  border-left: 3px solid var(--paint);
+}
+body:not(.duel) :is(#message, #selection) { border-left-color: var(--surf); }
+#blue { box-shadow: inset 0 -3px #79cccc; }
+#red { box-shadow: inset 0 -3px #ff794e; }
+body:not(.duel) #objective {
+  color: var(--color-foam);
+  background: #193642;
+}
+body:not(.duel) #logo, #phase, #selection .unitOverview > :first-child {
+  font: 700 19px/1 var(--font-display);
+  letter-spacing: .035em;
+  text-transform: uppercase;
+}
+#logo svg { stroke: var(--paint); }
+body:not(.duel) #go, #briefing footer button:last-child, #training .lesson-next {
+  background: var(--paint);
+  color: #081b26;
+  font-weight: 700;
+  border-radius: 2px;
+  box-shadow: inset 0 -3px #ad4224;
+}
+body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #training .lesson-next:hover {
+  background: #ffac77;
+}
+#actions .hud-action.active, .operation .cityDock #actions .productionTabs .category.active {
+  background: #224451;
+  color: #c1ffed;
+  border-color: var(--surf);
+  box-shadow: inset 0 -3px var(--surf);
+}
+.operation .cityDock #actions .productionItems button:enabled {
+  background: var(--color-deck);
+  color: var(--color-foam);
+  border-radius: 2px;
+}
+#briefing:popover-open {
+  max-height: 94dvh;
+  overflow-y: auto;
+  gap: 16px;
+}
+#briefing::before, #gameMenu::before, #damageGuide::before, #training::before {
+  content: "";
+  display: block;
+  flex: none;
+  background: url("/assets/breakwater.webp") center 54% / cover;
+  height: clamp(88px, 19vh, 172px);
+  margin: -24px -24px 0;
+  border-bottom: 3px solid var(--paint);
+}
+#gameMenu:popover-open { max-height: calc(100dvh - 80px); overflow-y:auto; }
+#gameMenu::before {
+  margin: -6px -6px 5px;
+  height: 86px;
+}
+#damageGuide::before {
+  margin: -16px -16px 0;
+  background-image: url("/assets/sunwing.webp");
+  height: 100px;
+}
+#training::before {
+  margin: -16px -18px 14px;
+  height: 78px;
+}
+#training[data-chapter="4"]::before, #training[data-chapter="5"]::before {
+  background-image: url("/assets/sunwing.webp");
+}
+#training .lesson-top strong, #training .lesson-name { color: var(--color-brass); }
+#training nav a[aria-current]::after { background: var(--paint); }
+#briefingTitle, #rulesTitle, .report-masthead h1 {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .01em;
+  color: var(--color-foam);
+}
+#briefingTitle { font-size: 36px; }
+#briefing [aria-hidden="true"] { border-radius: 2px; }
+#rules > header, .report-masthead {
+  isolation: isolate;
+  position: relative;
+  background: #0d2230;
+  border-bottom: 2px solid var(--paint);
+}
+#rules > header::before, .report-masthead::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 43%;
+  background: url("/assets/sunwing.webp") center 52% / cover;
+  clip-path: polygon(8% 0,100% 0,100% 100%,0 100%);
+}
+.report-masthead::before {
+  inset: 0 25% 0 34%;
+  background-image: url("/assets/breakwater.webp");
+  clip-path: polygon(12% 0,100% 0,88% 100%,0 100%);
+}
+.report-masthead > div:last-child, #rules > header button {
+  background: var(--color-hull);
+  padding: 8px 12px;
+}
+@media (max-height: 735px) {
+  #training::before, #gameMenu::before { display:none; }
+  #briefing::before { height:64px; }
+}
+@media (max-width: 860px) {
+  .report-masthead::before { display:none; }
+}

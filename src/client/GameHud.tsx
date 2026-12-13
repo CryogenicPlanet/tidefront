@@ -1,4 +1,6 @@
 import { formats, type Format } from "../game/experiments";
+import "./illustrated.css";
+
 function MapLayers() {
   return (
     <>

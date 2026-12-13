@@ -10,6 +10,7 @@ import {
 import { aircraftHP } from "../game/air";
 import { missions } from "../game/missions";
 import { reserveSeconds } from "../game/supply";
+import { guideArt } from "./TitleArt";
 
 const mode = missions.domination;
 
@@ -98,7 +99,7 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
 
 function Heading({ children }: { children: ReactNode }) {
   return (
-    <h3 className="m-0 font-display text-[22px] leading-none font-semibold text-foam">
+    <h3 className="m-0 font-display text-[26px] leading-none font-bold tracking-[0.04em] uppercase text-ink">
       {children}
     </h3>
   );
@@ -113,15 +114,15 @@ function HowToPlay() {
           <li key={step.title} className="grid grid-cols-[24px_1fr] gap-x-3">
             <span
               aria-hidden="true"
-              className="grid size-6 place-items-center rounded-full border border-rule-strong font-display text-[14px] font-semibold text-mist"
+              className="grid size-6 place-items-center bg-ink font-display text-[14px] font-semibold text-ivory"
             >
               {i + 1}
             </span>
             <span className="grid gap-1">
-              <span className="font-display text-[18px] leading-6 font-semibold text-foam">
+              <span className="font-display text-[18px] leading-6 font-semibold text-ink">
                 {step.title}
               </span>
-              <span className="text-[13.5px] leading-relaxed text-mist text-pretty">
+              <span className="text-[13.5px] leading-relaxed text-ink/75 text-pretty">
                 {step.body}
               </span>
             </span>
@@ -136,14 +137,14 @@ function Scoring() {
   return (
     <div className="grid content-start gap-4">
       <Heading>Scoring</Heading>
-      <p className="text-[13.5px] leading-relaxed text-mist text-pretty">
+      <p className="text-[13.5px] leading-relaxed text-ink/75 text-pretty">
         Each turn, supplied star cities pay victory points. One star alone
         scores nothing.
       </p>
       <table className="w-full border-collapse text-[14px]">
         <caption className="sr-only">Victory points per turn</caption>
         <thead>
-          <tr className="text-[12px] text-haze">
+          <tr className="text-[12px] text-ink/60">
             <th
               scope="col"
               className="pb-1.5 text-left font-normal whitespace-nowrap"
@@ -157,10 +158,10 @@ function Scoring() {
         </thead>
         <tbody>
           {scoring.map((row) => (
-            <tr key={row.stars} className="border-t border-rule">
+            <tr key={row.stars} className="border-t border-ink/15">
               <th
                 scope="row"
-                className="w-[64px] py-1.5 text-left font-display text-[17px] font-semibold text-brass"
+                className="w-[64px] py-1.5 text-left font-display text-[17px] font-semibold text-ink"
               >
                 {row.stars}★
               </th>
@@ -168,14 +169,14 @@ function Scoring() {
                 <span className="flex items-center justify-end gap-3">
                   <span
                     aria-hidden="true"
-                    className="h-1.5 flex-1 overflow-hidden rounded-full bg-deck"
+                    className="h-2 flex-1 overflow-hidden bg-ink/10"
                   >
                     <span
-                      className="block h-full rounded-full bg-brass/70"
+                      className="block h-full bg-vermilion"
                       style={{ width: `${(row.vp / topPayout) * 100}%` }}
                     />
                   </span>
-                  <span className="w-6 text-right font-display text-[17px] font-semibold text-foam tabular-nums">
+                  <span className="w-6 text-right font-display text-[17px] font-semibold text-ink tabular-nums">
                     {row.vp}
                   </span>
                 </span>
@@ -184,16 +185,16 @@ function Scoring() {
           ))}
         </tbody>
       </table>
-      <div className="grid gap-2 rounded-md border border-rule bg-abyss/50 px-3.5 py-3">
-        <span className="text-[12px] text-haze">Win by either</span>
-        <span className="flex items-baseline gap-2.5 text-[14px] text-foam">
-          <span aria-hidden="true" className="text-brass">
+      <div className="grid gap-2 border border-ink/15 bg-ink/[0.05] px-3.5 py-3">
+        <span className="text-[12px] text-ink/60">Win by either</span>
+        <span className="flex items-baseline gap-2.5 text-[14px] text-ink">
+          <span aria-hidden="true" className="text-ink">
             ★
           </span>
           {mode.goal}
         </span>
-        <span className="flex items-baseline gap-2.5 text-[14px] text-foam">
-          <span aria-hidden="true" className="text-coral">
+        <span className="flex items-baseline gap-2.5 text-[14px] text-ink">
+          <span aria-hidden="true" className="text-vermilion">
             ♛
           </span>
           Hold the enemy capital for {capitalTurns} turns
@@ -212,7 +213,7 @@ function UnitRoles() {
           Units with their role, unlock level, cost and hit points
         </caption>
         <thead>
-          <tr className="text-[12px] text-haze">
+          <tr className="text-[12px] text-ink/60">
             <th scope="col" className="pb-1.5 text-left font-normal">
               Unit
             </th>
@@ -229,29 +230,29 @@ function UnitRoles() {
         </thead>
         <tbody>
           {units.map((u) => (
-            <tr key={u.kind} className="border-t border-rule align-top">
+            <tr key={u.kind} className="border-t border-ink/15 align-top">
               <th scope="row" className="py-2 text-left font-normal">
-                <span className="block font-display text-[17px] leading-5 font-semibold text-foam">
+                <span className="block font-display text-[17px] leading-5 font-semibold text-ink">
                   {u.name}
                 </span>
-                <span className="block text-[13px] leading-snug text-mist">
+                <span className="block text-[13px] leading-snug text-ink/75">
                   {u.role}
                 </span>
               </th>
-              <td className="py-2 pl-3 text-right whitespace-nowrap text-mist tabular-nums">
+              <td className="py-2 pl-3 text-right whitespace-nowrap text-ink/75 tabular-nums">
                 Lv {u.level}
               </td>
-              <td className="py-2 pl-3 text-right text-brass tabular-nums">
+              <td className="py-2 pl-3 text-right text-ink tabular-nums">
                 {u.cost}
               </td>
-              <td className="py-2 pl-3 text-right text-mist tabular-nums">
+              <td className="py-2 pl-3 text-right text-ink/75 tabular-nums">
                 {u.hp}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="text-[12.5px] leading-normal text-haze">
+      <p className="text-[12.5px] leading-normal text-ink/60">
         Prices include required upgrades. Battleships need a Shipyard and
         stealth bombers need Airfield works. Choose Custom game to enable Fleet
         trials. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
@@ -266,33 +267,52 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="mt-3 scroll-mt-3 rounded-xl border border-rule bg-hull p-5 sm:mt-6 sm:scroll-mt-6 sm:p-8 lg:px-12 lg:py-10"
+      className="scroll-mt-0 bg-ivory text-ink"
     >
-      <header className="flex items-center justify-between border-b border-rule pb-5">
-        <div className="grid gap-2">
-          <span className="text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
-            Field guide
-          </span>
-          <h2
-            id={`${id}-title`}
-            className="font-display text-[30px] leading-none font-semibold text-foam"
+      <div className="relative aspect-[1456/816] max-h-[72svh] w-full overflow-hidden bg-ink">
+        <img
+          src={guideArt}
+          width={1456}
+          height={816}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 block size-full object-cover object-[50%_60%]"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-[3px] bg-vermilion"
+        />
+      </div>
+      <div className="mx-auto max-w-[1360px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
+        <header className="flex flex-wrap items-end justify-between gap-6 border-b-2 border-ink pb-6">
+          <div className="grid gap-3">
+            <span className="flex items-center gap-2.5 font-display text-[14px] font-semibold tracking-[0.2em] text-ink uppercase">
+              <span aria-hidden="true" className="size-2.5 bg-vermilion" />
+              Field guide
+            </span>
+            <h2
+              id={`${id}-title`}
+              className="font-display text-[min(12vw,72px)] leading-[0.88] font-bold tracking-[0.005em] text-ink uppercase"
+            >
+              {mode.title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="cursor-pointer font-display text-[14px] font-semibold tracking-[0.14em] text-ink uppercase underline decoration-vermilion decoration-2 underline-offset-[6px] hover:text-vermilion"
+            onClick={() => document.getElementById("lobby")?.scrollIntoView()}
           >
-            {mode.title}
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="cursor-pointer text-[13px] text-mist underline underline-offset-4 hover:text-foam"
-          onClick={() => document.getElementById("lobby")?.scrollIntoView()}
-        >
-          Back to menu ↑
-        </button>
-      </header>
-      <div className="grid gap-x-10 gap-y-8 pt-6 md:grid-cols-2 xl:grid-cols-[1.15fr_0.85fr_1.2fr]">
-        <HowToPlay />
-        <Scoring />
-        <div className="md:col-span-2 xl:col-span-1">
-          <UnitRoles />
+            Back to menu ↑
+          </button>
+        </header>
+        <div className="grid gap-x-12 gap-y-10 pt-8 md:grid-cols-2 xl:grid-cols-[1.15fr_0.85fr_1.2fr]">
+          <HowToPlay />
+          <Scoring />
+          <div className="md:col-span-2 xl:col-span-1">
+            <UnitRoles />
+          </div>
         </div>
       </div>
     </section>

@@ -30,7 +30,7 @@ function Card({
   const last = next === lessons.length;
   const done = completedLessons();
   return (
-    <aside id="training" aria-label="Tutorial">
+    <aside data-chapter={index + 1} id="training" aria-label="Tutorial">
       <div className="lesson-top">
         <strong>
           Training · {next} / {lessons.length}

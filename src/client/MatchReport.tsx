@@ -186,7 +186,7 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
         e.stopPropagation();
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-0 border-b border-solid border-rule px-5 py-4 sm:px-7">
+      <div className="report-masthead flex flex-wrap items-center justify-between gap-4 border-0 border-b border-solid border-rule px-5 py-4 sm:px-7">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[.16em] text-brass">
             Archipelago · Turn {final.turn}
