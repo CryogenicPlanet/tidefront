@@ -1,3 +1,4 @@
+import { inkFinish, markCreases } from "./chart-room/ink";
 import { lances } from "./chart-room/lance";
 import type { Variant } from "./chart-room/vessels";
 import { fogOrder } from "./chart-room/fog";
@@ -103,16 +104,20 @@ const enamel = new T.MeshStandardMaterial({
   roughness: 0.52,
   metalness: 0.15,
 });
+enamel.onBeforeCompile = inkFinish;
+
 // Altitude can project an aircraft beyond the last visible ground hex.
 // Draw friendly planes in the transparent queue after the cloud mask, keeping
 // opaque colors and depth testing. Enemy meshes stay behind the mask.
 const friendlyAir = enamel.clone();
+friendlyAir.onBeforeCompile = inkFinish;
 friendlyAir.transparent = true;
 friendlyAir.blending = T.NoBlending;
 
 // Omit the underwater section from the mirror as the hull goes down.
 const surfaced = enamel.clone();
-surfaced.onBeforeCompile = (shader) => {
+surfaced.onBeforeCompile = (shader, renderer) => {
+  inkFinish(shader, renderer);
   shader.vertexShader =
     "varying float line;\n" +
     shader.vertexShader.replace(
@@ -383,12 +388,14 @@ function vessel(
   if (diorama) {
     const model = kind === "air" ? "fighter" : kind;
     const geometry = chartVessel(model, team === 0 ? 0 : 1, variant);
+    markCreases(geometry);
     const mesh = new T.Mesh(geometry, kind === "submarine" ? surfaced : enamel);
     mesh.castShadow = mesh.receiveShadow = true;
     if (kind === "armor") {
       // Keep the unit at its clickable hex, including behind a tree canopy.
       const material = enamel.clone();
-      material.onBeforeCompile = (shader) => {
+      material.onBeforeCompile = (shader, renderer) => {
+        inkFinish(shader, renderer);
         shader.vertexShader = shader.vertexShader.replace(
           "#include <project_vertex>",
           "#include <project_vertex>\ngl_Position.z -= 0.008 * gl_Position.w;",

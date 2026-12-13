@@ -2,6 +2,59 @@ import * as T from "three";
 
 export const fogOrder = 100;
 
+// Cache a seamless relief of overlapping cloud lobes. Height selects the
+// visible lobe, its slope catches the sun. No board state enters the texture.
+let relief: T.DataTexture | undefined;
+function cumulus() {
+  if (relief) return relief;
+  const size = 512;
+  const data = new Uint8Array(size * size * 2);
+  let seed = 379;
+  const random = () =>
+    ((seed = (Math.imul(1664525, seed) + 1013904223) | 0) >>> 0) / 4294967296;
+  function puff(x: number, y: number, r: number, base: number) {
+    for (let j = Math.ceil(y - r); j <= y + r; j++) {
+      for (let i = Math.ceil(x - r); i <= x + r; i++) {
+        const a = (i - x) / r,
+          b = (j - y) / r;
+        const d = 1 - a * a - b * b;
+        if (d <= 0) continue;
+        const offset = 2 * ((i & 511) + size * (j & 511));
+        const h = Math.sqrt(d);
+        const top = Math.round((base + r * h) * 2);
+        if (top <= data[offset]) continue;
+        data[offset] = top;
+        data[offset + 1] = Math.round(
+          127 * (1 + 0.34 * h - 0.51 * a - 0.75 * b),
+        );
+      }
+    }
+  }
+  for (let i = 0; i < 56; i++) {
+    const x = random() * size,
+      y = random() * size,
+      r = 24 + random() * 42;
+    puff(x, y, r, 0);
+    for (let j = 0; j < 12; j++) {
+      const angle = random() * Math.PI * 2,
+        d = r * (0.35 + 0.82 * random());
+      puff(
+        x + Math.cos(angle) * d,
+        y + Math.sin(angle) * d,
+        r * (0.19 + 0.36 * random()),
+        Math.max(0, r * 0.84 - d * 0.6),
+      );
+    }
+  }
+  const tex = new T.DataTexture(data, size, size, T.RGFormat);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.magFilter = T.LinearFilter;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.generateMipmaps = tex.needsUpdate = true;
+  relief = tex;
+  return tex;
+}
+
 // The owner of each pixel is the nearest hex center, exactly as in grid.ts.
 // Filter the cloud lighting across that edge, never unknown-world opacity.
 export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
@@ -9,6 +62,7 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     uTime: { value: 0 },
     uVision: { value: vision },
     uNoise: { value: noise },
+    uClouds: { value: cumulus() },
   };
   const material = new T.ShaderMaterial({
     uniforms,
@@ -25,7 +79,7 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     fragmentShader: `
    varying vec2 p;
    uniform float uTime;
-   uniform sampler2D uVision,uNoise;
+   uniform sampler2D uVision,uNoise,uClouds;
    void main(){
     vec2 size=vec2(textureSize(uVision,0));
     // The odd rows protrude half a hex to the east. Frame the full
@@ -79,14 +133,25 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     }
     float border=known/max(.01,total);
     if(vis>.999&&transmission>.999*total)discard;
-    vec2 uv=p*.009+vec2(.0011,-.00071)*uTime;
-    vec4 broad=texture2D(uNoise,mat2(.37,.23,-.23,.37)*uv);
-    vec4 cloud=mix(texture2D(uNoise,uv+.052*broad.rg),broad,.33);
-    vec4 detail=texture2D(uNoise,uv*3.6+cloud.rg*.016);
-    float fog=clamp(.52*cloud.a+.33*cloud.b+.15*detail.b,0.,1.);
-    float rim=smoothstep(.07,.62,border)*(.46+.54*detail.a);
-    vec3 dusk=mix(vec3(.036,.083,.15),vec3(.119,.211,.296),smoothstep(.23,.73,fog));
-    vec3 mist=mix(dusk,vec3(.36,.48,.55),rim*.47);
+    // Paint the tops and undersides separately. The moving contours
+    // only affect colour, never the map's authoritative visibility.
+    vec2 uv=p*vec2(.011,.014)+vec2(.00057,-.00031)*uTime;
+    vec4 broad=texture2D(uNoise,uv*.53);
+    vec4 cloud=texture2D(uNoise,uv+.013*(broad.rg-.5));
+    vec4 detail=texture2D(uNoise,uv*3.6+.019*cloud.rg);
+    vec2 st=uv*2.55+.019*(cloud.rg-.5)+.007*(detail.rg-.5);
+    vec2 relief=texture2D(uClouds,st).rg;
+    float mass=.34*cloud.a+.25*broad.a+.35*relief.r+.06*detail.b;
+    float rim=smoothstep(.0,.43,border);
+    float face=.58*mass+.34*relief.g+.08*detail.b;
+    float w=clamp(fwidth(face)*.55,.007,.038);
+    vec3 mist=mix(vec3(.115,.207,.278),vec3(.22,.351,.403),smoothstep(.27,.49,face));
+    mist=mix(mist,vec3(.325,.465,.502),smoothstep(.505-w,.505+w,face));
+    mist=mix(mist,vec3(.506,.604,.589),smoothstep(.565-w,.565+w,face));
+    mist=mix(mist,vec3(.919,.674,.49),smoothstep(.615-w,.615+w,face));
+    mist=mix(mist,vec3(.999,.891,.745),smoothstep(.653-w,.653+w,face));
+    float cloudCover=smoothstep(.28,.5,mass+.054*rim);
+    mist=mix(vec3(.058,.112,.18),mist,cloudCover*(.51+.4*rim+.08*(detail.b-.5)));
     // Feather only into charted water. No amount of noise or adjacent
     // visibility can open a hole on the unknown side of the boundary.
     // Distance to the bisector between the nearest known and unknown

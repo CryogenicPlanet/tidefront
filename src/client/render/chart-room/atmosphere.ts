@@ -50,7 +50,17 @@ export function groundFinish(
     float tufts=texture2D(grain,planar*.72).b;
     float grainMask=clamp(.96+.54*(tufts-.5)+.51*(detail.b-.5)+.34*(detail.a-.5),.42,1.37);
     diffuseColor.rgb*=grainMask*mix(vec3(.51,.65,.86),vec3(1.1,1.03,.92),smoothstep(.21,.6,weather.a+.23*(weather.b-.5)));
-    diffuseColor.rgb+=vec3(.029,.024,.009)*smoothstep(.58,.82,detail.a)*tufts;
+    // Split the painted greens into contiguous patches, with broken
+    // limestone seams on steep faces rather than uniform grass noise.
+    float dab=.6*detail.a+.29*detail.b+.11*tufts;
+    diffuseColor.rgb*=.74+.25*smoothstep(.39,.42,dab)+.26*smoothstep(.59,.61,dab);
+    #ifndef FOLIAGE
+      vec3 face=normalize(cross(dFdx(wp),dFdy(wp)));
+      float rock=(1.-smoothstep(.41,.8,abs(face.y)))*(1.-smoothstep(.6,.98,wp.y));
+      float seam=texture2D(grain,wp.xz*.34+wp.y*.031).b;
+      vec3 chalk=mix(vec3(.29,.206,.16),vec3(.95,.759,.53),smoothstep(.32,.42,seam));
+      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,rock*.83);
+    #endif
   `,
       );
   };

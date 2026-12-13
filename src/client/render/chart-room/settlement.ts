@@ -12,8 +12,8 @@ const alloy = "#96a1a6",
   stone = "#9c927f",
   bronze = "#bc8541",
   ink = "#2d3b45",
-  chalk = "#e7dac2",
-  rust = "#93583f";
+  chalk = "#ffe3bd",
+  rust = "#c95732";
 export const portScale = (level: number) =>
   [0, 0.749, 0.817, 0.858, 0.897][level];
 export const lantern = { x: 0.75, y: 0.998, z: 0.651 };
@@ -99,7 +99,7 @@ export function buildSettlement(
     d: number,
     index: number,
   ) {
-    const color = [slate, rust, "#676f6e", "#5a4b43", "#765f50"][index % 5];
+    const color = [slate, rust, "#ba5134", "#de7341", "#9b4130"][index % 5];
     rect(stone, x, y * 0.5, z, w + 0.025, y + 0.015, d + 0.024);
     rect(index % 3 ? chalk : "#ccae81", x, y + h / 2, z, w, h, d);
     const peak = y + h;
@@ -186,7 +186,7 @@ export function buildSettlement(
   rect(chalk, 0, high + 0.094, -0.14, 0.31, 0.105, 0.37);
   kit.add(
     roof,
-    "#45736e",
+    "#b4472b",
     0,
     high + 0.244,
     -0.14,
@@ -208,7 +208,7 @@ export function buildSettlement(
       round(ink, s * 0.759, 0.825, -0.45, 0.124, 0.062);
       kit.add(
         roof,
-        "#4e7972",
+        "#d66238",
         s * 0.759,
         1.14,
         -0.45,

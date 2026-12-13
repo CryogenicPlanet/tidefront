@@ -52,9 +52,9 @@ export function trails(scene: T.Scene, prime = false) {
       float u=abs(side+(n.b-.5)*.71);
       float rim=1.-smoothstep(.0,.79,u);
       float fizz=smoothstep(.21,.79,n.b*.66+n.r*.34);
-      float foam=rim*(.12+.84*fizz)+mist*.34;
-      vec3 c=mix(vec3(.28,.68,.72),vec3(.97,.996,1.),min(1.,rim+.5*fizz));
-      if(v.w>1.5)foam=mist*(.18+.93*fizz)*(.54+.77*n.a);
+      float foam=rim*(.19+.88*fizz)+mist*.39;
+      vec3 c=mix(vec3(.25,.53,.58),vec3(1.,.932,.812),smoothstep(.34,.7,rim+.59*fizz));
+      if(v.w>1.5)foam=mist*(.22+1.05*fizz)*(.61+.82*n.a);
       gl_FragColor=vec4(c,alpha*foam);
     }`,
     }),

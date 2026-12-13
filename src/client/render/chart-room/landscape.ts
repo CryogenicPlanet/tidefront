@@ -59,7 +59,7 @@ function pine() {
     geom.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
     k.add(
       geom,
-      ["#20382a", "#284533", "#325239", "#426039", "#536f41", "#6c8142"][i],
+      ["#132b32", "#173636", "#1e4140", "#285047", "#365e50", "#4a7357"][i],
       0,
       0,
       0,
@@ -83,7 +83,7 @@ function oak() {
     const a = i * 2.4;
     k.add(
       leaves,
-      ["#35472b", "#486234", "#5a7536", "#778534", "#859349"][i >> 1],
+      ["#1f3736", "#234940", "#355c4c", "#477159", "#65865e"][i >> 1],
       0.15 * Math.sin(a),
       0.25 + i * 0.04,
       0.15 * Math.cos(a),
@@ -119,7 +119,7 @@ function basalt() {
   return k.buildGeometry();
 }
 const foliage = [pine(), oak(), basalt()];
-const distant = ["#405635", "#697c3d", "#78796c"].map((color, i) => {
+const distant = ["#24443d", "#456856", "#78796c"].map((color, i) => {
   const k = new SculptKit();
   k.add(
     new T.ConeGeometry(1, 1, 4, 1, true),
@@ -137,12 +137,12 @@ const distant = ["#405635", "#697c3d", "#78796c"].map((color, i) => {
   );
   return k.buildGeometry();
 });
-const sand = new T.Color("#d9bd89"),
-  wet = new T.Color("#a88e66"),
-  turf = new T.Color("#899d4d"),
-  moss = new T.Color("#4e693b"),
-  stone = new T.Color("#696862"),
-  shade = new T.Color("#304057"),
+const sand = new T.Color("#f5d8ae"),
+  wet = new T.Color("#b18970"),
+  turf = new T.Color("#628564"),
+  moss = new T.Color("#214744"),
+  stone = new T.Color("#797b77"),
+  shade = new T.Color("#25384a"),
   snow = new T.Color("#f5f5eb");
 export function landscape(g: State, renderer: T.WebGLRenderer) {
   // Ground is rebuilt by chart patch. Foliage draws in one reusable
@@ -150,7 +150,7 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
   const group = new T.Group(),
     ground = new T.Group();
   group.add(ground);
-  let material: T.Material, leaves: T.Material;
+  let material: T.Material, leaves: T.MeshStandardMaterial;
   type Grove = { matrices: Float32Array; bounds: T.Box3; visible: boolean };
   type Chunk = { terrain: T.Mesh; plants: (Grove | undefined)[] };
   const chunks = new Map<number, Chunk>();
@@ -341,14 +341,14 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
           0.028 +
           Math.min(0.09, -d * 0.52) +
           inland * (0.068 + 0.21 * broad + 0.048 * fine) +
-          cliff * 0.22 * (1 - ramp(-0.29, 0.015, d));
+          cliff * 0.48 * (1 - ramp(-0.24, -0.015, d));
         const y = mix(low, 0.289, urban[id] * inland) + rocks;
         points[id * 3] = tx + (grit - 0.5) * 0.048;
         points[id * 3 + 1] = y;
         points[id * 3 + 2] =
           tz + (hash(Math.round(tz * 8), Math.round(tx * 8)) - 0.5) * 0.048;
         color.copy(wet).lerp(sand, ramp(-0.04, 0.13, y));
-        color.lerp(stone, cliff * 0.95).lerp(turf, ramp(0.1, 0.9, inland));
+        color.lerp(sand, cliff * 0.84).lerp(turf, ramp(0.44, 0.92, inland));
         color.lerp(moss, inland * (0.1 + 0.8 * fine * broad + 0.23 * broad));
         if (rocks > 0.08) {
           color
@@ -537,9 +537,10 @@ export function landscape(g: State, renderer: T.WebGLRenderer) {
     bathymetry,
     refresh,
     detail,
-    finish(next: T.Material) {
+    finish(next: T.MeshStandardMaterial) {
       material = next;
       leaves = next.clone();
+      leaves.defines = { ...leaves.defines, FOLIAGE: 1 };
       leaves.onBeforeCompile = next.onBeforeCompile;
     },
   };

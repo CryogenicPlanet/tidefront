@@ -93,7 +93,7 @@ export function effects(scene: T.Scene) {
          float haze=exp(-10.*r)*(1.-smoothstep(.0,.42,age));
          float edge=radial?(.62+.38*grit):smoothstep(0.,.045,along)*(1.-smoothstep(.91,1.,along));
          vec3 c=mix(vec3(.008,.055,.105),vec3(.065,.67,.83),clamp(haze+lace,0.,1.));
-         c=mix(c,vec3(.88,1.,1.),min(1.,foam*1.27+lace*.66+froth*.94));
+         c=mix(c,vec3(1.,.926,.798),min(1.,foam*1.27+lace*.66+froth*.94));
          gl_FragColor=vec4(c,edge*rgba.a*min(1.,foam+froth*.88+lace*.68+trough*.29+haze*.63));
          return;
        }
@@ -110,7 +110,7 @@ export function effects(scene: T.Scene) {
          float lace=(1.-smoothstep(.0,.083,abs(radius-1.1-.031*sin(tide*2.+v.y*9.))))*.6;
          float foam=smoothstep(.29,.77,.67*wave.b+.33*wave.a);
          float light=line+lace;
-         gl_FragColor=vec4(mix(vec3(.18,.57,.59),vec3(.89,.98,1.),min(light,1.)),rgba.a*foam*(light+.14*(1.-smoothstep(.69,1.19,arc))));
+         gl_FragColor=vec4(mix(vec3(.18,.57,.59),vec3(1.,.935,.824),min(light,1.)),rgba.a*foam*(light+.14*(1.-smoothstep(.69,1.19,arc))));
          return;
        }
        float r=length(v);
@@ -143,12 +143,12 @@ export function effects(scene: T.Scene) {
          a=(1.-smoothstep(.45,.89,d))*(1.-smoothstep(.71,1.,r));
          if(mode<5.5){
            float heat=rgba.r+.22-.75*r+(f-.5)*1.85;
-           c=mix(vec3(.19,.084,.052),vec3(.96,.214,.026),smoothstep(-.10,.26,heat));
-           c=mix(c,vec3(1.,.74,.115),smoothstep(.24,.57,heat));
-           c=mix(c,vec3(1.,.986,.828),smoothstep(.5,.81,heat));
+           c=mix(vec3(.195,.125,.126),vec3(.863,.268,.165),smoothstep(.052,.114,heat));
+           c=mix(c,vec3(1.,.55,.316),smoothstep(.318,.39,heat));
+           c=mix(c,vec3(1.,.93,.761),smoothstep(.53,.61,heat));
          }else{
            float light=clamp(.61+.43*uvp.y+.29*coarse.g-.51*d+.94*(f-.5),0.,1.);
-           c=mix(vec3(.07,.069,.081),vec3(.39,.405,.43),light);
+           c=mix(vec3(.068,.09,.131),vec3(.325,.404,.43),.42*light+.58*smoothstep(.44,.50,light));
            c+=rgba.r*vec3(.63,.21,.057)*(.42+f);
          }
        }else{

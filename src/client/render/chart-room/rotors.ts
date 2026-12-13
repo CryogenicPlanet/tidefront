@@ -1,4 +1,5 @@
 import * as T from "three";
+import { markCreases } from "./ink";
 import { SculptKit } from "./palette";
 import { finishedHull } from "./finish";
 
@@ -38,6 +39,8 @@ export function patrolAircraft(team: 0 | 1, material: T.Material) {
     }
   kit.add(ring, "#677585", 0, 0.039, 0, 0.026, 0.009, 0.026);
   const dish = new T.Mesh(kit.buildGeometry(), material);
+  markCreases(plane.geometry);
+  markCreases(dish.geometry);
   dish.name = "dish";
   dish.position.set(0, 0.249, -0.108);
   plane.add(dish);

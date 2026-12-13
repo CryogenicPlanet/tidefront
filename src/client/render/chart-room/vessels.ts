@@ -83,9 +83,9 @@ export function buildVesselGeometry(
     watchEnd = 0;
   const paint = team ? "#bb3528" : "#225fa7",
     bright = team ? "#ec5b3a" : "#419bdc",
-    steel = team ? "#777a7c" : "#8d9fae",
-    deck = team ? "#534c47" : "#606d77",
-    light = team ? "#acaaa3" : "#c5cfd3";
+    steel = team ? "#908079" : "#9aaba9",
+    deck = team ? "#66564a" : "#778786",
+    light = team ? "#acaaa3" : "#dfd8c4";
   const block = (
     c: string,
     x: number,
