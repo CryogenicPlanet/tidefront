@@ -4026,9 +4026,7 @@ export function mountGame(
           heading +
           ')">' +
           (torpedo
-            ? '<rect x="-7" y="-2.4" width="12" height="4.8" rx="2.4" fill="' +
-              color +
-              '" stroke="#163645"/>'
+            ? ""
             : '<circle r="7" fill="#ffbd56" opacity=".32"/><path d="M-10 0L-2 -3L6 0L-2 3Z" fill="#fff9cf" stroke="#f6b342"/>') +
           "</g></g>";
       }

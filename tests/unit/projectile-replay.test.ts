@@ -62,6 +62,7 @@ for (const team of [0, 1] as const) {
       expect(overlay(before)).not.toContain("data-torpedo");
       const after = sample(missileTime - 0.005);
       expect(overlay(after)).toContain("data-torpedo");
+      expect(overlay([after[0]])).not.toContain("<rect");
       expect(overlay(after)).toContain("data-missile");
       expect(overlay(after)).not.toContain("NaN");
       expect(sampleProjectiles(g, enemy.team, 0, () => 0)).toEqual([]);
