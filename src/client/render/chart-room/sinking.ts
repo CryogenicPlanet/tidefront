@@ -151,7 +151,7 @@ function wreck(
     length: 0.65,
     width: 0.34,
   };
-  const castsShadow = mesh.castShadow;
+  let shadow: T.MeshDepthMaterial | undefined;
   const origin = mesh.position.clone(),
     initial = mesh.rotation.clone();
   const velocity = v.clone().setY(0);
@@ -161,6 +161,7 @@ function wreck(
   const size = ground ? 0.94 : 0.48 + 0.31 * length;
   const { stamp } = fx;
   const fade = { value: 1 };
+  const coverage = { value: 1 };
   let owned: T.Material | undefined;
   // Only the projected silhouette remains visible below the opaque water.
   // Keep the original shared shader and its animated tide uniforms untouched.
@@ -179,18 +180,38 @@ function wreck(
   }
   if (ground && mesh.material instanceof T.MeshStandardMaterial) {
     const material = mesh.material.clone();
+    // Let the ash show through as the wreck fades. The shadow map needs
+    // separate coverage since its depth pass ignores transparent paint.
     material.transparent = true;
+    material.depthWrite = false;
+    const dissolve = `
+      float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      if (grain >= wreckCoverage) discard;
+    `;
+
+    shadow = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+    shadow.onBeforeCompile = (shader) => {
+      shader.uniforms.wreckCoverage = coverage;
+      shader.fragmentShader =
+        "uniform float wreckCoverage;\n" +
+        shader.fragmentShader.replace(
+          "#include <alphatest_fragment>",
+          dissolve,
+        );
+    };
+    mesh.customDepthMaterial = shadow;
     // Drop the living tank’s depth bias so fire can appear over its tracks.
     material.onBeforeCompile = (shader, renderer) => {
       inkFinish(shader, renderer);
       shader.uniforms.lossFade = fade;
+      shader.uniforms.wreckCoverage = coverage;
       shader.fragmentShader =
-        "uniform float lossFade;\n" +
+        "uniform float lossFade, wreckCoverage;\n" +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
           `float charred = (1.-lossFade)*(.43+.52*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
           outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.55,.36,.27),charred);
-          diffuseColor.a=1.-smoothstep(.0,.65,1.55*(1.-diffuseColor.a)-.7*clamp(panel.y*2.+.47*panel.z,.0,1.));
+          diffuseColor.a=pow(wreckCoverage,2.4);
 #include <opaque_fragment>`,
         );
     };
@@ -456,7 +477,7 @@ function wreck(
       pose(age);
       if (ground) {
         const ash =
-          smooth(age / 0.52) * (1 - smooth((age - seconds - 0.42) / 0.95));
+          smooth(age / 0.52) * (1 - smooth((age - seconds + 0.25) / 1.6));
         for (let j = 0; j < 6; j++) {
           const p = station(
             0.32 * Math.sin(j * 2.4),
@@ -474,18 +495,14 @@ function wreck(
             0.067,
             0.041,
             0.031,
-            0.73 * ash,
+            0.48 * ash,
           );
         }
       }
       mesh.position.copy(position);
       mesh.rotation.copy(rotation);
       mesh.visible = age < seconds + (ground ? 0.85 : 0);
-      if (ground && owned) {
-        owned.opacity = 1 - smooth((age - seconds) / 0.85);
-        // The depth pass ignores opacity and would leave a solid tank shadow.
-        mesh.castShadow = castsShadow && owned.opacity > 0.55;
-      }
+      if (ground) coverage.value = 1 - smooth((age - seconds + 0.96) / 1.81);
       fade.value = ground
         ? 1 - smooth(age / 0.43)
         : rise
@@ -496,6 +513,7 @@ function wreck(
     remove() {
       mesh.removeFromParent();
       owned?.dispose();
+      shadow?.dispose();
     },
   };
 }
