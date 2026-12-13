@@ -1,3 +1,4 @@
+import { runwayEnd } from "./deck";
 import * as T from "three";
 import type { SculptKit } from "./palette";
 
@@ -50,6 +51,21 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
     slab("#526562", 0.088 + side * 0.481, 0.146, 0, 0.022, 0.322, 1.492);
     slab(cream, 0.088 + side * 0.482, 0.31, 0, 0.026, 0.015, 1.5);
   }
+  // Only the runway projects past the apron, on two short sea foundations.
+  for (const sign of [-1, 1]) {
+    slab("#66716b", axis, 0.151, sign * 0.808, 0.465, 0.318, 0.144);
+    slab("#988e77", axis, 0.315, sign * 0.81, 0.465, 0.015, 0.14);
+    for (let j = -2; j <= 2; j++)
+      slab(
+        "#485960",
+        axis + j * 0.099,
+        0.148,
+        sign * 0.885,
+        0.023,
+        0.304,
+        0.021,
+      );
+  }
   const paint = upgraded ? orange : cream;
   slab("#988e77", 0.088, 0.311, 0, 0.956, 0.015, 1.48);
   slab("#637070", 0.297, 0.325, 0, 0.536, 0.014, 1.382);
@@ -64,24 +80,32 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
     line(amber, 0.114, z, 0.125, 0.006);
     line(amber, 0.178, z, 0.006, 0.059);
   }
-  slab(upgraded ? "#454e50" : "#66665c", axis, 0.326, 0, 0.385, 0.015, 1.448);
+  slab(
+    upgraded ? "#454e50" : "#66665c",
+    axis,
+    0.326,
+    0,
+    0.385,
+    0.015,
+    2 * (runwayEnd + 0.034),
+  );
   for (const sign of [-1, 1]) {
     const x = axis + sign * 0.172;
-    line(paint, x, 0, upgraded ? 0.013 : 0.006, 1.4);
-    line(cream, x + sign * 0.012, 0, 0.0035, 1.4);
-    line(paint, axis, sign * 0.696, 0.343, 0.01, 0, 0.337);
+    line(paint, x, 0, upgraded ? 0.013 : 0.006, 2 * (runwayEnd + 0.01));
+    line(cream, x + sign * 0.012, 0, 0.0035, 2 * (runwayEnd + 0.01));
+    line(paint, axis, sign * (runwayEnd + 0.006), 0.343, 0.01, 0, 0.337);
     for (const side of [-1, 1])
       for (let i = 0; i < 4; i++) {
         line(
           cream,
           axis + side * (0.032 + i * 0.031),
-          sign * 0.642,
+          sign * (runwayEnd - 0.048),
           0.013,
           0.078,
         );
       }
     for (let i = 0; i < 2; i++) {
-      line(cream, axis + sign * 0.104, (i ? 1 : -1) * 0.362, 0.022, 0.078);
+      line(cream, axis + sign * 0.104, (i ? 1 : -1) * 0.48, 0.022, 0.078);
       line(
         "#343f42",
         axis + sign * 0.042,
@@ -93,7 +117,7 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
     }
     for (let i = 0; i < 9; i++) {
-      const z = (i - 4) * 0.158;
+      const z = ((i - 4) * (runwayEnd - 0.058)) / 4;
       slab(ink, x + 0.037 * sign, 0.334, z, 0.016, 0.009, 0.024);
       slab(
         i === 0 || i === 8 ? orange : amber,
@@ -106,10 +130,10 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
       );
     }
   }
-  for (let j = -5; j <= 5; j++) line(cream, axis, j * 0.096, 0.006, 0.047);
+  for (let j = -6; j <= 6; j++) line(cream, axis, j * 0.096, 0.006, 0.047);
   // Inset threshold number, facing each approach.
   for (const sign of [-1, 1]) {
-    const z = sign * 0.532;
+    const z = sign * (runwayEnd - 0.158);
     // Runway 18 / 36, read from the approaching end.
     for (const [i, digit] of [...(sign > 0 ? "18" : "36")].entries()) {
       const x = axis + sign * (i === 0 ? -0.017 : 0.017);

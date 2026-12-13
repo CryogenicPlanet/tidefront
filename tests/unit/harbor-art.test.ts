@@ -73,7 +73,7 @@ test("the runway and every taxi path stay clear below parked aircraft", () => {
       expect(surface).toBeGreaterThan(0.31);
       expect(surface).toBeLessThan(0.359);
     }
-    for (let i = -69; i <= 69; i += 3) check(-0.145, i / 100);
+    for (let i = -82; i <= 82; i += 2) check(-0.145, i / 100);
     for (let slot = 0; slot <= 5; slot++)
       for (let i = 0; i <= 10; i++)
         check(-0.145 + (taxiway(slot) * i) / 10, stand(slot));
