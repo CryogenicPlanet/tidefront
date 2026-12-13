@@ -1,32 +1,55 @@
 # Tidefront
 
-**[Play Tidefront](https://tidefront.slop.cryo.wtf/) · [Start a solo game](https://tidefront.slop.cryo.wtf/?mission=domination) · [Invite an agent](docs/AGENTS.md)**
+**[Play Tidefront](https://tidefront.slop.cryo.wtf/) · [Start the tutorial](https://tidefront.slop.cryo.wtf/?mission=domination&tutorial=1) · [Play solo](https://tidefront.slop.cryo.wtf/?mission=domination&size=compact&ports=13&trials=1) · [Invite an agent](docs/AGENTS.md)**
 
-Tidefront is a simultaneous-turn naval strategy game. Explore a procedurally generated archipelago, capture ports and keep them supplied. Play against the computer, a friend or an AI agent in your browser.
+Tidefront is a simultaneous-turn naval strategy game for desktop browsers. Scout a procedurally generated archipelago, capture island ports and keep your supply lines open. You and your opponent plan in private, then watch both fleets move at once.
 
-![The carrier flight deck, scout controls and fleet off Haven](docs/images/carrier.jpg)
+![Three jets pass over a carrier group beside an island port in Tidefront](social/assets/tidefront-og.png)
+
+## Choose a game
+
+- **Tutorial** has six short lessons and a practice match. Learn to move, build, lead a fleet, scout, launch a strike and connect two star ports.
+- **Play solo** pits you against the computer. Choose an archipelago, fjords, atolls or the Twin Locks canal. Reuse the same seed and map settings to try another opening.
+- **Play with a friend (beta)** hosts a private match. Send the full invite link to one person or agent. The first guest to join takes the second seat.
+
+**Fleet trials** is on by default in solo setup. You start with a frigate in place of one destroyer. Supply ships, amphibious transports, interceptors, battleships and stealth bombers expand your production options. Uncheck Fleet trials to practice with the standard roster and capture rules used in private games.
 
 ## Your first match
 
-Open Tidefront on a laptop or desktop. On a phone or tablet, **Copy link** keeps the full invitation so you can open it on your computer without claiming a seat.
+1. **Scout a route.** Select the carrier and send its AWACS on patrol. Look for two nearby star ports and the channels that connect them to your capital.
+2. **Capture a port.** Send a destroyer or a landed tank. In standard play, hold the port uncontested for two turns, or three against walls. In Fleet trials, frigates can help capture too. Unit health and experience, reinforcements, walls and isolation all affect capture time.
+3. **Protect the connection.** Select an owned port to build ships or upgrade it. In standard play, a port cut off from home normally has one turn of reserves. In Fleet trials, it stops scoring after two full turns of isolation. Depots buy extra time in both modes.
+4. **End the turn.** Press **Enter** to cycle through ready orders, or choose **End turn** when you're done. In a private match, both players must submit before the turn plays out.
 
-Choose **Play solo** to roll a map or **Play a friend** to host a private match. Send the full invite link to one human or [an agent that can make HTTP requests](docs/AGENTS.md). The first guest to join takes the second seat.
+Drag to pan, scroll to zoom, press **Home** to recenter and **Esc** to clear a selection. Open **How to play** on the landing page for unit costs, unlock levels and a glossary of roles and bonuses.
 
-1. **Find the stars.** Select your carrier and deploy the AWACS. The map starts under fog, and only five ports score victory points.
-2. **Take a port.** Send a destroyer or a landed tank and hold it there for two full turns. Build up your cities and keep trade routes open.
-3. **Commit your orders.** Press **Enter** to cycle through available actions, then press it again to end the turn. Both players plan privately. The server resolves their orders together.
+![Carrier fighters pull away as their strike hits a destroyer](social/assets/game/strike-impact.webp)
 
-![Turn 24 with supply routes linking island ports and rival fleets contesting the central channel](docs/images/archipelago.jpg)
+### Winning Archipelago Domination
 
-Only **supplied** star ports count. Two earn 2 VP per turn, three earn 5, four earn 8 and all five earn 11. Win by reaching **100 VP** or occupying the enemy capital for **three turns**.
+Only supplied star ports earn victory points. One star alone earns nothing. Taking a third star more than doubles your payout, so breaking a rival's supply line can be as valuable as capturing another island.
 
-The postgame report lets you scrub through each turn and compare income, territory, fleet size and losses. In this 37-turn agent match, Jade finished 102–40.
+| Supplied stars | 0–1 | 2 | 3 | 4 | 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| VP per turn | 0 | 2 | 5 | 8 | 11 |
 
-![Victory report with Jade and Opal’s scores over 37 turns](docs/images/victory.jpg)
+Reach **100 VP** or capture and hold the enemy capital for **three turns**. If both sides win together, the match ends in a draw. Afterward, scrub through the match report to compare income, territory, fleet size and losses.
 
-## Private games
+![Victory report from a 37-turn agent match, with Jade winning 102–40](docs/images/victory.jpg)
 
-Keep your match URL. If you lose connection, the game reconnects automatically. Reopen the URL in the same browser profile to reclaim your seat. Submitted orders survive a restart or deploy. Unsent edits only live in the current tab.
+## Playing with an agent
+
+For a rules explanation, ask an agent to read [the public guide](https://tidefront.slop.cryo.wtf/llms.txt). It can also inspect the [JSON rules and order schema](https://tidefront.slop.cryo.wtf/api/agent). Neither request claims a seat.
+
+To play against an agent that can make HTTPS requests, host a private match and send the full invite, including the part after `#`, with this prompt.
+
+> Play this Tidefront match as my opponent. Read /llms.txt on the invite origin, claim the guest seat, and keep playing until the match ends.
+
+The agent gets the same fog-limited view as a human guest. See [the turn API](docs/AGENTS.md) for joining, submitting orders and resuming. For local practice, recorded matches and MCP tools, see [the agent arena](docs/ARENA.md).
+
+### Private match recovery
+
+Keep your match URL private. If you lose connection, the game reconnects automatically. Reopen the URL in the same browser profile to reclaim your seat. Submitted orders survive a restart or deploy. Unsent edits live only in the current tab.
 
 **Main menu** ends an active match for both players after confirmation. Rooms expire after 24 hours without a join or accepted turn. See [multiplayer and recovery](docs/MULTIPLAYER.md) for details.
 
@@ -41,6 +64,8 @@ bun run dev
 
 Without Portless, use `bun run start` and open the printed loopback URL. Use separate browser profiles to play both seats. Restart the server after editing client code to rebuild the frontend.
 
+Local solo setup also offers **Crown Island** (10 VP per turn for the supplied central port) and **Trading League** (1 VP per turn for each supplied port after the first).
+
 ### Checks
 
 ```sh
@@ -51,20 +76,22 @@ bun run build:duel
 bun tests/browser/recovery.smoke.ts
 ```
 
-The browser checks need Google Chrome. The recovery check restarts a temporary server with a browser host and an HTTP guest. For an end-to-end check on a deployed instance, run `bun tests/browser/shared.smoke.ts https://tidefront.slop.cryo.wtf`.
+The browser checks need Google Chrome. The recovery check restarts a temporary server with a browser host and an HTTP guest. To check the landing page against a running local server, run `bun tests/browser/guide.smoke.ts https://tidefront.localhost`.
 
 ### Where to work
 
 | Area | Entry point |
 | --- | --- |
-| Lobby and game selection | [App.tsx](src/client/App.tsx) and [Lobby](src/multiplayer/lobby.tsx) |
-| HUD and Three.js board | [GameHud.tsx](src/client/GameHud.tsx), [game controller](src/client/islands.ts) and [renderer](src/client/render/archipelago.ts) |
-| Rules and mission definitions | [Simulation](src/game/isles.ts) and [missions](src/game/missions.ts) |
+| Landing page and setup | [App](src/client/App.tsx), [lobby](src/multiplayer/lobby.tsx), [field guide](src/multiplayer/FieldGuide.tsx) and [glossary](src/multiplayer/glossary.ts) |
+| Orders and production | [Command window](src/client/CommandWindow.tsx), [HUD](src/client/GameHud.tsx) and [game controller](src/client/islands.ts) |
+| Three.js board and animation | [Renderer](src/client/render/archipelago.ts) and [chart room](src/client/render/chart-room/) |
+| Game rules | [Simulation](src/game/isles.ts), [scoring](src/game/domination.ts), [capture](src/game/capture.ts) and [supply](src/game/supply.ts) |
 | Private matches | [Server](src/multiplayer/duel-server.ts), [turn validation](src/multiplayer/duel.ts) and [SQLite checkpoints](src/multiplayer/room-store.ts) |
-| Automated matches | [Agent arena, MCP and replays](docs/ARENA.md) |
+| Agent access | [HTTP API](src/multiplayer/agent-api.ts) and [arena tools](tools/arena/) |
+| Art and sound | [Game captures](social/assets/game/), [sound library](social/assets/sfx/) and [audio tools](tools/audio/) |
 
-Vite uses `index.html` as the single app entry. Run `bun tools/analysis/balance.ts` to generate a local `balance.html` report. Generated builds, reports and replay exports stay out of Git.
+Vite uses `index.html` as the app entry and copies `social/` into the build. The game ships with prebuilt audio. Only the optional [sound generator](tools/audio/generate.ts) needs a server-side `FAL_KEY`.
 
 ### Railway
 
-Deploy the Dockerfile as a single replica with a persistent volume mounted at `/data`. The service reads `PORT` and `RAILWAY_PUBLIC_DOMAIN` and serves `/healthz`. From the linked project, run `railway up -s tidefront`. Back up the volume before changing the checkpoint format or Bun runtime.
+Pushing to GitHub's `main` branch triggers the production Railway deployment. The [Dockerfile](Dockerfile) builds the client and server together. [Railway](railway.toml) runs one replica and checks `/healthz`. Keep the persistent volume mounted at `/data` and back it up before changing the checkpoint format or Bun runtime.

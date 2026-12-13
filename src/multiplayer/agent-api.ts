@@ -1,3 +1,4 @@
+import { glossaryText } from "./glossary";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Option, Schema } from "effect";
 import { brief, rules } from "./agent-brief";
@@ -135,7 +136,7 @@ export async function agentApi(
   if ((req.method === "GET" || req.method === "HEAD") && path === "/llms.txt") {
     res
       .writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
-      .end(instructions);
+      .end(instructions + "\n# Tidefront glossary\n\n" + glossaryText());
     return;
   }
   if (

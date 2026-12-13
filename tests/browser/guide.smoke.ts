@@ -29,6 +29,12 @@ try {
       13,
     );
     assert.match(await guide.innerText(), /AWACS/);
+    await guide.getByRole("button", { name: /Browse the glossary/ }).click();
+    const glossary = page.locator("#glossary");
+    assert(await glossary.evaluate((node) => document.activeElement === node));
+    assert.equal(await glossary.locator("details[open]").count(), 0);
+    await glossary.locator("summary").filter({ hasText: "Fleet bonuses & sensors" }).click();
+    await glossary.getByText("Carrier formation", { exact: true }).waitFor();
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

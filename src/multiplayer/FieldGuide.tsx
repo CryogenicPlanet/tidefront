@@ -1,12 +1,8 @@
+import { glossary } from "./glossary";
 import type { ReactNode } from "react";
 import { payout } from "../game/domination";
 import { roles } from "../game/fleet";
-import {
-  unlockLevel,
-  buildQuote,
-  captureSeconds,
-  startingHP,
-} from "../game/isles";
+import { unlockLevel, buildQuote, captureSeconds, startingHP } from "../game/isles";
 import { aircraftHP } from "../game/air";
 import { missions } from "../game/missions";
 import { reserveSeconds } from "../game/supply";
@@ -52,10 +48,7 @@ const units = (
 ).map(([kind, name]) => {
   const level = unlockLevel(kind);
   const aircraft =
-    kind === "fighter" ||
-    kind === "awacs" ||
-    kind === "interceptor" ||
-    kind === "bomber";
+    kind === "fighter" || kind === "awacs" || kind === "interceptor" || kind === "bomber";
   return {
     kind,
     name,
@@ -64,12 +57,7 @@ const units = (
     cost: buildQuote(
       {
         level,
-        buildings:
-          kind === "bomber"
-            ? ["aviation"]
-            : kind === "battleship"
-              ? ["shipyard"]
-              : [],
+        buildings: kind === "bomber" ? ["aviation"] : kind === "battleship" ? ["shipyard"] : [],
       },
       kind,
       true,
@@ -89,7 +77,7 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
   },
   {
     title: "Keep the lanes open",
-    body: `If every route home is blocked, a port normally has ${reserveTurns} turn${reserveTurns === 1 ? "" : "s"} of reserves before income and scoring stop. Depots buy more time.`,
+    body: `In standard play, a cut-off port normally has ${reserveTurns} turn${reserveTurns === 1 ? "" : "s"} of reserves before income and scoring stop. In Fleet trials, scoring stops after two full turns of isolation. Depots buy more time.`,
   },
   {
     title: "Grow your ports",
@@ -119,9 +107,7 @@ function HowToPlay() {
               {i + 1}
             </span>
             <span className="grid gap-1">
-              <span className="text-[15.5px] leading-6 font-medium text-parch">
-                {step.title}
-              </span>
+              <span className="text-[15.5px] leading-6 font-medium text-parch">{step.title}</span>
               <span className="text-[13.5px] leading-relaxed text-parch/70 text-pretty">
                 {step.body}
               </span>
@@ -129,6 +115,14 @@ function HowToPlay() {
           </li>
         ))}
       </ol>
+      <button
+        type="button"
+        className="w-fit cursor-pointer text-sm text-star underline underline-offset-4"
+        aria-controls="glossary"
+        onClick={() => document.getElementById("glossary")?.focus()}
+      >
+        Browse the glossary ↓
+      </button>
     </div>
   );
 }
@@ -138,17 +132,13 @@ function Scoring() {
     <div className="grid content-start gap-4">
       <Heading>Scoring</Heading>
       <p className="text-[13.5px] leading-relaxed text-parch/70 text-pretty">
-        Each turn, supplied star cities pay victory points. One star alone
-        scores nothing.
+        Each turn, supplied star cities pay victory points. One star alone scores nothing.
       </p>
       <table className="w-full border-collapse text-[14px]">
         <caption className="sr-only">Victory points per turn</caption>
         <thead>
           <tr className="text-[12px] text-slate">
-            <th
-              scope="col"
-              className="pb-1.5 text-left font-normal whitespace-nowrap"
-            >
+            <th scope="col" className="pb-1.5 text-left font-normal whitespace-nowrap">
               Supplied stars
             </th>
             <th scope="col" className="pb-1.5 text-right font-normal">
@@ -232,32 +222,71 @@ function UnitRoles() {
           {units.map((u) => (
             <tr key={u.kind} className="border-t border-parch/10 align-top">
               <th scope="row" className="py-2 text-left font-normal">
-                <span className="block font-serif text-[18px] leading-6 text-parch">
-                  {u.name}
-                </span>
-                <span className="block text-[13px] leading-snug text-parch/70">
-                  {u.role}
-                </span>
+                <span className="block font-serif text-[18px] leading-6 text-parch">{u.name}</span>
+                <span className="block text-[13px] leading-snug text-parch/70">{u.role}</span>
               </th>
               <td className="py-2 pl-3 text-right whitespace-nowrap text-parch/70 tabular-nums">
                 Lv {u.level}
               </td>
-              <td className="py-2 pl-3 text-right text-parch tabular-nums">
-                {u.cost}
-              </td>
-              <td className="py-2 pl-3 text-right text-parch/70 tabular-nums">
-                {u.hp}
-              </td>
+              <td className="py-2 pl-3 text-right text-parch tabular-nums">{u.cost}</td>
+              <td className="py-2 pl-3 text-right text-parch/70 tabular-nums">{u.hp}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="text-[12.5px] leading-normal text-slate">
-        Prices include required upgrades. Battleships need a Shipyard and
-        stealth bombers need Airfield works. Find Fleet trials under Advanced settings in solo setup. Without trials, destroyers have {startingHP("destroyer", false)}{" "}
-        HP and trial units are unavailable.
+        Prices show the unit cost at its first eligible level, excluding building and upgrade costs.
+        Battleships need a Shipyard and stealth bombers need Airfield works. Find Fleet trials under
+        Advanced settings in solo setup. Without trials, destroyers have{" "}
+        {startingHP("destroyer", false)} HP and trial units are unavailable.
       </p>
     </div>
+  );
+}
+
+function Glossary() {
+  return (
+    <section
+      id="glossary"
+      aria-labelledby="glossary-title"
+      tabIndex={-1}
+      className="mt-14 grid scroll-mt-8 gap-8 border-t border-star/50 pt-8 outline-none lg:grid-cols-[1fr_2fr] lg:gap-16"
+    >
+      <div>
+        <h3 id="glossary-title" className="m-0 font-serif text-4xl font-light text-parch">
+          Glossary
+        </h3>
+        <p className="mt-3 max-w-sm text-sm leading-relaxed text-parch/70">
+          Look up a unit, check how bonuses combine or work out why a port stopped scoring.
+        </p>
+        <a
+          className="mt-4 inline-block text-sm text-star underline underline-offset-4"
+          href="/llms.txt"
+        >
+          Plain text for AI agents ↗
+        </a>
+      </div>
+      <div>
+        {glossary.map(({ title, entries }) => (
+          <details key={title} className="group border-b border-parch/15">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 font-serif text-2xl text-parch hover:text-star [&::-webkit-details-marker]:hidden">
+              {title}
+              <span aria-hidden="true" className="font-sans text-xl text-star group-open:rotate-45">
+                +
+              </span>
+            </summary>
+            <dl className="m-0 grid gap-6 pb-8">
+              {entries.map(([term, text]) => (
+                <div key={term} className="grid gap-1 sm:grid-cols-[1fr_2fr] sm:gap-6">
+                  <dt className="text-sm font-medium leading-6 text-star">{term}</dt>
+                  <dd className="m-0 max-w-prose text-sm leading-6 text-parch/80">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -311,6 +340,7 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
             <UnitRoles />
           </div>
         </div>
+        <Glossary />
       </div>
     </section>
   );

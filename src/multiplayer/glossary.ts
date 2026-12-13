@@ -1,0 +1,196 @@
+import { formats } from "../game/experiments";
+import { escortRadius, formationBonus, joinRadius } from "../game/fleet";
+import { unitDiscount } from "../game/isles";
+import { supportRadius } from "../game/logistics";
+
+type Chapter = { title: string; entries: [string, string][] };
+
+export const glossary: Chapter[] = [
+  {
+    title: "First turns & victory",
+    entries: [
+      [
+        "Opening orders",
+        "Send a destroyer to a nearby neutral star and scout the next one with a fighter. Select the port itself to route the ship to its coast. Leave a second unit close enough to protect the route home.",
+      ],
+      [
+        "Simultaneous turns",
+        "Both plans play out together over ten seconds of game time. Routes carry over. Before giving a new order, check where each unit ended up and whether the contact you saw is still visible.",
+      ],
+      [
+        "Victory points (VP)",
+        "Reach 100 VP or hold the enemy capital continuously for three turns. Both sides winning together is a draw. With three supplied stars against two, you gain three more points than your opponent each turn in Domination.",
+      ],
+      [formats.domination.title, formats.domination.rule],
+    ],
+  },
+  {
+    title: "Ships & ground units",
+    entries: [
+      [
+        "Destroyer",
+        "Send it in first to capture a port, then leave it near the coast to protect arriving ships. An adjacent destroyer can spot a submerged submarine and hit it for half damage.",
+      ],
+      [
+        "Cruiser",
+        "Keep a scout ahead of it. A cruiser can strike a visible contact across open water, but cannot claim the port it clears. Bring a destroyer or tank to finish the job.",
+      ],
+      [
+        "Submarine",
+        "Use deep water to approach a trade route. While submerged it can attack only other submarines. In shallow water it cannot dive and counts as a surface target when spotted.",
+      ],
+      [
+        "Carrier",
+        "A newly built carrier starts with two multirole fighters. Keep aircraft ready for a strike or reserve them for defense. Move escorts with the carrier so the air wing still has a base to come home to.",
+      ],
+      [
+        "Tank",
+        "Choose a destination across water to embark automatically. A tank must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.",
+      ],
+      [
+        "Frigate · Fleet trials",
+        "Use its speed to reach a neutral port early. It can capture and provide air cover, but a damaged frigate loses capture strength. Reinforce it before a contested landing.",
+      ],
+      [
+        "Supply ship · Fleet trials",
+        `Use it as a mobile supply hub. Within ${supportRadius} hexes, idle ships can repair 20 HP per turn and idle aircraft aboard a supported carrier repair 40 HP instead of 20. A supply relay does not generate extra trade income.`,
+      ],
+      [
+        "Amphibious assault · Fleet trials",
+        `Keep it within ${supportRadius} hexes of the crossing. A tank pays one move per supported water hex instead of two. The tank takes the port after landing.`,
+      ],
+      [
+        "Battleship · Fleet trials",
+        "Requires a Shipyard. Its railgun affects a line and the area around impact. A forward scout helps you see when several enemy ships are clustered together.",
+      ],
+    ],
+  },
+  {
+    title: "Aircraft & reconnaissance",
+    entries: [
+      [
+        "Multirole fighter",
+        "Scout up to 14 hexes from base, intercept aircraft or launch a missile strike against a surface target. Sending every fighter out to scout leaves fewer ready to defend home.",
+      ],
+      [
+        "Interceptor · Fleet trials",
+        "Assign it to air defense or escort a strike. It fights other aircraft. Use a multirole fighter for a ship target.",
+      ],
+      [
+        "Stealth bomber · Fleet trials",
+        "Requires a level 4 port with Airfield works. It flies long-range bombing missions from a city airfield. Plan around the return trip to that base.",
+      ],
+      [
+        "AWACS",
+        "This airborne radar plane sees 13 hexes. Each patrol order can shift it up to 14 hexes from its position while keeping it within 28 of home. Send it along the coast to see beyond ridges.",
+      ],
+      [
+        "Rebase",
+        "Moving an aircraft to another eligible base takes one turn. Rebase before a front moves out of reach and check the receiving base for an open slot.",
+      ],
+      [
+        "Ridges",
+        "High ground blocks surface vision and reduces cruiser and city missile range by 40%. Aircraft can see over it, but spotting the target does not restore that lost range.",
+      ],
+    ],
+  },
+  {
+    title: "Fleet bonuses & sensors",
+    entries: [
+      [
+        "Escort cover",
+        `Destroyers, frigates and carriers protect friendly surface units within ${escortRadius} hexes. Each protection percentage applies to the chance left after the previous one. Two 50% blocks give 75% combined, before bonuses.`,
+      ],
+      [
+        "Carrier formation",
+        `Join a carrier within ${joinRadius} hexes. Stay within ${escortRadius} to keep the linked formation bonus of +${formationBonus.block} points to missile and torpedo block and +${formationBonus.aa} anti-air (AA). The block cap rises from 85% to ${formationBonus.cap}%.`,
+      ],
+      [
+        "Boost defense",
+        `A destroyer, frigate or carrier with radar on can add 20 block points and 5 AA for one turn. The formation block cap rises to ${formationBonus.boostedCap}%. Overlapping boosts do not stack. The next boost is available three turns after activation.`,
+      ],
+      [
+        "Crew experience (XP)",
+        "At 40 and 100 XP, standard crews gain one extra move per rank. Fleet trials caps the movement bonus at one, adds a third rank at 200 XP and gives cruisers two extra hexes of range at 100 XP.",
+      ],
+      [
+        "Quiet (EMCON)",
+        "Emission control limits ship vision to three hexes and disables active sonar and defense boost. Leaving quiet mode restores radar. Newly activated sensors lock for one turn.",
+      ],
+      [
+        "Echoes & last sightings",
+        "An echo marks an approximate location. A last sighting records an earlier position. Neither guarantees that the unit is still there. Scout again for a current target.",
+      ],
+    ],
+  },
+  {
+    title: "Capture, trade & blockades",
+    entries: [
+      [
+        "Standard capture",
+        "Keep a destroyer or landed tank at the port for two uncontested turns, or three against walls. A partial turn on arrival counts toward the total.",
+      ],
+      [
+        "Fleet trials capture",
+        "A healthy rookie tank contributes 125 strength, a destroyer 100 and a frigate 75. Each rank adds 10% to base strength. Multiply by remaining health fraction. A half-health rookie destroyer contributes 50.",
+      ],
+      [
+        "Combined capture",
+        "In Fleet trials the strongest unit counts in full, then the next units contribute 60%, 35%, 20% and 10% each thereafter. Subtract the opposing force. A fresh tank and destroyer give 185 together, enough to take an uncontested neutral port with 150 resistance in one full turn.",
+      ],
+      [
+        "Isolation · Fleet trials",
+        "An enemy port starts at 300 resistance plus up to 200 for walls. After two full turns of isolation it stops scoring, its base falls to 200 and production halves. After three the base falls to 100 and production stops. After five the port is abandoned. Reopen the route to start recovering.",
+      ],
+      [
+        "Trade lanes",
+        "A ship spends 0.8 moves per ocean hex and 1.5 in coastal shallows. On a connected, open friendly route those costs fall to 0.6 and 1. Check alternate routes before assuming a port has been cut off.",
+      ],
+      [
+        "Blockade",
+        "A submarine can quietly close one hex or announce an area blockade within three hexes. An opposing surface ship can contest the area. Destroyers and submarines can see a blockading submarine within two hexes.",
+      ],
+      [
+        "Reserves & depots",
+        "In standard play, when the last connection breaks, a port normally stays supplied for one turn. A local depot stretches that to three turns. A depot at the home end adds another turn. An unsupplied star stops scoring.",
+      ],
+    ],
+  },
+  {
+    title: "Port upgrades & production",
+    entries: [
+      [
+        "Unit discounts",
+        `Level 3 reduces new unit prices by ${unitDiscount(3)}%. Level 4 reduces them by ${unitDiscount(4)}% and saves a turn on naval construction. Existing jobs keep their original quotes.`,
+      ],
+      [
+        "Shipyard",
+        "Saves one turn on naval construction, stacking with level 4 down to a minimum of one turn. From level 3, new ships start with 40 XP.",
+      ],
+      [
+        "Airfield works",
+        "Adds a fifth combat aircraft slot, cuts aircraft prices by a third before the port discount, halves aircraft build time and improves idle repair.",
+      ],
+      [
+        "Market & factory",
+        "A market rewards open trade connections. A factory adds two credits to base income per turn in Domination. Check how many trade partners the port can keep connected before choosing.",
+      ],
+      [
+        "Tower",
+        "A city sees three hexes plus its level. A tower adds four more. A level 2 port with a tower sees nine hexes before terrain limits.",
+      ],
+      [
+        "Rush",
+        "The price is the original cost multiplied by the fraction of work left, rounded up, with a five-credit minimum. A half-finished 24-credit job costs 12 to rush.",
+      ],
+    ],
+  },
+];
+
+export function glossaryText() {
+  return glossary
+    .map(({ title, entries }) =>
+      [`## ${title}`, ...entries.map(([name, body]) => `${name} — ${body}`)].join("\n\n"),
+    )
+    .join("\n\n");
+}

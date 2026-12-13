@@ -69,7 +69,10 @@ async function withApi(
 
 test("agent can discover, join, read its own view, submit and check for updates", () =>
   withApi(async (api, calls) => {
-    expect(await (await api("/llms.txt")).text()).toContain("/api/agent/join");
+    const guide = await (await api("/llms.txt")).text();
+    expect(guide).toContain("/api/agent/join");
+    expect(guide).toContain("## Fleet bonuses & sensors");
+    expect(guide).toContain("Combined capture");
     expect(await (await api("/api/agent")).json()).toMatchObject({
       actions: { move: "unit id, tile" },
       orderSchema: {
