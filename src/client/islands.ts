@@ -1454,6 +1454,8 @@ export function mountGame(
         c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
     );
     if (!order(g, u.id, tile)) {
+      if (u.kind === "armor" && tiles[tile]?.mountain && (!g.op || g.op.chart.has(tile)))
+        return notify("Tanks cannot cross mountains. Choose a route around the ridge.", true);
       if (dest && (u.kind === "destroyer" || u.kind === "frigate")) {
         const p = tiles[dest.tile];
         if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
@@ -4594,7 +4596,7 @@ export function mountGame(
             : "Twin Locks · Passage open"
           : hover.mountain
             ? a.kind === "armor"
-              ? `Mountain · ${travelCost(a, hover, g)} per hex overland · Blocks surface sight`
+              ? "Mountain · Impassable to tanks"
               : "Mountain · Blocks surface sight"
             : hover.land
               ? "Land"

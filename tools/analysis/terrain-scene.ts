@@ -66,8 +66,11 @@ export function summit() {
   const match = create("domination", 13);
   const tile = match.grid.tiles[2963];
   const tank = match.units.find((u) => u.team === 0 && u.kind === "armor")!;
-  tank.x = tile.x;
-  tank.z = tile.z;
+  const approach = match.grid.neighbors[tile.id]
+    .map((i) => match.grid.tiles[i])
+    .find((t) => t.land && !t.mountain)!;
+  tank.x = approach.x;
+  tank.z = approach.z;
   match.units = [tank];
   match.air.fighters = [];
   intel(match);

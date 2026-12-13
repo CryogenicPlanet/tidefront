@@ -67,7 +67,7 @@ test("ridge interrupts surface sight and reduces effective range independently o
   expect(cityTarget(g, city, "battery", target)).toBeFalse();
   expect(cityTarget(g, city, "air", target)).toBeTrue();
 });
-test("tanks cross ridges at 1.5 points per hex while ships stay offshore", () => {
+test("tanks detour around mountains and cannot land on them", () => {
   const g = field(),
     m = g.grid;
   const tank = g.units.find((u) => u.kind === "armor" && !u.team)!;
@@ -82,20 +82,38 @@ test("tanks cross ridges at 1.5 points per hex while ships stay offshore", () =>
   Object.assign(tank, { x: start.x, z: start.z, remaining: 4 });
   Object.assign(ship, { x: start.x - Math.sqrt(3), z: start.z });
   expect(route(ship, summit.id, g).every((i) => !m.tiles[i].land)).toBeTrue();
-  expect(travelCost(tank, hill, g)).toBe(1.5);
+  expect(travelCost(tank, hill, g)).toBe(Infinity);
   expect(travelCost(tank, plain, g)).toBe(1);
+  expect(order(g, tank.id, summit.id)).toBeFalse();
+  for (const id of m.neighbors[hill.id]) m.tiles[id].land = true;
   const reach = reachable(g, tank).map((t) => t.id);
-  expect(reach).toContain(summit.id);
-  expect(reach).toContain(plain.id);
-  expect(reach).not.toContain(end.id);
+  expect(reach).not.toContain(hill.id);
+  expect(reach).not.toContain(summit.id);
   expect(order(g, tank.id, end.id)).toBeTrue();
-  expect(tank.path).toEqual([hill.id, summit.id, plain.id, end.id]);
+  expect(tank.path.at(-1)).toBe(end.id);
+  expect(tank.path.every((id) => !m.tiles[id].mountain)).toBeTrue();
   const stop = splitRoute(g, tank, tank.path).now.at(-1)!;
-  expect(stop.x).toBeCloseTo(plain.x);
+
   for (let i = 0; i < 199; i++) tick(g, 0.05, "turn");
   expect(tank.x).toBeCloseTo(stop.x);
   expect(tank.z).toBeCloseTo(stop.z);
-  expect(tank.remaining).toBe(0);
+});
+test("an embarked tank cannot land on a mountain even with a stale route", () => {
+  const g = field(),
+    m = g.grid;
+  const tank = g.units.find((u) => u.kind === "armor" && !u.team)!;
+  g.units = [tank];
+  g.air.fighters = [];
+  const start = m.tiles[m.id(3, 10)],
+    hill = m.tiles[m.id(4, 10)];
+  hill.land = hill.mountain = true;
+  Object.assign(tank, { x: start.x, z: start.z, remaining: 4, path: [] });
+  expect(order(g, tank.id, hill.id)).toBeFalse();
+  tank.path = [hill.id];
+  tank.waypoint = hill.id;
+  tick(g, 0.05, "turn");
+  expect(tank.path).toEqual([]);
+  expect(tank.x).toBe(start.x);
 });
 test("ship routes, reach and movement agree on a shallow crossing", () => {
   const g = world(178, 7),

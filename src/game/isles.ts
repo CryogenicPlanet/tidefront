@@ -335,12 +335,13 @@ function sailingCost(tile: Tile, waters?: ReadonlySet<number>) {
   if (waters?.has(tile.id)) return tile.littoral ? 1 : 0.6;
   return tile.littoral === undefined ? 1 : tile.littoral ? 1.5 : 0.8;
 }
-function armorLandCost(t: Tile) {
-  return t.mountain ? 1.5 : 1;
+function terrainBlocked(armor: boolean, tile: Tile) {
+  return armor ? !!tile.mountain : tile.land;
 }
 export function travelCost(u: Unit, t: Tile, g?: State) {
   if (u.kind !== "armor") return sailingCost(t, fastWaters(g, u.team));
-  if (t.land) return armorLandCost(t);
+  if (t.mountain) return Infinity;
+  if (t.land) return 1;
   return logisticsAt(g, u, "landing", t) ? 1 : 2;
 }
 export function tradeBonus(g: State, c: City) {
@@ -703,7 +704,7 @@ function targetBlocked(g: State, u: Unit, target: number) {
   const tile = tiles[target];
   if (!tile) return true;
   const isArmor = u.kind === "armor";
-  if ((!isArmor && tile.land) || gateClosed(tile, u.team)) return true;
+  if (terrainBlocked(isArmor, tile) || gateClosed(tile, u.team)) return true;
   const start = nearest(u.x, u.z).id;
   if (target === start) return true;
   const srcs = g.op ? sources(g, u.team) : undefined;
@@ -725,7 +726,7 @@ function targetBlocked(g: State, u: Unit, target: number) {
     for (let k = 0; k < nbrs.length; k++) {
       const nb = nbrs[k];
       const nbTile = tiles[nb];
-      if ((!isArmor && nbTile.land) || gateClosed(nbTile, u.team)) continue;
+      if (terrainBlocked(isArmor, nbTile) || gateClosed(nbTile, u.team)) continue;
       const from = nb === start ? u : nbTile;
       if (clear(ships, u, from, tile)) {
         anyEntry = true;
@@ -823,7 +824,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
     !!endTile &&
     range === 0 &&
     (occ[endTile.id] === stamp ||
-      (!isArmor && endTile.land) ||
+      terrainBlocked(isArmor, endTile) ||
       gateClosed(endTile, u.team) ||
       (landOnly && !endTile.land));
   const stopRange = endInvalid ? dx + 1e-6 : range;
@@ -925,7 +926,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
     for (let k = 0; k < nbrs.length; k++) {
       const j = nbrs[k];
       const b = tiles[j];
-      if ((!isArmor && b.land) || gateClosed(b, u.team)) continue;
+      if (terrainBlocked(isArmor, b) || gateClosed(b, u.team)) continue;
 
       let assisted = false;
       if (landCount > 0) {
@@ -944,11 +945,9 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
         cost = Math.ceil((ci + 2 - 1e-7) / max) * max;
       } else {
         const weight = isArmor
-          ? aLand && b.land
-            ? armorLandCost(b)
-            : assisted
-              ? 1
-              : 2
+          ? b.land || assisted
+            ? 1
+            : 2
           : sailingCost(b, waters);
         if (isStart && !u.crossing) {
           const ex = b.x - px,
@@ -1041,7 +1040,7 @@ function search(u: Unit, g?: State, end?: Point, range = 0, landOnly = false) {
 }
 export function route(u: Unit, tile: number, g?: State) {
   const { nearest, tiles } = u.grid;
-  if (!tiles[tile]) return [];
+  if (!tiles[tile] || (u.kind === "armor" && tiles[tile].mountain)) return [];
   const course = search(
     u,
     g,
@@ -1630,6 +1629,7 @@ function launchTile(g: State, city: City, kind: Kind, team: Team) {
         if (
           visited.has(i) ||
           tiles[i].land !== land ||
+          tiles[i].mountain ||
           gateClosed(tiles[i], team)
         )
           continue;
@@ -2369,8 +2369,8 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       }
     }
     const goal = tiles[u.crossing?.to ?? u.path[0]];
-    if (goal && gateClosed(goal, u.team)) {
-      // An order can predate a change in ownership.
+    if (goal && (gateClosed(goal, u.team) || (u.kind === "armor" && goal.mountain))) {
+      // A queued route can predate a lock change or the mountain rule.
       u.crossing = null;
       u.path = route(u, u.waypoint ?? destination(u), g);
       u.blocked = !u.path.length;
