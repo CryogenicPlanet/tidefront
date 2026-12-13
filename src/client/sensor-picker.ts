@@ -3,58 +3,59 @@ import {
   modeForShip,
   modesFor,
   sensorMode,
-  type SensorMode,
 } from "../game/emissions";
 import type { State, Unit } from "../game/isles";
 import { setSensors } from "../game/missions";
+import type { Picker } from "./CommandWindow";
 
+/** Sensors (EMCON) for a ship or a linked fleet: a dropdown on the command
+ * window's header row, beside the hull readout. */
 export function sensorPicker(
   g: State,
   ships: Unit[],
   locked: boolean,
   refresh: () => void,
-) {
+): Picker {
   const fleet = ships.length > 1;
   const modes = modesFor(g, ships);
   const current = modes.find((mode) =>
     ships.every((ship) => sensorMode(ship) === modeForShip(ship, mode)),
   );
-  const labels: Record<SensorMode, string> = {
-    quiet: "Quiet (EMCON)",
-    radar: "Radar",
-    active: ships[0].kind === "submarine" ? "Active sonar" : "Radar + sonar",
+  const choices = modes.map((mode) => ({
+    value: mode,
+    label:
+      mode === "quiet"
+        ? "EMCON (Quiet)"
+        : mode === "radar"
+          ? "Radar"
+          : ships[0].kind === "submarine"
+            ? "Active sonar"
+            : "Radar + sonar",
+    detail:
+      mode === "quiet"
+        ? "Passive listening only. Harder to detect."
+        : mode === "radar"
+          ? "See further for one turn. Needed for defense boost."
+          : "Reveals nearby submarines for one turn.",
+    disabled: mode !== current && !canSetSensors(g, ships, mode),
+  }));
+  const held = !choices.some((c) => !c.disabled && c.value !== current);
+  return {
+    id: fleet ? "fleetEmissionMode" : "emissionMode",
+    label: fleet ? "Fleet sensors" : "Sensors",
+    value: current,
+    placeholder: "Mixed",
+    choices,
+    disabled: locked || held,
+    title:
+      (fleet ? "Fleet sensors. Applies to all linked ships. " : "Sensors. ") +
+      (held ? "Locked this turn. " : "") +
+      "Quiet keeps passive listening. Active sensors stay on for one turn.",
+    onChange: (value) => {
+      const mode = modes.find((m) => m === value);
+      if (!mode) return;
+      setSensors(g, ships, mode);
+      refresh();
+    },
   };
-  const label = document.createElement("label");
-  label.className = "emissionPicker";
-  const caption = document.createElement("span");
-  const select = document.createElement("select");
-  select.id = fleet ? "fleetEmissionMode" : "emissionMode";
-  if (!current) {
-    const mixed = new Option("Mixed", "", true, true);
-    mixed.disabled = true;
-    select.add(mixed);
-  }
-  for (const mode of modes) {
-    const option = new Option(labels[mode], mode, false, mode === current);
-    option.disabled = mode !== current && !canSetSensors(g, ships, mode);
-    select.add(option);
-  }
-  const held = !Array.from(select.options).some(
-    (o) => !o.disabled && !o.selected,
-  );
-  select.disabled = locked || held;
-  caption.textContent =
-    (fleet ? "Fleet sensors" : "Sensors") + (held ? " · Locked" : "");
-  label.title =
-    (fleet
-      ? "Applies to all linked ships. Only destroyers use active sonar. "
-      : "") +
-    "Quiet keeps passive listening. Active sensors stay on for one turn. Defense boost requires radar.";
-  select.onchange = () => {
-    const mode = modes.find((m) => m === select.value);
-    if (!mode || !setSensors(g, ships, mode)) select.value = current ?? "";
-    refresh();
-  };
-  label.append(caption, select);
-  return label;
 }

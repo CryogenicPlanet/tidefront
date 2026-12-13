@@ -20,6 +20,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/inter": "^5.3.1",
     "@modelcontextprotocol/sdk": "1.32.2",

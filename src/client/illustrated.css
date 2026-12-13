@@ -1,68 +1,63 @@
-/* Keep chart controls legible at sea. Reserve full illustrations for pauses. */
+/* The board is painted; the HUD should read as glass laid over it, not as
+   printed stickers. Soft translucent panels, hairline rules, long shadows,
+   a serif for titles and Inter for everything you act on. Every picture
+   used here is a capture from the live game. */
 body:not(.duel) {
-  --color-abyss: #091a24;
-  --color-hull: #0d2230;
-  --color-deck: #1e3b47;
-  --color-deck-hover: #2b525b;
-  --color-rule: #34505b;
-  --color-rule-strong: #54717b;
-  --color-foam: #ffedce;
-  --color-brass: #ffbb83;
-  --color-brass-soft: #ffdfac;
-  --color-mist: #b0c9c8;
-  --paint: #ff794e;
-  --surf: #79cccc;
-  --ink-shadow: 0 3px 0 #081820b3, 0 8px 20px #03131d42;
+  --color-abyss: #07121a;
+  --color-hull: #0b1a24;
+  --color-deck: #16303c;
+  --color-deck-hover: #20414e;
+  --color-rule: #efe6d21f;
+  --color-rule-strong: #efe6d238;
+  --color-foam: #efe6d2;
+  --color-brass: #f1c36b;
+  --color-brass-soft: #f7dba0;
+  --color-mist: #a8bcc2;
+  --paint: #f1c36b;
+  --surf: #5cc8c4;
+  --hud-glass: #0d1f2bd9;
+  --hud-line: #efe6d224;
+  --hud-shadow: 0 18px 48px -18px #02080ccc, 0 2px 6px #02080c40;
+  --hud-serif: "Newsreader", Georgia, "Times New Roman", serif;
 }
 body:not(.duel) :is(.hud-panel, #training, #hangar, #rangeKey, #events, dialog[open]) {
-  background-color: #0d2230f7;
-  border: 1px solid #55717a;
-  border-radius: 4px;
-  box-shadow: var(--ink-shadow);
-  backdrop-filter: none;
+  background-color: var(--hud-glass);
+  border: 1px solid var(--hud-line);
+  border-radius: 10px;
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: blur(14px) saturate(1.15);
 }
-body:not(.duel) :is(.hud-panel,dialog) :is(button, kbd, .hud-action, label.emissionPicker, .hud-item),
-body:not(.duel) :is(#hangar, #events) button,
-#markers .pin.city {
-  border-radius: 3px;
+body:not(.duel) :is(.hud-panel,dialog) :is(button, kbd, .hud-action, .hud-item),
+body:not(.duel) :is(#hangar, #events) button {
+  border-radius: 6px;
 }
-body:not(.duel) :is(#cash, #selection, #gameMenu, #training, #damageGuide, #message) {
-  border-left: 3px solid var(--paint);
-}
-body:not(.duel) :is(#message, #selection) { border-left-color: var(--surf); }
-#blue { box-shadow: inset 0 -3px #79cccc; }
-#red { box-shadow: inset 0 -3px #ff794e; }
+#markers .pin.city { border-radius: 6px; }
+#blue { box-shadow: inset 0 -1px #5cc8c4; }
+#red { box-shadow: inset 0 -1px #ef7a52; }
 body:not(.duel) #objective {
   color: var(--color-foam);
-  background: #193642;
+  background: #efe6d20f;
 }
-body:not(.duel) #logo, #phase, #selection .unitOverview > :first-child {
-  font: 700 19px/1 var(--font-display);
-  letter-spacing: .035em;
-  text-transform: uppercase;
+body:not(.duel) #logo, #phase {
+  font: 400 21px/1.05 var(--hud-serif);
+  letter-spacing: -0.005em;
+  text-transform: none;
+}
+body:not(.duel) #selection .unitOverview > :first-child {
+  font: 400 20px/1.1 var(--hud-serif);
+  letter-spacing: 0;
+  text-transform: none;
 }
 #logo svg { stroke: var(--paint); }
-body:not(.duel) #go, #briefing footer button:last-child, #training .lesson-next {
-  background: var(--paint);
-  color: #081b26;
-  font-weight: 700;
-  border-radius: 2px;
-  box-shadow: inset 0 -3px #ad4224;
-}
-body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #training .lesson-next:hover {
-  background: #ffac77;
-}
-#actions .hud-action.active, .operation .cityDock #actions .productionTabs .category.active {
-  background: #224451;
-  color: #c1ffed;
-  border-color: var(--surf);
-  box-shadow: inset 0 -3px var(--surf);
-}
-.operation .cityDock #actions .productionItems button:enabled {
-  background: var(--color-deck);
-  color: var(--color-foam);
+#training .lesson-next {
+  background: #f1c36b;
+  color: #0b1a24;
+  font-weight: 600;
+  border: 0;
   border-radius: 2px;
 }
+#training .lesson-next:hover { background: #f7dba0; }
+/* Pause screens open on a frame of real play, faded into the panel. */
 #briefing:popover-open {
   max-height: 94dvh;
   overflow-y: auto;
@@ -72,59 +67,71 @@ body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #tr
   content: "";
   display: block;
   flex: none;
-  background: url("/assets/breakwater.webp") center 54% / cover;
+  background:
+    linear-gradient(to top, var(--hud-glass), transparent 70%),
+    url("/assets/game/home-port.webp") center 50% / cover;
   height: clamp(88px, 19vh, 172px);
   margin: -24px -24px 0;
-  border-bottom: 3px solid var(--paint);
+  border-radius: 10px 10px 0 0;
 }
 #gameMenu:popover-open { max-height: calc(100dvh - 80px); overflow-y:auto; }
 #gameMenu::before {
   margin: -6px -6px 5px;
   height: 86px;
+  background:
+    linear-gradient(to top, var(--hud-glass), transparent 70%),
+    url("/assets/game/east-fog.webp") center 50% / cover;
 }
 #damageGuide::before {
   margin: -16px -16px 0;
-  background-image: url("/assets/sunwing.webp");
   height: 100px;
+  background:
+    linear-gradient(to top, var(--hud-glass), transparent 70%),
+    url("/assets/game/strike-impact.webp") 58% 35% / cover;
 }
 #training::before {
   margin: -16px -18px 14px;
   height: 78px;
 }
 #training[data-chapter="4"]::before, #training[data-chapter="5"]::before {
-  background-image: url("/assets/sunwing.webp");
+  background:
+    linear-gradient(to top, var(--hud-glass), transparent 70%),
+    url("/assets/game/strike-impact.webp") 58% 35% / cover;
 }
 #training .lesson-top strong, #training .lesson-name { color: var(--color-brass); }
+#training .lesson-name { font-family: var(--hud-serif); font-weight: 400; }
 #training nav a[aria-current]::after { background: var(--paint); }
 #briefingTitle, #rulesTitle, .report-masthead h1 {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .01em;
+  font-family: var(--hud-serif);
+  font-weight: 300;
+  text-transform: none;
+  letter-spacing: -0.015em;
   color: var(--color-foam);
 }
-#briefingTitle { font-size: 36px; }
-#briefing [aria-hidden="true"] { border-radius: 2px; }
+#briefingTitle { font-size: 38px; line-height: 1; }
+#briefing [aria-hidden="true"] { border-radius: 4px; }
 #rules > header, .report-masthead {
   isolation: isolate;
   position: relative;
-  background: #0d2230;
-  border-bottom: 2px solid var(--paint);
+  background: var(--color-hull);
+  border-bottom: 1px solid var(--hud-line);
 }
 #rules > header::before, .report-masthead::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: 0 0 0 43%;
-  background: url("/assets/sunwing.webp") center 52% / cover;
-  clip-path: polygon(8% 0,100% 0,100% 100%,0 100%);
+  inset: 0 0 0 40%;
+  background: url("/assets/game/strike-impact.webp") 58% 35% / cover;
+  mask-image: linear-gradient(to right, transparent, #000 45%);
 }
 .report-masthead::before {
-  inset: 0 25% 0 34%;
-  background-image: url("/assets/breakwater.webp");
-  clip-path: polygon(12% 0,100% 0,88% 100%,0 100%);
+  inset: 0 0 0 30%;
+  background-image: url("/assets/game/home-port.webp");
+  background-position: center;
 }
 .report-masthead > div:last-child, #rules > header button {
-  background: var(--color-hull);
+  background: var(--hud-glass);
+  border-radius: 8px;
   padding: 8px 12px;
 }
 @media (max-height: 735px) {
@@ -135,9 +142,8 @@ body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #tr
   .report-masthead::before { display:none; }
 }
 
-/* Mission briefing as an illustrated dispatch: the painted plate runs down
-   the left edge and the orders read on the right. Narrow or short screens
-   keep the stacked layout above. */
+/* Wide screens: the briefing becomes a dispatch with the capture down the
+   left side. Narrow or short screens keep the stacked layout above. */
 @media (min-width: 1360px) and (min-height: 620px) {
   #briefing:popover-open {
     width: min(820px, calc(100vw - 2rem));
@@ -152,64 +158,71 @@ body:not(.duel) #go:enabled:hover, #briefing footer button:last-child:hover, #tr
     grid-row: 1 / span 4;
     height: auto;
     margin: -28px 0 -26px;
-    border-bottom: 0;
-    border-right: 3px solid var(--paint);
-    background-position: 24% 50%;
+    border-radius: 10px 0 0 10px;
+    background:
+      linear-gradient(to left, var(--hud-glass), transparent 45%),
+      url("/assets/game/home-port.webp") 30% 50% / cover;
   }
   #briefing > * {
     grid-column: 2;
   }
   #briefingTitle {
-    font-size: 40px;
-    line-height: 0.92;
+    font-size: 42px;
+    line-height: 0.98;
   }
 }
 #briefing footer button:last-child {
-  height: 48px;
-  padding-inline: 26px;
-  font-size: 20px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  height: 44px;
 }
 #briefing ol > li > b {
-  border-radius: 0;
-  border-color: var(--surf);
-  color: var(--surf);
+  border-radius: 50%;
+  border-color: #f1c36b80;
+  color: var(--paint);
+  font-family: var(--hud-serif);
+  font-weight: 400;
 }
 
-/* Coaching line above the command dock: square, printed, easy to spot. */
+/* Coaching line: plain words over the sea beside the command window,
+   held by a short brass rule rather than a pill. */
 body:not(.duel) #message {
-  border-radius: 3px;
-  padding: 9px 16px 9px 14px;
-  font-size: 14px;
-  background-color: #0d2230f7;
-  box-shadow: var(--ink-shadow);
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid #f1c36bcc;
+  background: none;
+  text-shadow: 0 1px 2px #000, 0 0 16px #07121a, 0 0 4px #07121a;
 }
 
-/* Turn panel: a printed plate with a paint rule, matching the lobby cards. */
+/* Turn panel: the one warm control on screen. */
 body:not(.duel) #turnControls {
   gap: 6px;
 }
+/* End turn uses the shared .cmd command plate (duel.css). */
 body:not(.duel) #go {
-  height: 52px;
-  font-size: 21px;
-  letter-spacing: 0.03em;
+  height: 46px;
+  min-width: 0;
+  padding-inline: 22px 10px;
+  font-size: 12.5px;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 body:not(.duel) #phase {
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--hud-line);
 }
 
-/* Score bar: team names in the display face so it reads like a scoreboard. */
+/* Score bar: quiet type, team colour carried by a hairline. */
 body:not(.duel) .goal :is(#blue, #red) {
-  font-family: var(--font-display);
-  font-size: 16px;
-  letter-spacing: 0.02em;
+  font-family: var(--hud-serif);
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 body:not(.duel) .goal #objective {
-  font: 600 13px/1 var(--font-display);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 500 12.5px/1 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: 999px;
 }
 
 /* Secondary order buttons stay quiet until needed. */
@@ -222,3 +235,150 @@ body:not(.duel) #orderDetails:hover,
 body:not(.duel) #unitAlert:hover {
   color: var(--color-foam);
 }
+
+/* The condensed display face read as stickers over the painted board.
+   In game it becomes Inter for controls; titles take the serif below. */
+body:not(.duel) {
+  --font-display: Inter, I, ui-sans-serif, system-ui, sans-serif;
+}
+#briefing ol strong, #rules h3, #training .lesson-name {
+  font-family: var(--hud-serif);
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+#briefing ol strong { font-size: 20px; }
+
+.pin.sel {
+  outline: 1px solid #f1c36b;
+  outline-offset: 3px;
+}
+
+/* ---- Command window ----------------------------------------------------
+   One grid for everything: every label starts on the same left edge
+   (--edge), every value or detail sits on the right edge, every row is the
+   same height. No boxes inside the window; sections are separated by a
+   caption and spacing. The serif is used once, for the unit's name. */
+.cmd-window {
+  --edge: 28px;
+  --pad: 16px;
+  --row: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--hud-line);
+  border-radius: 12px;
+  background: var(--hud-glass);
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: blur(14px) saturate(1.15);
+  color: var(--color-foam);
+  scrollbar-width: thin;
+}
+
+/* Header: name left, hull right, the hull bar under both. */
+.cmd-window #selection {
+  display: grid;
+  gap: 8px;
+  padding: 14px var(--pad) 12px var(--edge);
+  font: 400 22px/1.1 var(--hud-serif);
+}
+.cmd-window #selection .unitOverview { display: grid; gap: 8px; }
+.cmd-window #selection .unitOverview > :first-child > span { font: 500 12.5px/1 Inter, I, sans-serif; color: var(--color-mist); }
+.cmd-window #selection [role="meter"] { height: 3px; margin: 0; background: #efe6d21f; }
+.cmd-window #selection small {
+  display: none;
+  font: 400 12.5px/1.45 Inter, I, sans-serif;
+  color: var(--color-mist);
+}
+.cmd-window #selection .unitReadout { display: none; gap: 3px; padding-top: 8px; border-top: 1px solid var(--hud-line); }
+.cmd-window:is(.details, :has(#actions:empty)) #selection small { display: block; }
+.cmd-window:is(.details, :has(#actions:empty)) #selection .unitReadout { display: grid; }
+.cmd-window #selection small.economy, .cmd-window #selection small.experience { color: var(--color-brass); }
+
+.cmd-window #actionBar { border-top: 1px solid var(--hud-line); padding: 6px 0 0; }
+/* Header: name on the first row with the sensors (EMCON) dropdown at its
+   right edge; the hull bar and readout share the second row. */
+.cmd-window { position: relative; }
+.cmd-window #selection .unitOverview {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 10px;
+}
+.cmd-window #selection .unitOverview > :first-child { display: contents; }
+.cmd-window #selection .unitOverview > :first-child > span { grid-row: 2; grid-column: 2; }
+.cmd-window #selection .unitOverview > [role="meter"] { grid-row: 2; grid-column: 1; }
+.cmd-window #selection .unitOverview > small { grid-column: 1 / -1; }
+/* Footer: same edges. Two toggles on the left, Details on the right. */
+.cmd-window-foot {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--row);
+  margin-top: 6px;
+  padding: 0 var(--pad) 0 var(--edge);
+  border-top: 1px solid var(--hud-line);
+}
+.cmd-window-foot .hud-action {
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-mist);
+  font: 400 12.5px/1 Inter, I, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: none;
+}
+.cmd-window-foot .cmd-details { margin-left: auto; }
+.cmd-window-foot .hud-action:enabled:hover { color: var(--color-foam); background: transparent; filter: none; }
+.cmd-window-foot .hud-action:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--color-brass-soft); }
+
+/* Unit tags on the map: glass with a team hairline, never a solid blue
+   or red slab, including when selected or hovered. */
+.domination .pin.unit.blue,
+.domination .pin.unit.red {
+  background: #0e212ceb;
+  border: 1px solid #8cc4ff66;
+  border-radius: 6px;
+  color: #e6eef2;
+  box-shadow: 0 4px 12px #0007;
+}
+.domination .pin.unit.red { border-color: #ff907866; color: #ffe0d6; }
+.domination .pin.unit.sel { border-color: #f1c36b; }
+
+/* Flight deck: same window, serif heading, small-capital commands. */
+body:not(.duel) #hangar .baseHeading {
+  font: 400 21px/1.1 var(--hud-serif);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-foam);
+}
+body:not(.duel) #hangar button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hud-line);
+  border-radius: 7px;
+  background: #07121a66;
+  color: var(--color-foam);
+  font: 500 12.5px/1 Inter, I, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+body:not(.duel) #hangar button.scout {
+  border-color: #f1c36b66;
+  color: var(--color-brass-soft);
+}
+body:not(.duel) #hangar button:enabled:hover {
+  background: #efe6d214;
+  filter: none;
+}
+body:not(.duel) #hangar .planeRow { border-color: var(--hud-line); }
+
+/* Ports: income and production status always show in the header. The
+   port's lists are laid out in CommandWindow.tsx. */
+.cmd-window #selection:not(:has(.unitOverview)) small { display: block; }
+
+/* Radix menus lock scrolling by making <body> position: relative. The HUD
+   is anchored to the viewport and the body has no height, so that would
+   lift every bottom-anchored panel off screen while a dropdown is open. */
+html body[data-scroll-locked] { position: static !important; }

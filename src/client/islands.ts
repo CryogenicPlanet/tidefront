@@ -185,6 +185,13 @@ import {
   type TargetClass,
 } from "../game/matchups";
 import type { Session } from "../multiplayer/session";
+import {
+  mountCommands,
+  type Command,
+  type Picker,
+  type Port,
+  type Tone,
+} from "./CommandWindow";
 
 export function mountGame(
   mode: NonNullable<Parameters<typeof create>[0]>,
@@ -1702,6 +1709,7 @@ export function mountGame(
         ? "Missile strike"
         : "Attack";
   }
+  const showCommands = mountCommands(el("actions"));
   let lastActions = "";
   function actions() {
     const c = city(),
@@ -1791,21 +1799,39 @@ export function mountGame(
     ].join("/");
     if (key === lastActions) return;
     lastActions = key;
-    const group = el("actions");
-    group.replaceChildren();
     const dock = !!(g.op && c && !aiming && scouting === null);
-    group.closest("footer")!.classList.toggle("cityDock", dock);
-    let row = group;
+    el("actions").closest("footer")!.classList.toggle("cityDock", dock);
+    const rows: Command[] = [];
+    let sensors: Picker | undefined;
+    let stance: Picker | undefined;
     let advanced = false;
-    function add(label: string, fn: () => void, disabled = false, style = "") {
-      const b = document.createElement("button");
-      b.innerHTML = label;
-      b.onclick = fn;
-      b.className = dock ? style : ("hud-action " + style).trim();
-      b.disabled = locked() || disabled;
+    // Labels arrive as "Name<small>detail</small>"; the window shows the
+    // detail on the right edge of the row.
+    function command(
+      label: string,
+      fn: () => void,
+      disabled = false,
+      tone: Tone | "" = "",
+    ): Command {
+      const [name, detail = ""] = label.split("<small>");
+      return {
+        label: name,
+        detail: detail.replace("</small>", "") || undefined,
+        run: fn,
+        disabled: locked() || disabled,
+        tone: tone || undefined,
+      };
+    }
+    function add(
+      label: string,
+      fn: () => void,
+      disabled = false,
+      tone: Tone | "" = "",
+    ) {
+      const b = command(label, fn, disabled, tone);
       if (compact && advanced) return b;
       if (training && u && !c && scouting === null) {
-        const action = label.split("<")[0];
+        const action = b.label;
         if (
           action !== "Move" &&
           !(training.index === 2 && action === "Form fleet") &&
@@ -1813,9 +1839,12 @@ export function mountGame(
         )
           return b;
       }
-      row.append(b);
+      rows.push(b);
       return b;
     }
+    showCommands(build());
+    function build(): Port | { kind: "orders"; rows: Command[]; sensors?: Picker; stance?: Picker } {
+    const orders = () => ({ kind: "orders" as const, rows, sensors, stance });
     if (aiming && c) {
       add("Cancel targeting", stopAiming);
       for (const t of targets.slice(0, 4))
@@ -1832,7 +1861,7 @@ export function mountGame(
           false,
           "attacking",
         );
-      return;
+      return orders();
     }
     if (scouting !== null) {
       add(
@@ -1841,68 +1870,55 @@ export function mountGame(
           : "Cancel scout",
         () => choose(selected),
       );
-      return;
+      return orders();
     }
     if (c) {
       const original = match?.view.cities.find((port) => port.tile === c.tile)
         ?.own?.jobs;
       const changed = original && original.length !== c.jobs.length;
       const buildings = production !== "units";
-      const tabs = document.createElement("div");
-      const items = document.createElement("div");
-      if (dock) {
-        tabs.className = "productionTabs";
-        tabs.setAttribute("role", "group");
-        tabs.setAttribute("aria-label", "City production");
-        items.className = "productionItems";
-        if (contest && !buildings) items.dataset.branch = branch;
-        group.append(tabs, items);
-        row = items;
-      }
+      const port: Port = {
+        kind: "port",
+        tabs: [],
+        categories: [],
+        branch: contest && !buildings ? branch : undefined,
+        jobs: [],
+        items: [],
+      };
       if (g.op && (!training || (training.index === 1 && c.level >= 3))) {
-        function tab(
+        const tab = (
           label: string,
           mode: Production,
           active: boolean,
-          section: string,
           nextBranch = branch,
-        ) {
-          const button = add(
-            label,
-            () => {
-              production = mode;
-              branch = nextBranch;
-              expires = 0;
-              refresh();
-            },
-            false,
-            section + (active ? " active" : ""),
-          );
-          tabs.append(button);
-          button.setAttribute("aria-pressed", String(active));
-        }
-        tab("Units", "units", !buildings, "production");
-        tab(
-          "Buildings",
-          buildings ? production : "industry",
-          buildings,
-          "production",
+        ): Command => ({
+          ...command(label, () => {
+            production = mode;
+            branch = nextBranch;
+            expires = 0;
+            refresh();
+          }),
+          pressed: active,
+        });
+        port.tabs.push(
+          tab("Units", "units", !buildings),
+          tab("Buildings", buildings ? production : "industry", buildings),
         );
-        if (!buildings && contest && !training) {
-          for (const option of ["naval", "air", "land"] as const)
+        if (!buildings && contest && !training)
+          port.categories = (["naval", "air", "land"] as const).map((option) =>
             tab(
               option[0].toUpperCase() + option.slice(1),
               "units",
               branch === option,
-              "category",
               option,
-            );
-        }
+            ),
+          );
         if (buildings) {
-          if (contest) {
-            tab("Industry", "industry", production === "industry", "category");
-            tab("Defense", "defense", production === "defense", "category");
-          }
+          if (contest)
+            port.categories = [
+              tab("Industry", "industry", production === "industry"),
+              tab("Defense", "defense", production === "defense"),
+            ];
           for (const kind of specialties) {
             if (training && kind !== "shipyard" && kind !== "walls") continue;
             if (
@@ -1919,19 +1935,8 @@ export function mountGame(
             const { paid, duration } = quote(g, c, kind);
             const existing = reservedBuilding(c, kind);
             if (training && existing) continue;
-            const status = existing
-              ? c.buildings.includes(kind)
-                ? "Built"
-                : "Queued"
-              : kind === "aviation" && c.level < 2
-                ? "Requires level 2"
-                : benefit(c.tile, kind);
-            const buildingButton = add(
-              names[kind] +
-                (existing ? "" : " · ◆" + paid) +
-                "<small>" +
-                status +
-                "</small>",
+            const item = command(
+              names[kind],
               () => {
                 if (!buy(g, c.tile, kind))
                   return notify("Cannot build here.", true);
@@ -1947,48 +1952,45 @@ export function mountGame(
               },
               changed || !canBuy(g, 0, c, kind),
             );
+            item.detail = existing
+              ? c.buildings.includes(kind)
+                ? "Built"
+                : "Queued"
+              : "◆ " + paid;
+            if (!existing)
+              item.note =
+                kind === "aviation" && c.level < 2
+                  ? "Requires level 2"
+                  : benefit(c.tile, kind);
             if (contest && kind === "aviation")
-              buildingButton.title =
+              item.title =
                 "Five combat slots · Faster repairs · All aircraft cost ⅓ less and take half the time";
+            port.items.push(item);
           }
         }
       }
       if (contest) {
         const count = tradePartners(g, c);
-        const summary = document.createElement("span");
-        summary.className = "hubStatus";
         const recovering = recoveryTurns(g, c);
-        summary.textContent = recovering
-          ? "Recovering · " + recovering + "t · Units +1t"
-          : (unitDiscount(c.level)
-              ? "Units −" + unitDiscount(c.level) + "% · "
-              : "") +
-            (c.level >= 2 ? "Supply hub · " : "") +
-            count +
-            (count === 1 ? " partner" : " partners") +
-            (c.level >= 2 && count >= 2 && g.lanes?.has(c.tile)
-              ? " · +1 hub"
-              : "");
-        summary.title =
-          "Level 2+ ports forward supplies and earn +1 with two open partners outside the capital. Trade ports earn full partner bonuses through four partners, then +1 per two more.";
-        tabs.append(summary);
+        port.hub = {
+          text: recovering
+            ? "Recovering · " + recovering + "t · Units +1t"
+            : (unitDiscount(c.level)
+                ? "Units −" + unitDiscount(c.level) + "% · "
+                : "") +
+              (c.level >= 2 ? "Supply hub · " : "") +
+              count +
+              (count === 1 ? " partner" : " partners") +
+              (c.level >= 2 && count >= 2 && g.lanes?.has(c.tile)
+                ? " · +1 hub"
+                : ""),
+          title:
+            "Level 2+ ports forward supplies and earn +1 with two open partners outside the capital. Trade ports earn full partner bonuses through four partners, then +1 per two more.",
+        };
       }
-      const firstItem = items.firstChild;
       c.jobs.forEach((job, i) => {
-        if (dock) {
-          row = document.createElement("div");
-          row.className = "productionJob";
-          items.insertBefore(row, firstItem);
-        }
-        const jobLabel =
-          names[job.kind] +
-          " · " +
-          (job.remaining ? durationLabel(job.remaining) : "Waiting for space");
-        add(
-          (dock ? jobLabel + "<small>" : "") +
-            "Cancel · refund " +
-            job.paid +
-            (dock ? "</small>" : ""),
+        const cancel = command(
+          "Cancel",
           () => {
             cancelBuild(g, c.tile, i);
             notify("Order cancelled and refunded.");
@@ -1996,6 +1998,8 @@ export function mountGame(
           },
           !!changed && i < (original?.length ?? 0),
         );
+        cancel.title = "Cancel and refund ◆" + job.paid;
+        let rushOrder: Command | undefined;
         if (
           contest &&
           (!training ||
@@ -2007,14 +2011,8 @@ export function mountGame(
         ) {
           const price = rushCost(job);
           const recovering = unitOrder(job.kind) && recoveryTurns(g, c) > 0;
-          add(
-            recovering
-              ? "Rush unavailable<small>City recovering</small>"
-              : "Rush · ◆" +
-                  price +
-                  "<small>" +
-                  names[job.kind] +
-                  " now</small>",
+          rushOrder = command(
+            "Rush",
             () => {
               if (!rush(g, c, i))
                 return notify(
@@ -2026,8 +2024,19 @@ export function mountGame(
             },
             recovering || !supplied(g, c) || g.cash[0] < price,
           );
+          rushOrder.detail = "◆" + price;
+          rushOrder.title = recovering
+            ? "Rush unavailable · City recovering"
+            : "Finish " + names[job.kind] + " now";
         }
-        if (dock) row = items;
+        port.jobs.push({
+          name: names[job.kind],
+          status: job.remaining
+            ? durationLabel(job.remaining)
+            : "Waiting for space",
+          cancel,
+          rush: rushOrder,
+        });
       });
       if (c.jobs.length < buildSlots(c))
         for (const kind of [
@@ -2071,9 +2080,8 @@ export function mountGame(
           const { paid, duration: seconds } = quote(g, c, kind);
           const lock = contest ? buildLock(c, kind, recoveryTurns(g, c)) : null;
           const duration = lock ?? durationLabel(seconds);
-          if (dock && kind === "upgrade") row = tabs;
-          const choice = add(
-            (kind === "upgrade" && c.level === 2
+          const choice = command(
+            kind === "upgrade" && c.level === 2
               ? "Upgrade · 2 builds"
               : kind === "upgrade" && g.op && c.level === 3
                 ? "Upgrade · Lv 4"
@@ -2081,12 +2089,7 @@ export function mountGame(
                   ? "AWACS · 13 sight"
                   : kind === "carrier" && contest
                     ? "Carrier + 2 fighters"
-                    : names[kind]) +
-              "<small>◆ " +
-              paid +
-              " · " +
-              duration +
-              "</small>",
+                    : names[kind],
             () => {
               if (!buy(g, c.tile, kind))
                 return notify("Cannot build here.", true);
@@ -2094,8 +2097,8 @@ export function mountGame(
               refresh();
             },
             changed || !canBuy(g, 0, c, kind),
-            kind === "upgrade" ? "cityUpgrade" : "",
           );
+          choice.detail = lock ?? "◆ " + paid + " · " + duration;
           if (kind === "frigate")
             choice.title = roles[kind] + " · 75 base capture strength";
           if (kind === "battleship")
@@ -2129,8 +2132,10 @@ export function mountGame(
                 "10% unit discount and ships one turn faster. Shipyards train idle ships within 3 hexes to veteran. Airfield works fully repair idle aircraft.",
               "Maximum level",
             ][c.level];
+          if (kind === "upgrade") port.upgrade = choice;
+          else port.items.push(choice);
         }
-      return;
+      return port;
     }
     function clearShot(ship: Unit) {
       if (ship.railTarget === undefined) return;
@@ -2144,6 +2149,58 @@ export function mountGame(
         "Shot cancelled · " +
           (ship.stance === "auto" ? "Auto fire remains on" : "Holding fire"),
       );
+    }
+    // Fire stance as one choice: engage, hold, or (carriers) keep the air
+    // wing home on defense. Replaces separate Hold fire and Defend only
+    // toggles in the domination game.
+    function stancePicker(ship: Unit): Picker {
+      type Stance = "auto" | "hold" | "defend";
+      const wing = ship.kind === "carrier";
+      const current: Stance = wing && guarding(g, ship)
+        ? "defend"
+        : ship.stance === "hold"
+          ? "hold"
+          : "auto";
+      const choose = (next: Stance) => {
+        intent = "move";
+        if (next === "defend") {
+          setDefense(g, ship, true);
+          notify(
+            "Air defense · " + coverHexes(g, ship.id) + " hex radius · No air strikes",
+          );
+        } else {
+          setDefense(g, ship, false);
+          clearShot(ship);
+          setStance(g, ship.id, next);
+          notify(
+            next === "hold"
+              ? "Holding fire. This unit will not attack."
+              : "Auto fire on. Enemies in range will be attacked.",
+          );
+        }
+        refresh();
+      };
+      return {
+        id: "stanceMode",
+        label: "Stance",
+        value: current,
+        disabled: locked(),
+        choices: [
+          { value: "auto", label: "Auto fire", detail: "Attack enemies in range." },
+          { value: "hold", label: "Hold fire", detail: "Never attack. Stay hidden." },
+          ...(wing
+            ? [{
+                value: "defend",
+                label: "Defend only",
+                detail: "Fighters guard the fleet. No air strikes.",
+                disabled: !interceptors(g, ship.id).length,
+              }]
+            : []),
+        ],
+        onChange: (next) => {
+          if (next === "auto" || next === "hold" || next === "defend") choose(next);
+        },
+      };
     }
     if (u) {
       add(
@@ -2191,7 +2248,7 @@ export function mountGame(
         (hasRadar(u) || u.kind === "submarine")
       ) {
         const ships = u.kind === "carrier" ? [u, ...members] : [u];
-        row.append(sensorPicker(g, ships, locked(), refresh));
+        sensors = sensorPicker(g, ships, locked(), refresh);
       }
       if (g.op && u.kind === "carrier") {
         if (candidates.length || !members.length)
@@ -2262,7 +2319,7 @@ export function mountGame(
                   ? "Ready in " +
                     Math.ceil((u.screenReady - g.time) / 10) +
                     " turns"
-                  : "+20 block · +5 AA · 1 turn") +
+                  : "") +
             "</small>",
           () => {
             if (!deploy(g, u)) return;
@@ -2273,9 +2330,8 @@ export function mountGame(
             refresh();
           },
           cooling || u.radarOff,
-          screening(g, u) ? "defending" : "",
+          screening(g, u) ? "defending" : undefined,
         );
-
         boost.title =
           "Protect this ship and surface allies within 3 hexes for one turn. Missile and torpedo block chances rise by 20 percentage points. +5 anti-air damage. Recharges every 3 turns.";
       }
@@ -2371,7 +2427,7 @@ export function mountGame(
           u.sonar ? "defending" : "",
         );
       }
-      if (u.kind === "carrier")
+      if (u.kind === "carrier" && !contest)
         add(
           guarding(g, u)
             ? "Defending ✓"
@@ -2392,7 +2448,7 @@ export function mountGame(
             refresh();
           },
           !interceptors(g, u.id).length,
-          guarding(g, u) ? "defending" : "",
+          guarding(g, u) ? "defending" : undefined,
         );
       advanced = false;
       if (u.kind !== "supply")
@@ -2409,7 +2465,9 @@ export function mountGame(
             ? "attacking"
             : "",
         );
-      if (!compact && !u.blockading && u.kind !== "supply")
+      if (contest && !compact && !training && !u.blockading && u.kind !== "supply")
+        stance = stancePicker(u);
+      else if (!compact && !u.blockading && u.kind !== "supply")
         add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
           setDefense(g, u, false);
           clearShot(u);
@@ -2477,6 +2535,8 @@ export function mountGame(
       add("Cancel shot", () => cancelShot(ordered));
     if (ordered)
       add("Edit order", () => choose({ tag: "unit", id: ordered.id }));
+    return orders();
+    }
   }
   function returningOnly() {
     return (

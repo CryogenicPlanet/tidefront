@@ -33,9 +33,39 @@
   src: url(@fontsource/inter/files/inter-latin-600-normal.woff2);
 }
 
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2)
+    format("woff2-variations");
+}
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(@fontsource-variable/newsreader/files/newsreader-latin-opsz-italic.woff2)
+    format("woff2-variations");
+}
+
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --font-display: "Barlow Condensed", Inter, sans-serif;
+  /* A literary serif for titles: a captain's log over the painted sea. */
+  --font-serif: Newsreader, Georgia, "Times New Roman", serif;
+
+  /* Sea-chart palette, sampled from the chart-room board itself. */
+  --color-sea: #0b1a24;
+  --color-sea-deep: #07121a;
+  --color-tide: #12303f;
+  --color-parch: #efe6d2;
+  --color-slate: #8fa6af;
+  --color-star: #f1c36b;
+  --color-star-soft: #f7dba0;
+  --color-ember: #ef7a52;
+  --color-shoal: #5cc8c4;
 
   /* Night water, a chart-paper ink, and the two fleet colours from the game. */
   --color-abyss: #09161e;
@@ -196,8 +226,9 @@ body.duel {
 }
 
 /* islands.css styles bare elements for the in-game HUD. These zero-specificity
-   resets undo that inside the lobby only; any utility class still wins. */
-:where(#lobby, [data-radix-popper-content-wrapper]) :is(button, a) {
+   resets undo that inside the lobby, the command window lists and Radix
+   menus; any utility class still wins. */
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) :is(button, a) {
   font: inherit;
   color: inherit;
   background: none;
@@ -208,28 +239,28 @@ body.duel {
   filter: none;
   transform: none;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) span,
-:where(#lobby, [data-radix-popper-content-wrapper]) small {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) span,
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) small {
   color: inherit;
   font: inherit;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) h1,
-:where(#lobby, [data-radix-popper-content-wrapper]) h2 {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) h1,
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) h2 {
   font: inherit;
   margin: 0;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) p {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) p {
   margin: 0;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) svg {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) svg {
   position: static;
   inset: auto;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) :is(input, select) {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) :is(input, select) {
   font: inherit;
   color: inherit;
 }
-:where(#lobby, [data-radix-popper-content-wrapper]) :focus-visible {
+:where(#lobby, #actions, [data-radix-popper-content-wrapper]) :focus-visible {
   outline: 2px solid var(--color-foam);
   outline-offset: 3px;
 }
@@ -253,4 +284,178 @@ body.duel {
     opacity: 0;
     transform: scale(1.03);
   }
+}
+
+/* Command plates, after old flight-sim and console menus: a dark plate held
+   by four bracket corners, tracked capitals, a ▸ cursor that blinks on the
+   focused choice, and a fill that sweeps in from the left when you commit.
+   Shared by the lobby and the in-game turn button. */
+.cmd {
+  box-sizing: border-box;
+  --cmd: #f1c36b;
+  --cmd-ink: #0b1a24;
+  --cmd-c: 9px;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-inline: 30px 22px;
+  border: 1px solid color-mix(in srgb, var(--cmd) 28%, transparent);
+  border-radius: 2px;
+  color: var(--cmd);
+  font: 600 14px/1 Inter, I, ui-sans-serif, sans-serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  background:
+    linear-gradient(var(--cmd), var(--cmd)) top left / var(--cmd-c) 1.5px,
+    linear-gradient(var(--cmd), var(--cmd)) top left / 1.5px var(--cmd-c),
+    linear-gradient(var(--cmd), var(--cmd)) top right / var(--cmd-c) 1.5px,
+    linear-gradient(var(--cmd), var(--cmd)) top right / 1.5px var(--cmd-c),
+    linear-gradient(var(--cmd), var(--cmd)) bottom left / var(--cmd-c) 1.5px,
+    linear-gradient(var(--cmd), var(--cmd)) bottom left / 1.5px var(--cmd-c),
+    linear-gradient(var(--cmd), var(--cmd)) bottom right / var(--cmd-c) 1.5px,
+    linear-gradient(var(--cmd), var(--cmd)) bottom right / 1.5px var(--cmd-c),
+    #07121acc;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition: color 0.12s steps(2), border-color 0.12s;
+}
+.cmd::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  background: var(--cmd);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* The cursor is drawn, not typed, so it stays out of accessible names. */
+.cmd::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: calc(50% - 4px);
+  width: 5px;
+  height: 8px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  opacity: 0;
+}
+.cmd:is(:hover, :focus-visible):not(:disabled)::before {
+  opacity: 1;
+  animation: cmd-blink 0.9s steps(1) infinite;
+}
+.cmd:is(:hover, :focus-visible):not(:disabled) {
+  border-color: color-mix(in srgb, var(--cmd) 60%, transparent);
+  outline: none;
+}
+.cmd:active:not(:disabled) {
+  color: var(--cmd-ink);
+}
+.cmd:active:not(:disabled)::after {
+  transform: scaleX(1);
+}
+.cmd:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+/* The primary plate is already lit: filled, ink text, cursor showing. */
+.cmd-lit {
+  color: var(--cmd-ink);
+}
+.cmd-lit::after {
+  transform: scaleX(1);
+}
+.cmd-lit::before {
+  opacity: 1;
+}
+.cmd-lit:is(:hover, :focus-visible):not(:disabled)::after {
+  inset: 4px;
+}
+@keyframes cmd-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmd::after { transition: none; }
+  .cmd:is(:hover, :focus-visible)::before { animation: none; }
+}
+.cmd:hover { filter: none; }
+.cmd:active { transform: none; }
+
+/* Menu list, after flight-sim title menus: tracked capitals on thin rules.
+   The lit row is a brass bar fading off to the right with a blinking ▸;
+   pointing at another row moves the light there. */
+.cmd-row {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  margin: 0;
+  padding: 13px 14px 13px 34px;
+  border: 0;
+  border-bottom: 1px solid #efe6d21a;
+  border-radius: 0;
+  background: transparent;
+  color: #efe6d2;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-row-title {
+  font: 600 15px/1 Inter, I, ui-sans-serif, sans-serif;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.cmd-row-detail {
+  font: 400 13px/1.35 Inter, I, ui-sans-serif, sans-serif;
+  color: #8fa6af;
+}
+.cmd-row::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 16px;
+  width: 6px;
+  height: 9px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  opacity: 0;
+}
+.cmd-row:is(:hover, :focus-visible),
+.cmd-list:not(:hover, :focus-within) .cmd-row-lit {
+  color: #0b1a24;
+  background: linear-gradient(90deg, #f1c36b 0 78%, #f1c36b00);
+  outline: none;
+  filter: none;
+  transform: none;
+}
+.cmd-row:is(:hover, :focus-visible) .cmd-row-detail,
+.cmd-list:not(:hover, :focus-within) .cmd-row-lit .cmd-row-detail {
+  color: #0b1a24b3;
+}
+.cmd-row:is(:hover, :focus-visible)::before,
+.cmd-list:not(:hover, :focus-within) .cmd-row-lit::before {
+  opacity: 1;
+  animation: cmd-blink 0.9s steps(1) infinite;
+}
+
+/* Key caps for shortcut hints. */
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid #efe6d259;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  font: 600 10.5px/1 Inter, I, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #efe6d2;
 }

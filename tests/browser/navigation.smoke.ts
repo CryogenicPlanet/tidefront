@@ -20,15 +20,15 @@ try {
   await page.keyboard.up("a");
   assert.equal(await ui("#unitAlert").getAttribute("aria-pressed"), "true");
   await page.keyboard.press("Escape");
-  assert.match(await ui("#go").innerText(), /Next unit · 6/);
+  assert.match(await ui("#go").innerText(), /Next unit · 6/i);
   await page.keyboard.press("Shift+Enter");
   await ui("#go:enabled").waitFor();
-  assert.match(await ui("#go").innerText(), /Next unit · 6/);
+  assert.match(await ui("#go").innerText(), /Next unit · 6/i);
   await ui('.unit.blue[data-name="Cruiser"]').first().click();
   await page.screenshot({ path: "/tmp/tide-mini.png" });
   await ui("#unitAlert").click();
   await page.keyboard.press("Escape");
-  assert.match(await ui("#go").innerText(), /Next unit · 7/);
+  assert.match(await ui("#go").innerText(), /Next unit · 7/i);
   const rect = (await ui("#overview").boundingBox())!;
   const frame = ui("#minimap i");
   const initial = (await frame.boundingBox())!;

@@ -38,18 +38,18 @@ try {
   await ui(".blue.unit").filter({ hasText: "Carrier" }).click();
   await click("Air defense");
   await snap("defense");
-  assert.match(await ui("#selection").innerText(), /Air defense/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Air defense/);
   await click("Air strike");
   await ui(".red.unit").filter({ hasText: "Destroyer" }).click();
   await snap("attack");
-  assert.match(await ui("#selection").innerText(), /Queued/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Queued/);
   assert.equal(await ui(".pin.sel").count(), 0);
   await ui(".blue.unit").filter({ hasText: "Carrier" }).click();
-  assert.match(await ui("#selection").innerText(), /Target locked/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Target locked/);
   await click("Hold fire");
-  assert.match(await ui("#selection").innerText(), /Holding fire/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Holding fire/);
   await ui(".red.unit").filter({ hasText: "Destroyer" }).click();
-  assert.match(await ui("#selection").innerText(), /Holding fire/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Holding fire/);
   await click("Auto fire");
   await ui(".red.unit").filter({ hasText: "Destroyer" }).click();
   assert.equal(
@@ -65,7 +65,7 @@ try {
   await ui("#go").click();
   await p.waitForTimeout(3900);
   await snap("boat");
-  assert.match(await ui("#selection").innerText(), /Embarked/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Embarked/);
   await p.waitForFunction(
     () => !document.querySelector<HTMLButtonElement>("#go")!.disabled,
     undefined,

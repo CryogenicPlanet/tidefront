@@ -36,12 +36,12 @@ try {
   assert.notEqual(await ui("#explored").getAttribute("d"), chart);
   assert.doesNotMatch(await ui("#hangar").innerText(), /Scouting/);
   await page.getByText("Air defense", { exact: true }).click();
-  assert.match(await ui("#selection").innerText(), /9 hex cover/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /9 hex cover/);
   await ship("Destroyer").first().click();
   await ui("#actions button").filter({ hasText: "Passive sonar" }).click();
   await ui("[data-sonar]").waitFor();
   await ship("Cruiser").click();
-  assert.match(await ui("#selection").innerText(), /18 hex missiles/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /18 hex missiles/);
   await page.getByText("Missile strike", { exact: true }).click();
   await ui("#logo").click();
   await ui("#missions").selectOption("blockade");
@@ -65,7 +65,7 @@ try {
   await ui("#actions button").filter({ hasText: "Buildings" }).click();
   assert.match(await ui("#actions").innerText(), /Factory/);
   await ui("#actions button").filter({ hasText: "Shipyard" }).click();
-  assert.match(await ui("#selection").innerText(), /Shipyard/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Shipyard/);
   await ui("#actions button").filter({ hasText: "Cancel" }).click();
   await ui("#actions .production.active")
     .filter({ hasText: "Units" })
@@ -79,7 +79,7 @@ try {
     undefined,
     { timeout: 19000 },
   );
-  assert.match(await ui("#selection").innerText(), /Shipyard/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Shipyard/);
   assert.match(
     await ui("#actions button").filter({ hasText: "Destroyer" }).innerText(),
     /1 turn/,

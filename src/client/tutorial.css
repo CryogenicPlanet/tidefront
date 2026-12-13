@@ -220,10 +220,6 @@ body:has([data-lesson]) #hangar > button {
 body:has([data-lesson="6"]) .goal {
   display: flex;
 }
-body:has([data-lesson="2"]) #actions .productionItems > button {
-  flex: 0 1 auto;
-  min-width: 114px;
-}
 body:has([data-lesson="2"]) #actions button[data-guide] {
   background: #164650;
   border-color: #86e6d9;

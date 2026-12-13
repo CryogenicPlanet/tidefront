@@ -159,7 +159,10 @@ if (import.meta.main) {
           assert(v.units.some((u) => u.own?.leader != null));
           assert(v.cash < 32);
           await carrier(page).click();
-          await page.locator("#fleetEmissionMode").selectOption("quiet");
+          await page.locator("#fleetEmissionMode").click();
+          await page
+            .locator('#fleetEmissionModeMenu [data-value="quiet"]')
+            .click();
         }
       }
       if (round === 3) {

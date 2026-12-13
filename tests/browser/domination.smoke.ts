@@ -39,28 +39,28 @@ try {
   assert.equal(await action("Build").count(), 0);
   assert.equal(await ui(".city.red").count(), 0);
   const enter = () => page.keyboard.press("Enter");
-  assert.match(await ui("#go").innerText(), /Next unit · 7/);
+  assert.match(await ui("#go").innerText(), /Next unit · 7/i);
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
-  assert.match(await ui("#go").innerText(), /Next unit · 6/);
+  assert.match(await ui("#go").innerText(), /Next unit · 6/i);
   await ui("#go").click();
   for (let n = 5; n >= 1; n--) {
     assert.match(
       await ui("#go").innerText(),
-      new RegExp((n === 1 ? "Next city" : "Next unit") + " · " + n),
+      new RegExp((n === 1 ? "Next city" : "Next unit") + " · " + n, "i"),
     );
     await enter();
   }
-  assert.match(await ui("#selection").innerText(), /Haven/);
-  assert.match(await ui("#go").innerText(), /End turn/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Haven/);
+  assert.match(await ui("#go").innerText(), /End turn/i);
   await enter();
   await enter();
   await page.waitForFunction(() =>
     document.querySelector("#go")?.textContent?.includes("Next unit"),
   );
   assert.match(await ui("#phase").innerText(), /Turn 2/i);
-  assert.match(await ui("#go").innerText(), /Next unit · 7/);
+  assert.match(await ui("#go").innerText(), /Next unit · 7/i);
   await page.keyboard.press("Shift+Enter");
   await page.waitForFunction(() =>
     document.querySelector("#go")?.textContent?.includes("Next unit"),
@@ -87,7 +87,7 @@ try {
   await ui("[data-cover]").first().waitFor();
   assert.equal(await action("Build").count(), 0);
   await action("Boost defense").click();
-  assert.match(await ui("#selection").innerText(), /Missile 65%/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Missile 65%/);
   await page.keyboard.press("-");
   await page.keyboard.press("-");
   await page.keyboard.press("-");
@@ -120,12 +120,12 @@ try {
   await action("Buildings").click();
   await action("Shipyard").click();
   await turn();
-  assert.match(await ui("#selection").innerText(), /Factory · Shipyard/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Factory · Shipyard/);
   for (let i = 0; i < 4 && (await action("Upgrade").isDisabled()); i++)
     await turn();
   await action("Upgrade").click();
   await turn();
-  assert.match(await ui("#selection").innerText(), /Lv 3/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /Lv 3/);
   for (
     let i = 0;
     i < 3 &&

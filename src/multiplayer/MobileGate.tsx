@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { portraitArt } from "./TitleArt";
+import { portraitShot } from "./GameArt";
 
 /** Shown on phones and tablets: Tidefront needs a keyboard and mouse. */
 export function MobileGate() {
@@ -13,44 +13,39 @@ export function MobileGate() {
     }
   }
   return (
-    <main className="fixed inset-0 overflow-y-auto bg-ink font-sans text-ivory antialiased">
-      <div className="relative h-[58svh] min-h-[300px] overflow-hidden bg-ink-deep">
-        <img
-          className="absolute inset-0 block size-full object-cover object-[50%_40%]"
-          src={portraitArt}
-          width="600"
-          height="816"
-          alt=""
-          aria-hidden="true"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-[3px] bg-vermilion"
-        />
-        <p className="absolute top-5 left-5 flex items-center gap-3 font-display text-[26px] leading-none font-bold tracking-[0.08em] uppercase [text-shadow:0_1px_3px_#0d2230]">
+    <main className="fixed inset-0 overflow-y-auto bg-sea font-sans text-parch antialiased">
+      <div className="p-2">
+        <div className="relative h-[56svh] min-h-[300px] overflow-hidden rounded-xl border border-parch/12 bg-sea-deep">
+          <img
+            className="absolute inset-0 block size-full object-cover object-[50%_40%]"
+            src={portraitShot}
+            width="600"
+            height="816"
+            alt=""
+            aria-hidden="true"
+          />
           <span
             aria-hidden="true"
-            lang="ja"
-            className="grid size-8 place-items-center bg-vermilion font-serif text-[19px] text-ink [text-shadow:none]"
-          >
-            潮
-          </span>
-          Tidefront
-        </p>
+            className="absolute inset-0 bg-gradient-to-b from-sea-deep/70 via-transparent to-transparent"
+          />
+          <p className="absolute top-5 left-5 m-0 flex items-center gap-2.5 font-serif text-[24px] leading-none">
+            <svg aria-hidden="true" viewBox="0 0 20 22" className="h-[22px] w-5 fill-star">
+              <path d="M10 0l10 5.5v11L10 22 0 16.5v-11z" />
+            </svg>
+            Tidefront
+          </p>
+        </div>
       </div>
-      <div className="mx-auto w-full max-w-md px-6 pt-7 pb-10">
-        <span className="font-display text-[13px] font-semibold tracking-[0.2em] text-vermilion uppercase">
-          Turn-based naval strategy
-        </span>
-        <h1 className="mt-2 mb-3 font-display text-[48px] leading-[0.9] font-bold uppercase">
+      <div className="mx-auto w-full max-w-md px-6 pt-6 pb-10">
+        <h1 className="m-0 mb-3 font-serif text-[44px] leading-[1] font-light tracking-[-0.02em]">
           Open on desktop
         </h1>
-        <p className="m-0 text-[15px] leading-relaxed text-ivory/80">
-          Tidefront requires a keyboard and mouse. Open this link on a laptop or
+        <p className="m-0 text-[15px] leading-relaxed text-parch/80">
+          Tidefront needs a keyboard and mouse. Open this link on a laptop or
           desktop to play.
         </p>
         <button
-          className="mt-7 h-13 w-full cursor-pointer rounded-none border-0 bg-vermilion font-display text-[20px] font-bold tracking-[0.08em] text-ink uppercase"
+          className="mt-7 h-12 w-full cursor-pointer rounded-md border-0 bg-star text-[16px] font-semibold text-sea"
           onClick={copyLink}
           aria-live="polite"
         >
@@ -59,7 +54,7 @@ export function MobileGate() {
         {status === "manual" && (
           <input
             aria-label="Link to copy"
-            className="mt-3 w-full border border-ivory/20 bg-ink-deep p-3 text-base text-ivory"
+            className="mt-3 w-full rounded-md border border-parch/20 bg-sea-deep p-3 text-base text-parch"
             readOnly
             value={location.href}
             onFocus={(event) => event.currentTarget.select()}

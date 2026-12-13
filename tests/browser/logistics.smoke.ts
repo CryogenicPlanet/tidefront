@@ -65,7 +65,7 @@ try {
     ui(".unit.blue").filter({ hasText: name }).first();
   await ui(".city.blue").filter({ hasText: "Reef" }).click();
   await ui(".hubStatus").filter({ hasText: "2 partners" }).waitFor();
-  assert.match(await ui("#selection").innerText(), /\+5 trade/);
+  assert.match(((await ui("#selection").textContent()) ?? ""), /\+5 trade/);
   assert.equal(await ui(".lane").count(), 2);
   await ui(".city.blue").filter({ hasText: "Haven" }).click();
   await ui("[data-yard]").waitFor();
@@ -87,10 +87,12 @@ try {
   await ship("Carrier").click();
   assert.match(await ui(".fleetStatus").innerText(), /\+9 AA/);
   await ui('[data-blockade="fleet"]').waitFor({ state: "attached" });
-  await ui("#fleetEmissionMode").selectOption("quiet");
+  await ui("#fleetEmissionMode").click();
+  await ui('#fleetEmissionModeMenu [data-value="quiet"]').click();
   await ui('[data-blockade="fleet"]').waitFor({ state: "detached" });
   assert.match(await ui(".signalReadout").innerText(), /Contact 3 hexes/);
-  await ui("#fleetEmissionMode").selectOption("radar");
+  await ui("#fleetEmissionMode").click();
+  await ui('#fleetEmissionModeMenu [data-value="radar"]').click();
   await ui('[data-blockade="fleet"]').waitFor({ state: "attached" });
   await page.screenshot({ path: "/tmp/tide-fleet-formed.png" });
   await awacs.getByText("Launch", { exact: true }).click();

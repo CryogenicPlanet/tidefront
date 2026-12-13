@@ -205,7 +205,7 @@ function Briefing({ format, trials }: Ruleset) {
         className="hud-panel fixed inset-0 m-auto hidden h-fit w-[min(460px,calc(100vw-2rem))] gap-5 rounded-2xl bg-hull p-6 backdrop:bg-abyss/55 [&:popover-open]:grid"
       >
         <header className="static grid gap-1.5">
-          <span className="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+          <span className="font-sans text-[13px] font-medium text-brass">
             {formats[format].title}
           </span>
           <h2
@@ -284,7 +284,7 @@ function Briefing({ format, trials }: Ruleset) {
             popoverTarget="briefing"
             popoverTargetAction="hide"
             autoFocus
-            className="hud-btn h-11 rounded-xl bg-brass px-5 font-display text-[18px] font-semibold text-abyss hover:bg-brass-soft"
+            className="cmd cmd-lit h-11"
           >
             Start planning
           </button>
@@ -305,7 +305,7 @@ function Rules({ format, trials }: Ruleset) {
       >
         <header className="static flex items-center justify-between border-b border-rule px-6 py-4">
           <div className="grid gap-1">
-            <span className="font-sans text-[11.5px] font-medium tracking-[0.12em] text-brass uppercase">
+            <span className="font-sans text-[13px] font-medium text-brass">
               Full rules
             </span>
             <h2
@@ -609,7 +609,7 @@ function MapControls() {
         id="minimap"
         hidden
         aria-label="Minimap"
-        className="pointer-events-none absolute right-3 bottom-[148px] z-[8] grid w-[clamp(168px,14vw,224px)] justify-items-end gap-1.5"
+        className="pointer-events-none absolute right-3 bottom-[170px] z-[8] grid w-[clamp(168px,14vw,224px)] justify-items-end gap-1.5"
       >
         <button
           aria-expanded="true"
@@ -635,43 +635,63 @@ function MapControls() {
 function CommandDock() {
   return (
     <>
-      <div
-        id="message"
-        className="hud-panel absolute bottom-[92px] left-1/2 z-[9] max-w-[min(720px,calc(100vw-2rem))] -translate-x-1/2 rounded-full px-4 py-2 text-center font-sans text-[13px] leading-snug text-foam empty:hidden"
-      ></div>
-      <footer className="pointer-events-none absolute inset-x-3 bottom-3 z-10 grid grid-cols-[minmax(250px,300px)_minmax(0,1fr)_minmax(196px,216px)] items-end gap-3">
+      <footer className="pointer-events-none absolute inset-x-3 bottom-3 z-10 grid grid-cols-[auto_minmax(0,1fr)_minmax(196px,216px)] items-end gap-4">
+        {/* One command window per selection, after console battle menus:
+            who it is and its health, the sensors tab, the order list, then
+            the defense choice. Stats stay folded under Details. */}
         <div
-          id="selection"
-          className="hud-panel pointer-events-auto col-start-1 grid max-h-[48vh] gap-3 overflow-y-auto rounded-2xl p-4 font-display text-[20px] leading-tight font-semibold empty:hidden [&_.unitOverview]:grid [&_.unitOverview]:gap-1.5 [&_.unitReadout]:grid [&_.unitReadout]:gap-1 [&_.unitReadout]:border-t [&_.unitReadout]:border-rule [&_.unitReadout]:pt-3 [&_small]:block [&_small]:font-sans [&_small]:text-[12.5px] [&_small]:leading-snug [&_small]:font-normal [&_small]:text-mist [&_small.economy]:text-brass [&_small.experience]:text-brass [&_small.healing]:text-[#9fe3c0] [&_small.protection]:text-ally"
-        ></div>
-        <div
-          id="actionBar"
-          className="hud-panel pointer-events-auto relative col-start-2 flex min-w-0 items-center gap-1.5 justify-self-center rounded-2xl p-1.5 has-[#actions:empty]:hidden [.cityDock_&]:justify-self-stretch"
+          id="unitWindow"
+          className="cmd-window pointer-events-auto col-start-1 grid max-h-[calc(100dvh-96px)] w-[300px] overflow-y-auto [&:has(#selection:empty):has(#actions:empty)]:hidden [.cityDock_&]:w-[340px]"
         >
           <div
-            id="actions"
-            className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:thin]"
+            id="selection"
+            className="empty:hidden"
           ></div>
-          <button
-            id="orderDetails"
-            className="hud-action"
-            hidden
-            aria-expanded="false"
-          >
-            More orders
-          </button>
-          <button
-            id="unitAlert"
-            aria-keyshortcuts="A"
-            hidden
-            aria-pressed="false"
-            title="Skip this unit until it spots a new enemy or comes under attack"
-            className="hud-action border-dashed text-mist aria-pressed:border-solid aria-pressed:border-brass/60 aria-pressed:bg-brass/10 aria-pressed:text-brass"
-          >
-            Alert
-          </button>
+          <div id="actionBar" className="has-[#actions:empty]:hidden">
+            <div id="actions"></div>
+            <div className="cmd-window-foot">
+              <button
+                id="orderDetails"
+                className="hud-action"
+                hidden
+                aria-expanded="false"
+              >
+                More orders
+              </button>
+              <button
+                id="unitAlert"
+                aria-keyshortcuts="A"
+                hidden
+                aria-pressed="false"
+                title="Skip this unit until it spots a new enemy or comes under attack"
+                className="hud-action"
+              >
+                Alert
+              </button>
+              <button
+                type="button"
+                className="hud-action cmd-details"
+                aria-expanded="false"
+                onClick={(event) => {
+                  const open = event.currentTarget
+                    .closest("#unitWindow")
+                    ?.classList.toggle("details");
+                  event.currentTarget.setAttribute(
+                    "aria-expanded",
+                    String(!!open),
+                  );
+                }}
+              >
+                Stats
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="hud-panel pointer-events-auto col-start-3 grid gap-2.5 rounded-2xl p-3">
+        <div
+          id="message"
+          className="col-start-2 max-w-[560px] justify-self-start font-sans text-[14px] leading-snug text-foam empty:hidden"
+        ></div>
+        <div className="cmd-window pointer-events-auto col-start-3 grid gap-2.5 p-3">
           <div
             id="phase"
             className="flex items-baseline justify-between px-1 font-display text-[17px] font-semibold text-foam [&_small]:font-sans [&_small]:text-[12px] [&_small]:font-normal [&_small]:text-mist"
@@ -679,15 +699,17 @@ function CommandDock() {
           <div id="turnControls" className="grid gap-1">
             <button
               id="go"
-              className="hud-btn h-12 rounded-xl bg-brass px-3 font-display text-[20px] font-semibold tracking-[0.01em] text-abyss shadow-[inset_0_1px_0_#fff6] transition-colors hover:bg-brass-soft disabled:opacity-50"
+              className="cmd cmd-lit h-12 w-full"
             ></button>
             <button
               id="endEarly"
               hidden
               aria-keyshortcuts="Shift+Enter"
-              className="hud-btn h-6 font-sans text-[12px] text-mist hover:text-foam hover:underline hover:underline-offset-4"
+              className="hud-btn flex h-7 items-center justify-center gap-1.5 font-sans text-[11.5px] font-semibold tracking-[0.14em] text-mist uppercase hover:text-foam"
             >
-              End turn · Shift ↵
+              End turn
+              <kbd className="kbd">Shift</kbd>
+              <kbd className="kbd">↵</kbd>
             </button>
           </div>
         </div>

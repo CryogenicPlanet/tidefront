@@ -11,7 +11,7 @@ try {
   const action = (text: string) =>
     p.locator("#actions").getByText(text, { exact: true });
   await sub.click();
-  assert.match(await p.locator("#selection").innerText(), /Vision 8/);
+  assert.match(((await p.locator("#selection").textContent()) ?? ""), /Vision 8/);
   assert.equal(
     await p
       .locator("#actions button")
@@ -22,7 +22,7 @@ try {
   const dive = p.locator("#actions button").filter({ hasText: "Dive" });
   await dive.click();
   await p.locator("[data-deep]").waitFor();
-  assert.match(await p.locator("#selection").innerText(), /Deep/);
+  assert.match(((await p.locator("#selection").textContent()) ?? ""), /Deep/);
   assert.equal(
     await p
       .locator("#actions button")
@@ -70,7 +70,7 @@ try {
     .click();
   await p.locator("[data-blockade=area]").waitFor({ state: "detached" });
   assert.match(
-    await p.locator("#selection").innerText(),
+    ((await p.locator("#selection").textContent()) ?? ""),
     /Blockading|Contested/,
   );
   assert.ok(await dive.isDisabled());
@@ -87,7 +87,7 @@ try {
     await p.locator("#actions button").filter({ hasText: "Cancel" }).count(),
     2,
   );
-  console.log(await p.locator("#selection").innerText());
+  console.log(((await p.locator("#selection").textContent()) ?? ""));
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
