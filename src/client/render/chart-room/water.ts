@@ -1,3 +1,4 @@
+import { cloudField } from "./cinematic";
 import * as T from "three";
 
 // A looping tile of wind-swept capillary waves. The red and green channels
@@ -80,6 +81,7 @@ export function createPelagicOcean(opts: {
     uMirror: { value: null as T.Texture | null },
     uScale: { value: 32 },
     uSunDir: { value: new T.Vector3(-13, 19, -19).normalize() },
+    uWeather: { value: false },
     uMoving: { value: false },
     uLighting: { value: false },
     uFires: {
@@ -104,7 +106,8 @@ export function createPelagicOcean(opts: {
    #include <shadowmask_pars_fragment>
    uniform float uTime,uScale,uGridOffset;
    uniform vec3 uPulse[4],uSunDir;
-   uniform bool uMoving,uLighting;
+   uniform bool uMoving,uLighting,uWeather;
+   ${cloudField}
    uniform vec4 uFires[3];
    uniform sampler2D uNoise,uBathymetry,uVision,uMirror;
    varying vec3 world;
@@ -308,6 +311,26 @@ export function createPelagicOcean(opts: {
       float facets=smoothstep(.56,.68,facet)*(.18+.82*lane);
       water+=vec3(1.,.84,.56)*shadow*(sparks*(.14+.44*sunset)+.48*facets*lightPath*sunset);
     }
+    if(uWeather){
+      float gap=cloudOpening(uNoise,p,t);
+      water*=mix(vec3(.71,.78,.94),vec3(1.035,1.066,1.04),gap);
+      float crestInk=smoothstep(.53,.67,.6*brush.b+.4*wind.b)*lightBand;
+      water+=vec3(.16,.172,.14)*crestInk*gap*shadow*farDetail;
+      // Integrate a shallow bank of spray along the sightline. Bathymetry
+      // bounds the bank and leaves the bright lip of the surf exposed.
+      if(d<3.6){
+        vec2 drift=p+vec2(.085,-.036)*t;
+        float fog=0.;
+        for(int i=0;i<5;i++){
+          float h=(float(i)+.5)*.07;
+          vec2 q=drift+eye.xz*h/max(.18,eye.y);
+          vec4 wisp=textureLod(uNoise,mat2(.027,.055,-.014,.12)*q+.029*swell.rg,0.);
+          fog+=smoothstep(.45,.71,wisp.a+.3*(wisp.b-.5)-.48*h)*.2;
+        }
+        fog*=smoothstep(.04,.4,d)*(1.-smoothstep(1.2,3.6,d));
+        water=mix(water,mix(vec3(.43,.65,.73),vec3(.91,.93,.82),gap),.24*fog);
+      }
+    }
     if(uLighting){
       // Trace reflected rays against spherical fire volumes. Widen the
       // silhouette into broken amber strokes on rough water.
@@ -325,7 +348,14 @@ export function createPelagicOcean(opts: {
         float streak=smoothstep(-radius2*.6,radius2*.6,disc)*smoothstep(0.,.36,along);
         float scatter=1./(1.+2.5*d2);
         float heat=(1.-smoothstep(6.,29.,d2))*fire.w*1.55;
-        water+=heat*(vec3(1.,.28,.055)*scatter*(.4+.95*lightBand)+vec3(1.,.58,.16)*streak*(.33+.82*lightBand));
+        // Skim gold across the tops of the swells. Long strokes split into
+        // smaller flecks in rough water, with gaps of blue between them.
+        float stroke=.42*brush.b+.28*wind.b+.19*chop.b+.11*wash.b+.12*slope.y;
+        float crest=smoothstep(.43,.58,stroke);
+        float glint=smoothstep(.57,.69,stroke+.08*(grain.b-.5));
+        vec3 ember=vec3(1.,.31,.062)*scatter*(.18+.95*crest);
+        vec3 gold=mix(vec3(1.,.42,.09),vec3(1.,.87,.49),glint);
+        water+=heat*(ember+gold*streak*(.09+.94*crest+.5*glint));
       }
     }
     gl_FragColor=vec4(water,1.);

@@ -56,7 +56,7 @@ const BOW_GAIN = BOW_F.map(
   (f) => (0.71 + 0.23 * Math.sin(f * Math.PI)) * Math.min(1, f * 6),
 );
 
-export function trails(scene: T.Scene, prime = false) {
+export function trails(scene: T.Scene, prime = false, oils = { value: false }) {
   const tracks = new Map<number, Track>();
   // Reserve the final Uint16 index for WebGL's primitive restart.
   const limit = 65532;
@@ -83,7 +83,7 @@ export function trails(scene: T.Scene, prime = false) {
   const mesh = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
-      uniforms: { clock, noiseTex: { value: seaNoise() } },
+      uniforms: { oils, clock, noiseTex: { value: seaNoise() } },
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
@@ -93,7 +93,7 @@ export function trails(scene: T.Scene, prime = false) {
    void main(){v=params;p=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
    `,
       fragmentShader: `
-    uniform float clock;uniform sampler2D noiseTex;varying vec4 v;varying vec2 p;
+    uniform bool oils;uniform float clock;uniform sampler2D noiseTex;varying vec4 v;varying vec2 p;
     void main(){
       vec4 n=texture2D(noiseTex,p*.25+clock*vec2(.01,-.016));
       float side=v.x,alpha=v.z;
@@ -124,6 +124,12 @@ export function trails(scene: T.Scene, prime = false) {
       float crest=1.-smoothstep(.063,.23,abs(u-.32+.29*(n.g-.5)));
       float spray=smoothstep(.38,.51,fizz+.19*mist);
       c=mix(vec3(.046,.49,.58),vec3(1.,.864,.699),max(crest*spray,.96*smoothstep(.41,.55,foam)));
+      if(oils){
+        float churn=mist*(.6+.4*n.a);
+        float cap=max(crest*spray,smoothstep(.45,.78,foam));
+        c=mix(vec3(.04,.63,.69)+vec3(.09,.22,.15)*churn,vec3(1.,.966,.85),cap);
+        foam+=.38*churn*(1.-cap);
+      }
       gl_FragColor=vec4(c,alpha*min(1.,foam*1.2+.62*crest*spray));
     }`,
     }),

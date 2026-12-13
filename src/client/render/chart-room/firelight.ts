@@ -15,8 +15,10 @@ export const firelight = `
 export const chartKey = `
   vec3 chartKey=normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.));
   float evening=0.;
+  float skyFill=0.;
   #if NUM_DIR_LIGHT_SHADOWS > 0 && NUM_DIR_LIGHTS > 1
     if(distance(chartKey,directionalLights[0].direction)>.001){
+      skyFill=1.;
       chartKey=directionalLights[0].direction;
       evening=1.-smoothstep(.34,.84,inverseTransformDirection(chartKey,viewMatrix).y);
     }

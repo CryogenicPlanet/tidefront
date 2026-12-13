@@ -63,6 +63,8 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
     // Warm pinpricks in dark seaward glass as the sun dips below the roofs.
     float glass=(1.-smoothstep(.06,.18,max(base.r,base.g)))*(1.-abs(worldN.y));
     outgoingLight+=vec3(1.,.46,.085)*glass*evening*detail*.43*smoothstep(.58,.63,grit);
+    vec3 bounce=mix(vec3(.004,.048,.059),vec3(.027,.048,.073),smoothstep(.0,.57,site.y));
+    outgoingLight+=bounce*skyFill*(1.-sun)*(.92-.4*abs(worldN.y));
     ${firelight}
     vec3 pixel=fwidth(seam);
     vec3 edge=(1.-smoothstep(vec3(0.),max(vec3(.0001),pixel)*1.13,seam))

@@ -1,3 +1,4 @@
+import { cloudField } from "./cinematic";
 import * as T from "three";
 
 // One moving weather field ties the highlights on land to the patch of
@@ -8,12 +9,14 @@ export function groundFinish(
   clock: { value: number },
   direction: { value: T.Vector3 },
   moving: { value: boolean },
+  weather: { value: boolean },
 ) {
   const out = material.clone();
   out.onBeforeCompile = (shader) => {
     shader.uniforms.airTime = clock;
     shader.uniforms.chartSun = direction;
     shader.uniforms.movingSun = moving;
+    shader.uniforms.clouds = weather;
     shader.uniforms.grain = { value: noise };
     shader.vertexShader =
       `
@@ -72,7 +75,8 @@ export function groundFinish(
     varying vec3 wp;
     uniform sampler2D grain;
     uniform vec3 chartSun;
-    uniform bool movingSun;
+    uniform bool movingSun, clouds;
+    ${cloudField}
     uniform float airTime;
     ` +
       shader.fragmentShader.replace(
@@ -87,6 +91,7 @@ export function groundFinish(
     float grainMask=clamp(.96+.21*(tufts-.5)+.26*(detail.b-.5)+.24*(detail.a-.5),.42,1.37);
     float clearSky=smoothstep(.366,.405,weather.a+.23*(weather.b-.5)+.037*(detail.a-.5));
     if(movingSun)clearSky=.18+.82*smoothstep(.29,.49,weather.a+.23*(weather.b-.5)+.06*(detail.a-.5));
+    if(clouds)clearSky=mix(clearSky,cloudOpening(grain,wp.xz,airTime),.49);
     vec3 cloud=mix(vec3(.062,.30,.51),vec3(1.18,1.09,.91),clearSky);
     diffuseColor.rgb*=grainMask*cloud;
     // Split the painted greens into contiguous patches, with broken
@@ -126,6 +131,13 @@ export function groundFinish(
       float foothill=(1.-smoothstep(.62,1.52,wp.y+.12*(dab-.5)))*smoothstep(.4,.78,abs(normalize(incline).y));
       if(movingSun)mountain*=1.-.84*foothill;
       vec3 n=normalize(incline);
+      if(movingSun){
+        // Layer short dry strokes along contours on the sloping ground.
+        float tooth=texture2D(grain,wp.xz*.24+vec2(.15,.44)*wp.y).b;
+        float bristle=smoothstep(.39,.65,tooth+.12*(tufts-.5))-.5;
+        grainMask*=1.+.26*bristle;
+        diffuseColor.rgb*=1.+.18*bristle*(1.-beach);
+      }
       float sun=dot(n,movingSun ? chartSun : normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
       float dry=rangeMask.y;
       float lit=movingSun ? smoothstep(.08,.51,sun) : smoothstep(.31,.44,sun);

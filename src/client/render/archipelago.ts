@@ -733,7 +733,7 @@ export function board(
   const planes = new Map<number, T.Mesh>();
   const passes = new Map<number, SonicPass>();
   let flightTime = 0;
-  const ribbons = trails(scene, !!chart);
+  const ribbons = trails(scene, !!chart, chart?.cinema.oils);
   const motion = sailing(),
     advanceMotion = motionClock();
   let trailTime = 0;

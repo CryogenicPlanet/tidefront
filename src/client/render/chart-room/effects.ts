@@ -27,7 +27,7 @@ const Glow = 0,
   Smoke = 6,
   Glint = 7,
   Wash = 8;
-export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("./cinematic").cinemaRig>, "offer" | "reflections">) {
+export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("./cinematic").cinemaRig>, "offer" | "reflections" | "oils">) {
   const releases = releaseArt(scene);
   const ascents = ascentArt(scene);
   const pending: Event[] = [];
@@ -54,7 +54,7 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
   const material = new T.ShaderMaterial({
-    uniforms: { fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: seaNoise() }, tide: { value: 0 } },
+    uniforms: { oils: cinema?.oils ?? {value:false}, fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: seaNoise() }, tide: { value: 0 } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -95,6 +95,7 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
        gl_Position=projectionMatrix*center;
      }`,
     fragmentShader: `
+     uniform bool oils;
      varying float bounce;
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
@@ -106,6 +107,11 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
          if(radius>=.9)discard;
          float band=radius-.18*v.y+.36*(cloud.g-.5);
          vec3 smoke=mix(vec3(.18,.16,.19),vec3(.56,.42,.35),1.-smoothstep(.5,.56,band));
+         if(oils){
+           float fold=smoothstep(.33,.72,band+.18*v.y);
+           smoke=mix(vec3(.91,.57,.35),vec3(.115,.165,.24),fold);
+           radius+=.08*(cloud.g-.5)*smoothstep(.42,.85,radius);
+         }
          vec3 fire=mix(vec3(1.,.81,.42),vec3(.99,.38,.14),smoothstep(.50,.56,band));
          fire=mix(fire,vec3(.69,.19,.095),smoothstep(.72,.78,band));
          gl_FragColor=vec4(mix(smoke,fire,smoothstep(.02,.54,rgba.r)),rgba.a*(1.-smoothstep(.81,.9,radius)));
@@ -251,6 +257,7 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
          float haze=exp(-10.*r)*(1.-smoothstep(.0,.42,age));
          float edge=radial?(.62+.38*grit):smoothstep(0.,.045,along)*(1.-smoothstep(.91,1.,along));
          vec3 c=mix(vec3(.008,.055,.105),vec3(.065,.67,.83),clamp(haze+lace,0.,1.));
+         if(oils)c+=vec3(.025,.32,.31)*remnant*(.4+.6*grit);
          c=mix(c,vec3(1.,.926,.798),min(1.,foam*1.27+lace*.66+froth*.94));
          gl_FragColor=vec4(c,edge*rgba.a*min(1.,foam+froth*.88+lace*.68+trough*.68+haze*.63));
          return;
@@ -322,6 +329,16 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
            c=mix(vec3(.043,.066,.122),vec3(.20,.31,.35),smoothstep(.39,.44,light));
            c=mix(c,vec3(.89,.66,.49),smoothstep(.68,.715,light));
            c+=vec3(.46,.269,.125)*smoothstep(.56,.64,d)*smoothstep(.43,.56,light);
+           if(oils && rgba.b>=-.5){
+             // Let the cooler upper folds catch sky light, and break up
+             // the hot edge in the same rotating frame as the plume.
+             float dry=texture2D(uNoise,p*vec2(8.,3.)+fine.rg*.039).b;
+             float lip=smoothstep(.43,.68,d);
+             float sky=smoothstep(.25,.8,light+.24*uvp.y);
+             c=mix(c,mix(vec3(.083,.118,.185),vec3(.52,.64,.73),sky),.38);
+             c+=vec3(.31,.17,.083)*min(bounce,1.)*(.55-.44*uvp.y);
+             a*=1.-.58*lip*smoothstep(.42,.68,dry);
+           }
            // The small patrol plume needs a solid cool centre at chart scale.
            if (rgba.b < -.5) {
              a=max(a,1.-smoothstep(.39,.83,r));

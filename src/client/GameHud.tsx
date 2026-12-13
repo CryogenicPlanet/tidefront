@@ -162,7 +162,7 @@ function GameMenu() {
             {[
               ["sun", "Moving sun & shadows"],
               ["rays", "Sun shafts"],
-              ["weather", "Sea mist"],
+              ["weather", "Cloud shadows & mist"],
               ["lighting", "Battle light & reflections"],
             ].map(([key, label]) => (
               <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2">

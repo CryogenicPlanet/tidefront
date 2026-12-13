@@ -24,6 +24,17 @@ export function sunlight(time: number, direction: T.Vector3) {
   return elevation;
 }
 
+export const cloudField = `
+  // Elongated banks with broken edges. Use the same coordinates on both
+  // sides of the shoreline so the moving shade crosses without a seam.
+  float cloudOpening(sampler2D grainMap,vec2 point,float seconds){
+    vec2 flow=mat2(.006,.005,-.002,.014)*point+seconds*vec2(.0011,.0028);
+    vec4 bank=texture2D(grainMap,flow);
+    vec4 fringe=texture2D(grainMap,flow*2.76+bank.rg*.023);
+    return smoothstep(.31,.61,bank.a+.32*(bank.b-.5)+.23*(fringe.b-.5));
+  }
+`;
+
 // Integrate sunlight through a broken cloud ceiling. Each sample follows
 // the camera ray up from sea level, then projects toward the sun. Anchoring
 // the noise to world space keeps shafts still during a pan or a zoom.
@@ -88,7 +99,7 @@ function sky(noise: T.Texture, sun: T.Vector3) {
             occ+=smoothstep(.11,.85,rise/reach)*(1.-smoothstep(.22,.95,rise));
             dir=mat2(-.737,.676,-.676,-.737)*dir;
           }
-          occ*=.057;
+          occ*=.065;
           // Trace short sunlight rays through the depth buffer to recover
           // small cast shadows beneath rails, trees and along the waterline.
           vec3 ray=mat3(viewMatrix)*direction;
@@ -124,7 +135,7 @@ function sky(noise: T.Texture, sun: T.Vector3) {
         float beams=light*(.035+.11*(1.-direction.y))*(.8+.35*dust)*(1.-.78*smoothstep(.54,.99,light));
         beams+=.19*smoothstep(.10,.50,shaft)*(1.-.55*light);
         float distanceHaze=smoothstep(.52,1.24,screen.y)*(.22+.46*run);
-        float mist=weather ? bank*(.09+.13*dust)+.22*distanceHaze : 0.;
+        float mist=weather ? bank*(.055+.10*dust)+.22*distanceHaze : 0.;
         vec3 tint=mix(vec3(1.,.77,.51),vec3(1.,.94,.75),direction.y);
         vec3 rgb=vec3(.19,.34,.46)*mist+tint*beams+vec3(.01,.025,.062)*occ;
         float alpha=mist+beams+occ;
@@ -156,6 +167,7 @@ export function cinemaRig(
   direction: T.Vector3,
 ) {
   const veil = sky(noise, direction);
+  const oils = { value: false };
   scene.add(veil.mesh);
   // Fixed light count avoids shader compilation as salvos start and stop.
   const lamps = Array.from(
@@ -214,6 +226,7 @@ export function cinemaRig(
       else scene.remove(...lamps);
     }
     options = next;
+    oils.value = !!next;
     veil.mesh.visible = !!next;
     veil.uniforms.contacts.value = !!next?.sun;
     if (!next?.sun && depth.width > 1) depth.setSize(1, 1);
@@ -281,6 +294,7 @@ export function cinemaRig(
     offer,
     finish,
     reflections,
+    oils,
     clock: veil.uniforms.clock,
     get options() {
       return options;

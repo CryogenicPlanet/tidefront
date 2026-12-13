@@ -21,6 +21,11 @@ export const torpedoShader = `
     float shadow=(1.-smoothstep(.07,.38,side))*smoothstep(-.12,.29,x)
         *(1.-smoothstep(.63,.93,x+.19*grain))*.39;
     vec3 c=mix(vec3(.205,.612,.68),vec3(.952,.981,.864),lace);
+    if(oils){
+      float aeration=fade*(1.-smoothstep(.04,.66,side))*(1.-lace);
+      c=mix(c,vec3(.13,.82,.82),aeration);
+      froth+=.26*aeration;
+    }
     float alpha=froth+shadow*(1.-froth);
     gl_FragColor=vec4(mix(vec3(.014,.12,.19),c,froth/max(.001,alpha)),rgba.a*alpha);
     return;

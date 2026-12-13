@@ -489,6 +489,14 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
     // Cool grazing reflection on the shaded silhouette, inside the pen stroke.
     outgoingLight+=vec3(.033,.075,.11)*evening*(1.-key)*(1.-smoothstep(.02,.46,facing));
     outgoingLight+=vec3(.48,.21,.052)*evening*smoothstep(.68,.9,sunSide)*(1.-smoothstep(.22,.53,facing));
+    if(skyFill>0.){
+      float up=inverseTransformDirection(normal,viewMatrix).y;
+      vec3 skylight=vec3(.012,.028,.052)*(.56+.44*up);
+      float lowEdge=1.-smoothstep(.0,.13,panel.y);
+      vec3 seaLight=vec3(.003,.036,.045)*lowEdge*(1.-abs(up));
+      bool hull=capital || (style>.5 && style<1.5);
+      outgoingLight+=(skylight+(hull?seaLight:vec3(0.)))*(1.-key)*(.56+.44*facing);
+    }
     ${firelight}
     vec3 stepSize = fwidth(edgeDistance);
     vec3 stroke = (1.-smoothstep(vec3(.0),vec3(1.34),edgeDistance/max(stepSize,vec3(.0001))))

@@ -181,6 +181,7 @@ export function chartBoard(
   const baseShadow = sun.shadow.mapSize.x;
   function setCinematic(options: Cinematic | null) {
     cinema.configure(options);
+    sea.uniforms.uWeather.value = !!options?.weather;
     sea.uniforms.uMoving.value = !!options?.sun;
     sea.uniforms.uLighting.value = !!options?.lighting;
     const size = options
@@ -204,6 +205,7 @@ export function chartBoard(
       sea.uniforms.uTime,
       sea.uniforms.uSunDir,
       sea.uniforms.uMoving,
+      sea.uniforms.uWeather,
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;

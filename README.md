@@ -20,7 +20,7 @@ On a phone, tap a unit or port to open its orders. Drag the map with one finger 
 
 In the game menu, **Follow battles** pans to the busiest visible fight. Move the camera yourself to take over for the rest of that turn. **Slow key moments** briefly slows playback during action. Both settings start off and can be used independently. In multiplayer they affect only your view.
 
-Choose **Lighting · Cinematic** in the game menu for moving shadows, sunlight through clouds, passing sea mist, and warm reflections from nearby fires. Each effect has its own switch. The preset starts off and only changes the appearance of the board. Weather has no effect on movement, visibility or combat.
+Choose **Lighting · Cinematic** in the game menu for turquoise wakes, directional brushwork and smoke that picks up the colors of the sky and nearby fires. You can switch moving sunlight, sun shafts, drifting cloud shadows and mist, and battle lighting on or off. The preset starts off and only changes the appearance of the board. Weather has no effect on movement, visibility or combat.
 
 The board resolution limit can reduce graphics load while keeping menus sharp. Auto follows the display and graphics quality settings. The 1080p and 1440p options cap the shorter side of the board image.
 
