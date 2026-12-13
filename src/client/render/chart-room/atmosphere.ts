@@ -86,6 +86,7 @@ export function groundFinish(
     float tufts=texture2D(grain,planar*.72).b;
     float grainMask=clamp(.96+.21*(tufts-.5)+.26*(detail.b-.5)+.24*(detail.a-.5),.42,1.37);
     float clearSky=smoothstep(.366,.405,weather.a+.23*(weather.b-.5)+.037*(detail.a-.5));
+    if(movingSun)clearSky=.18+.82*smoothstep(.29,.49,weather.a+.23*(weather.b-.5)+.06*(detail.a-.5));
     vec3 cloud=mix(vec3(.062,.30,.51),vec3(1.18,1.09,.91),clearSky);
     diffuseColor.rgb*=grainMask*cloud;
     // Split the painted greens into contiguous patches, with broken
@@ -120,10 +121,14 @@ export function groundFinish(
       // Broad canopy shadows span triangles. The scarp breaks into small
       // warm exposures on the sunward side and cool slate in the gullies.
       float mountain=smoothstep(.16,.74,rangeMask.x+.38*(dab-.5));
+      // Ease low foothills into meadow paint. A grazing sun can put an
+      // entire rounded summit below the steep rock lighting threshold.
+      float foothill=(1.-smoothstep(.62,1.52,wp.y+.12*(dab-.5)))*smoothstep(.4,.78,abs(normalize(incline).y));
+      if(movingSun)mountain*=1.-.84*foothill;
       vec3 n=normalize(incline);
       float sun=dot(n,movingSun ? chartSun : normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
       float dry=rangeMask.y;
-      float lit=smoothstep(.31,.44,sun);
+      float lit=movingSun ? smoothstep(.08,.51,sun) : smoothstep(.31,.44,sun);
       float edge=smoothstep(.72,.84,sun+.28*(detail.b-.5));
       vec3 dark=mix(vec3(.021,.056,.067),vec3(.025,.085,.082),smoothstep(.15,.22,sun));
       vec3 canopy=mix(vec3(.065,.23,.15),vec3(.21,.345,.16),edge);
@@ -156,6 +161,9 @@ export function groundFinish(
       outgoingLight=max(outgoingLight, pigment*mix(vec3(.07,.21,.27),vec3(.34),clearSky));
       outgoingLight=mix(outgoingLight,vec3(.003,.012,.017),ink*.83);
     #else
+      // Sky bounce on the lee of a grassy hill. Preserve the painted
+      // pigment and texture under the cast shadows of individual trees.
+      if(movingSun)outgoingLight+=pigment*vec3(.26,.34,.41)*grainMask*foothill*rangeMask.x*(1.-lit);
       outgoingLight=mix(outgoingLight,paint*grainMask*.91,mountain*.8);
       outgoingLight*=mix(vec3(.82,.96,.99),vec3(1.),clearSky);
     #endif
@@ -163,8 +171,8 @@ export function groundFinish(
       float dusk=1.-smoothstep(.34,.84,chartSun.y);
       float keyLight=dot(normalize(cross(dFdx(wp),dFdy(wp))),chartSun);
       float edgeGold=smoothstep(.18,.57,keyLight+.22*(dab-.5))*clearSky;
-      outgoingLight*=mix(vec3(1.),mix(vec3(.36,.52,.86),vec3(1.95,.97,.41),edgeGold),dusk);
-      outgoingLight+=vec3(.18,.074,.012)*dusk*edgeGold*smoothstep(.43,.72,dab);
+      outgoingLight*=mix(vec3(1.),mix(vec3(.65,.78,.94),vec3(1.46,1.06,.72),edgeGold),dusk);
+      outgoingLight+=vec3(.11,.067,.018)*dusk*edgeGold*smoothstep(.43,.72,dab);
     }
     #include <opaque_fragment>
     `,

@@ -278,7 +278,7 @@ export function createPelagicOcean(opts: {
     // Broken shafts of peach light across the wave tops. The dark side of
     // each swell has a smaller hard-edged shadow in the same direction.
     float opening=smoothstep(.51,.755,weather.a*.67+wash.a*.33+.24*(weather.b-.48));
-    water=mix(water,vec3(.96,.59,.354),opening*.14*shadow);
+    water=mix(water,vec3(.96,.59,.354),opening*(uMoving?.032:.14)*shadow);
     if(farDetail>0.){
       float chip=.39*brush.b+.36*wind.b+.25*grain.b;
       float glint=smoothstep(.54,.61,chip)*smoothstep(.42,.65,wash.b);
@@ -298,16 +298,15 @@ export function createPelagicOcean(opts: {
       float skirt=texture2D(uNoise,stretch*vec2(.032,.006)+vec2(.001,-.0007)*t).a;
       float lane=smoothstep(.36,.675,skirt+.11*(weather.b-.5));
       float facet=clamp(.46*chop.b+.32*wind.b+.22*brush.b+.19*slope.y,0.,1.);
-      float paintSun=smoothstep(.43,.56,facet+.105*lane)*lane;
-      float sparks=smoothstep(.68,.755,facet+.068*lane)*lane;
+      // The troughs reflect blue sky even at dusk. Only facets aligned
+      // with the light pick up gold, leaving the reds for nearby fires.
       float coast=1.-smoothstep(.15,2.,d);
-      water*=mix(vec3(1.),mix(vec3(.45,.52,.75),vec3(.61,.96,1.04),coast),sunset);
-      water+=vec3(.0,.065,.055)*coast*shadow*sunset;
-      water=mix(water,vec3(.20,.081,.18),sunset*.16*(1.-coast));
-      water+=vec3(1.,.395,.093)*sunset*shadow*(.35*paintSun+.075*lane);
-      water+=vec3(1.,.80,.42)*shadow*sparks*(.14+.58*sunset);
-      float lightPath=pow(spec,18.)*shadow*(.35+.65*lightBand);
-      water+=vec3(1.,.56,.22)*sunset*(.038+.45*lightPath)*(.25+.75*sun);
+      water*=mix(vec3(1.),mix(vec3(.62,.79,.95),vec3(.84,1.,1.04),coast),sunset);
+      water+=vec3(.0,.038,.035)*coast*shadow*sunset;
+      float lightPath=pow(spec,24.)*(.25+.75*lightBand);
+      float sparks=smoothstep(.68,.78,facet+.05*lane)*lane;
+      float facets=smoothstep(.56,.68,facet)*(.18+.82*lane);
+      water+=vec3(1.,.84,.56)*shadow*(sparks*(.14+.44*sunset)+.48*facets*lightPath*sunset);
     }
     if(uLighting){
       // Trace reflected rays against spherical fire volumes. Widen the

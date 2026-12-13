@@ -486,6 +486,8 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
     }
     outgoingLight*=.24+.76*smoothstep(.07,.34,facing);
     outgoingLight*=mix(vec3(1.),mix(vec3(.46,.63,.85),vec3(1.68,.88,.42),key),evening);
+    // Cool grazing reflection on the shaded silhouette, inside the pen stroke.
+    outgoingLight+=vec3(.033,.075,.11)*evening*(1.-key)*(1.-smoothstep(.02,.46,facing));
     outgoingLight+=vec3(.48,.21,.052)*evening*smoothstep(.68,.9,sunSide)*(1.-smoothstep(.22,.53,facing));
     ${firelight}
     vec3 stepSize = fwidth(edgeDistance);

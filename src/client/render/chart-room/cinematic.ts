@@ -121,11 +121,11 @@ function sky(noise: T.Texture, sun: T.Vector3) {
         }
         float dust=texture2D(grain,ground*vec2(.23,.59)+drift).b;
         // Let clear areas stay crisp. Scattering peaks at cloud breaks.
-        float beams=light*(.065+.16*(1.-direction.y))*(.8+.35*dust)*(1.-.78*smoothstep(.54,.99,light));
-        beams+=.24*smoothstep(.10,.50,shaft)*(1.-.55*light);
+        float beams=light*(.035+.11*(1.-direction.y))*(.8+.35*dust)*(1.-.78*smoothstep(.54,.99,light));
+        beams+=.19*smoothstep(.10,.50,shaft)*(1.-.55*light);
         float distanceHaze=smoothstep(.52,1.24,screen.y)*(.22+.46*run);
         float mist=weather ? bank*(.09+.13*dust)+.22*distanceHaze : 0.;
-        vec3 tint=mix(vec3(1.,.57,.26),vec3(1.,.94,.75),direction.y);
+        vec3 tint=mix(vec3(1.,.77,.51),vec3(1.,.94,.75),direction.y);
         vec3 rgb=vec3(.19,.34,.46)*mist+tint*beams+vec3(.01,.025,.062)*occ;
         float alpha=mist+beams+occ;
         // Paint the hot core and the wider orange scattering separately.
