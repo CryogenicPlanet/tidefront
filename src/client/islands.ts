@@ -525,8 +525,17 @@ export function mountGame(
     tone();
   };
   el("reset").onclick = el("replay").onclick = () => location.reload();
-  el("plus").onclick = () => view.magnify(1.3);
-  el("minus").onclick = () => view.magnify(1 / 1.3);
+  function zoomMap(factor: number, x?: number, y?: number) {
+    view.magnify(factor, x, y);
+    if (training?.index === 0 && training.navigation.panned && factor !== 1)
+      training.navigation.zoomed = true;
+  }
+  function panMap(x: number, y: number) {
+    view.pan(x, y);
+    if (training?.index === 0) training.navigation.panned = true;
+  }
+  el("plus").onclick = () => zoomMap(1.3);
+  el("minus").onclick = () => zoomMap(1 / 1.3);
   let note = "",
     expires = 0;
   function notify(text: string, error = false) {
@@ -856,7 +865,7 @@ export function mountGame(
     const dy = Number(arrows.has("ArrowUp")) - Number(arrows.has("ArrowDown"));
     if (!dx && !dy) return;
     const step = pixels / Math.hypot(dx, dy);
-    view.pan(dx * step, dy * step);
+    panMap(dx * step, dy * step);
     hover = null;
   }
   window.addEventListener("keyup", (e) => arrows.delete(e.key));
@@ -920,7 +929,7 @@ export function mountGame(
     if (e.key === "Home" || e.key === "+" || e.key === "=" || e.key === "-") {
       e.preventDefault();
       if (e.key === "Home") homeView();
-      else view.magnify(e.key === "-" ? 1 / 1.3 : 1.3);
+      else zoomMap(e.key === "-" ? 1 / 1.3 : 1.3);
       hover = null;
       return;
     }
@@ -3249,7 +3258,7 @@ export function mountGame(
         y = e.clientY - drag.y;
       if (drag.moved || Math.hypot(x, y) > 5) {
         drag = { x: e.clientX, y: e.clientY, moved: true };
-        view.pan(x, y);
+        panMap(x, y);
         hover = null;
       }
     } else hover = view.pick(e.clientX, e.clientY);
@@ -3294,7 +3303,7 @@ export function mountGame(
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
-    view.magnify(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+    zoomMap(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
   };
   const footer = document.querySelector("footer")!;
   footer.addEventListener(

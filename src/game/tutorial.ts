@@ -14,7 +14,7 @@ import { available, moveAwacs, patrolCenter, patrolIssue } from "./air";
 import { formation } from "./fleet";
 
 export const lessons = [
-  "First landfall",
+  "Map & movement",
   "Gold & production",
   "Lead a fleet",
   "Scout from the air",
@@ -55,14 +55,7 @@ export function trainingGame(index: number) {
   for (const city of g.cities) city.star = contest.objectives.includes(city);
   // Only the final exercise needs a supply network. Keep unrelated ports
   // out of the map, turn queue and vision sources in every other lesson.
-  g.cities =
-    index === 0
-      ? [reef]
-      : index === 1
-        ? [haven]
-        : index === 5
-          ? [haven, reef, atlas]
-          : [];
+  g.cities = index === 1 ? [haven] : index === 5 ? [haven, reef, atlas] : [];
   contest.objectives = g.cities.filter((c) => c.star);
   if (index === 5) reef.team = 0;
   if (index === 0 || index === 5) {
@@ -110,7 +103,7 @@ export function trainingGame(index: number) {
   recordTurnStats(g, contest, income);
   const objective = index === 5 ? atlas : reef;
   const focus = [
-    id(19, 36),
+    id(17, 36),
     haven.tile,
     id(16, 32),
     id(19, 32),
@@ -128,7 +121,9 @@ export function trainingGame(index: number) {
     deck,
     rival,
     focus,
-    destination: index === 2 ? id(18, 32) : id(25, 32),
+    navigation: { panned: false, zoomed: false, centered: false },
+    destination:
+      index === 0 ? id(20, 36) : index === 2 ? id(18, 32) : id(25, 32),
   };
 }
 export type Training = ReturnType<typeof trainingGame>;
@@ -143,6 +138,7 @@ export type Controls = {
 export type Guide = {
   title: string;
   copy: string;
+  camera?: "Pan map" | "Zoom in" | "Recenter";
   marker?: string;
   action?: string;
   tile?: number;
@@ -175,7 +171,10 @@ export function guidance(t: Training, ui: Controls): Guide {
   if (ui.locked)
     return {
       title: "Watch the turn unfold",
-      copy: "Both sides move together. Orders reopen once movement and flights finish.",
+      copy:
+        index === 0
+          ? "Watch your destroyer follow the course you plotted."
+          : "Both sides move together. Orders reopen once movement and flights finish.",
     };
   if (ui.scouting !== null) {
     const plane = g.air.fighters.find((f) => f.id === ui.scouting);
@@ -236,22 +235,59 @@ export function guidance(t: Training, ui: Controls): Guide {
       action,
     };
   }
-  if (index === 0 || index === 5) {
+  if (index === 0) {
+    const { panned, zoomed, centered } = t.navigation;
+    if (!panned)
+      return {
+        title: "Look around",
+        copy: "Drag the water to pan the map, or use the arrow keys. Your ship stays put while you look around.",
+        camera: "Pan map",
+      };
+    if (!zoomed)
+      return {
+        title: "Change your view",
+        copy: "Scroll over the map to zoom. You can also use the + and − buttons or keys.",
+        camera: "Zoom in",
+      };
+    if (!centered)
+      return {
+        title: "Find your ship again",
+        copy: "Press Home or choose Recenter below to bring your destroyer back into view.",
+        camera: "Recenter",
+      };
+    if (g.grid.nearest(ship.x, ship.z).id === destination && !ship.path.length)
+      return finish(
+        "You’re underway",
+        "You moved your destroyer. Next, use a port to earn gold and build ships.",
+      );
+    if (ship.path.length && ship.waypoint === destination)
+      return end(
+        "Carry out your move",
+        "The line shows your planned course. Press Enter or choose End turn to watch the ship move.",
+      );
+    if (ui.unit !== ship.id)
+      return {
+        title: "Select your destroyer",
+        copy: "Click the blue ship or its name. The panel below shows how many movement points it has left.",
+        marker: "u" + ship.id,
+      };
+    return {
+      title: "Plot a course",
+      copy: "Click the mint ring on the water. Each hex costs movement points. You can change your course before ending the turn.",
+      tile: destination,
+    };
+  }
+  if (index === 5) {
     if (objective.team === 0) {
-      if (index === 5 && !g.op!.contest!.points[0])
+      if (!g.op!.contest!.points[0])
         return end(
           "Collect your first points",
           "A star must have supply to score. Check its route back to Haven, then end the turn.",
         );
-      return index === 0
-        ? finish(
-            "Reef is yours",
-            "Reef is blue now. You’ve captured your first port. Next, you’ll learn to build ships at your home port, Haven.",
-          )
-        : finish(
-            "Two stars are scoring",
-            "Two supplied stars earn 2 VP per turn. Three earn 5. Reach 100 VP or hold the enemy capital for three turns to win a full match.",
-          );
+      return finish(
+        "Two stars are scoring",
+        "Two supplied stars earn 2 VP per turn. Three earn 5. Reach 100 VP or hold the enemy capital for three turns to win a full match.",
+      );
     }
     if (objective.progress > 0)
       return end(
@@ -269,10 +305,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       };
     return {
       title: "Capture " + objective.name,
-      copy:
-        index === 0
-          ? "Click the star port Reef to plot a course. The destroyer stops on the neighboring water."
-          : "Click Atlas. Moving this destroyer separately detaches it from the fleet. Keep it at Atlas until the port turns blue.",
+      copy: "Click Atlas. Moving this destroyer separately detaches it from the fleet. Keep it at Atlas until the port turns blue.",
       marker: "c" + objective.tile,
     };
   }

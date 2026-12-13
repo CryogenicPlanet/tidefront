@@ -29,7 +29,7 @@ try {
       await page.locator("#training").waitFor();
       if (n === 1) {
         assert.equal(await page.locator(".pin.city.blue").count(), 0);
-        assert.equal(await page.locator(".pin.city").count(), 1);
+        assert.equal(await page.locator(".pin.city").count(), 0);
       }
       for (let i = 0; i < 24; i++) {
         await page.waitForFunction(
@@ -69,17 +69,25 @@ try {
           .locator("[data-guide], #lesson-target:visible")
           .first();
         if (n === 1) {
-          const go = page.locator("#go");
-          assert.match(
-            await go.innerText(),
-            i === 0
-              ? /Select destroyer/
-              : i === 1
-                ? /Sail to Reef/
-                : /End turn/,
+          assert.equal(
+            title,
+            [
+              "Look around",
+              "Change your view",
+              "Find your ship again",
+              "Select your destroyer",
+              "Plot a course",
+              "Carry out your move",
+            ][i],
           );
-          if (i === 0 || i === 3) await page.keyboard.press("Enter");
-          else await go.click();
+          if (i === 0) {
+            await page.keyboard.press("=");
+            await page.keyboard.press("ArrowRight");
+          } else if (i === 1) {
+            for (let n = 0; n < 9; n++) await page.keyboard.press("=");
+          } else if (i === 2) await page.keyboard.press("Home");
+          else if (i === 5) await page.keyboard.press("Enter");
+          else await btn.click();
         } else {
           if (title === "Both slots are busy")
             assert.equal(await page.locator(".productionJob").count(), 2);

@@ -15,11 +15,24 @@ test("tutorial URLs only select existing checkpoints", () => {
     expect(lessonIndex(new URLSearchParams({ tutorial: n }))).toBeNull();
   expect(lessonIndex(new URLSearchParams("tutorial=6"))).toBe(5);
 });
-test("first landfall has only the destroyer and neutral objective", () => {
-  const { g, reef, ship } = trainingGame(0);
-  expect(g.cities).toEqual([reef]);
-  expect(reef.team).toBe(-1);
+test("navigation needs only one ship, camera practice and a resolved move", () => {
+  const t = trainingGame(0);
+  const { g, ship, destination, navigation } = t;
+  expect(g.cities).toBeEmpty();
+  expect(g.op!.contest!.objectives).toBeEmpty();
   expect(g.units).toEqual([ship]);
+  expect(guidance(t, ui).camera).toBe("Pan map");
+  navigation.panned = true;
+  expect(guidance(t, ui).camera).toBe("Zoom in");
+  navigation.zoomed = true;
+  expect(guidance(t, ui).camera).toBe("Recenter");
+  navigation.centered = true;
+  expect(guidance(t, ui).marker).toBe("u" + ship.id);
+  expect(guidance(t, { ...ui, unit: ship.id }).tile).toBe(destination);
+  expect(order(g, ship.id, destination)).toBeTrue();
+  expect(guidance(t, ui).end).toBeTrue();
+  for (let i = 0; i < 200; i++) tick(g, 0.05, "turn");
+  expect(guidance(t, ui).complete).toBeTrue();
 });
 test("Haven collects the new income on the upgrade turn and builds in parallel", () => {
   const { g, haven } = trainingGame(1);

@@ -72,6 +72,8 @@ function Card({
 
 function lessonButton(t: Training, step: Guide, locked: boolean) {
   if (locked) return "Resolving…";
+  if (step.camera) return step.camera;
+  if (t.index === 0 && step.tile !== undefined) return "Plot course";
   if (step.end) return "End turn";
   if (step.complete)
     return t.index + 1 === lessons.length ? "Finish tutorial" : "Next lesson";
@@ -87,7 +89,9 @@ export function coach(
   t: Training,
   markers: Map<string, HTMLButtonElement>,
   view: {
-    center: (x: number, z: number) => void;
+    center: (x: number, z: number, resetZoom?: boolean) => void;
+    pan: (x: number, y: number) => void;
+    magnify: (factor: number) => void;
     project: (x: number, z: number) => { x: number; y: number };
   },
   target: (tile: number) => void,
@@ -103,6 +107,11 @@ export function coach(
   const root = createRoot(host);
   let step: Guide | undefined;
   const center = () => {
+    if (t.index === 0) {
+      if (step?.camera === "Recenter") t.navigation.centered = true;
+      view.center(t.ship.x, t.ship.z, true);
+      return;
+    }
     const id = Number(step?.marker?.slice(1));
     const point =
       (step?.marker?.startsWith("u")
@@ -114,7 +123,14 @@ export function coach(
   let last = "",
     highlight: HTMLElement | undefined;
   go.onclick = () => {
-    if (step?.end) endTurn();
+    if (step?.camera === "Pan map") {
+      view.pan(-120, 0);
+      t.navigation.panned = true;
+    } else if (step?.camera === "Zoom in") {
+      view.magnify(1.3);
+      t.navigation.zoomed = true;
+    } else if (t.index === 0 && step?.tile !== undefined) target(step.tile);
+    else if (step?.end) endTurn();
     else if (step?.complete)
       document
         .querySelector<HTMLAnchorElement>("#training .lesson-next")

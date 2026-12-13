@@ -1478,11 +1478,11 @@ export function board(
       cx = x;
       cz = z;
     },
-    center(x: number, z: number) {
+    center(x: number, z: number, resetZoom = false) {
       cx = x;
       cz = z;
       zoom = Math.max(
-        zoom,
+        resetZoom ? 1 : zoom,
         width > 65 ? width / (g.op?.contest ? 25 : 49) : 1.7,
       );
       resize();
