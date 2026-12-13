@@ -1,3 +1,4 @@
+import { inkArchitecture } from "./port-finish";
 import { addDistricts, type District } from "./districts";
 import type { Specialty } from "../../../game/isles";
 import * as T from "three";
@@ -5,15 +6,14 @@ import { SculptKit, type TeamId } from "./palette";
 import type { Grid } from "../../../game/grid";
 
 const box = new T.BoxGeometry(),
-  post = new T.CylinderGeometry(1, 1, 1, 10),
-  roof = new T.ConeGeometry(1, 1, 4);
+  post = new T.CylinderGeometry(1, 1, 1, 10);
 const alloy = "#96a1a6",
-  slate = "#48525d",
-  stone = "#9c927f",
-  bronze = "#bc8541",
-  ink = "#2d3b45",
-  chalk = "#ffe3bd",
-  rust = "#c95732";
+  slate = "#344e59",
+  stone = "#928977",
+  bronze = "#c97743",
+  ink = "#152934",
+  chalk = "#e1d5b8",
+  rust = "#b74d2e";
 export const portScale = (level: number) =>
   [0, 0.749, 0.817, 0.858, 0.897][level];
 export const lantern = { x: 0.75, y: 0.998, z: 0.651 };
@@ -71,7 +71,7 @@ export function buildSettlement(
       (name === "depot" && plan.some((d) => d.use === "storage"))
     );
   const kit = new SculptKit(),
-    trim = team === 0 ? "#1669bf" : team === 1 ? "#c34027" : "#c58b36";
+    trim = team === 0 ? "#127b9a" : team === 1 ? "#c34027" : "#c58b36";
   const rect = (
     c: string,
     x: number,
@@ -91,95 +91,171 @@ export function buildSettlement(
     r: number,
     h: number,
   ) => kit.add(post, c, x, y, z, r, h, r);
-  function home(
+  const zinc = "#668687",
+    glass = "#143444",
+    lit = "#ffb469";
+  const warehouse = (
     x: number,
     z: number,
-    y: number,
     w: number,
-    h: number,
     d: number,
-    index: number,
-  ) {
-    const color = [slate, rust, "#ba5134", "#de7341", "#9b4130"][index % 5];
-    rect(stone, x, y * 0.5, z, w + 0.025, y + 0.015, d + 0.024);
-    rect(index % 3 ? chalk : "#ccae81", x, y + h / 2, z, w, h, d);
-    const peak = y + h;
-    rect("#753826", x, peak, z, w + 0.038, 0.028, d + 0.044);
-    rect("#ffad54", x, peak + w * 0.2, z, 0.032, 0.024, d + 0.055);
-    for (const side of sides) {
+    h: number,
+    roof: string,
+  ) => {
+    const eave = 0.335 + h;
+    rect("#89928c", x, 0.335 + h / 2, z, w, h, d);
+    rect(ink, x, eave, z, w + 0.018, 0.013, d + 0.015);
+    for (const s of sides) {
       rect(
-        color,
-        x + w * 0.25 * side,
-        peak + w * 0.085,
+        roof,
+        x + s * w * 0.25,
+        eave + w * 0.068,
         z,
-        w * 0.62,
-        0.036,
-        d + 0.046,
+        w * 0.535,
+        0.019,
+        d + 0.03,
         0,
-        -side * 0.39,
+        -s * 0.27,
       );
-      for (let i = 0; i < Math.round(h / 0.142); i++)
-        for (const pane of [-1, 1])
-          rect(
-            ink,
-            x + pane * w * 0.19,
-            y + 0.085 + i * 0.13,
-            z + side * d * 0.501,
-            w * 0.235,
-            0.05,
-            0.008,
-          );
-      rect(ink, x + side * w * 0.502, y + 0.095, z, 0.009, 0.062, d * 0.55);
+      for (let j = 0; j < 3; j++)
+        rect(
+          slate,
+          x + s * w * 0.25,
+          eave + w * 0.068 + 0.01,
+          z + (j - 1) * d * 0.29,
+          w * 0.53,
+          0.006,
+          0.008,
+          0,
+          -s * 0.27,
+        );
+      rect(glass, x + s * w * 0.5, eave - 0.045, z, 0.01, 0.025, d * 0.78);
     }
-    rect(stone, x + w * 0.24, peak + 0.056, z + d * 0.19, 0.04, 0.123, 0.047);
+    rect("#c4c2ac", x, eave + w * 0.137, z, 0.015, 0.013, d + 0.036);
+    rect(ink, x, 0.335 + h * 0.32, z + d / 2, w * 0.64, h * 0.65, 0.012);
+    rect(
+      slate,
+      x,
+      0.335 + h * 0.29,
+      z + d / 2 + 0.006,
+      w * 0.56,
+      h * 0.58,
+      0.008,
+    );
+    for (let j = -1; j <= 1; j++)
+      rect(
+        j === 1 ? lit : glass,
+        x + j * w * 0.25,
+        eave - 0.036,
+        z + d / 2,
+        0.17 * w,
+        0.021,
+        0.012,
+      );
+  };
+  // On a one-hex island the aviation building shares the western wharf.
+  const compactAir = has("aviation") && !plan.some((d) => d.use === "airfield");
+  if (compactAir) {
+    const x = -0.287;
+    rect(zinc, x, 0.406, 0.293, 0.28, 0.148, 0.34);
+    const barrel = new T.CylinderGeometry(1, 1, 1, 12);
+    kit.add(
+      barrel,
+      slate,
+      x,
+      0.465,
+      0.293,
+      0.141,
+      0.348,
+      0.108,
+      0,
+      Math.PI / 2,
+    );
+    rect(ink, x, 0.413, 0.47, 0.216, 0.142, 0.017);
+    rect(trim, x, 0.495, 0.47, 0.26, 0.023, 0.019);
+    rect(alloy, x, 0.578, 0.287, 0.035, 0.015, 0.326);
+    rect(ink, x, 0.659, 0.242, 0.009, 0.188, 0.009);
+    for (let i = 0; i < 4; i++)
+      rect(
+        i % 2 ? chalk : rust,
+        x - 0.019 - 0.038 * i,
+        0.746 - i * 0.006,
+        0.242,
+        0.039,
+        0.04 - i * 0.006,
+        0.036 - i * 0.005,
+      );
   }
-  // Stepped slate roofs, boathouses and a central clock tower.
-  rect(stone, 0, 0.145, 0.37, 1.66, 0.3, 0.63);
-  rect("#bcb197", 0, 0.312, 0.37, 1.65, 0.038, 0.63);
-  rect("#b5a48e", 0, 0.18, -0.24, 1.42, 0.37, 0.73);
+  // The waterfront stays in the same place while berths and tenants change.
+  rect(stone, 0, 0.14, 0.37, 1.66, 0.32, 0.63);
+  rect("#c7b697", 0, 0.314, 0.37, 1.65, 0.038, 0.63);
+  rect("#9a9687", 0, 0.178, -0.24, 1.42, 0.37, 0.73);
+  rect("#5a6566", 0, 0.337, 0.564, 1.58, 0.009, 0.119);
+  for (let j = -5; j <= 5; j++)
+    rect(chalk, j * 0.135, 0.343, 0.565, 0.076, 0.004, 0.008);
   for (const side of sides) {
-    if (level > 1)
-      rect("#b6a47c", 0.349 * side, 0.153, -0.78, 0.724, 0.31, 0.41);
-    for (let i = 0; i < (level === 1 ? 2 : 3); i++)
-      if (
-        !(side === 1 && has("market")) &&
-        !(side === -1 && i === 2 && has("shipyard"))
-      )
-        home(
-          side * (0.24 + i * 0.24),
-          0.32,
-          0.333,
-          0.191,
-          0.19 + ((i + id) % 3) * 0.058,
-          0.34,
-          i + (side + 1) * 2,
-        );
-    for (let j = 0; j < 2; j++)
-      for (let i = 0; i < 2; i++) {
-        if (level === 1 && (i === 1 || j === 1)) continue;
-        if ((side === 1 && has("factory")) || (side === -1 && has("depot")))
-          continue;
-        home(
-          side * (0.315 + i * 0.278),
-          -0.083 - j * 0.34,
-          0.369,
-          0.235,
-          0.21 + ((j * 2 + i + id) % 3) * 0.079,
-          0.26,
-          i + 2 * j + id,
-        );
+    if (level > 1) {
+      rect(stone, side * 0.349, 0.153, -0.78, 0.724, 0.31, 0.41);
+      for (let j = 0; j < 2; j++) {
+        const x = side * (0.19 + 0.317 * j);
+        rect("#9caa9e", x, 0.393, -0.737, 0.26, 0.166, 0.232);
+        rect(slate, x, 0.48, -0.737, 0.274, 0.023, 0.246);
+        rect(zinc, x, 0.503, -0.737, 0.175, 0.03, 0.18);
+        rect(ink, x, 0.428, -0.855, 0.206, 0.037, 0.009);
       }
-    if (level >= 2)
-      for (let i = 0; i < 2; i++)
-        home(
-          side * (0.19 + i * 0.317),
-          -0.74,
-          0.325,
-          0.265,
-          0.235 + i * 0.068,
-          0.24,
-          i + id,
+    }
+    if (!(side === 1 && has("market"))) {
+      const x = side * 0.285;
+      if (side === 1 || !compactAir)
+        warehouse(x, 0.303, 0.239, 0.33, 0.165, side === 1 ? slate : zinc);
+      if (level >= 2 && !(side === -1 && has("shipyard")))
+        warehouse(side * 0.571, 0.303, 0.232, 0.33, 0.19, slate);
+    }
+    if ((side === 1 && has("factory")) || (side === -1 && has("depot")))
+      continue;
+    // Inland blocks step up behind the low roofline of the sheds.
+    for (let i = 0; i < (level === 1 ? 1 : 2); i++)
+      for (let j = 0; j < (level >= 3 ? 2 : 1); j++) {
+        const x = side * (0.315 + 0.268 * i),
+          z = -0.083 - 0.34 * j;
+        const floors =
+          1 +
+          Number(level >= 2 && i === 0) +
+          Number(level >= 3 && j === 1) +
+          Number(level === 4 && i === 1);
+        const h = 0.077 * floors + 0.049 + ((id + i + j) % 3) * 0.018;
+        rect(
+          i === 0 ? chalk : "#acb8aa",
+          x,
+          0.363 + h * 0.5,
+          z,
+          0.225,
+          h,
+          0.268,
         );
+        for (let n = 0; n < floors; n++) {
+          const y = 0.421 + n * 0.077;
+          rect(glass, x, y, z, 0.232, 0.024, 0.274);
+          for (const side of sides)
+            rect(stone, x + side * 0.082, y, z, 0.009, 0.026, 0.278);
+          rect(
+            n === 1 ? lit : stone,
+            x + 0.053 * side,
+            y,
+            z + 0.14,
+            0.039,
+            0.022,
+            0.007,
+          );
+        }
+        rect(slate, x, 0.368 + h, z, 0.244, 0.018, 0.285);
+        rect(i === 1 ? zinc : alloy, x, 0.389 + h, z, 0.21, 0.024, 0.245);
+        rect(slate, x - 0.036, 0.425 + h, z + 0.03, 0.083, 0.051, 0.107);
+        if (j === 1 && level >= 3) {
+          rect(ink, x + 0.054, 0.473 + h, z, 0.008, 0.164, 0.008);
+          rect(lit, x + 0.054, 0.562 + h, z, 0.013, 0.012, 0.013);
+        }
+      }
   }
   // Tall windbreaks frame the waterfront, leaving the central axis open.
   for (const side of sides) {
@@ -189,16 +265,25 @@ export function buildSettlement(
       const x = side * (0.773 + 0.032 * (j % 2)),
         z = 0.23 - j * 0.226;
       round("#75503a", x, 0.31, z, 0.023, 0.39);
-      kit.add(cypress, "#08383e", x, 0.33 + height, z, 0.109, height, 0.109);
       kit.add(
         cypress,
-        "#43804a",
+        "#08383e",
+        x,
+        0.27 + height,
+        z,
+        0.065,
+        height * 0.73,
+        0.065,
+      );
+      kit.add(
+        cypress,
+        "#34625a",
         x - 0.018,
-        0.41 + height,
+        0.317 + height,
         z - 0.02,
-        0.08,
-        height * 0.88,
-        0.075,
+        0.057,
+        height * 0.64,
+        0.057,
       );
     }
   }
@@ -223,96 +308,135 @@ export function buildSettlement(
         0.048,
       );
   }
-  const high = 0.55 + level * 0.204;
-  rect(chalk, 0, high / 2, -0.14, 0.304, high, 0.38);
-  for (let i = 0; i < level + 1; i++)
-    rect(ink, 0, 0.475 + i * 0.121, -0.14, 0.319, 0.043, 0.392);
-  rect(trim, 0, high, -0.14, 0.339, 0.106, 0.41);
-  rect(chalk, 0, high + 0.094, -0.14, 0.31, 0.105, 0.37);
-  kit.add(
-    roof,
-    "#b4472b",
-    0,
-    high + 0.244,
-    -0.14,
-    0.294,
-    0.233,
-    0.32,
-    Math.PI / 4,
-  );
-  // Higher ports gain a copper lantern and gilded finial above the arcade.
+  // Harbor office. A glazed lookout replaces the low roof as the port grows.
+  const high = 0.536 + 0.085 * level;
+  rect("#9da99f", 0, high / 2, -0.14, 0.284, high, 0.362);
+  for (let i = 0; i < level; i++)
+    rect(glass, 0, 0.46 + i * 0.102, -0.14, 0.292, 0.039, 0.37);
+  rect(trim, 0, high - 0.054, -0.14, 0.305, 0.067, 0.381);
+  rect(slate, 0, high, -0.14, 0.343, 0.045, 0.427);
+  rect(chalk, 0, high + 0.041, -0.14, 0.275, 0.045, 0.338);
   if (level >= 2) {
-    round("#183b46", 0, high + 0.373, -0.14, 0.107, 0.16);
-    round("#ffc065", 0, high + 0.407, -0.14, 0.112, 0.059);
-    kit.add(
-      new T.ConeGeometry(0.148, 0.198, 8),
-      "#278983",
-      0,
-      high + 0.54,
-      -0.14,
-    );
-    round("#ffd47a", 0, high + 0.65, -0.14, 0.026, 0.102);
-  }
-  if (
-    level >= 3 &&
-    !has("walls") &&
-    !has("tower") &&
-    !has("depot") &&
-    !has("factory")
-  ) {
-    for (const s of sides) {
-      round(stone, s * 0.759, 0.456, -0.45, 0.117, 0.93);
-      round(trim, s * 0.759, 0.963, -0.45, 0.13, 0.084);
-      round(ink, s * 0.759, 0.825, -0.45, 0.124, 0.062);
-      kit.add(
-        roof,
-        "#d66238",
-        s * 0.759,
-        1.14,
-        -0.45,
-        0.178,
-        0.286,
-        0.178,
-        0.78,
-      );
+    rect(ink, 0, high + 0.087, -0.14, 0.327, 0.028, 0.362);
+    rect(glass, 0, high + 0.151, -0.14, 0.31, 0.104, 0.343);
+    for (let i = -2; i <= 2; i++) {
+      rect(stone, i * 0.067, high + 0.15, -0.14, 0.01, 0.105, 0.353);
+      if (i === -1)
+        rect(lit, i * 0.067 + 0.033, high + 0.157, 0.034, 0.054, 0.038, 0.008);
     }
+    rect("#c2c5ab", 0, high + 0.214, -0.14, 0.36, 0.03, 0.394);
+    rect(zinc, 0, high + 0.244, -0.14, 0.259, 0.034, 0.262);
   }
-  // Stone apron, timber slips, vertical fenders and warm dock lanterns.
-  rect("#63584f", 0, 0.087, 0.754, 1.63, 0.247, 0.19);
-  rect(stone, 0, 0.232, 0.754, 1.66, 0.046, 0.21);
-  for (let i = -6; i <= 6; i++)
-    rect(ink, i * 0.13, 0.106, 0.862, 0.031, 0.245, 0.035);
+  // Deep front shadow, capstones and repeating timber fenders.
+  rect("#334754", 0, 0.101, 0.754, 1.63, 0.284, 0.19);
+  rect(stone, 0, 0.255, 0.754, 1.66, 0.046, 0.21);
+  for (let i = -6; i <= 6; i++) {
+    rect(ink, i * 0.13, 0.106, 0.862, 0.024, 0.245, 0.029);
+    rect("#b9b8a4", i * 0.13, 0.24, 0.858, 0.12, 0.041, 0.018);
+  }
   for (const s of sides) {
     if (level === 1 && s === -1 && !has("shipyard")) continue;
-    const x = 0.43 * s;
-    rect("#785237", x, 0.163, 1.013, 0.155, 0.084, 0.433);
-    for (let j = 0; j < 6; j++)
-      rect("#af8b60", x, 0.207, 0.853 + j * 0.069, 0.159, 0.014, 0.057);
+    const x = 0.495 * s,
+      w = level >= 3 ? 0.238 : 0.151;
+    rect("#34454c", x, 0.077, 1.084, w, 0.218, 0.61);
+    rect("#baa78b", x, 0.198, 1.084, w + 0.014, 0.026, 0.62);
+    rect("#db943c", x + s * (w / 2 - 0.016), 0.213, 1.115, 0.013, 0.006, 0.523);
     for (const r of sides)
-      for (const z of [0.93, 1.19])
-        round(ink, x + r * 0.079, 0.1, z, 0.019, 0.327);
+      for (const z of [0.931, 1.19, 1.36]) {
+        rect(ink, x + r * w * 0.49, 0.104, z, 0.023, 0.271, 0.038);
+        rect(bronze, x + r * w * 0.49, 0.244, z, 0.029, 0.014, 0.047);
+      }
+    if (level >= 3)
+      for (let j = 0; j < 3; j++) {
+        const cx = x - 0.042 + (j % 2) * 0.083,
+          cz = 0.93 + Math.floor(j / 2) * 0.16;
+        rect([rust, trim, zinc][j], cx, 0.252, cz, 0.076, 0.08, 0.148);
+        rect(chalk, cx, 0.294, cz - 0.04, 0.062, 0.006, 0.009);
+      }
   }
-  // Lighthouse and gantry frame opposite ends of the waterfront.
+  // The working edge of the wharf is picked out in ochre and pool lights.
+  for (let i = -3; i <= 3; i++)
+    rect("#e1b373", i * 0.209, 0.281, 0.83, 0.139, 0.007, 0.016);
+  for (const x of [-0.38, 0.304]) {
+    rect(ink, x, 0.432, 0.65, 0.012, 0.212, 0.012);
+    rect(slate, x, 0.535, 0.68, 0.019, 0.012, 0.074);
+    rect(lit, x, 0.523, 0.71, 0.024, 0.013, 0.026);
+  }
+  if (level >= 3) {
+    // A short return on the leeward pier shelters the inside berth.
+    rect(slate, 0.32, 0.065, 1.338, 0.331, 0.187, 0.104);
+    rect(stone, 0.32, 0.166, 1.338, 0.339, 0.022, 0.107);
+    for (let j = 0; j < 5; j++)
+      rect(ink, 0.175 + 0.045 * j, 0.12, 1.392, 0.019, 0.143, 0.016);
+    round(rust, 0.186, 0.243, 1.335, 0.029, 0.146);
+    round(lit, 0.186, 0.324, 1.335, 0.021, 0.025);
+  }
+  // Mooring bollards and cargo dollies, kept below the lighthouse lens.
+  if (level > 1) {
+    for (const x of [-0.175, 0.137]) {
+      rect(ink, x, 0.359, 0.57, 0.102, 0.025, 0.049);
+      rect(x < 0 ? rust : zinc, x, 0.386, 0.57, 0.072, 0.035, 0.046);
+      rect(chalk, x + 0.047, 0.386, 0.57, 0.023, 0.04, 0.049);
+    }
+  }
+  // Keep the optic exactly registered with the animated lighthouse beam.
   const lx = lantern.x;
-  round(stone, lx, 0.183, 0.651, 0.164, 0.395);
+  round(stone, lx, 0.173, 0.651, 0.143, 0.395);
   kit.add(
-    new T.CylinderGeometry(0.063, 0.111, 0.533, 10),
+    new T.CylinderGeometry(0.046, 0.083, 0.553, 10),
     chalk,
     lx,
-    0.64,
+    0.642,
     0.651,
   );
-  round(trim, lx, 0.752, 0.651, 0.09, 0.115);
-  round(ink, lx, 0.931, 0.651, 0.109, 0.049);
-  round("#ffcb72", lx, lantern.y, lantern.z, 0.069, 0.102);
-  kit.add(new T.ConeGeometry(0.104, 0.115, 10), rust, lx, 1.1, 0.651);
+  round(trim, lx, 0.752, 0.651, 0.068, 0.087);
+  round(ink, lx, 0.931, 0.651, 0.099, 0.028);
+  round("#ffcb72", lx, lantern.y, lantern.z, 0.056, 0.105);
+  round(slate, lx, 1.061, 0.651, 0.082, 0.023);
+  round(ink, lx, 1.114, 0.651, 0.008, 0.093);
   if (has("shipyard")) {
-    for (const s of sides) {
-      rect(bronze, -0.654 + s * 0.132, 0.623, 0.758, 0.058, 0.981, 0.062);
-      rect(bronze, -0.654 + s * 0.132, 1.117, 0.758, 0.057, 0.057, 0.775);
+    const x = -0.604;
+    // Endpoints keep the stays attached when the reach changes.
+    const strut = (
+      x: number,
+      y0: number,
+      z0: number,
+      y1: number,
+      z1: number,
+      w: number,
+      c: string,
+    ) => {
+      rect(
+        c,
+        x,
+        (y0 + y1) / 2,
+        (z0 + z1) / 2,
+        w,
+        Math.hypot(y1 - y0, z1 - z0),
+        w,
+        Math.atan2(z1 - z0, y1 - y0),
+      );
+    };
+    const tip = 1.274;
+    for (const side of sides) {
+      const a = x + side * 0.084;
+      for (const z of [0.577, 0.784])
+        strut(a, z > 0.7 ? 0.278 : 0.331, z, 0.713, 0.68, 0.035, slate);
+      strut(a, 0.712, 0.68, 1.089, 0.599, 0.018, ink);
+      strut(a, 1.089, 0.599, 0.77, tip, 0.009, ink);
+      strut(a, 1.089, 0.599, 0.77, 0.385, 0.009, ink);
+      rect(bronze, a, 0.757, 0.829, 0.025, 0.041, 0.896);
+      for (let j = 0; j < 6; j++)
+        strut(a, 0.74, 0.41 + j * 0.14, 0.78, 0.52 + j * 0.14, 0.009, slate);
     }
-    rect(bronze, -0.654, 1.112, 0.958, 0.419, 0.072, 0.094);
-    rect(ink, -0.654, 1.006, 0.958, 0.018, 0.189, 0.018);
+    rect(zinc, x, 0.714, 0.683, 0.235, 0.051, 0.214);
+    rect(ink, x, 0.788, 0.736, 0.11, 0.099, 0.11);
+    rect(chalk, x, 0.845, 0.736, 0.134, 0.025, 0.135);
+    rect(bronze, x, 1.089, 0.599, 0.186, 0.018, 0.022);
+    rect(slate, x, 0.768, 0.433, 0.166, 0.097, 0.115);
+    rect(bronze, x, 0.751, tip, 0.194, 0.038, 0.029);
+    rect(ink, x, 0.613, tip, 0.008, 0.28, 0.009);
+    rect(lit, x, 0.466, tip, 0.044, 0.04, 0.035);
   }
   if (has("factory")) {
     rect("#a48162", 0.471, 0.343, -0.237, 0.483, 0.677, 0.597);
@@ -338,32 +462,19 @@ export function buildSettlement(
   }
 
   if (has("market")) {
+    warehouse(0.404, 0.31, 0.468, 0.31, 0.208, zinc);
     for (let i = 0; i < 4; i++) {
       rect(
-        [rust, "#506975", bronze, "#447968"][i],
-        0.284 + i * 0.107,
-        0.43,
-        0.595,
-        0.096,
-        0.154,
-        0.169,
+        i % 2 === 0 ? rust : chalk,
+        0.254 + i * 0.101,
+        0.475,
+        0.491,
+        0.101,
+        0.014,
+        0.073,
+        0.25,
       );
-      rect(chalk, 0.284 + i * 0.107, 0.505, 0.595, 0.013, 0.015, 0.16);
-    }
-    for (let i = 0; i < 3; i++) {
-      const x = 0.259 + i * 0.237;
-      rect("#9b7651", x, 0.491, 0.321, 0.206, 0.315, 0.326);
-      for (let j = 0; j < 5; j++)
-        rect(
-          j % 2 === 0 ? chalk : i === 1 ? rust : "#3a826d",
-          x + 0.042 * (j - 2),
-          0.669,
-          0.321,
-          0.046,
-          0.029,
-          0.375,
-          0.19,
-        );
+      rect(ink, 0.208 + i * 0.101, 0.405, 0.51, 0.009, 0.142, 0.009);
     }
   }
   if (has("tower")) {
@@ -394,34 +505,31 @@ export function buildSettlement(
     round("#ff9243", -0.833, 1.665, -0.06, 0.032, 0.064);
   }
   if (has("walls")) {
+    // A poured seawall wraps the site and leaves the inland road open.
     for (const side of sides) {
-      rect(stone, side * 1.027, 0.314, -0.273, 0.076, 0.432, 1.51);
-      rect(slate, side * 1.027, 0.54, -0.273, 0.092, 0.061, 1.52);
-      for (const z of [-1.02, 0.455]) {
-        round(stone, side * 1.027, 0.365, z, 0.129, 0.729);
-        round(slate, side * 1.027, 0.74, z, 0.136, 0.058);
+      const x = 0.923 * side;
+      rect("#7b847f", x, 0.26, -0.257, 0.076, 0.538, 1.543);
+      rect(slate, x, 0.535, -0.257, 0.087, 0.032, 1.55);
+      for (let i = 0; i < 10; i++)
+        rect(
+          stone,
+          x + side * 0.04,
+          0.285,
+          -0.966 + i * 0.154,
+          0.027,
+          0.467,
+          0.024,
+        );
+      for (const z of [-0.956, 0.446]) {
+        rect(slate, x, 0.294, z, 0.148, 0.599, 0.169);
+        rect(glass, x, 0.615, z, 0.15, 0.071, 0.173);
+        rect(alloy, x, 0.661, z, 0.18, 0.023, 0.195);
+        rect(lit, x, 0.62, z + 0.087, 0.084, 0.023, 0.006);
       }
-    }
-
-    for (const side of sides) {
-      const x = side * 1.027;
-      round(slate, x, 0.809, 0.455, 0.121, 0.08);
-      kit.add(
-        new T.CylinderGeometry(0.075, 0.114, 0.112, 8),
-        alloy,
-        x,
-        0.898,
-        0.455,
-      );
-      rect(ink, x, 0.935, 0.622, 0.045, 0.045, 0.292, -0.251);
-      rect(alloy, x, 0.963, 0.75, 0.054, 0.054, 0.061, -0.251);
-    }
-    const rear = -1.041;
-    for (const side of sides) {
-      rect(stone, 0.564 * side, 0.232, rear, 0.777, 0.46, 0.081);
-      rect(stone, 0.2 * side, 0.301, rear, 0.109, 0.583, 0.148);
-      rect(slate, 0.2 * side, 0.613, rear, 0.142, 0.057, 0.168);
-      rect(slate, 0.564 * side, 0.488, rear, 0.791, 0.054, 0.097);
+      rect("#808882", 0.548 * side, 0.25, -1.014, 0.746, 0.508, 0.081);
+      rect(slate, 0.548 * side, 0.516, -1.014, 0.757, 0.026, 0.099);
+      rect(stone, 0.2 * side, 0.275, -1.014, 0.095, 0.561, 0.137);
+      rect(trim, 0.2 * side, 0.493, -1.014, 0.108, 0.065, 0.144);
     }
   }
   if (has("battery")) {
@@ -440,12 +548,12 @@ export function buildSettlement(
   const core = kit.buildGeometry().scale(scale, 1, scale).rotateY(yaw);
   kit.parts.push(core);
   addDistricts(kit, t, plan, trim, yaw, scale);
-  const town = new T.Mesh(kit.buildGeometry(), material);
+  const town = new T.Mesh(inkArchitecture(kit.buildGeometry()), material);
   town.castShadow = town.receiveShadow = true;
   if (team !== -1) {
     const flag = new SculptKit();
-    const y = high + (level >= 2 ? 1.03 : 0.77);
-    flag.add(post, "#d2b685", 0, y - 0.29, -0.07, 0.015, 0.82, 0.015);
+    const y = high + (level >= 2 ? 0.631 : 0.473);
+    flag.add(post, "#d2b685", 0, y - 0.29, -0.07, 0.01, 0.82, 0.01);
     for (const [x0, x1, c] of [
       [0.014, 0.091, trim],
       [0.091, 0.145, chalk],
@@ -453,7 +561,7 @@ export function buildSettlement(
     ] as const) {
       const cloth = new T.PlaneGeometry(
         x1 - x0,
-        0.262,
+        0.218,
         Math.ceil((x1 - x0) * 48),
         1,
       );
@@ -469,7 +577,9 @@ export function buildSettlement(
       }
       flag.add(cloth, c);
     }
-    town.add(new T.Mesh(flag.buildGeometry(), flagMaterial));
+    const cloth = flag.buildGeometry();
+    cloth.scale(0.83, 1, 1);
+    town.add(new T.Mesh(cloth, flagMaterial));
   }
   return town;
 }

@@ -1,0 +1,66 @@
+import * as T from "three";
+
+// SculptKit emits non-indexed triangles. On a rectangular face the longest
+// edge is the internal diagonal. Drop that stroke so walls read as inked panels.
+export function inkArchitecture(g: T.BufferGeometry) {
+  const p = g.getAttribute("position");
+  const edges = new Uint8Array(p.count * 3);
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1);
+    c.fromBufferAttribute(p, i + 2);
+    const x = b.distanceToSquared(c),
+      y = c.distanceToSquared(a),
+      z = a.distanceToSquared(b);
+    // The last vertex of a cylinder cap triangle is the hub. Only ink its rim.
+    if (a.y === b.y && a.y === c.y && Math.abs(x - y) < 1e-7 && z < x) {
+      edges.fill(255, 3 * i, 3 * i + 9);
+      edges[3 * i + 2] = edges[3 * i + 5] = 0;
+      continue;
+    }
+    const longest = Math.max(x, y, z);
+    const omit = x === longest ? 0 : y === longest ? 1 : 2;
+    const j = 3 * i;
+    edges[j] = edges[j + 4] = edges[j + 8] = 255;
+    edges[j + omit] = edges[j + 3 + omit] = edges[j + 6 + omit] = 255;
+  }
+  g.setAttribute("portEdge", new T.Uint8BufferAttribute(edges, 3, true));
+  return g;
+}
+
+export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
+  shader.vertexShader =
+    "attribute vec3 portEdge; varying vec3 seam; varying vec3 site;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\nseam=portEdge;site=position;",
+    );
+  shader.fragmentShader =
+    "varying vec3 seam; varying vec3 site;\n" +
+    shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+    vec3 worldN=inverseTransformDirection(normal,viewMatrix);
+    float facing=dot(worldN,normalize(vec3(-13.,19.,-19.)));
+    float sun=smoothstep(.08,.16,facing);
+    vec3 cool=vec3(.105,.23,.37), warm=vec3(1.48,1.12,.77);
+    vec3 base=diffuseColor.rgb;
+    vec3 paint=base*mix(cool,warm,sun)+vec3(.006,.017,.023);
+    float detail=1.-smoothstep(.008,.046,length(fwidth(site)));
+    vec2 cell=floor((site.xz+vec2(site.y*.34,site.y*.82))*vec2(22.,76.));
+    float grit=fract(sin(dot(cell,vec2(23.7,45.1)))*142.74);
+    paint*=1.+detail*(grit-.5)*.22;
+    // Narrow slashes of late sunlight on the otherwise cool vertical faces.
+    float glint=smoothstep(.83,.84,fract(site.x*.92+site.z*.59-site.y*.28));
+    paint+=base*glint*.15*vec3(1.,.55,.32)*detail;
+    outgoingLight=mix(paint,outgoingLight,.21);
+    vec3 pixel=fwidth(seam);
+    vec3 edge=(1.-smoothstep(vec3(0.),max(vec3(.0001),pixel)*1.13,seam))
+              *(1.-smoothstep(vec3(.09),vec3(.44),pixel));
+    outgoingLight=mix(outgoingLight,vec3(.002,.008,.014),.81*max(edge.x,max(edge.y,edge.z)));
+    #include <opaque_fragment>`,
+    );
+};

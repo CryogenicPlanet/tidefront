@@ -108,15 +108,14 @@ function embankment(x: number, z: number) {
 }
 const bank = embankment(1.19, 1.09),
   verge = embankment(1.27, 1.29);
-const court = new T.CylinderGeometry(0.98, 1.08, 1, 24);
 const shrub = new T.IcosahedronGeometry();
-const pave = "#968b73",
+const pave = "#928978",
   white = "#dcd7c7",
   dark = "#343f4a",
-  tile = "#805141",
+  tile = "#884d35",
   slate = "#51565a",
   gold = "#daa64b",
-  glass = "#375768";
+  glass = "#244556";
 export function addDistricts(
   kit: SculptKit,
   port: Tile,
@@ -192,39 +191,29 @@ export function addDistricts(
     }
     if (fork) {
       if (!roads.has(via.id)) {
-        kit.add(court, "#868353", vx, 0.26, vz, 0.619, 0.078, 0.619);
-        kit.add(court, "#afa184", vx, 0.298, vz, 0.582, 0.012, 0.582);
-        kit.add(court, "#736e60", vx, 0.305, vz, 0.462, 0.008, 0.462);
-        kit.add(court, "#d9b482", vx, 0.309, vz, 0.437, 0.006, 0.437);
-        // Inlaid compass rose stays flush with the garrison approach.
-        const rose = new T.ConeGeometry(1, 1, 4);
-        for (let j = 0; j < 8; j++) {
-          const angle = (j * Math.PI) / 4,
-            length = j % 2 ? 0.225 : 0.385;
+        // Flush junction, low enough for a land unit to stand over it.
+        kit.add(box, "#9b927b", vx, 0.271, vz, 0.55, 0.067, 0.55);
+        kit.add(box, "#5b655f", vx, 0.307, vz, 0.487, 0.012, 0.487);
+        for (const side of [-1, 1])
           kit.add(
-            rose,
-            j % 2 ? "#fce6aa" : "#376777",
-            vx + Math.sin(angle) * length * 0.5,
+            box,
+            "#d7b069",
+            vx + side * 0.185,
             0.315,
-            vz + Math.cos(angle) * length * 0.5,
-            0.076,
-            length,
-            0.003,
-            angle,
-            Math.PI / 2,
+            vz,
+            0.011,
+            0.004,
+            0.375,
           );
-        }
-        kit.add(cylinder, "#a46133", vx, 0.319, vz, 0.096, 0.007, 0.096);
-        kit.add(cylinder, "#ffe6aa", vx, 0.324, vz, 0.061, 0.005, 0.061);
         road(
           entryX,
           entryZ,
-          vx + 0.51 * Math.sin(start),
-          vz + 0.51 * Math.cos(start),
+          vx + 0.21 * Math.sin(start),
+          vz + 0.21 * Math.cos(start),
         );
         roads.add(via.id);
       }
-      road(vx + 0.51 * Math.sin(end), vz + 0.51 * Math.cos(end), endX, endZ);
+      road(vx + 0.21 * Math.sin(end), vz + 0.21 * Math.cos(end), endX, endZ);
     } else {
       // Single access roads run along tangents to a clear central disk.
       // Their shape must never depend on the position of a hidden unit.
@@ -322,7 +311,16 @@ export function addDistricts(
       block(slate, 0.193, 0.322, 0.015, 0.41, 0.019, 0.14);
       block(dark, -0.145, 0.322, 0, 0.41, 0.023, 1.469);
       for (const side of [-1, 1]) {
-        block(white, -0.145 + side * 0.18, 0.337, 0, 0.008, 0.009, 1.41);
+        block(
+          use === "airfield" ? "#ff5e27" : white,
+          -0.145 + side * 0.18,
+          0.337,
+          0,
+          0.017,
+          0.009,
+          1.41,
+        );
+        block("#bca887", -0.145 + side * 0.201, 0.337, 0, 0.006, 0.009, 1.41);
         for (let j = 0; j < 5; j++)
           block(
             white,
@@ -350,27 +348,74 @@ export function addDistricts(
       for (let j = 0; j < 6; j++)
         block(white, 0.178, 0.334, -0.675 + j * 0.27, 0.21, 0.007, 0.012);
       if (use === "airfield") {
-        for (const z of [-0.251, 0.127]) {
+        for (const side of [-1, 1]) {
+          block("#fa723c", -0.145, 0.337, side * 0.697, 0.36, 0.009, 0.022);
+          for (let n = 0; n < 5; n++)
+            block(
+              "#b6a895",
+              -0.145 + side * 0.074,
+              0.334,
+              -0.457 + n * 0.206,
+              0.009,
+              0.004,
+              0.131,
+            );
+        }
+
+        // Keep the existing landing centerline and the four parking stands clear.
+        for (const z of [-0.25, 0.117]) {
+          block("#95a6a3", 0.449, 0.39, z, 0.245, 0.119, 0.288);
           site.add(
             cylinder,
-            "#9ba7a6",
-            0.444,
-            0.348,
+            "#527175",
+            0.449,
+            0.439,
             z,
-            0.141,
-            0.235,
-            0.141,
+            0.147,
+            0.255,
+            0.102,
             0,
             0,
             Math.PI / 2,
           );
-          block(dark, 0.318, 0.37, z, 0.024, 0.12, 0.224);
-          block(trim, 0.434, 0.491, z, 0.24, 0.018, 0.036);
+          for (const x of [0.334, 0.41, 0.488, 0.561])
+            site.add(
+              cylinder,
+              dark,
+              x,
+              0.439,
+              z,
+              0.149,
+              0.009,
+              0.105,
+              0,
+              0,
+              Math.PI / 2,
+            );
+          block("#182c37", 0.316, 0.402, z, 0.013, 0.125, 0.237);
+          block(trim, 0.313, 0.479, z, 0.016, 0.021, 0.25);
+          for (let j = -2; j <= 2; j++)
+            block(
+              j === 1 ? "#ffa857" : glass,
+              0.31,
+              0.452,
+              z + 0.041 * j,
+              0.008,
+              0.017,
+              0.031,
+            );
         }
-        drum(white, 0.431, 0.493, 0.458, 0.065, 0.34);
-        drum(glass, 0.431, 0.686, 0.458, 0.114, 0.092);
-        drum(slate, 0.431, 0.752, 0.458, 0.123, 0.034);
-        drum(gold, 0.431, 0.803, 0.458, 0.027, 0.065);
+        block(slate, 0.44, 0.492, 0.459, 0.109, 0.332, 0.134);
+        block(white, 0.44, 0.639, 0.459, 0.189, 0.038, 0.194);
+        block(glass, 0.44, 0.692, 0.459, 0.17, 0.075, 0.174);
+        block("#bec1ad", 0.44, 0.742, 0.459, 0.194, 0.024, 0.208);
+        drum(dark, 0.43, 0.826, 0.459, 0.009, 0.163);
+        drum("#ff7844", 0.43, 0.915, 0.459, 0.015, 0.022);
+        for (const x of [0.374, 0.508]) {
+          drum(white, x, 0.421, -0.55, 0.058, 0.194);
+          drum(dark, x, 0.51, -0.55, 0.061, 0.015);
+          drum("#c8b79d", x, 0.522, -0.55, 0.055, 0.012);
+        }
       }
     } else {
       site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
@@ -403,7 +448,7 @@ export function addDistricts(
           block(slate, x, h + 0.368, z, 0.175, 0.067, 0.14);
         }
       } else if (use === "works") {
-        block("#ae7854", 0, 0.503, -0.03, 0.78, 0.392, 0.56);
+        block("#84918e", 0, 0.503, -0.03, 0.78, 0.392, 0.56);
         for (let i = 0; i < 4; i++)
           block(
             slate,
@@ -420,13 +465,22 @@ export function addDistricts(
           drum(tile, x, 0.998, -0.216, 0.074, 0.566);
           for (const h of [1.07, 1.2]) drum(white, x, h, -0.216, 0.077, 0.055);
           drum(dark, x, 1.28, -0.216, 0.08, 0.025);
-          block(glass, x, 0.516, 0.258, 0.264, 0.095, 0.019);
+          block(glass, x, 0.598, 0.258, 0.316, 0.064, 0.019);
+          for (let j = -2; j <= 2; j++)
+            block(slate, x + 0.061 * j, 0.599, 0.268, 0.011, 0.072, 0.008);
+          block(dark, x, 0.423, 0.259, 0.247, 0.207, 0.018);
+          block("#e18d53", x, 0.523, 0.271, 0.239, 0.014, 0.01);
         }
       } else if (use === "storage") {
         for (const x of [-0.217, 0.217])
           for (const z of [-0.2, 0.2]) {
             drum(white, x, 0.505, z, 0.17, 0.39);
-            drum(trim, x, 0.604, z, 0.174, 0.058);
+            drum(trim, x, 0.604, z, 0.174, 0.029);
+            drum(dark, x, 0.386, z, 0.173, 0.016);
+            for (const d of [-1, 1])
+              block(slate, x + 0.019 * d, 0.534, z + 0.17, 0.011, 0.38, 0.01);
+            for (let j = 0; j < 7; j++)
+              block(dark, x, 0.39 + 0.047 * j, z + 0.178, 0.049, 0.009, 0.011);
             drum(slate, x, 0.716, z, 0.176, 0.029);
             drum("#a6acaf", x, 0.735, z, 0.13, 0.026);
           }

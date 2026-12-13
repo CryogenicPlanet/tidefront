@@ -1,3 +1,4 @@
+import { portFinish } from "./port-finish";
 import { beaconLights } from "./beacons";
 import { portAngle, districtsFor, type District } from "./districts";
 import { groundFinish } from "./atmosphere";
@@ -13,6 +14,7 @@ import { WORLD_COLORS as colors, createDioramaMaterials } from "./palette";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 const materials = createDioramaMaterials();
+materials.architecture.onBeforeCompile = portFinish;
 
 export function harbor(
   map: Grid,
