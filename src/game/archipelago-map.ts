@@ -8,7 +8,7 @@ export type MapOptions = {
   rail?:import("./rail").RailRule;
   format?: import("./experiments").Format;
   seed: number;
-  size: "large" | "vast";
+  size: "compact" | "large" | "vast";
   ports: number;
   sea: "random" | "ocean" | "ridges" | "banks";
   variation: "low" | "medium" | "high";
@@ -26,8 +26,15 @@ export const defaults: MapOptions = {
   rough: true,
   markers: false,
 };
+// New games use this preset. Preserve earlier seeds, tutorials and URLs that
+// omit the size by keeping the original generation defaults above.
+export const startingMap = { size: "compact", ports: 13 } as const;
+export const portCounts = (size: string) =>
+  size === "compact" ? [13, 15, 19] : [19, 27, 35, 43];
+
 export function optionsFrom(params: URLSearchParams): MapOptions {
-  const seed = Number(params.get("seed")),
+  const size = params.get("size"),
+    seed = Number(params.get("seed")),
     ports = Number(params.get("ports")),
     sea = params.get("sea"),
     variation = params.get("variation");
@@ -36,8 +43,12 @@ export function optionsFrom(params: URLSearchParams): MapOptions {
       seed >= 1 && seed < 2147483647 && Number.isInteger(seed)
         ? seed
         : defaults.seed,
-    size: params.get("size") === "large" ? "large" : "vast",
-    ports: [19, 27, 35, 43].includes(ports) ? ports : defaults.ports,
+    size: size === "large" || size === "compact" ? size : "vast",
+    ports: portCounts(size ?? defaults.size).includes(ports)
+      ? ports
+      : size === "compact"
+        ? startingMap.ports
+        : defaults.ports,
     sea:
       sea === "ocean" || sea === "ridges" || sea === "banks" ? sea : "random",
     variation:
@@ -78,8 +89,9 @@ const extra =
   );
 type Island = { x: number; y: number; w: number; h: number; side: number };
 export function generateMap(opts: MapOptions) {
-  const X = opts.grand ? 80 : opts.size === "vast" ? 60 : 48,
-    Y = opts.grand ? 48 : opts.size === "vast" ? 36 : 28,
+  const compact = !opts.grand && opts.size === "compact";
+  const X = opts.grand ? 80 : opts.size === "vast" ? 60 : compact ? 36 : 48,
+    Y = opts.grand ? 48 : opts.size === "vast" ? 36 : compact ? 22 : 28,
     W = 2 * X + 1;
   let state = opts.seed;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
@@ -152,7 +164,8 @@ export function generateMap(opts: MapOptions) {
       const sign = start > Y ? -1 : start < Y ? 1 : pick(2) ? 1 : -1;
       add(6 + pick(6), start + sign * (12 + pick(6)), 2 + pick(2), 2, sign);
       const sy = start + sign * (4 + pick(15));
-      add(25 + pick(8), sy, 3, 2, sign);
+      // On a compact map keep the first star clear of the center and locks.
+      add(compact ? 23 + pick(5) : 25 + pick(8), sy, 3, 2, sign);
       const flankY = pick(2) ? 5 + pick(Y - 13) : Y + 9 + pick(Y - 13);
       for (let k = 0; k < 80 && islands.length < 4; k++) {
         const x =

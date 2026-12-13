@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
-import { defaults } from "../game/archipelago-map";
+import { defaults, portCounts, startingMap } from "../game/archipelago-map";
 import { missions } from "../game/missions";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
@@ -78,11 +78,13 @@ function SelectField({
   name,
   defaultValue,
   options,
+  onChange,
 }: {
   label: string;
   name: string;
   defaultValue: string;
   options: ReadonlyArray<Option>;
+  onChange?: (value: string) => void;
 }) {
   const id = useId();
   return (
@@ -90,7 +92,7 @@ function SelectField({
       <Label htmlFor={id} className={ui.label}>
         {label}
       </Label>
-      <Select name={name} defaultValue={defaultValue}>
+      <Select name={name} defaultValue={defaultValue} onValueChange={onChange}>
         <SelectTrigger
           id={id}
           className={`${ui.field} w-full min-w-0 max-sm:px-2 max-sm:gap-1 max-sm:text-[13px]`}
@@ -154,23 +156,28 @@ function HexMark({ className }: { className: string }) {
 }
 
 function MapSettings({ solo = false }: { solo?: boolean }) {
+  const [size, setSize] = useState<string>(startingMap.size);
+  const compact = size === "compact";
   return (
     <div className="grid grid-cols-1 min-[380px]:grid-cols-[1.3fr_1fr] gap-x-3 gap-y-4">
       <SelectField
         label="Map size"
         name="size"
-        defaultValue={defaults.size}
+        defaultValue={startingMap.size}
+        onChange={setSize}
         options={[
+          { value: "compact", label: "Compact · 73 × 45" },
           { value: "large", label: "Large · 97 × 57" },
           { value: "vast", label: "Vast · 121 × 73" },
           ...(solo ? [{ value: "grand", label: "Grand · 161 × 97" }] : []),
         ]}
       />
       <SelectField
+        key={compact ? "compact" : "standard"}
         label="Ports"
         name="ports"
-        defaultValue={String(defaults.ports)}
-        options={[19, 27, 35, 43].map((n) => ({
+        defaultValue={String(compact ? startingMap.ports : defaults.ports)}
+        options={portCounts(size).map((n) => ({
           value: String(n),
           label: String(n),
         }))}
@@ -263,8 +270,8 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
           event.preventDefault();
           const params = new URLSearchParams({ mission: "domination", seed });
           if (!custom) {
-            params.set("size", "large");
-            params.set("ports", "19");
+            params.set("size", startingMap.size);
+            params.set("ports", String(startingMap.ports));
             params.set("markers", "1");
             params.set("guided", "1");
             location.search = params.toString();
@@ -311,9 +318,9 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               Archipelago Domination
             </strong>
             <p className="text-sm leading-relaxed text-mist">
-              Start with 19 ports and all five ★ objectives marked. Learn to
-              move and capture with a simpler set of controls. Open More orders
-              any time.
+              Start on a compact map with {startingMap.ports} ports and all five
+              ★ objectives marked. Learn to move and capture with a simpler set
+              of controls. Open More orders any time.
             </p>
             <a className={ui.link + " justify-self-start"} href={lessonURL(0)}>
               Practice moving a ship in the tutorial

@@ -37,7 +37,8 @@ try {
   await start.click();
   await page.locator("#briefing:popover-open").waitFor();
   assert(page.url().includes("guided=1"));
-  assert(page.url().includes("ports=19"));
+  assert(page.url().includes("ports=13"));
+  assert(page.url().includes("size=compact"));
   assert(!page.url().includes("trials=1"));
   await button("Start planning").click();
   const go = page.locator("#go");

@@ -70,6 +70,8 @@ try {
   await page.getByText("Play solo", { exact: true }).click();
   await page.getByRole("button", { name: "Custom game" }).click();
   await ui("#lobby form [name=seed]").fill("178");
+  await page.getByRole("combobox", { name: "Map size" }).click();
+  await page.getByRole("option", { name: /Vast/ }).click();
   await page.getByRole("checkbox", { name: /Fleet trials/ }).click();
   await page
     .getByRole("checkbox", { name: "Show objectives and capitals through fog" })

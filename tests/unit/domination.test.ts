@@ -13,7 +13,7 @@ import {
   type Unit,
 } from "../../src/game/isles";
 import { protection, deploy } from "../../src/game/fleet";
-import { generateMap, defaults, optionsFrom, mirror } from "../../src/game/archipelago-map";
+import { generateMap, defaults, optionsFrom, mirror, portCounts, startingMap } from "../../src/game/archipelago-map";
 import { resolveDomination, controlled, payout } from "../../src/game/domination";
 import { passiveContact, visible, setSonar } from "../../src/game/missions";
 import { advanceAir, launchSurface } from "../../src/game/air";
@@ -30,10 +30,10 @@ function place(u: Unit, col: number, row = 17) {
 function supply(g: State, dt = 0) {
   updateSupply(g, dt, g.grid.tiles, g.grid.neighbors);
 }
-test("both sizes and all densities generate a shared sea and exactly one capital per player", () => {
-  for (const size of ["large", "vast"] as const)
+test("all map sizes and densities generate a shared sea and exactly one capital per player", () => {
+  for (const size of ["compact", "large", "vast"] as const)
     for (const variation of ["low", "medium", "high"] as const)
-      for (const ports of [19, 27, 35, 43]) {
+      for (const ports of portCounts(size)) {
         const { map, cities } = generateMap({
           ...defaults,
           size,
@@ -56,6 +56,18 @@ test("both sizes and all densities generate a shared sea and exactly one capital
           map.id(...mirror(map, 5, Math.floor(cities[0].tile / map.width))),
         );
       }
+});
+test("compact games keep five objectives, even with fewer ports", () => {
+  for (const ports of ["", "13", "35", "43"]) {
+    const options = optionsFrom(new URLSearchParams("size=compact&ports=" + ports));
+    expect(options).toMatchObject(startingMap);
+  }
+  for (const layout of [undefined, "atolls", "fjords", "canal"] as const) {
+    const { map, cities } = generateMap({ ...defaults, ...startingMap, layout });
+    expect([map.width, map.height]).toEqual([73, 45]);
+    expect(cities).toHaveLength(13);
+    expect(cities.filter((c) => c.star)).toHaveLength(5);
+  }
 });
 test("seed reproduces the coastline, fog conceals foreign ports and home starts without trade", () => {
   const g = create("domination"),

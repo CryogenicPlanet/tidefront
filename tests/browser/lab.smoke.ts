@@ -1,4 +1,4 @@
-import { generateMap, defaults } from "../../src/game/archipelago-map";
+import { generateMap, defaults, startingMap } from "../../src/game/archipelago-map";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -56,6 +56,7 @@ try {
     if (mode === "Crown Island") {
       const crown = generateMap({
         ...defaults,
+        ...startingMap,
         seed: 2,
         format: "crown",
         layout: "fjords",

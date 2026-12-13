@@ -45,7 +45,7 @@ export function seatState(v: View): State {
       contest: createContest([unknownCapital(), unknownCapital()], {
         ...defaults,
         seed: 0,
-        size: v.width === 121 ? "vast" : "large",
+        size: v.width === 73 ? "compact" : v.width === 121 ? "vast" : "large",
       }),
     },
     air: createAir(),
