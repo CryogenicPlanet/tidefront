@@ -439,10 +439,13 @@ async function main() {
   const scriptContent = await buildBundle();
   if (args.saveRef) await mkdir(args.saveRef, { recursive: true });
 
+  const position = process.argv.find((a) => /^--window-position=-?\d+,-?\d+$/.test(a));
   const browser = await chromium.launch({
+    headless: !position,
     channel: "chrome",
     args: [
       "--enable-precise-memory-info",
+      ...(position ? [position] : []),
       ...(args.uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : []),
     ],
   });

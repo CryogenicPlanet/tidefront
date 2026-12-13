@@ -1,5 +1,6 @@
 import { formats, type Format } from "../game/experiments";
 import "./illustrated.css";
+import "./phone.css";
 
 function MapLayers() {
   return (
@@ -150,6 +151,19 @@ function GameMenu() {
         <button id="audio" title="Toggle sound" className="hud-item">
           Sound on
         </button>
+        <select id="renderLimit" aria-label="Board resolution limit" className="hud-item appearance-auto [color-scheme:dark]">
+          <option value="0">Resolution · Auto</option>
+          <option value="1440">Up to 1440p</option>
+          <option value="1080">Up to 1080p</option>
+        </select>
+        <select id="battleCamera" aria-label="Combat camera" className="hud-item appearance-auto [color-scheme:dark]">
+          <option value="manual">Camera · Manual</option>
+          <option value="follow">Follow battles</option>
+        </select>
+        <select id="battleSpeed" aria-label="Combat playback" className="hud-item appearance-auto [color-scheme:dark]">
+          <option value="normal">Speed · Normal</option>
+          <option value="slow">Slow key moments</option>
+        </select>
         <button id="reset" className="hud-item">
           Restart
         </button>
@@ -245,8 +259,8 @@ function Briefing({ format, trials }: Ruleset) {
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
               {trials
-                ? "Select a destroyer or frigate, then click a neutral port. End turn to sail. Stay beside the port to capture it."
-                : "Select a destroyer, then click a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
+                ? "Select a destroyer or frigate, then choose a neutral port. End turn to sail. Stay beside the port to capture it."
+                : "Select a destroyer, then choose a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -273,6 +287,9 @@ function Briefing({ format, trials }: Ruleset) {
             </p>
           </li>
         </ol>
+        <p className="hidden pointer-coarse:block text-sm text-brass">
+          Tap to select and give orders. Drag to pan. Pinch to zoom.
+        </p>
         <footer className="static flex items-center justify-between gap-3">
           <button
             popoverTarget="rules"
@@ -516,7 +533,12 @@ function Rules({ format, trials }: Ruleset) {
             </section>
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
               <h3>Controls</h3>
-              <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 [&_dd]:m-0 [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-rule-strong [&_kbd]:bg-deck [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-sans [&_kbd]:text-[11.5px] [&_kbd]:whitespace-nowrap [&_kbd]:text-foam">
+              <ul className="touchControls">
+                <li>Drag to pan and pinch to zoom. Tap the house to return to your capital.</li>
+                <li>Tap a unit and then a destination. Tap Orders to fold the panel for a clear view, or × to cancel or deselect.</li>
+                <li>Use the gold button to visit ready units and cities. End turn sends your orders.</li>
+              </ul>
+              <dl className="m-0 grid pointer-coarse:hidden grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 [&_dd]:m-0 [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-rule-strong [&_kbd]:bg-deck [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-sans [&_kbd]:text-[11.5px] [&_kbd]:whitespace-nowrap [&_kbd]:text-foam">
                 <div className="contents">
                   <dt>
                     <kbd>← ↑ → ↓</kbd>
@@ -562,7 +584,7 @@ function Rules({ format, trials }: Ruleset) {
               </dl>
               <p className="m-0 text-[12.5px] text-haze">
                 Alerted units leave the ready queue until they spot a new enemy
-                or come under attack. Passing a unit with Enter leaves its
+                or come under attack. Passing a unit leaves its
                 orders unchanged.
               </p>
             </section>
@@ -573,7 +595,16 @@ function Rules({ format, trials }: Ruleset) {
   );
 }
 
-function MapControls() {
+function MapInfo() {
+  return (
+    <div id="mapInfo">
+      <aside id="rangeKey" aria-label="Map ranges in hexes" hidden></aside>
+      <section id="hangar" hidden></section>
+    </div>
+  );
+}
+
+function MapControls({ touch }: { touch: boolean }) {
   return (
     <>
       <aside className="hud-panel absolute top-[68px] right-3 z-10 flex flex-col gap-0.5 rounded-xl p-1">
@@ -601,10 +632,7 @@ function MapControls() {
           −
         </button>
       </aside>
-      <div id="mapInfo">
-        <aside id="rangeKey" aria-label="Map ranges in hexes" hidden></aside>
-        <section id="hangar" hidden></section>
-      </div>
+      {!touch && <MapInfo />}
       <section
         id="minimap"
         hidden
@@ -612,17 +640,18 @@ function MapControls() {
         className="pointer-events-none absolute right-3 bottom-[170px] z-[8] grid w-[clamp(168px,14vw,224px)] justify-items-end gap-1.5"
       >
         <button
-          aria-expanded="true"
+          aria-expanded={!touch}
           aria-controls="overview"
           className="hud-btn hud-panel pointer-events-auto h-7 rounded-lg px-2.5 font-sans text-[12px] text-mist hover:text-foam"
         >
-          Map −
+          {touch ? "Map +" : "Map −"}
         </button>
         <div className="hud-panel pointer-events-auto relative w-full overflow-hidden rounded-xl has-[canvas[hidden]]:hidden">
           <canvas
             id="overview"
-            aria-label="Click or drag to move the camera"
-            title="Click or drag to pan · Scroll to zoom"
+            hidden={touch}
+            aria-label="Move the camera"
+            title={touch ? "Tap or drag to pan" : "Click or drag to pan · Scroll to zoom"}
             className="static block w-full cursor-crosshair"
           ></canvas>
           <i className="absolute rounded-[2px] border border-brass shadow-[0_0_0_500px_#03111e30]"></i>
@@ -632,7 +661,7 @@ function MapControls() {
   );
 }
 
-function CommandDock() {
+function CommandDock({ touch }: { touch: boolean }) {
   return (
     <>
       <footer className="pointer-events-none absolute inset-x-3 bottom-3 z-10 grid grid-cols-[auto_minmax(0,1fr)_minmax(196px,216px)] items-end gap-4">
@@ -643,6 +672,25 @@ function CommandDock() {
           id="unitWindow"
           className="cmd-window pointer-events-auto col-start-1 grid max-h-[calc(100dvh-96px)] w-[300px] overflow-y-auto [&:has(#selection:empty):has(#actions:empty)]:hidden [.cityDock_&]:w-[340px]"
         >
+          {touch && (
+            <div className="sheetHeader">
+              <button
+                id="sheetToggle"
+                aria-expanded="true"
+                aria-controls="selection actionBar mapInfo"
+                onClick={(event) => {
+                  const button = event.currentTarget;
+                  const folded = button
+                    .closest("#unitWindow")
+                    ?.classList.toggle("folded");
+                  button.setAttribute("aria-expanded", String(!folded));
+                }}
+              >
+                Orders
+              </button>
+              <button id="sheetDismiss" aria-label="Clear selection">×</button>
+            </div>
+          )}
           <div
             id="selection"
             className="empty:hidden"
@@ -686,6 +734,7 @@ function CommandDock() {
               </button>
             </div>
           </div>
+          {touch && <MapInfo />}
         </div>
         <div
           id="message"
@@ -731,6 +780,7 @@ function ResultsDialog() {
 }
 
 export function GameHud({ format, trials }: Ruleset) {
+  const touch = matchMedia("(pointer: coarse)").matches;
   return (
     <>
       <MapLayers />
@@ -738,8 +788,8 @@ export function GameHud({ format, trials }: Ruleset) {
       <GameMenu />
       <Briefing format={format} trials={trials} />
       <Rules format={format} trials={trials} />
-      <MapControls />
-      <CommandDock />
+      <MapControls touch={touch} />
+      <CommandDock touch={touch} />
       <ResultsDialog />
     </>
   );

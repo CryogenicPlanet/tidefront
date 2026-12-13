@@ -1,0 +1,254 @@
+@media not (pointer: coarse) {
+  #rules .touchControls { display: none; }
+}
+
+/* Keep the board clear between the score strip and the thumb controls.
+   Use the primary pointer so small laptops retain the keyboard layout. */
+@media (pointer: coarse) {
+  :root {
+    --phone-left: max(8px, env(safe-area-inset-left));
+    --phone-right: max(8px, env(safe-area-inset-right));
+    --phone-top: max(8px, env(safe-area-inset-top));
+    --phone-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  #lobby {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #lobby :is(input, select), #gameMenu select { font-size: 16px; }
+  button, a { touch-action: manipulation; }
+
+  #root > header, #root > footer {
+    left: var(--phone-left);
+    right: var(--phone-right);
+  }
+  #root > header { top: var(--phone-top); align-items: center; gap: 5px; }
+  #root kbd, #plus, #minus { display: none; }
+  #root #logo {
+    justify-content: center;
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+    min-width: 44px;
+  }
+  #root .goal {
+    position: static;
+    translate: none;
+    height: 44px;
+    min-width: 0;
+    align-items: center;
+  }
+  #root .goal :is(#blue, #red), #root #cash {
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+  #root .goal #objective {
+    font-size: 11px;
+    padding: 0 6px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.15;
+  }
+  #root > aside:has(#home) {
+    top: calc(var(--phone-top) + 52px);
+    right: var(--phone-right);
+    padding: 0;
+  }
+  #root > aside:has(#home[hidden]) { display: none; }
+  #home { width: 44px; height: 44px; }
+  #minimap {
+    top: calc(var(--phone-top) + 104px);
+    right: var(--phone-right);
+    bottom: auto;
+    width: min(55vw, 200px);
+  }
+  #minimap button { min-height: 42px; }
+  #overview { touch-action: none; }
+  #root > footer {
+    bottom: var(--phone-bottom);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  #root > footer > .cmd-window:last-child {
+    display: flex;
+    padding: 6px;
+    align-items: center;
+    width: min(100%, 380px);
+    gap: 4px;
+  }
+  #root #phase {
+    flex-direction: column;
+    padding: 0 6px;
+    border: none;
+    font-size: 14px;
+    line-height: 1.2;
+    flex: 1;
+  }
+  #root #turnControls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 75%;
+  }
+  #root #go { padding: 0 14px; }
+  #endEarly { height: 44px; padding: 0 9px; letter-spacing: .05em; }
+  #root #message {
+    position: fixed;
+    top: calc(var(--phone-top) + 54px);
+    left: var(--phone-left);
+    max-width: min(420px, calc(100vw - var(--phone-left) - var(--phone-right) - 72px));
+    height: fit-content;
+    font-size: 13px;
+    background: #041727c9;
+    padding: 6px 10px;
+  }
+
+  #root #unitWindow {
+    --row: 44px;
+    --edge: 20px;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    width: min(100%, 420px);
+    max-height: min(36dvh, 400px);
+    overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #unitWindow .sheetHeader {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    background: #0a1c29;
+    border-bottom: 1px solid var(--hud-line);
+    color: var(--color-brass);
+  }
+  #sheetToggle, #sheetDismiss {
+    background: none;
+    min-height: 44px;
+    min-width: 48px;
+    border: none;
+    color: inherit;
+  }
+  #sheetToggle {
+    font: 600 12px var(--font-sans);
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 0 var(--edge);
+    flex: 1;
+  }
+  #sheetToggle::after { content: " −"; }
+  #sheetToggle[aria-expanded=false]::after { content: " +"; }
+  #sheetDismiss { font-size: 22px; color: var(--color-mist); }
+  #root #unitWindow.folded > :not(.sheetHeader) { display: none; }
+  #unitWindow .emissionPicker { top: 49px; }
+  #unitWindow button { min-height: 42px; }
+  #unitWindow .productionJob { min-height: 44px; }
+  #unitWindow { scroll-padding-top: 46px; }
+  #unitWindow #mapInfo {
+    position: static;
+    max-height: none;
+    align-items: stretch;
+  }
+  #unitWindow #mapInfo :is(#hangar, #rangeKey) {
+    width: 100%;
+    max-height: none;
+  }
+
+  #root :is(#briefing, #gameMenu, #rules, dialog[open]) {
+    max-width: calc(100vw - var(--phone-left) - var(--phone-right));
+    max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #root #cycle {
+    top: calc(var(--phone-top) + 154px);
+    left: auto;
+    right: var(--phone-right);
+    z-index: 11;
+  }
+  #cycle button { min-height: 42px; min-width: 44px; }
+  #cycle #events {
+    right: 0;
+    left: auto;
+    max-height: min(42dvh, calc(100dvh - var(--phone-top) - 212px));
+  }
+  #root:has(#overview:not([hidden])) #cycle { display: none; }
+  #root #peerStatus:not(:empty) { z-index: 12; }
+  #root #gameMenu, #root #damageGuide {
+    top: calc(var(--phone-top) + 52px);
+    left: var(--phone-left);
+    max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom) - 52px);
+  }
+  #gameMenu > :is(button, select, a) { min-height: 44px; }
+  #root #briefing::before { margin: -16px -16px 0; height: min(13dvh, 112px); }
+  #root #briefing { gap: 12px; padding: 16px; }
+  #root #briefingTitle { font-size: 30px; }
+  #root #rules [class*="columns-2"] { columns: 1; }
+  body #training {
+    left: var(--phone-left);
+    top: calc(var(--phone-top) + 52px);
+    width: min(360px, calc(100vw - 82px));
+    max-height: 27dvh;
+    overflow: auto;
+    padding: 8px 12px;
+  }
+  body #training::before, #training .lesson-name { display: none; }
+  body #training h2 { font: 18px/1.1 var(--hud-serif); margin: 0; }
+  body #training p { margin: 4px 0; font-size: 13px; line-height: 1.3; }
+  body #training nav { margin: 0; }
+  body #training footer { margin: 2px 0 0; padding: 0; }
+  body #training footer :is(a, button) { padding: 9px 0; }
+  body:has(#training) #message { display: none; }
+}
+@media (pointer: coarse) and (orientation: landscape), (pointer: coarse) and (min-width: 760px) {
+  #root #unitWindow {
+    bottom: 0;
+    left: 0;
+    width: min(44%, 350px);
+    max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom) - 54px);
+  }
+  #root > footer > .cmd-window:last-child { width: min(55%, 370px); }
+  #root #message {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    right: 0;
+    top: auto;
+    left: auto;
+    max-width: min(55%, 370px);
+  }
+  #root #minimap { max-width: 36dvh; z-index: 11; }
+  body #training {
+    left: auto;
+    right: calc(var(--phone-right) + 52px);
+    width: min(40vw, 290px);
+    max-height: calc(100dvh - var(--phone-top) - var(--phone-bottom) - 120px);
+  }
+}
+@media (pointer: coarse) and (max-width: 670px) {
+  #root #cash { display: grid; grid-template-columns: auto auto; gap: 0 4px; }
+  #cash span:last-child { grid-column: span 2; font-size: 10px; }
+  #root .goal { flex: 1; justify-content: space-evenly; }
+  #root .goal :is(#red, #blue):has(.truncate) {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: 0 3px;
+    padding: 0 5px;
+    justify-items: center;
+  }
+  .goal .truncate { display: none; }
+  .goal .text-brass { grid-column: span 3; margin: 0; font-size: 10px; }
+  .goal .tabular-nums { font-size: 18px; }
+  #root #go {
+    padding: 0 13px;
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  #unitWindow .productionTabs { gap: 4px; padding: 0 12px 0 16px; height: 52px; }
+  #unitWindow .productionTabs button { padding: 0 7px; }
+}

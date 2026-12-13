@@ -509,12 +509,8 @@ export function board(
   const wide = width > 33;
   const { used, districts } = neighborhoods(g);
   const renderer = new T.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(
-    Math.min(
-      devicePixelRatio,
-      quality === "low" ? 1 : quality === "ultra" ? 2 : 1.65,
-    ),
-  );
+  let resolutionLimit = 0;
+  const maxRatio = quality === "low" ? 1 : quality === "ultra" ? 2 : 1.65;
   renderer.shadowMap.enabled = true;
   const canvas = renderer.domElement;
   document.body.prepend(canvas);
@@ -594,27 +590,40 @@ export function board(
     scale = 1;
   let viewportWidth = 0,
     viewportHeight = 0;
+  function baseScale() {
+    return Math.min(
+      innerWidth / (wide ? width * 1.74 + 5 : 61),
+      Math.max(1, innerHeight - 195) / (wide ? height * 1.2 + 3 : 27),
+    );
+  }
   function resize() {
     // Zoom adjusts the projection only. Reassigning canvas dimensions
     // invalidates the framebuffer even when the dimensions are unchanged.
-    if (viewportWidth !== innerWidth || viewportHeight !== innerHeight) {
+    const ratio = Math.min(devicePixelRatio, maxRatio,
+      resolutionLimit ? resolutionLimit / Math.min(innerWidth, innerHeight) : Infinity);
+    if (viewportWidth !== innerWidth || viewportHeight !== innerHeight || ratio !== renderer.getPixelRatio()) {
       viewportWidth = innerWidth;
       viewportHeight = innerHeight;
-      renderer.setSize(viewportWidth, viewportHeight);
+      renderer.setDrawingBufferSize(viewportWidth, viewportHeight, ratio);
+      canvas.style.width = viewportWidth + "px";
+      canvas.style.height = viewportHeight + "px";
     }
-    scale =
-      Math.min(
-        innerWidth / (wide ? width * 1.74 + 5 : 61),
-        (innerHeight - 195) / (wide ? height * 1.2 + 3 : 27),
-      ) * zoom;
-    scale = Math.max(wide ? 4 : 8, scale);
+    scale = Math.max(wide ? 4 : 8, baseScale() * zoom);
     cam.right = innerWidth / 2 / scale;
     cam.left = -cam.right;
     cam.top = innerHeight / 2 / scale;
     cam.bottom = -cam.top;
     cam.updateProjectionMatrix();
   }
+  function frameHome() {
+    if (!g.op?.contest || !matchMedia("(pointer: coarse)").matches) return;
+    const home = tiles[g.op.contest.capitals[0].tile];
+    if (home) cx = home.x;
+    zoom = Math.min(32, Math.max(zoom, 21 / baseScale()));
+    resize();
+  }
   resize();
+  frameHome();
   addEventListener("resize", resize);
   const pt = new T.Vector3(),
     ray = new T.Raycaster(),
@@ -927,7 +936,7 @@ export function board(
     // Local runway poses should stay on the painted path. Phase in
     // airborne smoothing gradually so liftoff and touchdown keep their speed.
     const free = "home" in f ? smooth(p.lift / 0.35) : 1;
-    const ease = 1 - free * Math.exp(-dt * 26);
+    const ease = wheelsDown ? 1 : 1 - Math.pow(free, dt * 60) * Math.exp(-dt * 26);
     const size = heavy
       ? 0.69 + 0.31 * smooth(p.lift * 2)
       : agile
@@ -1681,6 +1690,10 @@ export function board(
     pickHull,
     pan,
     magnify,
+    setResolutionLimit(limit: number) {
+      resolutionLimit = limit;
+      resize();
+    },
     recenter(x: number, z: number) {
       cx = x;
       cz = z;
@@ -1699,6 +1712,7 @@ export function board(
       cz = homeZ;
       zoom = width / 25;
       resize();
+      frameHome();
     },
     canvas,
     shot,

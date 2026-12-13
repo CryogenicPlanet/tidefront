@@ -24,7 +24,7 @@ export function createSession(socket: WebSocket, first: Snapshot) {
     syncSeat(state, snapshot.view);
     changed(true);
   };
-  let playback: { start: number; previous: number; next: Snapshot } | undefined;
+  let playback: { last?: number; start: number; previous: number; next: Snapshot } | undefined;
   let peerReady = false;
   function finish(next: Snapshot) {
     playback = undefined;
@@ -145,8 +145,15 @@ export function createSession(socket: WebSocket, first: Snapshot) {
         socket.send(JSON.stringify({ type: "leave" }));
     },
     state,
-    frame(ms: number, show: ShowEffect) {
+    get replaying() {
+      return !!playback;
+    },
+    frame(ms: number, show: ShowEffect, speed = 1) {
       if (!playback) return;
+      // Stretch only the local replay clock, never the authoritative turn.
+      const elapsed = Math.max(0, ms - (playback.last ?? playback.start));
+      playback.start += elapsed * (1 - speed);
+      playback.last = ms;
       const { start, next, previous } = playback;
       const tick = Math.max(0, (ms - start) / 13.5);
       const lastPlanes = state.remote?.planes;

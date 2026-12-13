@@ -69,7 +69,7 @@ try {
     phone.on("websocket", (socket) => sockets.push(socket.url()));
     await phone.goto(invite);
     await phone
-      .getByRole("heading", { name: "Open on desktop" })
+      .getByRole("heading", { name: "You’ve been invited" })
       .waitFor({ timeout: 5000 });
     assert.deepEqual(sockets, []);
     assert(await a.locator("#invite").isVisible());

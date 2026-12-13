@@ -409,6 +409,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             params.set("trials", "1");
             params.set("rail", String(fields.get("rail") ?? "standard"));
           }
+          if (matchMedia("(pointer: coarse)").matches) params.set("guided", "1");
           params.set("layout", String(fields.get("layout")));
           params.set(
             "format",
@@ -1099,7 +1100,7 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
           floats over the frame's open water; on narrow ones it follows. */}
       <div className="mx-auto max-w-[1440px] px-2 sm:px-8">
         <div className="relative isolate flex flex-col overflow-hidden rounded-xl border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[620px]">
-          <div className="relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto">
+          <div className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}>
             <GameShot shot={shot} priority={home} />
             <span
               aria-hidden="true"

@@ -1,3 +1,5 @@
+import { touchBoard } from "./touch-board";
+import { combatCamera } from "./combat-camera";
 import { isPeak } from "../game/relief";
 import type { Damage, Participant } from "../game/damage-log";
 import {
@@ -239,6 +241,31 @@ export function mountGame(
   let showDetails = false;
   const compactOrders = () =>
     guided && !showDetails && scouting === null && !aiming && intent === "move";
+  const touch = matchMedia("(pointer: coarse)");
+  const director = combatCamera();
+  function preference(id: string) {
+    const select = el(id) as HTMLSelectElement;
+    const key = "tidefront." + id;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved && Array.from(select.options).some(o => o.value === saved))
+        select.value = saved;
+    } catch { /* Keep the in-memory setting in private mode. */ }
+    select.addEventListener("change", () => {
+      try { localStorage.setItem(key, select.value); } catch { /* Storage unavailable. */ }
+    });
+    return select;
+  }
+  const resolution = preference("renderLimit");
+  resolution.onchange = () => view.setResolutionLimit(Number(resolution.value));
+  view.setResolutionLimit(Number(resolution.value));
+  const camera = preference("battleCamera");
+  const speed = preference("battleSpeed");
+  function manualCamera() {
+    if (match?.replaying ?? running()) director.interrupt();
+  }
+  for (const event of ["pointerdown", "wheel"])
+    el("minimap").addEventListener(event, manualCamera, true);
   const controls = el("simpleControls");
   const details = el("orderDetails");
   controls.hidden = !contest || !!training;
@@ -555,11 +582,13 @@ export function mountGame(
   };
   el("reset").onclick = el("replay").onclick = () => location.reload();
   function zoomMap(factor: number, x?: number, y?: number) {
+    manualCamera();
     view.magnify(factor, x, y);
     if (training?.index === 0 && training.navigation.panned && factor !== 1)
       training.navigation.zoomed = true;
   }
   function panMap(x: number, y: number) {
+    manualCamera();
     view.pan(x, y);
     if (training?.index === 0) training.navigation.panned = true;
   }
@@ -625,13 +654,36 @@ export function mountGame(
           ? "Tank · Embarked"
           : names[u.kind];
   }
+  function frameSelection(p: Pick) {
+    if (!touch.matches) return;
+    // Wait for the new sheet layout and camera matrices after a Next action.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (selected !== p || locked()) return;
+      const point = p.tag === "city" ? tiles[p.id] : unit(p);
+      if (!point) return;
+      const sheet = el("unitWindow").getBoundingClientRect();
+      const sidePanel = matchMedia("(orientation: landscape), (min-width: 760px)").matches;
+      const left = sidePanel ? sheet.right : 0;
+      const bottom = sidePanel || !sheet.height ? innerHeight - 80 : sheet.top;
+      const screen = view.project(point.x, point.z);
+      if (screen.x < left+48 || screen.x > innerWidth-48 || screen.y < 108 || screen.y > bottom-55)
+        view.pan((left+innerWidth)/2-screen.x, (bottom+64)/2-screen.y);
+    }));
+  }
   function choose(p: Pick, strike: CityStrike | null = null) {
     showReport(false);
+    manualCamera();
     if (
       p.tag !== selected.tag ||
       (p.tag !== "none" && selected.tag !== "none" && p.id !== selected.id)
-    )
+    ) {
       showDetails = false;
+      if (p.tag === "unit" || p.tag === "city") {
+        el("unitWindow").classList.remove("folded");
+        document.getElementById("sheetToggle")?.setAttribute("aria-expanded", "true");
+        frameSelection(p);
+      }
+    }
     strikeVisit = strike;
     aiming = strike;
     production = "units";
@@ -1565,9 +1617,11 @@ export function mountGame(
       );
   }
   el("routes").addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || locked() || !(event.target instanceof Element))
-      return;
-    const label = event.target.closest<SVGElement>("[data-awacs]");
+    if (event.button === 0 && event.target instanceof Element) routeTap(event.target);
+  });
+  function routeTap(element: Element) {
+    if (locked()) return;
+    const label = element.closest<SVGElement>("[data-awacs]");
     if (label && !aiming && scouting === null) {
       const plane = g.air.fighters.find(
         (f) => f.id === Number(label.dataset.awacs),
@@ -1583,7 +1637,7 @@ export function mountGame(
       refresh();
       return;
     }
-    const arrow = event.target.closest<SVGGElement>("[data-city-preview]");
+    const arrow = element.closest<SVGGElement>("[data-city-preview]");
     const kind = arrow?.dataset.cityPreview;
     const t = g.units.find((v) => v.id === Number(arrow?.dataset.targetId));
     const c = city();
@@ -1598,7 +1652,7 @@ export function mountGame(
 
     aiming = kind;
     unitClick(t);
-  });
+  }
   function escortNote(c: City, kind: CityStrike, target: Unit) {
     if (!expandedFleet || kind === "battery") return "";
     const base = cityBase(c.tile);
@@ -3467,7 +3521,7 @@ export function mountGame(
     alertButton.disabled = !planning();
     const watching = !!u && alerts.active(u.id);
     alertButton.setAttribute("aria-pressed", String(watching));
-    alertButton.textContent = watching ? "Alert on · A" : "Alert · A";
+    alertButton.textContent = (watching ? "Alert on" : "Alert") + (touch.matches ? "" : " · A");
     el("selection").title = c
       ? c.buildings
           .map((k) =>
@@ -3522,7 +3576,7 @@ export function mountGame(
                 ? "Locked"
                 : "Resolving…"
               : "End turn";
-      const text = label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
+      const text = touch.matches ? label.replace(/^Select /, "") : label + (move ? "  ↵" : label === "End turn" ? "  ▶" : "");
       if (go.textContent !== text) go.textContent = text;
       if (move) go.setAttribute("aria-keyshortcuts", "Enter");
       else go.removeAttribute("aria-keyshortcuts");
@@ -3544,8 +3598,8 @@ export function mountGame(
     }
     document.body.classList.toggle("cityAim", !!aiming);
     suggestedMarker = "";
-    el("message").textContent =
-      training && expires <= performance.now() ? "" : hint();
+    const message = training && expires <= performance.now() ? "" : hint();
+    el("message").textContent = touch.matches ? message.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap") : message;
     document.body.classList.toggle(
       "aim",
       intent !== "move" && !!selectedUnit && !locked(),
@@ -3555,6 +3609,17 @@ export function mountGame(
   let hover: Tile | null = null,
     drag: { x: number; y: number; moved: boolean } | null = null;
   const canvas = view.canvas;
+  touchBoard(canvas, panMap, zoomMap, (x, y, element) => {
+    const badge = element.closest<HTMLButtonElement>("#markers button");
+    if (badge) return badge.click();
+    if (element.closest("[data-awacs],[data-city-preview]")) return routeTap(element);
+    boardTap(x, y);
+  });
+  document.getElementById("sheetDismiss")?.addEventListener("click", () => {
+    if (aiming) return stopAiming();
+    if (scouting !== null || intent !== "move") return choose(selected);
+    choose({tag:"none"});
+  });
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, moved: false };
@@ -3575,26 +3640,28 @@ export function mountGame(
   canvas.onpointerup = (e) => {
     const click = drag && !drag.moved;
     drag = null;
-    if (!click) return;
+    if (click) boardTap(e.clientX, e.clientY);
+  };
+  function boardTap(x: number, y: number) {
     hover = null;
-    const p = view.pick(e.clientX, e.clientY);
+    const p = view.pick(x, y);
     const center = view.project(p.x, p.z, view.groundHeight(p.x, p.z));
     if (
-      Math.hypot(center.x - e.clientX, center.y - e.clientY) >
+      Math.hypot(center.x - x, center.y - y) >
       view.scale * 1.3
     )
       return notify("Choose a hex inside the map.", true);
     if (intent === "rail") return target(p.id);
     const near =
-      view.pickHull(e.clientX, e.clientY) ??
+      view.pickHull(x, y) ??
       g.units
         .filter((u) => visible(g, u))
         .map((u) => {
           const v = projected(u);
           return {
             u,
-            d: Math.hypot(e.clientX - v.x, e.clientY - v.y + view.scale * 0.35),
-          };
+            d: Math.hypot(x - v.x, y - v.y + view.scale * 0.35),
+          }
         })
         .filter((v) => v.d < view.scale * (v.u.kind === "carrier" ? 1.45 : 0.9))
         .sort((a, b) => a.d - b.d)[0]?.u;
@@ -3605,7 +3672,7 @@ export function mountGame(
     )
       cityClick(p.id);
     else target(p.id);
-  };
+  }
   canvas.onwheel = (e) => {
     e.preventDefault();
     zoomMap(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
@@ -3628,7 +3695,7 @@ export function mountGame(
   );
   new ResizeObserver(() => {
     const bar = el("actionBar");
-    el("message").style.bottom =
+    el("message").style.bottom = touch.matches ? "" :
       (bar.offsetHeight ? bar.offsetHeight + 24 : 20) + "px";
   }).observe(el("actionBar"));
   const updateRanges = rangeKey(el("rangeKey"), el("routes"));
@@ -4833,13 +4900,31 @@ export function mountGame(
     ? coach(training, marker, view, target, go, resolveTurn)
     : null;
   function homeView() {
+    manualCamera();
     if (lessonCoach) lessonCoach.center();
     else view.home();
   }
+  let watchingBattle = false;
+  let restoreSheet = false;
   function frame(ms: number) {
     const dt = Math.min(0.2, (ms - last) / 1000);
     last = ms;
     if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
+    const active = match?.replaying ?? running();
+    const watching = active && touch.matches && camera.value === "follow";
+    if (watching !== watchingBattle) {
+      watchingBattle = watching;
+      const toggle = document.getElementById("sheetToggle");
+      const open = !el("unitWindow").classList.contains("folded");
+      if (watching) restoreSheet = open;
+      if ((watching && open) || (!watching && restoreSheet && !open)) toggle?.click();
+    }
+    const replaySpeed = director.update(g, view, {
+      active,
+      follow: camera.value === "follow",
+      slowMotion: speed.value === "slow",
+      dt, width: innerWidth, height: innerHeight,
+    });
     const quiet =
       running() && locked() &&
       !g.units.some(
@@ -4882,7 +4967,7 @@ export function mountGame(
             ? 6
             : 4;
     playback += (pace - playback) * (1 - Math.exp(-dt * 7));
-    if (running()) acc += dt * (locked() ? playback : 1);
+    if (running()) acc += dt * (locked() ? playback * replaySpeed : 1);
     while (acc >= 0.05 && running() && g.winner === null) {
       acc -= 0.05;
       const prev = g.units,
@@ -4943,8 +5028,12 @@ export function mountGame(
         notify("Aircraft ready at airfield");
       const hits = g.air.impacts.map((hit) => hit.id);
       for (const hit of g.air.impacts)
-        if (seen(g, hit)) view.burst(hit.x, hit.z, false, hit.heavy);
+        if (seen(g, hit)) {
+          director.hit(hit.x, hit.z, hit.heavy);
+          view.burst(hit.x, hit.z, false, hit.heavy);
+        }
       for (const event of g.air.events) {
+        if (seen(g, event)) director.hit(event.x, event.z);
         const friendly = owner(g, event.attacker) === 0;
         if (!g.op && !seen(g, event)) continue;
         // Trial strike exchanges flash on the aircraft, not at first detection.
@@ -5052,6 +5141,7 @@ export function mountGame(
         const a = prev.find((v) => v.id === shot.from),
           b = prev.find((v) => v.id === shot.to);
         if (a && b && visible(g, a) && visible(g, b)) {
+          director.hit(b.x, b.z);
           view.shot(a, b);
         }
       }
@@ -5080,6 +5170,7 @@ export function mountGame(
       }
     }
     match?.frame(ms, (x, z, kind) => {
+      director.hit(x, z, kind === "heavy");
       if (kind === "blocked" || kind === "miss") {
         deflections.push({
           x,
@@ -5092,7 +5183,7 @@ export function mountGame(
         view.burst(x, z, kind === "air", kind === "heavy");
         tone(kind === "air" ? 260 : 96, 0.16);
       }
-    });
+    }, replaySpeed);
     const now = combatTime(g);
     const renderTime = running() ? Math.max(0, now + acc - 0.05) : now;
     view.draw(ms / 1000, dt, renderTime, !locked());

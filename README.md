@@ -2,7 +2,7 @@
 
 **[Play Tidefront](https://tidefront.slop.cryo.wtf/) · [Start the tutorial](https://tidefront.slop.cryo.wtf/?mission=domination&tutorial=1) · [Play solo](https://tidefront.slop.cryo.wtf/?mission=domination&size=compact&ports=13&trials=1) · [Invite an agent](docs/AGENTS.md)**
 
-Tidefront is a simultaneous-turn naval strategy game for desktop browsers. On phones and tablets you can browse the fleet, read the field guide and copy a link for desktop play. Scout a procedurally generated archipelago, capture island ports and keep your supply lines open. You and your opponent plan in private, then watch both fleets move at once.
+Tidefront is a simultaneous-turn naval strategy game for desktop and mobile browsers. Scout a procedurally generated archipelago, capture island ports and keep your supply lines open. You and your opponent plan in private, then watch both fleets move at once.
 
 ![Three jets pass over a carrier group beside an island port in Tidefront](social/assets/tidefront-og.png)
 
@@ -13,6 +13,14 @@ Tidefront is a simultaneous-turn naval strategy game for desktop browsers. On ph
 - **Play with a friend (beta)** hosts a private match. Send the full invite link to one person or agent. The first guest to join takes the second seat.
 
 **Fleet trials** is on by default in solo setup. You start with a frigate in place of one destroyer. Supply ships, amphibious transports, interceptors, battleships and stealth bombers expand your production options. Uncheck Fleet trials to practice with the standard roster and capture rules used in private games.
+
+## Touch and playback controls
+
+On a phone, tap a unit or port to open its orders. Drag the map with one finger or pinch with two fingers to zoom. Collapse the orders panel for more space. Use Next to visit units and cities that still need orders, then End turn to watch both fleets move.
+
+In the game menu, **Follow battles** pans to the busiest visible fight. Move the camera yourself to take over for the rest of that turn. **Slow key moments** briefly slows playback during action. Both settings start off and can be used independently. In multiplayer they affect only your view.
+
+The board resolution limit can reduce graphics load while keeping menus sharp. Auto follows the display and graphics quality settings. The 1080p and 1440p options cap the shorter side of the board image.
 
 ## Your first match
 

@@ -37,8 +37,6 @@ export const shots: Readonly<Record<Shot, ShotArt>> = {
   },
 };
 
-export const portraitShot = "/assets/game/portrait.webp";
-
 export const fleetShots = [
   { kind: "carrier", name: "Carrier", src: "/assets/game/ship-carrier.webp" },
   { kind: "destroyer", name: "Destroyer", src: "/assets/game/ship-destroyer.webp" },

@@ -29,6 +29,21 @@ export function completedLessons() {
     return 0;
   }
 }
+function touchHint(guide: Guide) {
+  switch (guide.camera) {
+    case "Pan map":
+      return "Drag the water with one finger to look around. Your ship stays put.";
+    case "Zoom in":
+      return "Spread two fingers to zoom in. Pinch them together to zoom out.";
+    case "Recenter":
+      return "Tap Recenter to bring your destroyer back into view.";
+  }
+  return guide.copy
+    .replaceAll("Click ", "Tap ")
+    .replace(" or press Enter", "")
+    .replace("Press Enter or choose", "Choose");
+}
+
 function Card({
   guide,
   index,
@@ -67,7 +82,11 @@ function Card({
       <div aria-live="polite">
         <div className="lesson-name">{lessons[index]}</div>
         <h2>{guide.title}</h2>
-        <p>{guide.copy}</p>
+        <p>
+          {matchMedia("(pointer: coarse)").matches
+            ? touchHint(guide)
+            : guide.copy}
+        </p>
       </div>
       {guide.complete ? (
         <a className="lesson-next" href={last ? practice : lessonURL(next)}>
@@ -166,7 +185,9 @@ export function coach(
       step = guide;
       const label = lessonButton(t, guide, ui.locked);
       go.disabled = ui.locked;
-      go.textContent = label + (ui.locked ? "" : "  ↵");
+      go.textContent =
+        label +
+        (ui.locked || matchMedia("(pointer: coarse)").matches ? "" : "  ↵");
       go.title = label;
       go.setAttribute("aria-keyshortcuts", "Enter");
       if (guide.complete) {

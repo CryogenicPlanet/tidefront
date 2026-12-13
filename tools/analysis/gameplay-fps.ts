@@ -4,16 +4,27 @@ import { chromium } from "playwright";
 import { resolve, sep } from "node:path";
 
 const uncapped = process.argv.includes("--uncapped");
+const position = process.argv.find((a) =>
+  /^--window-position=-?\d+,-?\d+$/.test(a),
+);
 const browser = await chromium.launch({
+  headless: !position,
   channel: "chrome",
-  args: uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : [],
+  args: [
+    ...(position ? [position] : []),
+    ...(uncapped ? ["--disable-frame-rate-limit", "--disable-gpu-vsync"] : []),
+  ],
 });
 const root = resolve("service/dist");
 try {
-  for (const dpr of [1, 2]) {
+  for (const height of [1080, 1440, 2160]) {
+    const viewport =
+      height === 2160
+        ? { width: 1920, height: 1080 }
+        : { width: 1280, height: 720 };
     const page = await browser.newPage({
-      viewport: { width: 1920, height: 1080 },
-      deviceScaleFactor: dpr,
+      viewport,
+      deviceScaleFactor: 2,
     });
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -35,6 +46,11 @@ try {
       .click();
     await page.locator("canvas[data-chart-room]").waitFor();
 
+    if (height !== 2160) {
+      await page.locator('button[popovertarget="gameMenu"]').click();
+      await page.locator("#renderLimit").selectOption(String(height));
+      await page.keyboard.press("Escape");
+    }
     const result = await page.evaluate(async (syncGpu) => {
       const canvas = document.querySelector<HTMLCanvasElement>(
         "canvas[data-chart-room]",
@@ -95,7 +111,7 @@ try {
     }, uncapped);
 
     if (errors.length) throw new Error(errors.join("\n"));
-    if (result.width !== 1920 * dpr || result.height !== 1080 * dpr)
+    if (result.width !== (height * 16) / 9 || result.height !== height)
       throw new Error("Unexpected canvas size " + JSON.stringify(result));
     console.log({ uncapped, ...result });
     await page.close();
