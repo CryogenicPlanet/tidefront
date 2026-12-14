@@ -21,6 +21,7 @@ import {
 } from "../components/ui/select";
 import {
   defaults,
+  expeditionRadius,
   portCounts,
   startingMap,
   randomMapSeed,
@@ -214,31 +215,35 @@ function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (for
           { value: "banks", label: "Shallow banks" },
         ]}
       />
-      <SelectField
-        label="Variation"
-        name="variation"
-        defaultValue={defaults.variation}
-        options={[
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" },
-        ]}
-      />
-      <CheckField
-        label="Irregular coastlines"
-        name="rough"
-        defaultChecked={defaults.rough}
-      />
-      <CheckField
-        label="Extra islets"
-        name="islets"
-        defaultChecked={defaults.islets}
-      />
+      <div className="col-span-full">
+        <SelectField
+          label="Variation"
+          name="variation"
+          defaultValue={defaults.variation}
+          options={[
+            { value: "low", label: "Low" },
+            { value: "medium", label: "Medium" },
+            { value: "high", label: "High" },
+          ]}
+        />
+      </div>
+      <div className="col-span-full grid gap-3">
+        <CheckField
+          label="Irregular coastlines"
+          name="rough"
+          defaultChecked={defaults.rough}
+        />
+        <CheckField
+          label="Extra islets"
+          name="islets"
+          defaultChecked={defaults.islets}
+        />
+      </div>
     </div>
   );
   return (
     <>
-      {expedition ? <div className="text-sm text-brass">Expedition · 129 × 129 · 13 ports · Full fleet</div> :
+      {expedition ? <div className="text-sm text-brass">Expedition · {2 * expeditionRadius + 1} × {2 * expeditionRadius + 1} · 13 ports · Full fleet</div> :
       <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
         <legend className={ui.label + " mb-2 p-0"}>Map size</legend>
         {presets.map((p) => (
@@ -457,7 +462,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                   type="number"
                   value={seed}
                   onChange={(e) => setSeed(e.target.value)}
-                  placeholder="Random each game"
+                  placeholder="Random"
                   className={`${ui.field} tabular-nums`}
                 />
               </div>
@@ -476,7 +481,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               defaultChecked={defaults.markers}
             />
             <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
-              {mode === "expedition" ? <p className="text-sm text-parch">Seven ships start at the front. Three ships and a tank guard home.</p> : <>
+              {mode === "expedition" ? <p className="text-sm text-parch">A level 4 capital and two nearby ports fund your fleet. Protect the forward port and send reinforcements to Meridian.</p> : <>
               <CheckField
                 key={String(trials)}
                 label="Fleet trials"
@@ -504,15 +509,13 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             </div>
           </div>
         </MapSettings>
-        <div className="grid">
+        <div className="solo-actions grid items-center gap-4">
           <Button type="submit" className={ui.primary}>
             Start game
           </Button>
+          <BackButton onBack={onBack} />
         </div>
       </form>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <BackButton onBack={onBack} />
-      </div>
     </div>
   );
 }
@@ -1295,7 +1298,7 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
       {/* One framed window onto the live board. On wide screens the menu
           floats over the frame's open water; on narrow ones it follows. */}
       <div className="mx-auto max-w-[1440px] px-2 sm:px-8">
-        <div className="relative isolate flex flex-col overflow-hidden rounded-none border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[620px]">
+        <div className="relative isolate flex flex-col overflow-hidden rounded-none border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[440px]">
           <div className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}>
             {home ? <HeroFilm /> : <GameShot shot={shot} priority={false} />}
             <span
@@ -1336,7 +1339,7 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
           )}
 
           <div
-            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-none lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:[scrollbar-width:thin] lg:w-[440px] lg:[scrollbar-gutter:stable] ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
+            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-none lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:w-[440px] lg:[scrollbar-gutter:stable] lg:overscroll-contain ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
           >
             <section
               aria-label="Play"

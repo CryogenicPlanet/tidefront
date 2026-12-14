@@ -124,7 +124,7 @@ function GameMenu() {
         id="gameMenu"
         aria-label="Game menu"
         popover="auto"
-        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden w-[336px] max-w-[calc(100vw-24px)] grid-cols-2 gap-1.5 overflow-x-hidden overscroll-contain rounded-xl bg-hull p-3 font-sans text-sm [scrollbar-width:thin] before:hidden! [&:popover-open]:grid [&_svg]:pointer-events-none [&_svg]:static"
+        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden w-[336px] max-w-[calc(100vw-24px)] grid-cols-2 gap-1.5 overflow-x-hidden overscroll-contain rounded-xl bg-hull p-3 font-sans text-sm before:hidden! [&:popover-open]:grid [&_svg]:pointer-events-none [&_svg]:static"
       >
         <header className="col-span-2 flex items-center justify-between pb-1 pl-2">
           <div className="font-[family-name:var(--hud-serif)] text-2xl leading-none">

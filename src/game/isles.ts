@@ -2080,6 +2080,34 @@ function developPort(g: State, ports: City[], escorts: number) {
   if (best) purchase(g, 1, best.city, best.kind);
 }
 
+// Replace a lost Expedition group before financing more districts. Use
+// ordinary prices and only the contacts available to this seat.
+function rebuildExpedition(g: State, fleet: Unit[], ports: City[]) {
+  const d = g.op!.contest!;
+  if (d.options.format !== "expedition") return false;
+  const connected = ports.filter(c => d.network.connected.has(c.tile));
+  const count = (kind: Kind) =>
+    fleet.filter(u => u.kind === kind).length +
+    connected.reduce((n, c) => n + c.jobs.filter(j => j.kind === kind).length, 0);
+  const escorts = count("destroyer") + count("frigate");
+  const kind = escorts < 3 ? "destroyer" : !count("cruiser") ? "cruiser" :
+    !count("carrier") ? "carrier" : null;
+  if (!kind) return false;
+  const objective = g.grid.tiles[d.objectives[0].tile];
+  const contacts = [...(g.op!.computerIntel?.contacts.values() ?? [])];
+  const cost = (c: City) => {
+    const dock = g.grid.tiles[c.tile];
+    const exposed = c.progress > 0 || contacts.some(v => dist(v, dock) < 8 * dx);
+    return quote(g, c, kind).duration / 10 +
+      dist(dock, objective) / (dx * baseMoves(g.grid, kind)) + (exposed ? 10 : 0);
+  };
+  const yards = connected.filter(c => !buildLock(c, kind, recoveryTurns(g, c)));
+  if (!yards.length) return false;
+  yards.sort((a, b) => cost(a) - cost(b)).some(c => purchase(g, 1, c, kind));
+  // Keep the balance for this order if it is still unaffordable.
+  return true;
+}
+
 // Trial logistics is discretionary. Never withhold the opening escort budget,
 // and bank at most one turn when a forward airfield is nearly affordable.
 function trialProduction(g: State, fleet: Unit[], ports: City[]) {
@@ -2287,8 +2315,11 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
         const destroyers = fleet.filter((u) => u.kind === "destroyer").length;
         const pending = (kind: JobKind) =>
           cities.some((c) => c.jobs.some((j) => j.kind === kind));
-        if (destroyers) developPort(g, cities, escorts);
-        saving = trialProduction(g, fleet, front);
+        saving = rebuildExpedition(g, fleet, cities);
+        if (!saving) {
+          if (destroyers) developPort(g, cities, escorts);
+          saving = trialProduction(g, fleet, front);
+        }
         if (!saving) {
           const needsEscort = escorts < desired || destroyers < 2;
           const wantsScout =

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { create } from "../../src/game/isles";
+import { create, income, tick } from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
 import { experiment } from "../../src/game/experiments";
 import { resolveDomination } from "../../src/game/domination";
-import { setSonar, visible } from "../../src/game/missions";
+import { intel, setSonar, visible } from "../../src/game/missions";
 import { updateSupply } from "../../src/game/supply";
 
 for (const format of ["expedition", "annihilation"] as const) {
@@ -17,7 +17,7 @@ for (const format of ["expedition", "annihilation"] as const) {
 test("expedition starts with balanced, supplied detachments on navigable tiles", () => {
   const starts = { carrier: new Set(), frigate: new Set(), hunter: new Set() };
   for (const seed of [
-    1, 13, 178, 325, 2147483646, 7, 12, 19, 42, 99, 100, 101,
+    1081941732, 1, 13, 178, 325, 2147483646, 7, 12, 19, 42, 99, 100, 101,
   ]) {
     const g = create("domination", 13, {
       ...defaults,
@@ -25,11 +25,15 @@ test("expedition starts with balanced, supplied detachments on navigable tiles",
       format: "expedition",
     });
     const d = g.op!.contest!;
-    expect(g.grid.width).toBe(129);
-    expect(g.grid.height).toBe(129);
+    expect(g.grid.width).toBe(145);
+    expect(g.grid.height).toBe(145);
     expect(g.units).toHaveLength(24);
     for (const team of [0, 1] as const) {
       const own = g.units.filter((u) => u.team === team);
+      expect(d.capitals[team].level).toBe(4);
+      expect(g.cities.filter(c => c.team === team)).toHaveLength(4);
+      expect(income(g, team)).toBe(23);
+      expect(income(g, team)).toBe(income(g, 0));
       const home = g.grid.tiles[d.capitals[team].tile];
       const meridian = g.grid.tiles[d.objectives[0].tile];
       const ahead = own.filter((u) => (u.x - meridian.x) * (team ? -1 : 1) > 0);
@@ -91,6 +95,29 @@ test("expedition starts with balanced, supplied detachments on navigable tiles",
   expect(starts.hunter.size).toBe(3);
 });
 
+test("Expedition can reinforce Meridian after losing the opening group", () => {
+  const g = create("domination", 13, {
+    ...defaults, format: "expedition", seed: 1081941732,
+  });
+  const d = g.op!.contest!;
+  const objective = d.objectives[0];
+  const home = g.grid.tiles[d.capitals[1].tile];
+  const group = g.units.filter(u => u.team === 1 && u.x > 0 &&
+    Math.hypot(u.x - home.x, u.z - home.z) > 10 * Math.sqrt(3));
+  expect(group).toHaveLength(7);
+  for (const u of group) u.hp = 0;
+  objective.team = 0;
+  // Let normal income, purchases and travel run against a passive holder.
+  for (let turn = 0; turn < 9; turn++) {
+    for (let i = 0; i < 200; i++) tick(g, 0.05, "turn");
+    if (!turn) expect(d.occupation[0]).toBe(10);
+    expect(g.cash[1]).toBeGreaterThanOrEqual(0);
+  }
+  expect(d.occupation[0]).toBe(0);
+  for (const kind of ["carrier", "cruiser", "destroyer"])
+    expect(g.units.some(u => u.team === 1 && u.kind === kind && !group.includes(u))).toBeTrue();
+});
+
 test("raid the rear to break Meridian control, then restore the route to win", () => {
   const g = create("domination",13,{...defaults,format:"expedition"});
   const d = g.op!.contest!;
@@ -110,6 +137,15 @@ test("raid the rear to break Meridian control, then restore the route to win", (
   raider.x=mid.x;
   raider.z=mid.z;
   expect(setSonar(g,raider.id,true,1)).toBeTrue();
+  // A single cut on the main crossing leaves a route via a home port.
+  sync();
+  expect(d.network.connected.has(objective.tile)).toBeTrue();
+  // Cutting the common final approach still resets the clock.
+  const lastLeg = d.network.routes.find(r => r.port === objective.tile && r.team === 0)!;
+  const choke = g.grid.tiles[lastLeg.path[Math.floor(lastLeg.path.length / 2)]];
+  raider.x = choke.x;
+  raider.z = choke.z;
+  sync();
   resolveDomination(g,d,1);
   expect(d.occupation[0]).toBe(0);
   expect(g.winner).toBeNull();
@@ -119,6 +155,31 @@ test("raid the rear to break Meridian control, then restore the route to win", (
   expect(g.winner).toBeNull();
   resolveDomination(g,d,1);
   expect(g.winner).toBe(0);
+});
+
+test("Annihilation hides opening capitals and reveals only a rival's last port after expansion", () => {
+  const g = create("domination", 13, {
+    ...defaults, seed: 344404553, size: "vast", ports: 35,
+    format: "annihilation", trials: true, markers: false,
+  });
+  const op = g.op!;
+  const observers = [op, op.computerIntel!];
+  const capitals = op.contest!.capitals;
+  for (const team of [0, 1] as const) {
+    const observer = observers[1 - team];
+    const home = capitals[team];
+    expect(observer.ports.has(home.tile)).toBeFalse();
+    const outpost = g.cities.find(c => c.team === -1 && !observer.ports.has(c.tile))!;
+    outpost.team = team;
+    intel(g);
+    expect(observer.ports.has(home.tile)).toBeFalse();
+    expect(observer.ports.has(outpost.tile)).toBeFalse();
+    home.team = -1;
+    intel(g);
+    expect(observer.ports.get(outpost.tile)?.team).toBe(team);
+    expect(observer.chart.has(outpost.tile)).toBeFalse();
+    expect(observer.ports.has(home.tile)).toBeFalse();
+  }
 });
 
 test("annihilation needs both ports and surviving units gone", () => {

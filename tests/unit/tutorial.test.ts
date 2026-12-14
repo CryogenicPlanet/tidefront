@@ -34,6 +34,16 @@ test("navigation needs only one ship, camera practice and a resolved move", () =
   for (let i = 0; i < 200; i++) tick(g, 0.05, "turn");
   expect(guidance(t, ui).complete).toBeTrue();
 });
+test("a legal course before the camera prompts never needs to be plotted twice", () => {
+  const t = trainingGame(0);
+  const { g, ship } = t;
+  const alternative = g.grid.id(16, 36);
+  expect(alternative).not.toBe(t.destination);
+  expect(order(g, ship.id, alternative)).toBeTrue();
+  expect(guidance(t, ui).end).toBeTrue();
+  for (let i = 0; i < 200; i++) tick(g, 0.05, "turn");
+  expect(guidance(t, ui).complete).toBeTrue();
+});
 test("Haven collects the new income on the upgrade turn and builds in parallel", () => {
   const { g, haven } = trainingGame(1);
   const turn = () => {

@@ -688,14 +688,14 @@
   }
   #gameMenu > :is(button, select, a), #visualSettings :is(label, select) { min-height: 44px; }
   #root #briefing::before { margin: -16px -16px 0; height: min(13dvh, 112px); }
-  #root #briefing { gap: 12px; padding: 16px; }
+  #root #briefing { --brief-pad: 16px; gap: 12px; padding: 16px; }
   #root #briefingTitle { font-size: 30px; }
   #root #rules [class*="columns-2"] { columns: 1; }
   body #training {
     left: var(--phone-left);
     top: calc(var(--phone-top) + 52px);
     width: min(360px, calc(100vw - 82px));
-    max-height: 27dvh;
+    max-height: 32dvh;
     overflow: auto;
     padding: 8px 12px;
   }
@@ -1004,4 +1004,10 @@
   /* Carriers carry six quick orders (Planes leads); at 8px insets Stats
      ran 8px off the edge. 6px fits all six without scrolling. */
   #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action) { padding: 0 6px; }
+}
+
+@media (pointer: coarse) and (max-width: 670px) {
+  #unitWindow:not(.expanded,.folded) #actions > .flex-col > button :is(.grid > span + span, [data-command-detail]) {
+    display: none;
+  }
 }

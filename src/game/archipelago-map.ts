@@ -144,6 +144,7 @@ function shapeRanges(
 
 type Island = { x: number; y: number; w: number; h: number; side: number };
 // Offsets from the equator. The map and spawn code share the same stations.
+export const expeditionRadius = 72;
 const expeditionFleet = [
   // Main group beyond the forward port.
   ["carrier", 49, 0],
@@ -162,7 +163,8 @@ const expeditionFleet = [
 // Roll after terrain generation so the map never carves a telltale clearing
 // around a hidden submarine. Move each squadron as a formation.
 function deployments(map: Grid, pick: (n: number) => number) {
-  const band = 64 + (pick(3) - 1) * 34;
+  const center = (map.height - 1) / 2;
+  const band = center + (pick(3) - 1) * 34;
   const excluded = new Set<number>();
   return ([0, 1] as const).map((team) => {
     const station = (x: number, y: number) =>
@@ -175,7 +177,7 @@ function deployments(map: Grid, pick: (n: number) => number) {
       const spread = front ? 7 : 1;
       for (let dy = -spread; dy <= spread; dy++)
         for (let dx = -1; dx <= 1; dx++)
-          if (group.every(([, x, y]) => water(x + dx, 64 + y + dy)))
+          if (group.every(([, x, y]) => water(x + dx, center + y + dy)))
             offsets.push({ dx, dy });
       return offsets[pick(offsets.length)];
     };
@@ -183,11 +185,11 @@ function deployments(map: Grid, pick: (n: number) => number) {
       rear = shift(false);
     const fleet = expeditionFleet.map(([kind, x, y]) => {
       const { dx, dy } = x > 32 ? main : rear;
-      return [kind, ...station(x + dx, 64 + y + dy)] as const;
+      return [kind, ...station(x + dx, center + y + dy)] as const;
     });
     const candidates = [];
     for (let row = band - 10; row <= band + 10; row++)
-      for (let col = 86; col <= 103; col++) {
+      for (let col = map.width - 43; col <= map.width - 26; col++) {
         const x = team ? mirror(map, col, row)[0] : col;
         const y = row;
         const tile = map.tiles[map.id(x, y)];
@@ -205,8 +207,8 @@ function deployments(map: Grid, pick: (n: number) => number) {
 export function generateMap(opts: MapOptions) {
   const compact = !opts.grand && opts.size === "compact";
   const expedition = opts.format === "expedition";
-  const X = expedition ? 64 : opts.grand ? 80 : opts.size === "vast" ? 60 : compact ? 36 : 48,
-    Y = expedition ? 64 : opts.grand ? 48 : opts.size === "vast" ? 36 : compact ? 22 : 28,
+  const X = expedition ? expeditionRadius : opts.grand ? 80 : opts.size === "vast" ? 60 : compact ? 36 : 48,
+    Y = expedition ? expeditionRadius : opts.grand ? 48 : opts.size === "vast" ? 36 : compact ? 22 : 28,
     W = 2 * X + 1;
   let state = opts.seed;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
@@ -274,8 +276,8 @@ export function generateMap(opts: MapOptions) {
     if (expedition) {
       add(43, Y, 3, 3);
       for (const sign of [-1, 1]) {
-        add(25 + pick(4), Y + sign * 19, 3, 2, sign);
-        add(51 + pick(4), Y + sign * (29 + pick(6)), 3, 3, sign);
+        add(11 + pick(4), Y + sign * 15, 3, 2, sign);
+        add(X - 13 + pick(4), Y + sign * (29 + pick(6)), 3, 3, sign);
       }
     } else if (trade) {
       // One sheltered expansion per side. Five ports compete for the two
@@ -526,7 +528,7 @@ export function generateMap(opts: MapOptions) {
         port(
           preset ? pairs[i][team] : names[2 * i + team],
           team ? map.id(...flip(x, y)) : map.id(x, y),
-          i === 0 || (expedition && i === 1) ? team : -1,
+          i === 0 || (expedition && (i === 1 || i === 2 || i === 4)) ? team : -1,
           !trade && !expedition && opts.format !== "annihilation" && opts.format !== "crown" && (i === 2 || i === 3),
         ),
       );
@@ -535,7 +537,14 @@ export function generateMap(opts: MapOptions) {
       port(preset ? "Meridian" : names[2 * count], map.id(X, Y), -1, !trade && opts.format !== "annihilation"),
       ...side(1).reverse(),
     ];
-    if (expedition) cities[count].name = "Meridian";
+    if (expedition) {
+      cities[count].name = "Meridian";
+      // A working home economy survives the loss of the forward relay.
+      for (const capital of [cities[0], cities[cities.length - 1]]) {
+        capital.level = 4;
+        capital.buildings.push("shipyard", "market", "factory");
+      }
+    }
     if (opts.layout === "canal") {
       const port = cities[count];
       port.name = "Twin Locks";

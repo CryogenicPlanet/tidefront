@@ -19,6 +19,26 @@ canvas[data-chart-room]
 * {
   box-sizing: border-box;
 }
+/* Include document scroll, popovers, portals and nested HUD scroll areas.
+   Leave high-contrast mode in charge of its own accessible scrollbars. */
+@media (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-button { display: none; }
+    ::-webkit-scrollbar-thumb {
+      background: #92b5be88;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+      min-height: 32px;
+    }
+    ::-webkit-scrollbar-thumb:hover { background-color: #bdd8db; }
+    ::-webkit-scrollbar-thumb:active { background-color: #efc478; }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: #799ba6 transparent; }
+  }
+}
 body {
   margin: 0;
   overflow: hidden;

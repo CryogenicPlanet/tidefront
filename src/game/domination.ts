@@ -37,6 +37,7 @@ export function createContest(cities: City[], options: MapOptions) {
       launched: boolean;
     }[],
     guardOnly: new Set<number>(),
+    expanded: options.format === "annihilation" ? [false, false] : undefined,
     reason: "",
   };
 }
@@ -244,7 +245,6 @@ export function expand(
   const { chart } = memory;
   const known = (c: City) =>
     d.options.format === "trade" ||
-    d.options.format === "annihilation" ||
     (d.options.format === "expedition" && (c.star || d.capitals.includes(c))) ||
     c.canal ||
     (d.options.format === "crown" && c.star) ||
@@ -331,11 +331,27 @@ export function expand(
       responder.waypoint = null;
     }
   }
+  // Send two capture ships together instead of feeding one ship at a time
+  // into Meridian while its partner continues toward a distant neutral port.
+  const relief = new Set<Unit>();
+  if (d.options.format === "expedition" && crown && crown.team !== 1) {
+    const needed = 2 - capturers.filter(u => holding(u, crown)).length;
+    const nearby = free.filter(u => u !== responder && u.kind !== "armor")
+      .sort((a, b) => distance(a, crown) - distance(b, crown));
+    for (const u of nearby) {
+      if (relief.size >= needed) break;
+      if ((u.waypoint === crown.tile && u.path.length && !u.blocked) ||
+          move(u, crown.tile) !== false) {
+        relief.add(u);
+        reserved.add(crown.tile);
+      }
+    }
+  }
   const { guard, raider } = patrolRoutes(
     g,
     d,
     crown,
-    free.filter((u) => u !== responder),
+    free.filter((u) => u !== responder && !relief.has(u)),
     independent,
     move,
   );
@@ -343,7 +359,7 @@ export function expand(
     for (const c of targets) if (holding(u, c)) reserved.add(c.tile);
   const reinforced = new Set<number>();
   for (const ship of capturers.sort((a, b) => best(a) - best(b))) {
-    if (ship === guard || ship === responder) continue;
+    if (ship === guard || ship === responder || relief.has(ship)) continue;
     const current = targets.find((c) => holding(ship, c));
     if (current || ship === defender) {
       ship.path = [];

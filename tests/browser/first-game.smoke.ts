@@ -2,7 +2,11 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: "chrome",
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+  args: ["--disable-features=OverlayScrollbar"],
+});
 try {
   const page = await browser.newPage({
     viewport: { width: 1366, height: 768 },
@@ -51,6 +55,9 @@ try {
   await advanced.click();
   assert.deepEqual(await bounds(), closed);
   assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.equal(await panel.evaluate((el) => getComputedStyle(el, "::-webkit-scrollbar").width), "9px");
+  const expanded = await start.boundingBox();
+  assert(expanded && expanded.y + expanded.height <= 768);
   const seed = page.locator("#mapSeed");
   await shot("advanced");
   assert.equal(await seed.inputValue(), "");

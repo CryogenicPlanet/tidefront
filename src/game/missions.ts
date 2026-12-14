@@ -594,11 +594,29 @@ function recordContacts(
   log: Operation["contacts"],
   tiles: State["grid"]["tiles"],
 ) {
+  // Both fleets open with one capital. Only reveal a last stand after
+  // expansion, and keep the surrounding sea and units under normal fog.
+  const expanded = g.op?.contest?.expanded;
+  let lastPort: City | undefined;
+  if (expanded) {
+    const rival = team === 0 ? 1 : 0;
+    for (const city of g.cities) {
+      if (city.team !== rival) continue;
+      if (lastPort) {
+        expanded[rival] = true;
+        lastPort = undefined;
+        break;
+      }
+      lastPort = city;
+    }
+    if (!expanded[rival]) lastPort = undefined;
+  }
   for (let i = 0; i < g.cities.length; i++) {
     const c = g.cities[i];
     const prev = ports.get(c.tile);
     if (
       c.team === team ||
+      c === lastPort ||
       prev?.team === team ||
       seenWithSources(g, srcs, tiles[c.tile])
     ) {

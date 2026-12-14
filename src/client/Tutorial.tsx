@@ -107,13 +107,16 @@ function Card({
 function lessonButton(t: Training, step: Guide, locked: boolean) {
   if (locked) return "Resolving…";
   if (step.camera) return step.camera;
-  if (t.index === 0 && step.tile !== undefined) return "Plot course";
+  if (step.action) return step.action;
+  if (step.tile !== undefined)
+    return t.index === 3 || t.index === 5
+      ? "Set patrol" : "Plot course";
   if (step.end) return "End turn";
   if (step.complete)
     return t.index + 1 === lessons.length
       ? "Play practice match"
       : "Next lesson";
-  if (!step.marker) return "Show step";
+  if (!step.marker) return "Recenter";
   if (step.marker === "u" + t.ship.id) return "Select destroyer";
   if (step.marker === "u" + t.deck.id) return "Select carrier";
   if (step.marker === "u" + t.rival.id) return "Target destroyer";
@@ -165,13 +168,13 @@ export function coach(
     } else if (step?.camera === "Zoom in") {
       view.magnify(1.3);
       t.navigation.zoomed = true;
-    } else if (t.index === 0 && step?.tile !== undefined) target(step.tile);
+    } else if (step?.tile !== undefined) target(step.tile);
     else if (step?.end) endTurn();
     else if (step?.complete)
       document
         .querySelector<HTMLAnchorElement>("#training .lesson-next")
         ?.click();
-    else if (step?.marker && highlight) highlight.click();
+    else if ((step?.marker || step?.action) && highlight) highlight.click();
     else {
       center();
       highlight?.focus({ preventScroll: true });
@@ -183,6 +186,7 @@ export function coach(
     if (signature !== last) {
       last = signature;
       step = guide;
+      host.querySelector("#training")?.scrollTo(0, 0);
       const label = lessonButton(t, guide, ui.locked);
       go.disabled = ui.locked;
       go.textContent =
@@ -214,6 +218,7 @@ export function coach(
         document.querySelectorAll<HTMLButtonElement>(selector),
       ).find((b) => b.textContent?.trim().startsWith(guide.action!));
     }
+    if (guide.camera) control = go;
     if (guide.end) {
       const early = document.getElementById("endEarly")!;
       control = early.hidden ? document.getElementById("go")! : early;

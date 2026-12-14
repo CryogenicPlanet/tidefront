@@ -15,6 +15,13 @@ async function start(page: Page, touch: boolean) {
   await page.goto(origin);
   await press("Play solo");
   await press("Start game", "button");
+  const planning = page.getByText("Start planning", { exact: true });
+  await planning.waitFor();
+  assert(await planning.evaluate((button) => {
+    const b = button.getBoundingClientRect();
+    const panel = button.closest("#briefing")!.getBoundingClientRect();
+    return b.top >= panel.top && b.bottom <= Math.min(innerHeight, panel.bottom);
+  }), "Start planning is visible without scrolling");
   await press("Start planning");
 }
 

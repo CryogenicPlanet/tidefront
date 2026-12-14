@@ -102,6 +102,13 @@ try {
       }
     }
     await page.locator("#briefing:popover-open").waitFor();
+    // Clicking outside the briefing at the former lesson button must not skip turn one.
+    const early = await page.locator("#endEarly").boundingBox();
+    assert(early);
+    await page.mouse.click(early.x + early.width / 2, early.y + early.height / 2);
+    await page.locator("#briefing").waitFor({ state: "hidden" });
+    await page.waitForTimeout(150);
+    assert.match(await page.locator("#phase").innerText(), /Planning\s+Turn 1/i);
     assert(page.url().includes("guided=1"));
     assert(page.url().includes("size=compact"));
     assert(page.url().includes("ports=13"));

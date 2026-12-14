@@ -269,7 +269,7 @@ export function mountGame(
         : "Enemies only";
   const canal = g.cities.find((c) => c.canal);
   const featured = (tile: number) =>
-    trading || annihilation || (expedition && contest.objectives[0]?.tile === tile) || canal?.tile === tile ||
+    trading || (expedition && contest.objectives[0]?.tile === tile) || canal?.tile === tile ||
     (contest?.options.format === "crown" &&
       contest.objectives[0]?.tile === tile) ||
     (contest?.options.markers &&
@@ -476,8 +476,8 @@ export function mountGame(
       if (canal)
         el("briefingFog").textContent =
           "Twin Locks controls the central shortcut. Neutral locks are open. Capture the port to divert rival ships and trade around the north or south cape.";
-      if (expedition) el("briefingFog").textContent = "Your rear guard covers home. A lone submarine starts beyond Meridian. Keep the forward port connected to your capital.";
-      if (annihilation) el("briefingFog").textContent = "Port locations are charted. Scout to identify their owners.";
+      if (expedition) el("briefingFog").textContent = "Your level 4 capital and two nearby ports fund reinforcements. Keep the forward port connected. Your lone submarine starts beyond Meridian.";
+      if (annihilation) el("briefingFog").textContent = "Scout to discover ports. Once a fleet expands and falls back to one port, its last port is revealed.";
       if (!training && contest.round === 0) {
         const key =
           "tidefront.briefed" +
@@ -766,12 +766,19 @@ export function mountGame(
           : names[u.kind];
   }
   function frameSelection(p: Pick) {
-    if (!touch.matches) return;
     // Wait for the new sheet layout and camera matrices after a Next action.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (selected !== p || locked()) return;
       const point = p.tag === "city" ? tiles[p.id] : unit(p);
       if (!point) return;
+      if (!touch.matches) {
+        const info = el("mapInfo").getBoundingClientRect();
+        const screen = view.project(point.x, point.z);
+        if (info.width && screen.y + 64 > info.top && screen.y - 32 < info.bottom &&
+            screen.x + 110 > info.left && screen.x - 110 < info.right)
+          view.pan(info.left - 118 - screen.x, 0);
+        return;
+      }
       const sheet = el("unitWindow").getBoundingClientRect();
       const sidePanel = matchMedia("(orientation: landscape), (min-width: 760px)").matches;
       const left = sidePanel ? sheet.right : 0;
@@ -1060,7 +1067,15 @@ export function mountGame(
     }
   }
   go.onclick = () => (planning() ? advance(true) : resolveTurn());
-  early.onclick = resolveTurn;
+  // A click outside the opening popover can also hit the End turn button underneath.
+  let dismissingBriefing = false;
+  early.onpointerdown = () => {
+    dismissingBriefing = el("briefing").matches(":popover-open");
+  };
+  early.onclick = (event) => {
+    if (event.detail && dismissingBriefing) return;
+    resolveTurn();
+  };
   // Keyboard panning shares the drag camera and runs on render time, even while planning.
   const arrows = new Set<string>();
   function panKeys(pixels: number) {
@@ -1087,14 +1102,22 @@ export function mountGame(
   );
   window.addEventListener("keydown", (e) => {
     if (e.key === "Tab") tabNavigation = true;
-    // Any shortcut dismisses the briefing and still runs.
+    // Enter acknowledges the briefing without also advancing the turn.
     const briefing = el("briefing");
     if (
       e.key !== "Escape" &&
       e.key !== "Tab" &&
       briefing.matches(":popover-open")
-    )
+    ) {
+      if (e.key === "Enter") {
+        if (!briefing.contains(e.target as Node)) {
+          e.preventDefault();
+          briefing.hidePopover();
+        }
+        return;
+      }
       briefing.hidePopover();
+    }
     if (e.key === "Escape") {
       if (document.querySelector(":popover-open,dialog[open]")) return;
       if (aiming) return stopAiming();

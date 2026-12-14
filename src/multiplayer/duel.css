@@ -476,3 +476,19 @@ body.duel {
   text-transform: none;
   color: #efe6d2;
 }
+
+@media (min-width: 1024px) {
+  html:has(body.duel) { scrollbar-gutter: stable; }
+  #lobby :has(> section[aria-label="Play"] .solo-actions) { scroll-padding-bottom: 88px; }
+  #lobby .solo-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    grid-template-columns: auto 1fr;
+    margin: 0 -32px -24px;
+    padding: 16px 32px;
+    background: var(--color-tide);
+    border-top: 1px solid #efe6d21f;
+  }
+  #lobby .solo-actions > :last-child { grid-area: 1 / 1; }
+}

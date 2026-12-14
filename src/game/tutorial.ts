@@ -121,6 +121,8 @@ export function trainingGame(index: number) {
     deck,
     rival,
     focus,
+    origin: g.grid.nearest(ship.x, ship.z).id,
+    deckOrigin: g.grid.nearest(deck.x, deck.z).id,
     navigation: { panned: false, zoomed: false, centered: false },
     destination:
       index === 0 ? id(20, 36) : index === 2 ? id(18, 32) : id(25, 32),
@@ -236,6 +238,18 @@ export function guidance(t: Training, ui: Controls): Guide {
     };
   }
   if (index === 0) {
+    // The ring is a suggestion. A real order takes priority even if the
+    // player sailed before finishing the camera prompts.
+    if (g.grid.nearest(ship.x, ship.z).id !== t.origin)
+      return finish(
+        "You’re underway",
+        "Your destroyer moved. Next, use a port to earn gold and build ships.",
+      );
+    if (ship.path.length)
+      return end(
+        "Carry out your move",
+        "Course set. Choose End turn or press Enter to watch your destroyer sail.",
+      );
     const { panned, zoomed, centered } = t.navigation;
     if (!panned)
       return {
@@ -246,7 +260,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     if (!zoomed)
       return {
         title: "Change your view",
-        copy: "Scroll over the map to zoom. You can also use the + and − buttons or keys.",
+        copy: "Scroll over the water to zoom, or press + or −.",
         camera: "Zoom in",
       };
     if (!centered)
@@ -255,25 +269,15 @@ export function guidance(t: Training, ui: Controls): Guide {
         copy: "Press Home or choose Recenter below to bring your destroyer back into view.",
         camera: "Recenter",
       };
-    if (g.grid.nearest(ship.x, ship.z).id === destination && !ship.path.length)
-      return finish(
-        "You’re underway",
-        "You moved your destroyer. Next, use a port to earn gold and build ships.",
-      );
-    if (ship.path.length && ship.waypoint === destination)
-      return end(
-        "Carry out your move",
-        "The line shows your planned course. Press Enter or choose End turn to watch the ship move.",
-      );
     if (ui.unit !== ship.id)
       return {
         title: "Select your destroyer",
-        copy: "Click the blue ship or its name. The panel below shows how many movement points it has left.",
+        copy: "Click the blue destroyer or its blue label (D). Move is already selected for you.",
         marker: "u" + ship.id,
       };
     return {
       title: "Plot a course",
-      copy: "Click the mint ring on the water. Each hex costs movement points. You can change your course before ending the turn.",
+      copy: "Click the small ring or any open water hex. Your ship moves when you end the turn.",
       tile: destination,
     };
   }
@@ -295,7 +299,10 @@ export function guidance(t: Training, ui: Controls): Guide {
         "Leave the destroyer here and end the turn. A capture takes two full turns. Time spent sailing doesn’t count.",
       );
     if (ship.path.length && ship.waypoint === objective.tile)
-      return end("Sail to " + objective.name);
+      return end(
+        "Sail to " + objective.name,
+        `Course set. ${ship.path.length} ${ship.path.length === 1 ? "hex" : "hexes"} left. End the turn to keep sailing.`,
+      );
     if (ui.unit !== ship.id) return select(ship, "destroyer");
     if (ui.attacking)
       return {
@@ -420,6 +427,7 @@ export function guidance(t: Training, ui: Controls): Guide {
         copy: "Move within six hexes of the carrier and end the turn, or restart to return to the rendezvous.",
       };
     if (!formation(g, deck).length) {
+      t.deckOrigin = g.grid.nearest(deck.x, deck.z).id;
       if (ui.unit !== deck.id) return select(deck, "carrier");
       return {
         title: "Link your escort",
@@ -427,12 +435,12 @@ export function guidance(t: Training, ui: Controls): Guide {
         action: "Form fleet",
       };
     }
-    if (g.grid.nearest(deck.x, deck.z).id === destination)
+    if (g.grid.nearest(deck.x, deck.z).id !== t.deckOrigin)
       return finish(
         "The escort follows",
         "A nearby escort helps protect the group. Individual attacks keep the link. Moving the escort independently detaches it.",
       );
-    if (deck.path.length && deck.waypoint === destination)
+    if (deck.path.length)
       return end("Move the formation");
     if (ui.unit !== deck.id) return select(deck, "carrier");
     if (ui.attacking)
@@ -443,7 +451,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       };
     return {
       title: "Move the carrier",
-      copy: "Click the mint ring to move the whole group. The carrier sets the course and the escort adjusts around it.",
+      copy: "Click the small ring or another water hex. Your escort follows the carrier.",
       tile: destination,
     };
   }
@@ -468,7 +476,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     return {
       title: "Send up your AWACS",
       copy:
-        "In the flight deck on the right, find AWACS and choose " +
+        "Find AWACS on the flight deck and choose " +
         (awacs?.orbit ? "Move" : "Patrol") +
         ". This lets you choose where it flies.",
       action: awacs?.orbit ? "Move" : "Patrol",
