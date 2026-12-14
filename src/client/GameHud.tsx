@@ -1,4 +1,5 @@
-import { Bell, ChartNoAxesColumn, ChevronUp, Ellipsis, House, Map as MapIcon, X } from "lucide-react";
+import { Bell, ChartNoAxesColumn, ChevronLeft, ChevronUp, Ellipsis, House, Map as MapIcon, Plane, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { formats, type Format } from "../game/experiments";
 import "./illustrated.css";
 import "./phone.css";
@@ -617,7 +618,19 @@ function Rules({ format, trials }: Ruleset) {
   );
 }
 
-function MapInfo() {
+function MapInfo({ touch }: { touch: boolean }) {
+  // Phones list the flight deck's controls first and fold the range legend
+  // away under its own heading; desktops float both beside the map.
+  if (touch)
+    return (
+      <div id="mapInfo">
+        <section id="hangar" aria-label="Planes" hidden></section>
+        <details id="rangeLegend">
+          <summary>Map ranges</summary>
+          <aside id="rangeKey" aria-label="Map ranges in hexes" hidden></aside>
+        </details>
+      </div>
+    );
   return (
     <div id="mapInfo">
       <aside id="rangeKey" aria-label="Map ranges in hexes" hidden></aside>
@@ -655,7 +668,7 @@ function MapControls({ touch }: { touch: boolean }) {
           −
         </button>
       </aside>
-      {!touch && <MapInfo />}
+      {!touch && <MapInfo touch={false} />}
       <section
         id="minimap"
         hidden
@@ -692,6 +705,12 @@ function MapControls({ touch }: { touch: boolean }) {
   );
 }
 
+/** On phones the name and hull stay put while the orders and the flight
+ * deck scroll beneath them, so no control floats over the list. */
+function SheetBody({ touch, children }: { touch: boolean; children: ReactNode }) {
+  return touch ? <div className="sheetBody">{children}</div> : <>{children}</>;
+}
+
 function CommandDock({ touch }: { touch: boolean }) {
   return (
     <>
@@ -706,6 +725,14 @@ function CommandDock({ touch }: { touch: boolean }) {
         >
           {touch && (
             <div className="sheetHeader">
+              <button
+                id="sheetBack"
+                hidden
+                aria-label="Back to orders"
+              >
+                <ChevronLeft aria-hidden className="sheetGlyph" />
+                <span>Orders</span>
+              </button>
               <button
                 id="sheetToggle"
                 aria-expanded="true"
@@ -730,6 +757,7 @@ function CommandDock({ touch }: { touch: boolean }) {
             id="selection"
             className="empty:hidden"
           ></div>
+          <SheetBody touch={touch}>
           <div id="actionBar" className="has-[#actions:empty]:hidden">
             <div id="actions"></div>
             <div className="cmd-window-foot">
@@ -742,6 +770,18 @@ function CommandDock({ touch }: { touch: boolean }) {
                 <Ellipsis className="orderGlyph" aria-hidden />
                 <span id="orderCaption">More orders</span>
               </button>
+              {touch && (
+                <button
+                  id="planesButton"
+                  className="hud-action"
+                  hidden
+                  aria-expanded="false"
+                  aria-controls="hangar"
+                >
+                  <Plane className="orderGlyph" aria-hidden />
+                  <span>Planes</span>
+                </button>
+              )}
               <button
                 id="unitAlert"
                 aria-keyshortcuts="A"
@@ -772,7 +812,8 @@ function CommandDock({ touch }: { touch: boolean }) {
               </button>
             </div>
           </div>
-          {touch && <MapInfo />}
+          {touch && <MapInfo touch />}
+          </SheetBody>
         </div>
         <div
           id="message"

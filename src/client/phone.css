@@ -265,13 +265,31 @@
     overflow-x: hidden;
   }
   #root #unitWindow.dragging { max-height: 80dvh; overflow: hidden; }
+  /* The handle, name and hull stay put; only .sheetBody scrolls, so the
+     expand and close buttons never float over the list. */
+  #root #unitWindow:not(:has(#selection:empty):has(#actions:empty)) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #unitWindow > :is(.sheetHeader, #selection) { flex: none; }
+  #unitWindow .sheetBody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  #unitWindow.expanded .sheetBody { border-top: 1px solid var(--hud-line); }
   #unitWindow .sheetHeader {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 10;
     display: flex;
     height: 30px;
-    background: linear-gradient(#0a1c29 70%, #0a1c2900);
     color: var(--color-brass);
     touch-action: none;
   }
@@ -364,16 +382,158 @@
   #root #unitWindow .stancePicker { padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow button { min-height: 40px; }
   #unitWindow .productionJob { min-height: 40px; }
-  #unitWindow { scroll-padding-top: 40px; }
   #unitWindow #mapInfo {
     position: static;
     max-height: none;
     align-items: stretch;
+    gap: 0;
+    pointer-events: auto;
   }
   #unitWindow #mapInfo :is(#hangar, #rangeKey) {
     width: 100%;
     max-height: none;
   }
+
+  /* Planes: the flight deck as its own full-sheet view, reached from the
+     Planes order and left through Back. The orders view never repeats it. */
+  #unitWindow:not(.planes) #hangar, #unitWindow.planes #actionBar { display: none; }
+  #root #unitWindow.planes #selection small:not(.economy) { display: none; }
+  #unitWindow.planes .sheetHeader { height: 44px; }
+  #root #unitWindow.planes :is(#sheetExpand, #sheetDismiss) { top: 34px; }
+  #root #sheetBack {
+    position: absolute;
+    top: 0;
+    left: 2px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px 0 6px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    box-shadow: none;
+    color: var(--color-brass);
+    font: 500 14px/1 Inter, I, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Back already says where the deck goes; the chevron would repeat it. */
+  #root #unitWindow.planes #sheetExpand { display: none; }
+  #root #unitWindow.planes #sheetDismiss { right: 4px; }
+  #root #sheetBack[hidden] { display: none; }
+  #root #sheetBack .sheetGlyph { width: 22px; height: 22px; }
+  #sheetBack:active { color: var(--color-foam); }
+
+  /* The deck inside the sheet: one flat list. Each plane's name and hull
+     on the left, its orders as full-size buttons on the right; they wrap
+     under the name when the row runs out of room. */
+  #root #unitWindow #hangar {
+    padding: 2px var(--pad) 14px var(--edge);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    overflow: visible;
+  }
+  #root #unitWindow #hangar .baseHeading { font-size: 19px; line-height: 1.2; }
+  #root #unitWindow #hangar .baseStats { margin: 4px 0 6px; font-size: 13px; }
+  #root #unitWindow #hangar .planeRow {
+    flex-wrap: wrap;
+    gap: 8px 6px;
+    min-height: 60px;
+    padding: 8px 0;
+    font-size: 14px;
+  }
+  #root #unitWindow #hangar .planeRow > div:first-child { flex: 1 1 128px; min-width: 0; }
+  /* Narrow sheets and three-order planes: name and hull on top, the
+     orders sharing the row beneath at equal widths. */
+  #root #unitWindow #hangar { container-type: inline-size; }
+  #root #unitWindow #hangar .planeRow:has(> button:nth-of-type(3)) > div:first-child { flex-basis: 100%; }
+  #root #unitWindow #hangar .planeRow:has(> button:nth-of-type(3)) > button { flex: 1 1 0; }
+  @container (max-width: 359px) {
+    #root #unitWindow #hangar .planeRow > div:first-child { flex-basis: 100%; }
+    #root #unitWindow #hangar .planeRow > button { flex: 1 1 0; }
+  }
+  #root #unitWindow #hangar .planeRow meter { width: min(120px, 100%); margin-top: 6px; }
+  #root #unitWindow #hangar .planeRow small { display: block; margin-top: 4px; font-size: 12px; white-space: normal; }
+  #root #unitWindow #hangar button {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #root #unitWindow #hangar button:enabled:active { background: #efe6d21f; }
+  #root #unitWindow #hangar button.transfer[aria-expanded=true] {
+    border-color: #f1c36b80;
+    color: var(--color-brass-soft);
+  }
+  #root #unitWindow #hangar .strikeRow { gap: 6px; margin: 8px 0; }
+  #root #unitWindow #hangar .strikeRow [data-strike] { white-space: normal; text-align: left; }
+  #root #unitWindow #hangar .dest {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    margin: 0 0 6px;
+    text-align: left;
+  }
+  #root #unitWindow #hangar .transferNote {
+    margin: 0 0 8px;
+    color: var(--color-brass-soft);
+  }
+  #root #unitWindow #hangar > button:not(.dest) { width: 100%; margin-top: 8px; }
+  /* Notes follow the controls, quieter, with a rule above the first. */
+  #root #unitWindow #hangar .baseNote { font-size: 12.5px; color: var(--color-mist); }
+  #root #unitWindow #hangar .baseState { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--hud-line); color: var(--color-foam); }
+  #root #unitWindow #hangar .baseState + button { margin-top: 8px; }
+  #root #unitWindow #hangar :is(.planeRow, .strikeRow, button) + .baseNote:not(.transferNote, .flightStatus, .baseState) {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hud-line);
+  }
+  #root #unitWindow #hangar .planeRow + .planeRow,
+  #root #unitWindow #hangar .baseStats + .planeRow { border-top: 1px solid var(--hud-line); }
+
+  /* Range legend: folded under its own heading after the controls. */
+  #rangeLegend { border-top: 1px solid var(--hud-line); }
+  #rangeLegend:has(> #rangeKey[hidden]), body.compactOrders #rangeLegend { display: none; }
+  #rangeLegend > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 var(--pad) 0 var(--edge);
+    list-style: none;
+    font: 400 13px/1 Inter, I, sans-serif;
+    color: var(--color-mist);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #rangeLegend > summary::-webkit-details-marker { display: none; }
+  #rangeLegend > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    transition: rotate .2s;
+  }
+  #rangeLegend[open] > summary::after { rotate: 225deg; }
+  #root #unitWindow #rangeLegend #rangeKey:not([hidden]) {
+    padding: 0 var(--pad) 10px var(--edge);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  #root #unitWindow #rangeLegend #rangeKey::before { content: none; }
+  #root #unitWindow #rangeLegend #rangeKey button { min-height: 40px; }
 
   /* Folded: the handle and the selection's name. */
   #root #unitWindow.folded > :not(.sheetHeader, #selection),
@@ -383,7 +543,7 @@
 
   /* Peek: the orders share one swipeable row. Stance, sensors and
      the flight deck wait in the full sheet. */
-  #root #unitWindow:not(.expanded, .folded) {
+  #root #unitWindow:not(.expanded, .folded) :is(.sheetBody) {
     overflow-y: hidden;
   }
   #unitWindow:not(.expanded, .folded) :is(.emissionPicker, .stancePicker, #mapInfo, .productionJob + .productionJob, .productionItems ~ div) { display: none; }
@@ -420,6 +580,35 @@
   #unitWindow:not(.expanded, .folded) #actions > .flex-col > button.attacking { border-color: #ef7a5299; background: #ef7a5224; }
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action { color: var(--color-mist); }
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .hud-action[hidden] { display: none; }
+  /* Planes leads the rail on carriers and airfields: one tap to the deck. */
+  #unitWindow:not(.expanded, .folded) #planesButton { order: -1; }
+  #planesButton[hidden] { display: none; }
+  /* Airfields in peek: the build list keeps the rail, so Planes gets its
+     own row beneath it, alone. */
+  #root #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems):has(#planesButton:not([hidden])) .cmd-window-foot {
+    display: flex;
+    border-top: 1px solid var(--hud-line);
+  }
+  #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) .cmd-window-foot > :not(#planesButton) { display: none; }
+  #root #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) #planesButton:not([hidden]) {
+    flex: 1;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    height: 46px;
+    padding: 0 var(--pad) 0 var(--edge);
+    font: 500 14px/1 Inter, I, sans-serif;
+  }
+  #root #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) #planesButton::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: auto;
+    margin-right: 4px;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    rotate: 45deg;
+  }
   #unitWindow:not(.expanded, .folded) .cmd-window-foot .cmd-details { margin-left: 0; }
   /* Ports in peek: tabs, the first job, then the build list. */
   #unitWindow:not(.expanded, .folded) .productionTabs { height: 44px; padding: 0 var(--pad) 0 var(--edge); }

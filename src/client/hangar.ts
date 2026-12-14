@@ -126,6 +126,14 @@ export function hangar(
     if (previous === key) return;
     previous = key;
     panel.replaceChildren();
+    // Controls lead and the notes that explain them follow, so the plane
+    // orders never sit below a page of rules.
+    const notes: string[] = [];
+    const note = (text: string) => {
+      notes.push(text);
+    };
+    render(base);
+    for (const text of notes) line("baseNote", text);
     function line(cls: string, text: string) {
       const node = document.createElement("div");
       node.className = cls;
@@ -146,6 +154,7 @@ export function hangar(
       parent.append(b);
       return b;
     }
+    function render(base: Base) {
     line(
       "baseHeading",
       name(base) +
@@ -207,13 +216,11 @@ export function hangar(
       }
       if (orders?.air || orders?.bomber || orders?.battery) {
         if (!trials)
-          line(
-            "baseNote",
+          note(
             "Queued for the next launch · Select a strike to retarget.",
           );
       } else if (port.buildings.includes("battery"))
-        line(
-          "baseNote",
+        note(
           "Battery fires automatically unless you choose a target.",
         );
       if (port.level < 2) return;
@@ -231,29 +238,24 @@ export function hangar(
         (base < 0 ? airDefense.city : airDefense.carrier),
     );
     if (g.op && (!trials || hasFighters))
-      line(
-        "baseNote",
+      note(
         (trials ? "" : "Air strike · ") + strikePreview(g, base),
       );
-    if (hasBombers) line("baseNote", strikePreview(g, base, "bomber"));
+    if (hasBombers) note(strikePreview(g, base, "bomber"));
     if (d?.options.trials && base >= 0)
-      line(
-        "baseNote",
+      note(
         "Fill slots via Transfer at an airfield · 40 XP for slot 3 · 100 for faster repair · 200 for slot 4.",
       );
     if (hasInterceptors)
-      line(
-        "baseNote",
+      note(
         `Escorts can join strikes from any base if the target is within ${interceptorRange} hexes of this base. Otherwise they defend.`,
       );
     if (hasBombers)
-      line(
-        "baseNote",
+      note(
         `Bombers · ${bomberRange} hexes · +${bomberHeavyBonus} vs battleships. Only interceptors can engage. AWACS cancels stealth evasion.`,
       );
     if (!wing.length)
-      line(
-        "baseNote",
+      note(
         base < 0
           ? g.op
             ? g.op.contest
@@ -416,7 +418,7 @@ export function hangar(
           !rate && !f.grounded,
         ).className = "repair";
       }
-      button(
+      const transfer = button(
         row,
         active
           ? flight?.role === "strike"
@@ -435,10 +437,14 @@ export function hangar(
         },
         active,
       );
+      if (!active) {
+        transfer.classList.add("transfer");
+        transfer.setAttribute("aria-expanded", String(transferId === f.id));
+      }
+      if (transferId === f.id) destinations(f.id);
     }
     if (wing.length)
-      line(
-        "baseNote",
+      note(
         rate
           ? trials
             ? "Idle aircraft heal " + rate + " HP per turn."
@@ -447,10 +453,10 @@ export function hangar(
               " HP per turn. Repair keeps a damaged fighter out of missions until full."
           : "Repairs paused until supply returns.",
       );
-    if (transferId !== null) {
-      const id = transferId;
+    // Destinations open right under the plane being moved.
+    function destinations(id: number) {
       line(
-        "baseNote",
+        "baseNote transferNote",
         bases.length
           ? "Choose a destination · " + transferTime
           : "No other friendly airfield or carrier.",
@@ -494,7 +500,7 @@ export function hangar(
     }
     for (const f of legs)
       line(
-        "baseNote",
+        "baseNote flightStatus",
         "✈ " +
           f.id +
           " → " +
@@ -507,7 +513,7 @@ export function hangar(
     if (d && base < 0 && (!trials || hasFighters || hasBombers)) {
       const guard = d.guardOnly.has(base);
       line(
-        "baseNote",
+        "baseNote baseState",
         trials && (orders?.air || orders?.bomber)
           ? "Only the selected wings will launch. Other fighters can defend."
           : guard
@@ -538,20 +544,19 @@ export function hangar(
     if (d && base < 0) return;
     if (g.op && base >= 0) {
       if (d)
-        line(
-          "baseNote",
+        note(
           trials
             ? "While fighters strike, unassigned interceptors defend unless you select Hold fire."
             : "Idle fighters intercept unless you select Hold fire or assign a strike.",
         );
       return;
     }
-    line(
-      "baseNote",
+    note(
       base < 0
         ? "Fighters automatically defend nearby allies."
         : "Each fighter that gets through deals 10 damage.",
     );
+    }
   }
   return update;
 }

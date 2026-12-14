@@ -6,6 +6,14 @@
 // #sheetToggle folds and unfolds (islands.ts relies on that during battle
 // playback), #sheetExpand switches between peek and full, and a swipe down
 // from folded clears the selection through #sheetDismiss.
+//
+// Carriers and airfields also get a Planes view: #planesButton in the
+// quick-order rail opens the full sheet on the flight deck alone, and
+// #sheetBack returns to the orders. Picking a map target (Scout, Patrol, a
+// strike) hides the deck, so the sheet drops to peek to keep the board in
+// view, then reopens the deck when the pick is done. islands.ts fires
+// "sheetselect" on the sheet when the selection changes, which resets the
+// view, the detent and the scroll.
 
 export type Detent = "folded" | "peek" | "full";
 
@@ -40,12 +48,27 @@ function attach(sheet: HTMLElement): () => void {
   const toggle = sheet.querySelector<HTMLButtonElement>("#sheetToggle");
   const expand = sheet.querySelector<HTMLButtonElement>("#sheetExpand");
   const dismiss = sheet.querySelector<HTMLButtonElement>("#sheetDismiss");
+  const back = sheet.querySelector<HTMLButtonElement>("#sheetBack");
+  const planes = sheet.querySelector<HTMLButtonElement>("#planesButton");
+  const hangar = sheet.querySelector<HTMLElement>("#hangar");
+  const body = sheet.querySelector<HTMLElement>(".sheetBody");
   const abort = new AbortController();
   const { signal } = abort;
+  // Planes view: where Back returns to, and whether a map pick hid it.
+  const deck: { returnTo: Detent; resume: boolean } = { returnTo: "peek", resume: false };
+  const inPlanes = () => sheet.classList.contains("planes");
+
+  function top() {
+    if (body) body.scrollTop = 0;
+    sheet.scrollTop = 0;
+  }
 
   function label() {
     const detent = detentOf(sheet);
     sheet.dataset.sheet = detent;
+    sheet.dataset.view = inPlanes() ? "planes" : "orders";
+    if (back) back.hidden = !inPlanes();
+    planes?.setAttribute("aria-expanded", String(inPlanes()));
     toggle?.setAttribute("aria-expanded", String(detent !== "folded"));
     toggle?.setAttribute(
       "aria-label",
@@ -62,6 +85,11 @@ function attach(sheet: HTMLElement): () => void {
   function show(next: Detent, from = sheet.offsetHeight) {
     motion?.cancel();
     sheet.style.height = "";
+    // The flight deck is a full-sheet view; any other detent is the orders.
+    if (next !== "full" && inPlanes()) {
+      sheet.classList.remove("planes");
+      top();
+    }
     sheet.classList.toggle("folded", next === "folded");
     sheet.classList.toggle("expanded", next === "full");
     label();
@@ -78,6 +106,66 @@ function attach(sheet: HTMLElement): () => void {
     if (next) show(next);
     else dismiss?.click();
   }
+
+  function openPlanes() {
+    if (!hangar || hangar.hidden) return;
+    if (!inPlanes()) deck.returnTo = detentOf(sheet) === "full" ? "full" : "peek";
+    deck.resume = false;
+    const from = sheet.offsetHeight;
+    sheet.classList.add("planes");
+    show("full", from);
+    top();
+  }
+  function closePlanes() {
+    deck.resume = false;
+    const from = sheet.offsetHeight;
+    sheet.classList.remove("planes");
+    show(deck.returnTo, from);
+    top();
+  }
+  planes?.addEventListener("click", () => (inPlanes() ? closePlanes() : openPlanes()), { signal });
+  back?.addEventListener("click", closePlanes, { signal });
+  sheet.addEventListener(
+    "sheetselect",
+    () => {
+      deck.resume = false;
+      const from = sheet.offsetHeight;
+      sheet.classList.remove("planes", "details");
+      sheet.querySelector(".cmd-details")?.setAttribute("aria-expanded", "false");
+      if (detentOf(sheet) === "full") show("peek", from);
+      else label();
+      top();
+      sheet.querySelectorAll("#actionBar, .productionItems").forEach((row) => {
+        row.scrollLeft = 0;
+      });
+    },
+    { signal },
+  );
+  // A map pick hides the deck: drop to peek so the board shows, and come
+  // back once the pick is made or cancelled.
+  let deckShown = !!hangar && !hangar.hidden;
+  const deckWatch = new MutationObserver((records) => {
+    if (!hangar) return;
+    const shownNow = !hangar.hidden;
+    if (shownNow !== deckShown) {
+      deckShown = shownNow;
+      if (!shownNow && inPlanes()) {
+        deck.resume = true;
+        show("peek");
+      } else if (shownNow && deck.resume && detentOf(sheet) === "peek") openPlanes();
+    }
+    // A tutorial step that points at a deck control opens the deck.
+    if (
+      shownNow &&
+      !inPlanes() &&
+      records.some(
+        (r) => r.attributeName === "data-guide" && r.target instanceof Element && r.target.hasAttribute("data-guide"),
+      )
+    )
+      openPlanes();
+  });
+  if (hangar)
+    deckWatch.observe(hangar, { attributes: true, subtree: true, attributeFilter: ["hidden", "data-guide"] });
 
   toggle?.addEventListener(
     "click",
@@ -127,7 +215,7 @@ function attach(sheet: HTMLElement): () => void {
   const grab = (target: EventTarget | null) =>
     target instanceof Element &&
     !!target.closest(".sheetHeader, #selection") &&
-    !target.closest("#sheetExpand, #sheetDismiss");
+    !target.closest("#sheetExpand, #sheetDismiss, #sheetBack");
 
   sheet.addEventListener(
     "pointerdown",
@@ -211,7 +299,9 @@ function attach(sheet: HTMLElement): () => void {
       sheet.querySelectorAll("#actionBar, .productionItems").forEach((row) => {
         row.scrollLeft = 0;
       });
-    if (now && !shown && detentOf(sheet) === "full") {
+    // "sheetselect" already reset the view; a deck opened since (by a
+    // tutorial step) stays open.
+    if (now && !shown && detentOf(sheet) === "full" && !inPlanes()) {
       sheet.classList.remove("expanded", "details");
       sheet.querySelector(".cmd-details")?.setAttribute("aria-expanded", "false");
       label();
@@ -223,6 +313,7 @@ function attach(sheet: HTMLElement): () => void {
   return () => {
     abort.abort();
     watch.disconnect();
+    deckWatch.disconnect();
     appear.disconnect();
   };
 }

@@ -752,6 +752,8 @@ export function mountGame(
         document.getElementById("sheetToggle")?.setAttribute("aria-expanded", "true");
         frameSelection(p);
       }
+      // Phones: a new pick starts on its orders at peek, scrolled to the top.
+      if (p.tag !== "none") el("unitWindow").dispatchEvent(new Event("sheetselect"));
     }
     strikeVisit = strike;
     aiming = strike;
@@ -3348,7 +3350,8 @@ export function mountGame(
         ? "Open airfield and view ranges"
         : "Show ranges, sensors, fleet and aircraft controls";
     renderHangar(
-      (compact && !(c && hasStrike(c.tile))) ||
+      // Phones keep the deck one tap away in the sheet even in simple controls.
+      (compact && !touch.matches && !(c && hasStrike(c.tile))) ||
         (training &&
           (training.index < 3 ||
             training.index === 4 ||
@@ -3366,6 +3369,12 @@ export function mountGame(
       c ? openings.get(c.tile) : undefined,
       "turn",
     );
+    const planesButton = document.getElementById("planesButton");
+    if (planesButton) {
+      planesButton.hidden = el("hangar").hidden;
+      const caption = planesButton.querySelector("span");
+      if (caption) caption.textContent = c && c.level < 2 ? "Battery" : "Planes";
+    }
     const queued = g.op ? receipt() : undefined;
     const u = selectedUnit ?? queued;
     const empty = u?.kind === "carrier" && !available(g, u.id).length;
