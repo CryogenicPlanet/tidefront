@@ -1,3 +1,4 @@
+import { receivePlaytest } from "./playtest-receiver";
 import { agentApi } from "./agent-api";
 import { roomStore, type SavedRoom } from "./room-store";
 import { randomBytes } from "node:crypto";
@@ -48,12 +49,14 @@ export function openDuel({
   root = resolve(import.meta.dir, "../../dist"),
   create = generate,
   publicOrigin,
+  playtests,
   ttl = 24 * 60 * 60_000,
   database = ":memory:",
   now = Date.now,
 }: {
   root?: string;
   publicOrigin?: string;
+  playtests?: string;
   create?: (map?: string) => State;
   database?: string;
   ttl?: number;
@@ -67,6 +70,10 @@ export function openDuel({
     // Older invitations and saved games keep their query and room fragment.
     const name =
       path === "/" || path === "/islands.html" ? "/index.html" : path;
+    if (name === "/api/playtest" && !publicOrigin && playtests) {
+      const status = await receivePlaytest(req, playtests).catch(() => 503);
+      return res.writeHead(status).end();
+    }
     if (name === "/llms.txt" || name?.startsWith("/api/agent")) {
       try {
         await agentApi(req, res, interact);
@@ -372,6 +379,7 @@ if (import.meta.main) {
       "tidefront.sqlite",
     ),
     root: publicOrigin ? resolve(import.meta.dir, "dist") : localBuild(),
+    playtests: publicOrigin ? undefined : resolve("replays/playtests"),
     publicOrigin,
   });
   process.once("SIGINT", () => app.close());

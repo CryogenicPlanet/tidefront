@@ -224,12 +224,18 @@ function seat(saved?: Keys) {
   return { units: handles(saved?.units), planes: handles(saved?.planes) };
 }
 type Seat = ReturnType<typeof seat>;
-function project(g: State, team: Team, s: Seat) {
+// `final` lifts the fog for the post-match board. Only `match().view` calls it,
+// and only once a winner is decided.
+function project(g: State, team: Team, s: Seat, final = false) {
   const op = g.op!,
     d = op.contest!,
-    { chart, ports } = team ? op.eastIntel! : op;
+    intel = team ? op.eastIntel! : op;
   const { tiles, width, height } = g.grid;
-  const contacts = g.units.filter((u) => visible(g, u, team));
+  const chart = final ? new Set(tiles.map((t) => t.id)) : intel.chart;
+  const ports = final
+    ? new Map(g.cities.map((c) => [c.tile, { team: c.team, level: c.level }]))
+    : intel.ports;
+  const contacts = g.units.filter((u) => final || visible(g, u, team));
   const units = contacts.map((u) => ({
     id: s.units.public(u.id),
     team: u.team,
@@ -305,7 +311,7 @@ function project(g: State, team: Team, s: Seat) {
   const cities = g.cities.flatMap((c, i) => {
     const memory = ports.get(c.tile);
     if (!memory || !chart.has(c.tile)) return [];
-    const live = seen(g, tiles[c.tile], team);
+    const live = final || seen(g, tiles[c.tile], team);
     return [
       {
         tile: c.tile,
@@ -361,16 +367,20 @@ function project(g: State, team: Team, s: Seat) {
       .map((u) => u.id),
   ];
   const planes = g.air.fighters
-    .filter((f) => f.team === team)
+    .filter((f) => final || f.team === team)
     .map((f) => {
       const pos = scoutPosition(g, f);
+      const own = f.team === team;
       return {
         id: s.planes.public(f.id),
+        team: f.team,
         model: f.model,
         grounded: f.grounded,
-        bases: bases
-          .filter((b) => canRebase(g, f.id, b, team))
-          .map((b) => (b < 0 ? b : s.units.public(b))),
+        bases: own
+          ? bases
+              .filter((b) => canRebase(g, f.id, b, team))
+              .map((b) => (b < 0 ? b : s.units.public(b)))
+          : [],
         hp: f.hp,
         destination: f.transit
           ? f.transit.to < 0
@@ -379,9 +389,10 @@ function project(g: State, team: Team, s: Seat) {
           : null,
         home: f.home < 0 ? f.home : s.units.public(f.home),
         ready:
-          f.model === "awacs"
+          own &&
+          (f.model === "awacs"
             ? canPatrol(g, f, team)
-            : available(g, f.home).includes(f),
+            : available(g, f.home).includes(f)),
         position: pos ? { x: pos.x, z: pos.z } : null,
       };
     });
@@ -415,7 +426,7 @@ function project(g: State, team: Team, s: Seat) {
     cities,
     planes,
     sight: sources(g, team).map(({ x, z, radius }) => ({ x, z, radius })),
-    lit: [...liveChart(g, team)].filter((i) => chart.has(i)),
+    lit: final ? [...chart] : [...liveChart(g, team)].filter((i) => chart.has(i)),
     elevations: [...chart].flatMap((id) => {
       const t = tiles[id];
       return t.elevation === undefined ? [] : [[id, t.elevation] as const];
@@ -424,7 +435,7 @@ function project(g: State, team: Team, s: Seat) {
     littoral: [...chart].filter((i) => tiles[i].littoral),
     land: [...chart].filter((i) => tiles[i].land),
     chart: [...chart],
-    echoes: echoes(g, team),
+    echoes: final ? [] : echoes(g, team),
     blockades: [...tradeRoutes(g)]
       .filter((r) => r.team === team && r.blockedAt !== null)
       .map((r) => ({
@@ -441,7 +452,10 @@ function project(g: State, team: Team, s: Seat) {
     ],
   };
 }
-export type View = ReturnType<typeof project>;
+/** The fog-limited board one seat sees. */
+export type Board = ReturnType<typeof project>;
+/** A seat's view. `reveal`, the whole final board, exists only after the match ends. */
+export type View = Board & { reveal?: Board };
 
 // Validate against the frozen planning state. No probes of uncharted terrain,
 // no mutations or visibility changes until both plans have been sealed.
@@ -450,6 +464,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   const used = new Set<string>();
   let budget = g.cash[t];
   const actions: (() => boolean)[] = [];
+  const attacks: (() => boolean)[] = [];
   // City strikes reserve every remaining ready fighter in submission order.
   const departing = new Set<number>();
   const cityWings = new Set<number>();
@@ -503,12 +518,11 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
       m.kind === "scout" ||
       m.kind === "patrol"
         ? "plane"
-        : m.kind === "attack" ||
-            m.kind === "move" ||
-            m.kind === "stand" ||
-            m.kind === "stop"
-          ? "course"
-          : m.kind === "link" || m.kind === "unlink"
+        : m.kind === "attack" || m.kind === "salvo"
+          ? "target"
+          : m.kind === "move" || m.kind === "stand" || m.kind === "stop"
+            ? "course"
+            : m.kind === "link" || m.kind === "unlink"
             ? "membership"
             : m.kind === "rush" || m.kind === "cancel"
               ? "buy"
@@ -518,15 +532,16 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
       ":" +
       m.id;
     if (used.has(key) || ("tile" in m && !g.grid.tiles[m.tile])) return;
-    // Only a carrier can keep its course while issuing a fleet salvo.
-    // All other course commands reserve both slots, in either order.
-    if (
-      key === "course:" + m.id &&
-      !(m.kind === "move" && u?.kind === "carrier")
-    ) {
-      const salvo = "salvo:" + m.id;
-      if (used.has(salvo)) return;
-      used.add(salvo);
+    // Ship courses and individual targets are independent. Armor, a stop
+    // order and a salvo by a linked escort still consume both slots.
+    const paired =
+      m.kind === "stop" || m.kind === "stand" ||
+      (m.kind === "salvo" && u?.kind !== "carrier") ||
+      (m.kind === "attack" && u?.kind === "armor");
+    if (paired) {
+      const other = (key === "course:" + m.id ? "target:" : "course:") + m.id;
+      if (used.has(other)) return;
+      used.add(other);
     }
     used.add(key);
     switch (m.kind) {
@@ -697,7 +712,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
                   fleetPreview(g, u, target, t).ships.includes(u) &&
                   queueSalvo(g, u, target),
               );
-            } else actions.push(() => engage(g, u.id, target.id, t));
+            } else attacks.push(() => engage(g, u.id, target.id, t));
             break;
           case "stop":
             actions.push(() => {
@@ -793,7 +808,8 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
         }
     }
   }
-  return actions;
+  // Resolve individual targets after course, depth and stance changes in either input order.
+  return actions.concat(attacks);
 }
 export function match(g: State, record = false, saved?: Keys[]) {
   const tracks: Track[][] = [[], []];
@@ -801,7 +817,13 @@ export function match(g: State, record = false, saved?: Keys[]) {
   if (record) g.air.outcomes = new Map();
   const seats = [seat(saved?.[0]), seat(saved?.[1])];
   const plans: ((() => boolean)[] | undefined)[] = [];
-  const view = (t: Team) => project(g, t, seats[t]);
+  const view = (t: Team): View => {
+    const live = project(g, t, seats[t]);
+    if (g.winner === null) return live;
+    // Copy the handles so the final board never renumbers the seat's IDs.
+    const keys = { units: seats[t].units.keys(), planes: seats[t].planes.keys() };
+    return { ...live, reveal: project(g, t, seat(keys), true) };
+  };
   const submit = (team: Team, round: number, orders: readonly Command[]) => {
     const d = g.op!.contest!;
     if (g.winner !== null || round !== d.round || plans[team])

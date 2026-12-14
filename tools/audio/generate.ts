@@ -4,6 +4,26 @@ import { mkdir, writeFile } from "node:fs/promises";
 
 const endpoint = "fal-ai/elevenlabs/sound-effects/v2";
 const cues: Record<string, [number, string]> = {
+  "engine-capital": [
+    8,
+    "Continuous sound of a huge ocean liner from outside, deep smooth marine turbine drone, subtle resonant metal vibration and slow pulsing propeller thrum. Constant low idle, no horns, no events, seamless ambience",
+  ],
+  "engine-escort": [
+    8,
+    "Steady marine diesel engines of a small fast workboat idling, distinct rhythmic muted mechanical chug and soft gearbox whir, a little water burble, constant speed and perspective, no acceleration or horns",
+  ],
+  "engine-sub": [
+    8,
+    "Underwater electric motor hum on a quiet research submersible, softly beating low propeller pulses, delicate fizz of bubbles, muffled by deep water. Subtle and steady, no pings or music",
+  ],
+  "engine-flight": [
+    8,
+    "Steady cruising jet aircraft engines heard from outside at a fixed distance, airy turbine hiss over a broad soft low roar, no flyby, no takeoff, no pitch sweep, seamless constant flight ambience",
+  ],
+  "engine-armor": [
+    8,
+    "A heavy tracked tractor engine idling outdoors at a steady low RPM, textured diesel clatter over a warm low rumble, subtle metallic rattle. Even continuous loop, no revving or starting",
+  ],
   charge: [
     2,
     "Anime electromagnetic energy charging up, turbine whine rising continuously in pitch, crackling high voltage, increasing frantic intensity ending at maximum tension without firing",
@@ -209,7 +229,7 @@ export async function generate(name: string) {
       text:
         prompt + ". Isolated stereo game sound effect, no music, no voices.",
       duration_seconds,
-      loop: ["sea", "wake", "fire", "awacs"].includes(name),
+      loop: name.startsWith("engine-") || ["sea", "wake", "fire", "awacs"].includes(name),
       output_format: "mp3_44100_128",
     },
     abortSignal: AbortSignal.timeout(90000),

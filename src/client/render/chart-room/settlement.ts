@@ -14,6 +14,7 @@ const alloy = "#96a1a6",
   ink = "#152934",
   chalk = "#e1d5b8",
   rust = "#b74d2e";
+export const officeHeight = (level: number) => 0.536 + 0.085 * level;
 export const portScale = (level: number) =>
   [0, 0.749, 0.817, 0.858, 0.897][level];
 export const lantern = { x: 0.75, y: 0.998, z: 0.651 };
@@ -52,6 +53,8 @@ flagMaterial.onBeforeCompile = (shader) => {
 };
 const sides = [-1, 1];
 
+export type Reservation = Specialty | "upgrade";
+
 // Plan in local maritime coordinates, then face the quays toward open water.
 export function buildSettlement(
   map: Grid,
@@ -62,6 +65,7 @@ export function buildSettlement(
   buildings: readonly Specialty[],
   plan: District[],
   yaw: number,
+  reserved: readonly Reservation[] = [],
 ) {
   const t = map.tiles[id];
   const has = (name: Specialty) =>
@@ -70,6 +74,11 @@ export function buildSettlement(
       (name === "factory" && plan.some((d) => d.use === "works")) ||
       (name === "depot" && plan.some((d) => d.use === "storage"))
     );
+  const replaces = (name: Specialty) =>
+    has(name) ||
+    (reserved.includes(name) &&
+      !(name === "factory" && plan.some((d) => d.use === "worksSite")) &&
+      !(name === "depot" && plan.some((d) => d.use === "storageSite")));
   const kit = new SculptKit(),
     trim = team === 0 ? "#127b9a" : team === 1 ? "#c34027" : "#c58b36";
   const rect = (
@@ -155,6 +164,9 @@ export function buildSettlement(
   };
   // On a one-hex island the aviation building shares the western wharf.
   const compactAir = has("aviation") && !plan.some((d) => d.use === "airfield");
+  const reserveAir =
+    reserved.includes("aviation") &&
+    !plan.some((d) => d.use === "strip" || d.use === "airSite");
   if (compactAir) {
     const x = -0.287;
     rect(zinc, x, 0.406, 0.293, 0.28, 0.148, 0.34);
@@ -197,6 +209,7 @@ export function buildSettlement(
     if (level > 1) {
       rect(stone, side * 0.349, 0.153, -0.78, 0.724, 0.31, 0.41);
       for (let j = 0; j < 2; j++) {
+        if (j === 1 && reserved.includes("upgrade")) continue;
         const x = side * (0.19 + 0.317 * j);
         rect("#9caa9e", x, 0.393, -0.737, 0.26, 0.166, 0.232);
         rect(slate, x, 0.48, -0.737, 0.274, 0.023, 0.246);
@@ -204,14 +217,17 @@ export function buildSettlement(
         rect(ink, x, 0.428, -0.855, 0.206, 0.037, 0.009);
       }
     }
-    if (!(side === 1 && has("market"))) {
+    if (!(side === 1 && replaces("market"))) {
       const x = side * 0.285;
-      if (side === 1 || !compactAir)
+      if (side === 1 || (!compactAir && !reserveAir))
         warehouse(x, 0.303, 0.239, 0.33, 0.165, side === 1 ? slate : zinc);
-      if (level >= 2 && !(side === -1 && has("shipyard")))
+      if (level >= 2 && !(side === -1 && replaces("shipyard")))
         warehouse(side * 0.571, 0.303, 0.232, 0.33, 0.19, slate);
     }
-    if ((side === 1 && has("factory")) || (side === -1 && has("depot")))
+    if (
+      (side === 1 && replaces("factory")) ||
+      (side === -1 && replaces("depot"))
+    )
       continue;
     // Inland blocks step up behind the low roofline of the sheds.
     for (let i = 0; i < (level === 1 ? 1 : 2); i++)
@@ -279,7 +295,7 @@ export function buildSettlement(
       );
   }
   // Harbor office. A glazed lookout replaces the low roof as the port grows.
-  const high = 0.536 + 0.085 * level;
+  const high = officeHeight(level);
   rect("#9da99f", 0, high / 2, -0.14, 0.284, high, 0.362);
   for (let i = 0; i < level; i++)
     rect(glass, 0, 0.46 + i * 0.102, -0.14, 0.292, 0.039, 0.37);
@@ -305,7 +321,7 @@ export function buildSettlement(
     rect("#b9b8a4", i * 0.13, 0.24, 0.858, 0.12, 0.041, 0.018);
   }
   for (const s of sides) {
-    if (level === 1 && s === -1 && !has("shipyard")) continue;
+    if (level === 1 && s === -1 && !replaces("shipyard")) continue;
     const x = 0.495 * s,
       w = level >= 3 ? 0.238 : 0.151;
     rect("#34454c", x, 0.077, 1.084, w, 0.218, 0.61);
@@ -568,7 +584,7 @@ export function buildSettlement(
   const scale = portScale(level);
   const core = kit.buildGeometry().scale(scale, 1, scale).rotateY(yaw);
   kit.parts.push(core);
-  addDistricts(kit, t, plan, trim, yaw, scale);
+  addDistricts(kit, t, plan, trim, yaw, scale, reserved.includes("aviation"));
   const town = new T.Mesh(inkArchitecture(kit.buildGeometry()), material);
   town.castShadow = town.receiveShadow = true;
   if (team !== -1) {

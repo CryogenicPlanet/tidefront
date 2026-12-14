@@ -17,6 +17,7 @@ import { create, specialties } from "../../src/game/isles";
 import { harbor } from "../../src/client/render/chart-room/board";
 import {
   districtsFor,
+  districtLayout,
   portAngle,
 } from "../../src/client/render/chart-room/districts";
 
@@ -144,4 +145,54 @@ test("all five stands use the parallel lane, turn through the threshold and roll
             .every((p) => p.lane === 0 && p.yaw === 0),
         ).toBe(true);
       }
+});
+
+test("rushing the second job or cancelling the first keeps the other site and its road in place", () => {
+  const g = create("domination", 13);
+  const city = g.cities.find((c) => c.team === 0)!;
+  city.jobs = (["factory", "depot"] as const).map((kind) => ({
+    kind,
+    remaining: 5,
+    duration: 10,
+    paid: 12,
+  }));
+  const original = districtLayout(g, city, 3);
+  const depot = original.lots.find((d) => d.use === "storageSite")!;
+  const factory = original.lots.find((d) => d.use === "worksSite")!;
+  expect(depot).toBeDefined();
+  expect(factory).toBeDefined();
+  const [first, second] = city.jobs;
+  const crowded = districtLayout(g, city, 4);
+  expect(crowded.compact).toContain("storage");
+  city.jobs = [second];
+  expect(districtLayout(g, city, 4, crowded).compact).toContain("storage");
+  const cancelled = districtLayout(g, city, 3, original);
+  expect(cancelled.lots).toContainEqual(depot);
+  city.jobs = [first];
+  city.buildings = ["depot"];
+  const rushed = districtLayout(g, city, 3, original);
+  expect(rushed.lots).toContainEqual({ ...depot, use: "storage" });
+  expect(rushed.lots).toContainEqual(factory);
+  g.op!.chart.delete(depot.tile.id);
+  expect(
+    districtLayout(g, city, 3, rushed).lots.some(
+      (d) => d.tile.id === depot.tile.id,
+    ),
+  ).toBeFalse();
+});
+
+test("an incoming wing can reclaim a civic lot without moving the factory or depot", () => {
+  const g = create("domination", 13);
+  const city = g.cities.find((c) => c.team === 0)!;
+  city.buildings = ["factory", "depot"];
+  const fighters = g.air.fighters;
+  g.air.fighters = [];
+  const previous = districtLayout(g, city, 4);
+  g.air.fighters = fighters;
+  const current = districtLayout(g, city, 4, previous);
+  expect(current.lots.some((d) => d.use === "strip")).toBeTrue();
+  for (const lot of previous.lots.filter(
+    (d) => d.use === "works" || d.use === "storage",
+  ))
+    expect(current.lots).toContainEqual(lot);
 });

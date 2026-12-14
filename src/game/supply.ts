@@ -53,10 +53,12 @@ function reachableHubs(
   home: number,
   adj: Map<number, TradeRoute[]>,
   hubs: Set<number>,
+  exclude?: number,
 ) {
   const reached = new Set([home]);
   const tiles = g.grid.tiles;
-  const feeders = g.op?.contest?.network.feeders;
+  const feeders =
+    exclude === undefined ? g.op?.contest?.network.feeders : undefined;
   for (const from of reached) {
     if (from !== home && tiles[from].land && !hubs.has(from)) continue;
     const list = adj.get(from);
@@ -65,7 +67,7 @@ function reachableHubs(
       const r = list[i];
       if (r.blockedAt !== null) continue;
       const to = r.source === from ? r.port : r.source;
-      if (!reached.has(to)) {
+      if (to !== exclude && !reached.has(to)) {
         reached.add(to);
         feeders?.set(to, r);
       }
@@ -115,6 +117,35 @@ function channel(
     }
   }
   throw new Error("Unreachable island port");
+}
+
+// Integer-cost Dijkstra. Entering coastal water costs four open-water
+// steps. Blockades are evaluated later, so a cut never silently reroutes.
+export function shippingLanes(team: Team, from: number, targets: Set<number>, tiles: Tile[], neighbors: number[][]) {
+  const found = new Map<number, number[]>();
+  const prev = new Int32Array(tiles.length).fill(-1);
+  const buckets: number[][] = [[from]];
+  prev[from] = from;
+  for (let cost = 0; cost < buckets.length; cost++) {
+    for (const i of buckets[cost] ?? []) {
+      const ns = neighbors[i];
+      for (let k = 0; k < ns.length; k++) {
+        const j = ns[team ? ns.length - 1 - k : k];
+        if (prev[j] !== -1 || gateClosed(tiles[j], team)) continue;
+        // All incoming edges have the same cost for a given tile.
+        prev[j] = i;
+        if (targets.has(j)) {
+          const path: number[] = [];
+          for (let p = i; p !== from; p = prev[p]) path.push(p);
+          found.set(j, path.reverse());
+          if (found.size === targets.size) return found;
+        }
+        if (!tiles[j].land)
+          (buckets[cost + (tiles[j].littoral ? 4 : 1)] ??= []).push(j);
+      }
+    }
+  }
+  throw new Error("Unreachable trading port");
 }
 
 function channelMany(
@@ -239,10 +270,14 @@ export function setBlockade(
   u.blockading = on ? mode : false;
   if (on) {
     u.path = [];
-    u.target = null;
+    if (mode === "area" && u.target !== null) {
+      u.targetMode = "formation";
+    } else {
+      u.target = null;
+      u.stance = "hold";
+    }
     u.waypoint = null;
     u.blocked = false;
-    u.stance = "hold";
   }
   updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   return true;
@@ -462,13 +497,17 @@ export function updateSupply(
             for (let j = i + 1; j < ports.length; j++) {
               const b = ports[j];
               if (a !== home && a.level < 2 && b.level < 2) continue;
+              if (g.op?.contest?.options.format === "expedition") {
+                const p = tiles[a.tile], q = tiles[b.tile];
+                if (Math.hypot(p.x - q.x, p.z - q.z) > 44 * Math.sqrt(3)) continue;
+              }
               pairs.push(b);
               if (!previous.has(team + ":" + a.tile + ":" + b.tile)) {
                 missing.add(b.tile);
               }
             }
             const found = missing.size
-              ? channelMany(team, a.tile, missing, tiles, neighbors)
+              ? (g.op?.contest?.options.format === "trade" || g.op?.contest?.options.format === "expedition" ? shippingLanes : channelMany)(team, a.tile, missing, tiles, neighbors)
               : undefined;
             for (let j = 0; j < pairs.length; j++) {
               const b = pairs[j];
@@ -556,7 +595,7 @@ export function updateSupply(
       if (
         !radius &&
         ((u.kind === "submarine" && !u.submerged && u.blockading) ||
-          (u.kind === "destroyer" &&
+          ((u.kind === "destroyer" || u.kind === "frigate") &&
             (!network || (u.leader === null && emissions(g, u).total > 0)))) &&
         !contested(g, u)
       ) {
@@ -604,6 +643,7 @@ export function updateSupply(
           closedList[closedCount++] = cell;
         }
       }
+      if (u.kind === "frigate") continue; // Its own hex only.
       const nbrs = neighbors[cell];
       for (let k = 0; k < nbrs.length; k++) {
         const id = nbrs[k];
@@ -671,6 +711,7 @@ export function updateSupply(
     openWaters.delete(network.routes);
     network.connected.clear();
     network.partners.clear();
+    network.crownPartners.clear();
     network.feeders.clear();
   }
 
@@ -692,6 +733,31 @@ export function updateSupply(
         cache.hubs,
       ))
         network.connected.add(tile);
+      const contest = g.op!.contest!;
+      const crown =
+        contest.options.format === "crown" ? contest.objectives[0] : undefined;
+      if (crown && crown.team === team && network.connected.has(crown.tile)) {
+        // A partner supplied only through the Crown cannot feed it back.
+        const independent =
+          crown === home
+            ? network.connected
+            : reachableHubs(
+                g,
+                home.tile,
+                cache.adj[team],
+                cache.hubs,
+                crown.tile,
+              );
+        for (const route of cache.adj[team].get(crown.tile) ?? []) {
+          const peer = route.source === crown.tile ? route.port : route.source;
+          if (
+            route.blockedAt === null &&
+            tiles[peer].land &&
+            independent.has(peer)
+          )
+            network.crownPartners.add(peer);
+        }
+      }
       for (let i = 0; i < routes.length; i++) {
         const r: TradeRoute = routes[i];
         if (
@@ -737,6 +803,9 @@ export function updateSupply(
         lane.blockedAt = null;
       } else if (direct) {
         lane.blockedAt = direct.blockedAt;
+      } else if (g.op?.contest?.options.format === "expedition") {
+        // Without a relay there is no direct voyage to draw or to resupply from.
+        lane.blockedAt = c.tile;
       } else if (closedCount > 0) {
         let hit: number | null = null;
         const path: number[] = lane.path;

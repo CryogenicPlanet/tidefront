@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Map as MapIcon } from "lucide-react";
 import type { Totals, TurnSample } from "../game/history";
 
-const metrics = [
+const allMetrics = [
   [
     "points",
     "Victory points",
@@ -58,6 +59,10 @@ type Props = {
   reason: string;
   menu: string;
   multiplayer: boolean;
+  elapsed: number;
+  mode: string;
+  /** Opens the fog-free final board. Omitted when it cannot be revealed. */
+  onReveal?: () => void;
 };
 
 const colors = ["#8cc4ff", "#ff9078"];
@@ -116,10 +121,39 @@ function focusReport(node: HTMLDivElement | null) {
   node?.focus({ preventScroll: true });
 }
 
-function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
+/** One line on how the match was decided, in the players' names. */
+export function verdict(result: string, reason: string, names: readonly string[]) {
+  if (!reason.startsWith("Domination")) return reason;
+  if (result === "Draw") return "Both fleets reached 100 VP together.";
+  const winner = result === "Victory" ? names[0] : names[1];
+  return winner === "You"
+    ? "You reached 100 VP first."
+    : winner + " reached 100 VP first.";
+}
+
+export function matchDuration(ms: number) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return (hours ? hours + "h " : "") + minutes + "m " + (seconds % 60) + "s";
+}
+
+function Report({
+  turns,
+  names,
+  result,
+  reason,
+  menu,
+  multiplayer,
+  elapsed,
+  mode,
+  onReveal,
+}: Props) {
   const last = turns.length - 1;
   const final = turns[last];
-  const [metric, setMetric] = useState<keyof Totals>("points");
+  const campaign = mode === "Expedition" || mode === "Annihilation";
+  const metrics = campaign ? allMetrics.filter(([key]) => key !== "points" && (mode !== "Annihilation" || (key !== "stars" && key !== "supplied"))) : allMetrics;
+  const [metric, setMetric] = useState<keyof Totals>(campaign ? "kills" : "points");
   const [index, setIndex] = useState(last);
   const sample = turns[index];
   const [, label, description] = metrics.find(([key]) => key === metric)!;
@@ -181,24 +215,30 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
           );
         } else if (e.key === "Home") setIndex(0);
         else if (e.key === "End") setIndex(last);
+        else if (e.key.toLowerCase() === "m" && onReveal && !e.repeat)
+          onReveal();
         else return;
         e.preventDefault();
         e.stopPropagation();
       }}
     >
-      <div className="report-masthead flex flex-wrap items-center justify-between gap-4 border-0 border-b border-solid border-rule px-5 py-4 sm:px-7">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[.16em] text-brass">
-            Archipelago · Turn {final.turn}
+      <div
+        className="report-masthead grid gap-x-8 gap-y-5 px-5 pt-5 pb-5 sm:px-8 sm:pt-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-end"
+        data-result={result.toLowerCase()}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[.18em] text-brass">
+            <span>{mode}</span>
+            <span aria-hidden="true" className="h-px w-5 bg-brass/50" />
+            <span>Turn {final.turn}</span>
+            <span data-duration="" className="whitespace-nowrap tabular-nums text-foam">Time {matchDuration(elapsed)}</span>
           </div>
-          <h1 className="mt-1 font-display text-[52px] font-bold leading-none sm:text-[76px]">
+          <h1 className="mt-3.5 text-[58px] leading-[.92] sm:mt-4 sm:text-[84px]">
             {result}
           </h1>
-          <div className="mt-2 text-xs text-mist">
-            {reason.startsWith("Domination")
-              ? "Domination · First to 100 VP"
-              : reason}
-          </div>
+          <p className="report-verdict mt-2 mb-0 max-w-[34ch] text-[17px] leading-snug text-foam/85">
+            {verdict(result, reason, names)}
+          </p>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 text-center sm:gap-5">
           {final.sides.map((s, t) => (
@@ -220,12 +260,12 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
                 className="font-display text-4xl font-bold leading-none sm:text-[60px]"
                 style={{ opacity: winner >= 0 && winner !== t ? 0.68 : 1 }}
               >
-                {format(s.points)}
+                {format(campaign ? s.kills : s.points)}
               </div>
             </div>
           ))}
           <div className="col-start-2 row-start-1 pb-2 text-xs font-semibold tracking-wider text-mist sm:pb-4">
-            VP
+            {campaign ? "Kills" : "VP"}
           </div>
         </div>
       </div>
@@ -253,7 +293,7 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
               data-stat={key}
               aria-pressed={key === metric}
               onClick={() => setMetric(key)}
-              className="hud-btn grid h-9 grid-cols-[1fr_62px_62px] items-center rounded-md! px-3! text-right text-[13px]! hover:bg-deck! aria-pressed:bg-deck! aria-pressed:shadow-[inset_3px_0_#ffd27a]"
+              className="hud-btn grid h-9 grid-cols-[1fr_62px_62px] items-center rounded-[4px]! px-3! text-right text-[13px]! hover:bg-deck! aria-pressed:bg-deck! aria-pressed:shadow-[inset_3px_0_#ffd27a]"
             >
               <div
                 className={
@@ -419,7 +459,7 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
                 <button
                   key={event.metric}
                   type="button"
-                  className="hud-btn flex min-w-0 items-center gap-2 rounded-md! bg-deck! px-3! py-2! text-xs! hover:bg-deck-hover!"
+                  className="hud-btn flex min-w-0 items-center gap-2 rounded-[4px]! bg-deck! px-3! py-2! text-xs! hover:bg-deck-hover!"
                   onClick={() => {
                     setMetric(event.metric);
                     setIndex(event.index);
@@ -435,10 +475,30 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
           )}
         </div>
       </div>
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-0 border-t border-solid border-rule bg-hull px-5 py-3 sm:justify-between sm:px-7">
-        <div className="hidden text-xs text-mist sm:block">
+      <div className="report-actions sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-5 gap-y-3 border-0 border-t border-solid border-rule bg-hull px-4 py-3 sm:px-7">
+        <div className="mr-auto hidden text-xs text-mist lg:block">
           ← → Compare turns　 ↑ ↓ Change metric
+          {onReveal ? "　 M Reveal map" : ""}
         </div>
+        {onReveal && (
+          <button
+            type="button"
+            data-reveal=""
+            aria-keyshortcuts="M"
+            onClick={onReveal}
+            className="reveal-cta group flex h-[52px] min-w-0 flex-[1_1_100%] items-center gap-3 border border-solid border-brass/55! bg-brass/10! py-1! pr-4! pl-1! text-left hover:bg-brass/20! focus-visible:outline-2 focus-visible:outline-brass sm:flex-none"
+          >
+              <MapIcon aria-hidden="true" className="static mx-2 size-5 text-brass" />
+            <span className="grid min-w-0 gap-0.5 leading-none">
+              <span className="font-display text-[21px] font-semibold text-brass">
+                Reveal map
+              </span>
+              <span className="truncate text-[11.5px] text-mist">
+                Every fleet and port · No fog
+              </span>
+            </span>
+          </button>
+        )}
         <div className="flex items-center gap-5">
           {!multiplayer && (
             <a
@@ -451,7 +511,7 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
           <button
             id="replay"
             type="button"
-            className="rounded-lg! bg-brass! text-abyss! px-5! py-2! font-display! text-xl! font-semibold!"
+            className="rounded-[4px]! bg-brass! text-abyss! px-5! py-2! font-display! text-xl! font-semibold!"
             onClick={() =>
               multiplayer ? location.assign(menu) : location.reload()
             }
@@ -466,7 +526,7 @@ function Report({ turns, names, result, reason, menu, multiplayer }: Props) {
 
 export function showReport(dialog: HTMLDialogElement, props: Props) {
   dialog.className =
-    "w-[min(960px,96vw)] max-w-none max-h-[94dvh] overflow-auto p-0! border-rule-strong! bg-hull! shadow-2xl outline-none backdrop:bg-abyss/95! backdrop:backdrop-blur-sm";
+    "w-[min(1000px,96vw)] max-w-none max-h-[94dvh] overflow-auto p-0! border-rule-strong! bg-hull! shadow-2xl outline-none backdrop:bg-abyss/95! backdrop:backdrop-blur-sm";
   dialog.setAttribute("aria-label", "Match results");
   dialog.oncancel = (e) => e.preventDefault();
   createRoot(dialog).render(<Report {...props} />);

@@ -23,4 +23,5 @@ solo-audit.json
 
 .wrangler/
 .dev.vars*
+/local-music/
 worker/worker-configuration.d.ts

@@ -176,7 +176,7 @@ function Row({ command, className }: { command: Command; className?: string }) {
         )}
       </span>
       {command.detail && (
-        <span className="shrink-0 text-[12.5px] text-mist tabular-nums">
+        <span data-command-detail className="shrink-0 text-[12.5px] text-mist tabular-nums">
           {command.detail}
         </span>
       )}
@@ -229,13 +229,13 @@ function PortPanel({ port }: { port: Port }) {
             ))}
           </div>
           {port.categories.length > 0 && (
-            <div className="-mr-1 flex items-center rounded-lg border border-[var(--hud-line)] p-0.5">
+            <div className="-mr-1 flex items-center rounded-[4px] border border-[var(--hud-line)] p-0.5">
               {port.categories.map((category) => (
                 <button
                   key={category.label}
                   type="button"
                   className={cn(
-                    "category hud-btn h-6 rounded-md px-2.5 text-[12.5px] font-medium text-mist outline-none focus-visible:outline-none enabled:hover:text-foam focus-visible:text-foam disabled:opacity-40",
+                    "category hud-btn h-6 rounded-[3px] px-2.5 text-[12.5px] font-medium text-mist outline-none focus-visible:outline-none enabled:hover:text-foam focus-visible:text-foam disabled:opacity-40",
                     category.pressed && "active bg-foam/10 text-foam",
                   )}
                   aria-pressed={category.pressed}
@@ -259,7 +259,7 @@ function PortPanel({ port }: { port: Port }) {
               <span className="min-w-0 flex-1 truncate font-medium text-foam">
                 {job.name}
               </span>
-              <span className="shrink-0 text-[12.5px] text-mist tabular-nums">
+              <span data-command-detail className="shrink-0 text-[12.5px] text-mist tabular-nums">
                 {job.status}
               </span>
               <span className="-mr-2 flex shrink-0 items-center">
@@ -365,7 +365,7 @@ function Dropdown({ picker }: { picker: Picker }) {
           // also clearing the selection, and letters don't fire map shortcuts.
           onEscapeKeyDown={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
-          className="z-[1000] w-[260px] rounded-[10px] border border-[#efe6d224] bg-[#0d1f2bf5] p-1 font-sans text-foam shadow-[0_18px_48px_-18px_#02080ccc,0_2px_6px_#02080c40] backdrop-blur-md"
+          className="z-[1000] w-[260px] rounded-none border border-[#efe6d224] bg-[#0d1f2bf5] p-1 font-sans text-foam shadow-[0_18px_48px_-18px_#02080ccc,0_2px_6px_#02080c40] backdrop-blur-md"
         >
           <Select.Viewport id={picker.id + "Menu"} aria-label={picker.label}>
             {picker.choices.map((choice) => (
@@ -374,7 +374,7 @@ function Dropdown({ picker }: { picker: Picker }) {
                 value={choice.value}
                 disabled={choice.disabled}
                 data-value={choice.value}
-                className="relative grid cursor-pointer gap-[3px] rounded-md py-2 pr-3 pl-8 outline-none focus-visible:outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-foam/7"
+                className="relative grid cursor-pointer gap-[3px] rounded-[3px] py-2 pr-3 pl-8 outline-none focus-visible:outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-foam/7"
               >
                 <Select.ItemIndicator className="absolute top-2 left-2.5 flex">
                   <CheckIcon aria-hidden className="size-3.5 text-[var(--paint)]" />

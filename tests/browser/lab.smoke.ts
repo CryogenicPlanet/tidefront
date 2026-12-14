@@ -1,4 +1,9 @@
-import { generateMap, defaults, startingMap } from "../../src/game/archipelago-map";
+import {
+  generateMap,
+  defaults,
+  startingMap,
+} from "../../src/game/archipelago-map";
+import { crownRules } from "../../src/game/experiments";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -15,10 +20,15 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== "https://lab.localhost") return route.abort();
     const path = resolve(
-      "service/dist",
+      process.env.TIDEFRONT_DIST ?? "service/dist",
       "." + (url.pathname === "/" ? "/index.html" : url.pathname),
     );
-    if (!path.startsWith(resolve("service/dist") + "/")) return route.abort();
+    if (
+      !path.startsWith(
+        resolve(process.env.TIDEFRONT_DIST ?? "service/dist") + "/",
+      )
+    )
+      return route.abort();
     return route.fulfill({ path });
   });
   for (const [mode, layout] of [
@@ -49,6 +59,24 @@ try {
     await page.locator(".city.blue").first().waitFor();
     await page.locator("#briefing:popover-open").waitFor();
     if (mode === "Crown Island") {
+      assert.match(
+        await page.locator("#objective").innerText(),
+        new RegExp(crownRules.target + " VP"),
+      );
+      const target = crownRules.target + 10;
+      await page.route("**/assets/crown.json", (route) =>
+        route.fulfill({ json: { ...crownRules, target } }),
+      );
+      await page
+        .locator("#objective")
+        .filter({ hasText: target + " VP" })
+        .waitFor();
+      assert.equal(
+        await page
+          .locator("#briefing:popover-open [data-vp-target]")
+          .innerText(),
+        String(target),
+      );
       const crown = generateMap({
         ...defaults,
         ...startingMap,

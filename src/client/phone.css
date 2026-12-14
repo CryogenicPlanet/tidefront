@@ -261,7 +261,7 @@
     overscroll-behavior: contain;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    border-radius: 16px;
+    border-radius: var(--hud-radius);
     overflow-x: hidden;
   }
   #root #unitWindow.dragging { max-height: 80dvh; overflow: hidden; }
@@ -365,7 +365,7 @@
   #root #unitWindow #selection .unitOverview > :first-child > span { margin-right: 0; }
   #root #unitWindow #selection .unitOverview { grid-template-columns: minmax(0, 1fr) minmax(92px, auto); }
   #root #unitWindow #selection small { font-size: 12px; line-height: 1.35; }
-  #root #unitWindow:not(.expanded, .folded) #selection small:not(.economy) { display: none; }
+  #root #unitWindow:not(.expanded, .folded) #selection small:not(.economy, .healing, .noRepair) { display: none; }
   /* Sensors: a labelled row above the orders, like Stance below them. */
   #root #unitWindow.expanded .emissionPicker {
     position: static;
@@ -438,7 +438,16 @@
     backdrop-filter: none;
     overflow: visible;
   }
-  #root #unitWindow #hangar .baseHeading { font-size: 19px; line-height: 1.2; }
+  /* The sheet title already names the carrier or port, so the deck heading
+     drops the name and reads as a section caption, like the menu's. */
+  #root #unitWindow #hangar .baseHeading {
+    padding-top: 10px;
+    font: 600 11.5px/1.2 Inter, I, sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-mist);
+  }
+  #root #unitWindow #hangar .baseName { display: none; }
   #root #unitWindow #hangar .baseStats { margin: 4px 0 6px; font-size: 13px; }
   #root #unitWindow #hangar .planeRow {
     flex-wrap: wrap;
@@ -547,6 +556,13 @@
     overflow-y: hidden;
   }
   #unitWindow:not(.expanded, .folded) :is(.emissionPicker, .stancePicker, #mapInfo, .productionJob + .productionJob, .productionItems ~ div) { display: none; }
+  #unitWindow:not(.expanded, .folded) :is(#actionBar:not(:has(.productionItems)), .productionItems) {
+    --left-edge: #000;
+    --right-edge: #000;
+    mask-image: linear-gradient(to right, var(--left-edge), #000 20px, #000 calc(100% - 20px), var(--right-edge));
+  }
+  #unitWindow:not(.expanded, .folded) :is(#actionBar, .productionItems)[data-scroll-left] { --left-edge: transparent; }
+  #unitWindow:not(.expanded, .folded) :is(#actionBar, .productionItems)[data-scroll-right] { --right-edge: transparent; }
   #unitWindow:not(.expanded, .folded) #actionBar {
     display: flex;
     gap: 0;
@@ -587,6 +603,7 @@
      own row beneath it, alone. */
   #root #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems):has(#planesButton:not([hidden])) .cmd-window-foot {
     display: flex;
+    padding: 0;
     border-top: 1px solid var(--hud-line);
   }
   #unitWindow:not(.expanded, .folded) #actionBar:has(.productionItems) .cmd-window-foot > :not(#planesButton) { display: none; }
@@ -613,6 +630,10 @@
   /* Ports in peek: tabs, the first job, then the build list. */
   #unitWindow:not(.expanded, .folded) .productionTabs { height: 44px; padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow:not(.expanded, .folded) .productionTabs .production { height: 44px; }
+  /* Naval / Air / Land sits inside the 44px tab row, on the same right
+     inset as every other value, instead of spilling over the row's rule. */
+  #root #unitWindow .productionTabs > div:has(> .category) { margin-right: 0; }
+  #root #unitWindow .productionTabs .category { height: 34px; min-height: 34px; }
   #unitWindow:not(.expanded, .folded) .productionJob { padding: 0 var(--pad) 0 var(--edge); }
   #unitWindow:not(.expanded, .folded) .productionJob:first-of-type { min-height: 36px; }
   #unitWindow:not(.expanded, .folded) .productionItems {
@@ -836,7 +857,7 @@
     box-shadow: 0 6px 16px -8px #02080c99;
     backdrop-filter: blur(10px);
   }
-  #root > aside:has(#home) { padding: 0; border-radius: 12px 12px 0 0; }
+  #root > aside:has(#home) { padding: 0; border-radius: 0; }
   #root #home, #root #minimap > button, #root #recap {
     display: grid;
     place-items: center;
@@ -857,18 +878,16 @@
   #root #minimap > button {
     width: 46px;
     border-top-width: 0;
-    border-radius: 0 0 12px 12px;
+    border-radius: 0;
   }
-  #root:has(#home[hidden]) #minimap > button { border-top-width: 1px; border-radius: 12px; }
-  #root:has(#cycle:not([hidden])) #minimap > button { border-radius: 0; }
-  #root:has(#home[hidden]):has(#cycle:not([hidden])) #minimap > button { border-radius: 12px 12px 0 0; }
+  #root:has(#home[hidden]) #minimap > button { border-top-width: 1px; }
   #root #minimap { top: calc(var(--phone-top) + 96px); gap: 8px; }
   #root:has(#home[hidden]) #minimap { top: calc(var(--phone-top) + 52px); }
   #root #cycle {
     top: calc(var(--phone-top) + 140px);
     padding: 0;
     border-top-width: 0;
-    border-radius: 0 0 12px 12px;
+    border-radius: 0;
   }
   #root #cycle #recap { width: 44px; }
   #cycle button { min-width: 44px; }
@@ -949,7 +968,7 @@
   #root #unitWindow {
     bottom: 100%;
     border-width: 1px 0 0;
-    border-radius: 14px 14px 0 0;
+    border-radius: 0;
     box-shadow: 0 -8px 24px #02101a40;
     background: #0b202d;
   }
@@ -960,7 +979,7 @@
      name large under its kicker, then End turn as a quiet text button. */
   #root #go {
     flex: 1;
-    border-radius: 6px;
+    border-radius: var(--hud-control-radius);
     padding: 0 12px;
     background: var(--cmd);
     color: var(--cmd-ink);
@@ -974,4 +993,15 @@
   #root #go .goCount { border-radius: 3px; }
   #root #phase { padding: 0 10px 0 6px; }
   #root #endEarly:active { color: var(--color-foam); }
+}
+
+/* 320px phones: tighten the plate's arrow and End turn's inset so a
+   two-line label such as "Choose / Production" fits without clipping. */
+@media (pointer: coarse) and (max-width: 359px) {
+  #root #go:has(.goMain) { padding-right: 22px; }
+  #root #go::before { right: 9px; }
+  #root #endEarly { padding: 0 4px 0 6px; }
+  /* Carriers carry six quick orders (Planes leads); at 8px insets Stats
+     ran 8px off the edge. 6px fits all six without scrolling. */
+  #root #unitWindow:not(.expanded,.folded) :is(#actions > .flex-col > button,.cmd-window-foot .hud-action) { padding: 0 6px; }
 }

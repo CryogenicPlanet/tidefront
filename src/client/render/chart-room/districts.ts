@@ -3,7 +3,16 @@ import type { State, Tile, City } from "../../../game/isles";
 import { SculptKit } from "./palette";
 import * as T from "three";
 
-type Use = "airfield" | "strip" | "center" | "works" | "storage" | "village";
+type Use =
+  | "airfield"
+  | "strip"
+  | "center"
+  | "works"
+  | "storage"
+  | "village"
+  | "worksSite"
+  | "storageSite"
+  | "airSite";
 export type District = { tile: Tile; use: Use; via: Tile; angle: number };
 export function portAngle(g: State, id: number) {
   const t = g.grid.tiles[id];
@@ -19,9 +28,20 @@ export function portAngle(g: State, id: number) {
   }
   return Math.hypot(x, z) > 0.01 ? Math.atan2(x, z) : 0;
 }
+export type DistrictLayout = { lots: District[]; compact: Use[] };
+
+export function districtsFor(g: State, city: City, level: number) {
+  return districtLayout(g, city, level).lots;
+}
+
 // Leave the first ring open for the gate approach and garrison. The second
 // ring is reached through a known land neighbour, never across an inlet.
-export function districtsFor(g: State, city: City, level: number): District[] {
+export function districtLayout(
+  g: State,
+  city: City,
+  level: number,
+  previous?: DistrictLayout,
+): DistrictLayout {
   const map = g.grid,
     port = map.tiles[city.tile];
   const land = (id: number) =>
@@ -38,8 +58,10 @@ export function districtsFor(g: State, city: City, level: number): District[] {
     }
   const own = city.team === 0 && g.op!.ports.get(city.tile)?.team === 0;
   const uses: Use[] = [];
-  if (own && city.buildings.includes("aviation")) uses.push("airfield");
-  else if (
+  // The active runway and civic blocks keep their lots. Append completed
+  // industries in purchase order, then queue construction in the free lots.
+  // Short islands use the harbor fallback instead of displacing a tenant.
+  const runway =
     own &&
     g.air.fighters.some(
       (f) =>
@@ -47,15 +69,80 @@ export function districtsFor(g: State, city: City, level: number): District[] {
         f.hp > 0 &&
         !f.grounded &&
         (f.home === -city.tile - 1 || f.transit?.to === -city.tile - 1),
-    )
-  )
-    uses.push("strip");
-  if (own && city.buildings.includes("factory")) uses.push("works");
-  if (own && city.buildings.includes("depot")) uses.push("storage");
+    );
+  if (runway)
+    uses.push(city.buildings.includes("aviation") ? "airfield" : "strip");
+  if (level >= 3) uses.push("village");
   if (level >= 4) uses.push("center");
-  if (level >= 3 && uses.length < 3) uses.push("village");
+  if (own) {
+    for (const name of city.buildings) {
+      if (name === "aviation" && !runway) uses.push("airfield");
+      if (name === "factory") uses.push("works");
+      if (name === "depot") uses.push("storage");
+    }
+    for (const job of city.jobs) {
+      if (job.remaining <= 0) continue;
+      if (job.kind === "aviation" && !runway) uses.push("airSite");
+      if (job.kind === "factory") uses.push("worksSite");
+      if (job.kind === "depot") uses.push("storageSite");
+    }
+  }
   const plan: District[] = [];
+  // A rush can complete slot two before slot one. Keep all surviving lots
+  // (including their approach roads) before placing any newcomers.
+  const identity = (use: Use) => {
+    if (use === "strip" || use === "airSite") return "airfield";
+    if (use === "worksSite") return "works";
+    if (use === "storageSite") return "storage";
+    return use;
+  };
+  for (const old of previous?.lots ?? []) {
+    const id = old.tile.id;
+    if (
+      !outer.has(id) ||
+      !inner.includes(old.via.id) ||
+      !map.neighbors[old.via.id].includes(id)
+    )
+      continue;
+    const index = uses.findIndex((use) => identity(use) === identity(old.use));
+    if (index < 0) continue;
+    const [use] = uses.splice(index, 1);
+    plan.push({
+      tile: map.tiles[id],
+      via: map.tiles[old.via.id],
+      angle: old.angle,
+      use,
+    });
+    outer.delete(id);
+  }
+  // An arriving aircraft needs a working runway. Reclaim a decorative
+  // lot first, leaving actual industry in place wherever possible.
+  if (
+    runway &&
+    !outer.size &&
+    uses.some((use) => identity(use) === "airfield") &&
+    plan.length
+  ) {
+    const civic = plan.findIndex(
+      (d) => d.use === "village" || d.use === "center",
+    );
+    const [displaced] = plan.splice(civic, 1);
+    outer.set(displaced.tile.id, displaced.via);
+    uses.push(displaced.use);
+  }
+  const compact: Use[] = [];
   for (const use of uses) {
+    // A wharf site also occupies a real footprint. Cancelling another
+    // job must not move it inland just because a plot opened up.
+    const key = identity(use);
+    if (
+      !outer.size ||
+      (previous?.compact.includes(key) && !(runway && key === "airfield"))
+    ) {
+      if (key === "works" || key === "storage" || key === "airfield")
+        compact.push(key);
+      continue;
+    }
     // Prefer lateral sites. Tall buildings on the near side of the camera
     // project up by 0.75 world units per unit of height.
     const score = (id: number) => {
@@ -77,19 +164,18 @@ export function districtsFor(g: State, city: City, level: number): District[] {
     const id = [...outer.keys()].sort(
       (a, b) => score(b) - score(a) || a - b,
     )[0];
-    if (id === undefined) break;
     const tile = map.tiles[id],
       via = outer.get(id)!;
     const dx = tile.x - via.x,
       dz = tile.z - via.z;
     const angle =
-      use === "airfield" || use === "strip"
+      use === "airfield" || use === "strip" || use === "airSite"
         ? Math.atan2(dx, dz) + Math.PI * 0.5
         : 0;
     plan.push({ tile, via, use, angle });
     outer.delete(id);
   }
-  return plan;
+  return { lots: plan, compact };
 }
 
 const box = new T.BoxGeometry(),
@@ -122,6 +208,7 @@ export function addDistricts(
   trim: string,
   yaw: number,
   radius: number,
+  expandingStrip = false,
 ) {
   const roads = new Set<number>();
   let gateBuilt = false;
@@ -158,7 +245,10 @@ export function addDistricts(
     const start = Math.atan2(entryX - vx, entryZ - vz);
     const end = Math.atan2(dx - vx, dz - vz);
     const arc = Math.atan2(Math.sin(end - start), Math.cos(end - start));
-    const setback = use === "airfield" || use === "strip" ? 0.385 : 0.402;
+    const setback =
+      use === "airfield" || use === "strip" || use === "airSite"
+        ? 0.385
+        : 0.402;
     const endX = dx - Math.sin(end) * setback,
       endZ = dz - Math.cos(end) * setback;
     if (gated && !gateBuilt) {
@@ -263,9 +353,21 @@ export function addDistricts(
       }
     }
     // Lots are entirely inside a non-mountain land hex.
-    if (use === "airfield" || use === "strip") {
+    if (use === "airfield" || use === "strip" || use === "airSite") {
       site.add(bank, "#827e55", 0.088, 0.19, 0, 0.956, 0.232, 1.48);
-      airfield(site, use === "airfield", trim);
+      if (use !== "airSite")
+        airfield(site, use === "airfield", trim, expandingStrip);
+      else {
+        block(pave, 0.088, 0.31, 0, 0.95, 0.013, 1.47);
+        for (const x of [-0.336, -0.034]) {
+          block("#645d52", x, 0.318, 0, 0.022, 0.005, 1.405);
+          for (let i = -4; i <= 4; i++)
+            block("#f1c783", x, 0.322, i * 0.154, 0.025, 0.005, 0.083);
+        }
+        for (const z of [-0.595, 0.595])
+          for (let i = 0; i < 5; i++)
+            block(white, -0.272 + 0.043 * i, 0.32, z, 0.019, 0.006, 0.095);
+      }
     } else {
       site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
       site.add(verge, "#889058", 0, 0.284, 0, 0.98, 0.045, 0.9);
@@ -327,7 +429,7 @@ export function addDistricts(
             drum(slate, x, 0.716, z, 0.176, 0.029);
             drum("#a6acaf", x, 0.735, z, 0.13, 0.026);
           }
-      } else {
+      } else if (use === "village") {
         for (const s of [-1, 1])
           for (let j = -1; j <= 1; j++)
             house(

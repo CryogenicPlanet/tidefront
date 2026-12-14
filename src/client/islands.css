@@ -880,3 +880,61 @@ body.compactOrders #selection .unitReadout {
   border-color: #ff907859;
   color: #ffd2c6;
 }
+
+/* Ownership stays legible over both reefs and open water. Keep the gold
+   objective frame and targeting outlines independent of team identity. */
+#markers .pin.blue {
+  --team-ink: #073969;
+  --team-line: #52baff;
+  --team-mark: #8edaff;
+}
+#markers .pin.red {
+  --team-ink: #7a2425;
+  --team-line: #ff7866;
+  --team-mark: #ffab89;
+}
+#markers .pin:is(.blue,.red) {
+  background-color: var(--team-ink);
+  border-color: var(--team-line);
+  border-radius: 3px;
+  color: #fff;
+}
+#markers .pin.unit:is(.blue,.red) {
+  padding-inline: 13px 5px;
+}
+#markers .pin.unit:is(.blue,.red)::before { color: #fff; }
+#markers .pin.unit .team-symbol,
+#markers .pin.city:is(.blue,.red)::before {
+  background: var(--team-mark);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+#markers .pin.unit .team-symbol {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: 4px;
+  pointer-events: none;
+}
+#markers .pin.unit.red .team-symbol,
+#markers .pin.city.red::before,
+#red .score-dot {
+  border-radius: 0;
+  rotate: 45deg;
+}
+#markers .pin.city:is(.blue,.red) strong { color: #fff9; }
+#markers .pin.city:is(.blue,.red):is([data-text^="★"],[data-text^="♛"]) {
+  border-color: #ffd27a;
+  color: #fff1c7;
+}
+#markers .pin.unit.sel { border-color: #ffd27a; }
+#markers .pin.unit.red.validTarget { background-color: #b13426; }
+#markers .pin:is(.blue,.red):hover { filter: brightness(1.18); }
+#markers .pin.unit.compact:not(:hover,:focus-visible) {
+  padding-inline: 10px 2px;
+}
+#markers .pin.unit.compact:not(:hover,:focus-visible) .team-symbol {
+  left: 3px;
+  width: 5px;
+  height: 5px;
+}

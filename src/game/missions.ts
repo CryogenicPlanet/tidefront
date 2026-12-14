@@ -68,7 +68,27 @@ export type Operation = {
   chart: Set<number>;
   ports: Map<number, { team: Team | -1; level: number }>;
   contacts: Map<number, Point & { kind: Kind; seen: number }>;
+  /** Set by liftFog after the match. Ignored while it is undecided. */
+  revealed?: boolean;
 };
+/** The local seat sees the whole board, but only once the match is decided. */
+export const fogLifted = (g: State) => g.winner !== null && !!g.op?.revealed;
+/**
+ * Post-match only: chart every hex and every port's true owner for the local
+ * seat. Refuses while the match is live, so it can never leak hidden intel.
+ * Touches no score, history or unit, so the result and rematch are unchanged.
+ */
+export function liftFog(g: State): boolean {
+  const op = g.op;
+  if (!op || g.winner === null) return false;
+  op.revealed = true;
+  op.chart = new Set(g.grid.tiles.map((t) => t.id));
+  op.ports = new Map(
+    g.cities.map((c) => [c.tile, { team: c.team, level: c.level }]),
+  );
+  op.visionVersion++;
+  return true;
+}
 export { sight } from "./emissions";
 const hex = Math.sqrt(3);
 export const scoutRange = 14;
@@ -121,6 +141,11 @@ export function scout(g: State, id: number, tile: number, team: Team = 0) {
   return true;
 }
 export const towerBonus = 4;
+export function portSonar(c: City) {
+  if (c.buildings.includes("tower")) return 4;
+  if (c.buildings.includes("shipyard")) return 2;
+  return c.level >= 2 ? 1 : 0;
+}
 export const cityVision = (c: City, domination: boolean) =>
   domination
     ? 3 + c.level + (c.buildings.includes("tower") ? towerBonus : 0)
@@ -221,6 +246,7 @@ export function inSight(
   );
 }
 export function liveChart(g: State, team: Team) {
+  if (!team && fogLifted(g)) return g.op!.chart;
   if (g.remote && !team) return g.remote.lit;
   const live = new Set<number>();
   surveySources(g, sources(g, team), live, false);
@@ -233,6 +259,7 @@ function seenWithSources(g: State, srcs: Source[], p: Point) {
   return false;
 }
 export function seen(g: State, p: Point, team: Team = 0) {
+  if (!team && fogLifted(g)) return true;
   if (g.remote && !team) return g.remote.lit.has(g.grid.nearest(p.x, p.z).id);
   return !g.op || seenWithSources(g, sources(g, team), p);
 }
@@ -284,9 +311,11 @@ function changeDepth(g: State, u: Unit, submerged: boolean) {
     !g.units.some((v) => v.id === u.target && v.kind === "submarine")
   ) {
     u.target = null;
-    u.path = [];
-    u.waypoint = null;
-    u.blocked = false;
+    if (u.targetMode === "pursue") {
+      u.path = [];
+      u.waypoint = null;
+      u.blocked = false;
+    }
   }
   return true;
 }
@@ -367,6 +396,8 @@ export function visible(
   team: Team = 0,
   precomputed?: Source[],
 ) {
+  if (!team && fogLifted(g)) return true;
+  if (g.op?.contest?.options.format === "annihilation" && !g.cities.some(c => c.team === u.team)) return true;
   if (g.remote && team && !u.team && u.kind === "submarine")
     return g.remote.detected.has(u.id);
   if (!g.op || u.team === team || (g.remote && !team)) return true;
@@ -389,6 +420,13 @@ export function visible(
         return true;
     }
     return false;
+  }
+  if (u.kind === "submarine" && g.op.contest) {
+    for (const c of g.cities) {
+      if (c.team !== team) continue;
+      const radius = portSonar(c);
+      if (radius && inRange(g.grid.tiles[c.tile], u, radius)) return true;
+    }
   }
   // Adjacent destroyers share a deep contact for as long as they stay alongside.
   if (u.submerged)
@@ -667,9 +705,9 @@ export function patrol(
   const hunt = op.mode === "hunt";
   const phase = Math.floor(g.time / 10);
   const y = op.approach;
-  const alarm = [...(g.lanes?.values() ?? [])].some(
-    (l) => l.team === 1 && l.blockedAt !== null,
-  );
+  const alarm = (
+    op.contest?.network.routes ?? [...(g.lanes?.values() ?? [])]
+  ).some((l) => l.team === 1 && l.blockedAt !== null);
   for (const ship of red)
     if (!ship.jammedUntil && ship.kind === "destroyer")
       ship.sonar = !ship.radarOff && (alarm || (phase + ship.id) % 3 === 0);
@@ -744,16 +782,45 @@ export function patrol(
           Math.hypot(u.x - a.x, u.z - a.z) - Math.hypot(u.x - b.x, u.z - b.z),
       )[0];
     if (u.kind === "carrier") {
-      if (!close && phase % 3 === 1) g.air.defense.add(u.id);
+      const inReach =
+        close && (!op.contest || inRange(u, close, strikeHexes(g)));
+      if (!inReach && phase % 3 === 1) g.air.defense.add(u.id);
       else g.air.defense.delete(u.id);
       const f = (
         op.contest?.options.trials ? interceptors(g, u.id) : available(g, u.id)
       ).find((f) => !flightFor(g, f));
-      if (f && !close) {
+      if (f && !op.contest && !close) {
+        scout(g, f.id, g.grid.nearest(u.x - 18, u.z).id, 1);
+      } else if (f && !inReach && !g.air.defense.has(u.id)) {
         const distance =
           f.model === "interceptor" ? (scoutHexes(f) - 1) * hex : 18;
-        scout(g, f.id, g.grid.nearest(u.x - distance, u.z).id, 1);
+        // Probe ahead and to either side, favoring unseen water and
+        // approaches to objectives instead of always flying due west.
+        const memory = op.computerIntel;
+        const goal = u.waypoint === null ? undefined : g.grid.tiles[u.waypoint];
+        const angle = goal ? Math.atan2(goal.z - u.z, goal.x - u.x) : Math.PI;
+        const options = [0, 1, -1, 2, -2, 3].map((offset) => {
+          const a = angle + (offset * Math.PI) / 3;
+          const t = g.grid.nearest(
+            u.x + distance * Math.cos(a),
+            u.z + distance * Math.sin(a),
+          );
+          const fresh = g.grid.neighbors[t.id].filter(
+            (i) => !memory?.chart.has(i),
+          ).length;
+          return { tile: t.id, score: fresh - Math.abs(offset) };
+        });
+        for (const option of options.sort((a, b) => b.score - a.score))
+          if (scout(g, f.id, option.tile, 1)) break;
       }
+    }
+    if (
+      op.contest?.options.format === "annihilation" &&
+      close &&
+      !g.cities.some((c) => c.team === 0)
+    ) {
+      move(u, g.grid.nearest(close.x, close.z).id);
+      continue;
     }
     if (op.contest) continue;
     if (close) {

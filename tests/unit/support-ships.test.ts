@@ -98,7 +98,7 @@ test("mobile hub detours around a blockade and repairs at the same time without 
   expect(unitRepair(g, ship)).toBe(5);
   expect(repairRate(g, carrier.id)).toBe(40);
   carrier.acted = true;
-  expect(unitRepair(g, carrier)).toBe(0);
+  expect(unitRepair(g, carrier)).toBe(5);
   put(ship, 10, 10);
   update();
   expect(supplied(g, port)).toBeFalse();

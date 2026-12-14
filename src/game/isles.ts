@@ -1,5 +1,5 @@
 import { isPeak, steepEdge } from "./relief";
-import { productionRate, trialCapture, updateIsolation } from "./capture";
+import { crownCapture, isCrown, productionRate, trialCapture, updateIsolation } from "./capture";
 import {
   railBaseRange,
   railReach,
@@ -54,6 +54,8 @@ import {
   cityBase,
   available,
   recordFlights,
+  flightsAt,
+  flightFor,
   recoverFighters,
   commission,
   resupply,
@@ -77,6 +79,8 @@ export type Tile = {
   lock?: City;
 };
 export type City = {
+  crownHold?: number;
+  crownVacant?: number;
   isolation?: number;
   wallHP?: number;
   abandonedFor?: number;
@@ -443,6 +447,8 @@ export function create(
   options = defaults,
   opponent: "computer" | "human" = "computer",
 ): State {
+  const expedition = mode === "domination" && options.format === "expedition";
+  if (expedition) options = { ...options, trials: true, ports: 13, layout: "atolls", grand: false };
   const g: State = {
     op: null,
     grid: original,
@@ -563,6 +569,18 @@ export function create(
         y = generated ? generated.start : t ? approach : 19;
       const fleet = (kind: Kind, col: number, row: number) =>
         spawn(g, t, kind, pos(col, row));
+      const detachment = generated?.fleets?.[t];
+      if (detachment) {
+        const deck = g.nextId;
+        g.op.flagships[t] = deck;
+        for (const [kind, col, row] of detachment)
+          fleet(kind, col, row);
+        fleet("armor", t ? g.grid.width - 7 : 5, t ? y - 1 : y + 1);
+        for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
+        commission(g, t, deck, "awacs");
+        commission(g, t, cityBase(g.op.contest!.capitals[t].tile));
+        continue;
+      }
       const deck = g.nextId;
       g.op.flagships[t] = deck;
       fleet("carrier", x, sandbox && t ? g.grid.height - 1 - y : y);
@@ -1077,7 +1095,7 @@ function assign(g: State, u: Unit, tile: number) {
     u.target = null;
   u.blocked = false;
   u.path = next;
-  if (u.blockading) {
+  if (u.blockading && (next.length || u.blockading !== "area")) {
     u.blockading = false;
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   }
@@ -1265,7 +1283,14 @@ export function setLeader(
 }
 export function order(g: State, id: number, tile: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
-  if (g.winner !== null || !u || !assign(g, u, tile)) return false;
+  if (g.winner !== null || !u) return false;
+  const target = u.target;
+  if (!assign(g, u, tile)) return false;
+  // An explicit course replaces pursuit, never the ship's target.
+  if (u.kind !== "armor" && target !== null) {
+    u.target = target;
+    if (u.targetMode !== "salvo") u.targetMode = "formation";
+  }
   delete u.railTarget;
   const detached = u.leader !== null;
   if (detached) {
@@ -1424,7 +1449,9 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   )
     return false;
   if (u.kind === "carrier" && !available(g, u.id).length) return false;
-  if (u.leader !== null || (u.kind === "carrier" && formation(g, u).length)) {
+  if (u.leader !== null || (u.kind === "carrier" && formation(g, u).length) ||
+      u.blockading === "area" ||
+      (u.kind !== "armor" && u.waypoint !== null && u.path.length > 0)) {
     clearPursuit(u);
     u.stance = "auto";
     delete u.railTarget;
@@ -1904,12 +1931,23 @@ export function trainingYard(g: State, u: Unit) {
     )
   );
 }
+// Active ships receive only underway support. Idle repairs already include
+// supply and use the best available site, never a stack of nearby sources.
+export const underwayRepair = 5;
+function activeRepair(g: State, u: Unit) {
+  return u.kind !== "armor" && logisticsAt(g, u, "supply") ? underwayRepair : 0;
+}
 export function unitRepair(g: State, u: Unit) {
-  if (u.acted || embarked(u) || transfer(u) || u.blockading) return 0;
+  if (embarked(u) || transfer(u)) return 0;
+  if (u.acted || u.blockading) return activeRepair(g, u);
   return repairSite(g, u).amount;
 }
 export function repairForecast(g: State, u: Unit) {
   if (u.hp >= u.max) return null;
+  const active = (reason: string) => {
+    const amount = Math.min(activeRepair(g, u), u.max - u.hp);
+    return { amount, site: amount ? "Supply ship" : reason, reason };
+  };
   const reason = transfer(u)
     ? "Transferring"
     : embarked(u)
@@ -1922,20 +1960,21 @@ export function repairForecast(g: State, u: Unit) {
             ? "Attack ordered"
             : u.path.length
               ? "Moving"
-              : g.air.flights.has(u.id)
+              : g.air.flights.has(u.id) || (u.kind === "carrier" && g.op?.contest?.options.trials &&
+                (flightsAt(g, u.id).length || g.air.fighters.some(f => f.home === u.id && flightFor(g,f)?.escorts?.includes(f.id))))
                 ? "Wing active"
                 : null;
-  if (reason) return { amount: 0, site: reason };
+  if (reason) return active(reason);
   const leader =
     u.leader === null ? null : g.units.find((v) => v.id === u.leader);
-  if (leader?.path.length) return { amount: 0, site: "Following fleet" };
+  if (leader?.path.length) return active("Following fleet");
   if (
     secondaryTarget(g, u) ||
     (u.reloadAt <= Math.floor(g.time / 10 + 1) * 10 && volleyTarget(g, u, true))
   )
-    return { amount: 0, site: "Auto fire · Hold fire to repair" };
+    return active("Auto fire");
   const { amount, site } = repairSite(g, u);
-  return { amount: Math.min(amount, u.max - u.hp), site };
+  return { amount: Math.min(amount, u.max - u.hp), site, reason: "" };
 }
 function resolveLosses(g: State) {
   if (g.op)
@@ -1980,6 +2019,11 @@ function transferPort(g: State, c: City, t: City["team"]) {
   c.progress = 0;
 }
 function capture(g: State, c: City, i: number, dt: number) {
+  if (isCrown(g, c)) {
+    const team = crownCapture(g, c, i, dt);
+    if (team !== null) transferPort(g, c, team);
+    return;
+  }
   if (g.op?.contest?.options.trials) {
     const team = trialCapture(g, c, i, dt);
     if (team !== null) transferPort(g, c, team);
@@ -2009,6 +2053,33 @@ function capture(g: State, c: City, i: number, dt: number) {
     transferPort(g, c, t);
   }
 }
+// Fund one project at a time out of the normal treasury. Allow a full
+// production cycle between investments when escorts are taking losses.
+function developPort(g: State, ports: City[], escorts: number) {
+  const d = g.op!.contest!;
+  if (escorts < 2 || d.round < 3 || (escorts < 5 && d.round % 4 !== 3)) return;
+  const home = d.capitals[1];
+  const projects: { city: City; kind: JobKind; value: number }[] = [];
+  for (const city of ports) {
+    if (recoveryTurns(g, city) || city.jobs.length >= buildSlots(city))
+      continue;
+    const hub = tradePartners(g, city);
+    const core = city === home || city.star;
+    const offer = (kind: JobKind, value: number) => {
+      if (canBuy(g, 1, city, kind)) projects.push({ city, kind, value });
+    };
+    if (core && city.progress > 0) offer("walls", 15);
+    if (hub) offer("market", 7 + Math.min(4, hub));
+    offer("factory", core ? 10 : 7);
+    if (core && city.level >= 2) offer("shipyard", 8);
+    if (city.level === 1 || !canSpecialize(city))
+      offer("upgrade", core ? 9 : 5);
+    if (core && city.level >= 3) offer("tower", 6);
+  }
+  const best = projects.sort((a, b) => b.value - a.value)[0];
+  if (best) purchase(g, 1, best.city, best.kind);
+}
+
 // Trial logistics is discretionary. Never withhold the opening escort budget,
 // and bank at most one turn when a forward airfield is nearly affordable.
 function trialProduction(g: State, fleet: Unit[], ports: City[]) {
@@ -2113,7 +2184,7 @@ function formComputerFleets(g: State, fleet: Unit[]) {
     fleet.filter((v) => light(v) && v.leader === null).length;
   const contest = g.op!.contest!;
   const crown =
-    contest.options.format === "crown" ? contest.objectives[0] : undefined;
+    (contest.options.format === "crown" || contest.options.format === "expedition") ? contest.objectives[0] : undefined;
   const guardsCrown = (v: Unit) =>
     crown?.team === 1 && dist(g.grid.tiles[crown.tile], v) < 1.85;
   const committed = (v: Unit) =>
@@ -2208,27 +2279,41 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       let saving = false;
       if (g.op.contest) {
         const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
-        const desired = Math.min(10, 4 + cities.length);
+        const desired = Math.min(8, 3 + cities.length);
         const front = cities.sort((a, b) => tiles[a.tile].x - tiles[b.tile].x);
+        const escorts = fleet.filter(
+          (u) => u.kind === "destroyer" || u.kind === "frigate",
+        ).length;
+        const destroyers = fleet.filter((u) => u.kind === "destroyer").length;
+        const pending = (kind: JobKind) =>
+          cities.some((c) => c.jobs.some((j) => j.kind === kind));
+        if (destroyers) developPort(g, cities, escorts);
         saving = trialProduction(g, fleet, front);
         if (!saving) {
-          const needsEscort =
-            fleet.filter((u) => u.kind === "destroyer").length < desired;
+          const needsEscort = escorts < desired || destroyers < 2;
           const wantsScout =
             g.op.contest.options.trials &&
             !fleet.some((u) => u.kind === "frigate") &&
-            fleet.filter((u) => u.kind === "destroyer").length >= 3;
+            destroyers >= 3;
           const heavy =
             g.op.contest.options.trials &&
             !fleet.some((u) => u.kind === "battleship") &&
             !front.some((c) => c.jobs.some((j) => j.kind === "battleship"));
-          if (
-            wantsScout &&
-            !front.some((c) => c.jobs.some((j) => j.kind === "frigate"))
-          ) {
-            for (const c of front) if (purchase(g, 1, c, "frigate")) break;
+          const trade =
+            g.op.contest.options.format === "trade" ||
+            g.op.contest.options.format === "expedition";
+          const replaceSub =
+            trade &&
+            destroyers >= 3 &&
+            !fleet.some((u) => u.kind === "submarine") &&
+            !pending("submarine") &&
+            front.some((c) => canBuy(g, 1, c, "submarine"));
+          if (replaceSub) {
+            front.some((c) => purchase(g, 1, c, "submarine"));
+          } else if (wantsScout && !pending("frigate")) {
+            front.some((c) => purchase(g, 1, c, "frigate"));
           } else if (needsEscort) {
-            for (const c of front) if (purchase(g, 1, c, "destroyer")) break;
+            front.some((c) => purchase(g, 1, c, "destroyer"));
           } else if (fleet.length < desired + 5) {
             const buildHeavy = () => {
               const yards = front.filter((c) => c.level === 4);
@@ -2238,41 +2323,6 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
             };
             if (!heavy || !buildHeavy())
               front.some((c) => purchase(g, 1, c, "cruiser"));
-          }
-          for (const c of cities) {
-            if (
-              g.cash[1] <
-              (needsEscort
-                ? contestPrices.destroyer + contestPrices.factory
-                : contestPrices.factory)
-            )
-              break;
-            const fortifiedPort =
-              c === base || g.op.contest.objectives.includes(c);
-            if (
-              fortifiedPort &&
-              c.buildings.length &&
-              canSpecialize(c) &&
-              !reservedBuilding(c, "walls")
-            )
-              purchase(g, 1, c, "walls");
-            else if (!c.buildings.length)
-              purchase(g, 1, c, c === base ? "shipyard" : "market");
-            else if (
-              c.level >= 2 &&
-              canSpecialize(c) &&
-              !reservedBuilding(c, "market")
-            )
-              purchase(g, 1, c, "market");
-            else if (c.level < 4 && c.buildings.length >= c.level)
-              purchase(g, 1, c, "upgrade");
-            else if (canSpecialize(c)) {
-              const choice = specialties.find(
-                (k) =>
-                  !reservedBuilding(c, k) && (k !== "aviation" || c.level >= 2),
-              );
-              if (choice) purchase(g, 1, c, choice);
-            }
           }
         }
       } else {
@@ -2503,7 +2553,7 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
     const rate = g.op?.contest?.options.trials
       ? productionRate(c)
       : Number(supplied(g, c));
-    if (g.op?.contest?.options.trials && updateIsolation(g, c, dt)) {
+    if (g.op?.contest?.options.trials && updateIsolation(g, c, dt) && !isCrown(g, c)) {
       transferPort(g, c, -1);
       newHub = true;
       continue;
@@ -2527,7 +2577,7 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
     for (const u of g.units) {
       const healing = unitRepair(g, u);
       u.hp = Math.min(u.max, u.hp + healing);
-      if (g.op?.contest && healing > 0 && trainingYard(g, u))
+      if (g.op?.contest && healing > 0 && !u.acted && !u.blockading && trainingYard(g, u))
         u.xp = Math.min(40, u.xp + 20);
       if (!u.crossing) u.remaining = moveLimit(u);
       u.acted = false;

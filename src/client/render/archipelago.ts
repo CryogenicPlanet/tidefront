@@ -1,3 +1,4 @@
+import type { EngineListener } from "../engine-audio";
 import type { PlaySound } from "../game-audio";
 import type { Cinematic } from "./chart-room/cinematic";
 import { fleetBatches } from "./chart-room/fleet-batches";
@@ -583,7 +584,8 @@ export function board(
     obj.position.set(x, y, z);
     return obj;
   }
-  const start = g.remote
+  const forward = g.op?.contest?.options.format === "expedition";
+  const start = g.remote || forward
     ? (g.units.find((u) => !u.team)?.x ?? 0)
     : g.op?.contest
       ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x
@@ -625,7 +627,7 @@ export function board(
   function frameHome() {
     if (!g.op?.contest || !matchMedia("(pointer: coarse)").matches) return;
     const home = tiles[g.op.contest.capitals[0].tile];
-    if (home) cx = home.x;
+    if (home && !forward) cx = home.x;
     zoom = Math.min(32, Math.max(zoom, 21 / baseScale()));
     resize();
   }
@@ -923,6 +925,7 @@ export function board(
     if (mesh.userData.airborne === false && p.lift > 0.04)
       play?.("catapult", mesh.position.x, mesh.position.z);
     mesh.userData.airborne = p.lift > 0.04;
+    mesh.userData.aircraftModel = f.model;
     mesh.userData.highWing = f.model === "bomber";
     const error = angleDelta(mesh.rotation.y, yaw);
     const heavy = f.model === "bomber",
@@ -1244,6 +1247,7 @@ export function board(
           chart && c.team === 0 && city.team === 0 ? city.buildings : [];
         const yaw = chart?.angles.get(city.tile) ?? 0;
         const plan = chart?.plans.get(city.tile) ?? [];
+        const reserved = chart?.reserved.get(city.tile) ?? [];
         place(
           "c" + city.tile,
           "city" +
@@ -1254,13 +1258,14 @@ export function board(
             c.level +
             "-" +
             buildings.join("-") +
+            ":" + reserved.join("-") +
             "-" +
             yaw +
             "-" +
             plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
           () =>
             chart
-              ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw)
+              ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw, reserved)
               : town(
                   c.team,
                   c.level,
@@ -1698,12 +1703,32 @@ export function board(
     burst,
     position,
     planePosition: (id: number) => planes.get(id)?.position,
+    // Use displayed poses after fog filtering, including multiplayer replay.
+    forEachEngine(visit: EngineListener) {
+      for (const id of visibleUnits) {
+        const unit = unitsById.get(id);
+        const mesh = objects.get("u" + id);
+        if (!unit || !mesh?.visible || unit.hp <= 0) continue;
+        const { x, y, z } = mesh.position;
+        visit(unit.kind === "armor" && !unitLand.get(id) ? "landing" : unit.kind, x, y, z);
+      }
+      for (const mesh of planes.values()) {
+        if (!mesh.visible || !mesh.userData.airborne) continue;
+        const { x, y, z } = mesh.position;
+        visit(mesh.userData.aircraftModel, x, y, z);
+      }
+    },
     project,
     groundHeight,
     pick,
     pickHull,
     pan,
     magnify,
+    battleZoom(factor: number) {
+      // Unlike the manual zoom shortcut, keep the engagement centered at minimum zoom.
+      zoom = Math.max(1, zoom * factor);
+      resize();
+    },
     setCinematic(options: Cinematic | null) { chart?.setCinematic(options); },
     setResolutionLimit(limit: number) {
       resolutionLimit = limit;

@@ -90,7 +90,7 @@ export function MenuSettings() {
           role="group"
           aria-label="Cinematic effects"
           hidden
-          className="my-1 rounded-lg bg-black/15"
+          className="my-1 rounded-[4px] bg-black/15"
         >
           {[
             ["sun", "Moving sun & shadows"],

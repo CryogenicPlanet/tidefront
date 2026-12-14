@@ -1,0 +1,97 @@
+/* Keep the live board and its native labels. Hide only order overlays. */
+body.revealing #root > :is(header, footer),
+body.revealing :is(#peerStatus, #gameMenu, #cycle, #mapInfo, #message, #briefing, #damageGuide, #rules, #training) {
+  display: none !important;
+}
+body.revealing #routes { display: none; }
+
+#revealBar[hidden],
+#revealInspect[hidden] {
+  display: none;
+}
+#revealBar { border-top: 2px solid var(--color-brass); }
+#revealBar button { border-radius: var(--hud-control-radius, 4px); }
+#revealBar :focus-visible { outline: 2px solid #f1c36b; outline-offset: 2px; }
+
+.revealKey li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 11.5px/1.2 Inter, sans-serif;
+  color: var(--color-foam);
+  white-space: nowrap;
+}
+.revealKey i {
+  width: 9px;
+  height: 9px;
+  background: #e9e1cc;
+  opacity: 0.6;
+  border: 1px solid #061219;
+}
+.revealKey [data-team="0"] i { background: #8cc4ff; opacity: 1; }
+.revealKey [data-team="1"] i { background: #ff9078; opacity: 1; }
+.revealKey [data-team="0"] { color: #b9dbff; }
+.revealKey [data-team="1"] { color: #ffc0b0; }
+.revealKey .revealHint { color: var(--color-mist); margin-left: auto; }
+
+#revealInspect { border-top: 2px solid #e9e1cc; }
+#revealInspect[data-team="0"] { border-top-color: #8cc4ff; }
+#revealInspect[data-team="1"] { border-top-color: #ff9078; }
+#revealInspect .revealKicker {
+  font: 600 10.5px/1 Inter, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-mist);
+}
+#revealInspect[data-team="0"] .revealKicker { color: #8cc4ff; }
+#revealInspect[data-team="1"] .revealKicker { color: #ff9078; }
+#revealInspect .revealName {
+  font: 400 19px/1 var(--hud-serif);
+  color: var(--color-foam);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#revealInspect .revealDetail {
+  font: 500 12px/1 Inter, sans-serif;
+  color: var(--color-mist);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#revealInspect .revealMeter {
+  flex-basis: 100%;
+  height: 3px;
+  background: linear-gradient(90deg, var(--color-brass) calc(var(--fill) * 100%), #efe6d21f 0);
+}
+
+/* The verdict under the result reads as a captain's log line. */
+.report-verdict {
+  font-family: var(--hud-serif);
+  font-style: italic;
+}
+.report-masthead[data-result="defeat"] h1 { color: #f3c9bd; }
+.report-masthead[data-result="draw"] h1 { color: var(--color-mist); }
+.reveal-cta { border-radius: var(--hud-control-radius, 4px); }
+
+@media (pointer: coarse) {
+  #revealBar {
+    top: var(--phone-top, 8px);
+    left: var(--phone-left, 8px);
+    right: var(--phone-right, 8px);
+    width: auto;
+    translate: none;
+    gap: 8px 10px;
+    padding: 8px 8px 8px 12px;
+  }
+  #revealBar button { min-height: 44px; }
+  .revealKey .revealHint { display: none; }
+  /* The map rail sits below the taller two-row bar. */
+  body.revealing #root > aside:has(#home),
+  body.revealing #minimap { margin-top: 60px; }
+  #revealInspect { bottom: var(--phone-bottom, 8px); }
+}
+@media (max-width: 560px) {
+  #revealBar .revealLabel, #revealBar .revealTurn { display: none; }
+  #revealBar #revealResult { font-size: 18px; }
+  .revealKey li { font-size: 11px; }
+}

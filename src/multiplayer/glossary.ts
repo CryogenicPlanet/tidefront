@@ -53,7 +53,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Supply ship",
-        `Use it as a mobile supply hub. Within ${supportRadius} hexes, idle ships can repair 20 HP per turn and idle aircraft aboard a supported carrier repair 40 HP instead of 20. A supply relay does not generate extra trade income.`,
+        `Use it as a mobile supply hub. Ships in formation or within ${supportRadius} hexes recover 5 HP even while moving, firing or blockading. Idle ships recover 20 HP total, or more at a better port. Idle aircraft aboard a supported carrier repair 40 HP instead of 20. A supply relay does not generate extra trade income.`,
       ],
       [
         "Amphibious assault",
@@ -144,7 +144,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Blockade",
-        "A submarine can quietly close one hex or announce an area blockade within three hexes. An opposing surface ship can contest the area. Destroyers and submarines can see a blockading submarine within two hexes.",
+        "Independent frigates raid their own hex and destroyers cover radius 1 while emitting. A submarine can cover radius 1 covertly or radius 3 publicly. Port sonar detects subs within radius 1 at level 2+, 2 with a shipyard or 4 with an observation tower. The largest radius applies. An opposing surface ship can contest the area. Destroyers and submarines can see a blockading submarine within two hexes.",
       ],
       [
         "Reserves & depots",

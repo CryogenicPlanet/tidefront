@@ -1,3 +1,4 @@
+import { inStation } from "./fleet";
 import { traversalBuffers } from "./search-buffers";
 import type { State, Team, Tile, Unit } from "./isles";
 import type { TradeRoute } from "./supply";
@@ -27,6 +28,11 @@ export function logisticsAt(
       const ddx = other.x - px,
         ddz = other.z - pz;
       if (ddx * ddx + ddz * ddz <= supportRadiusSq) return other;
+      // Escorts on opposite flanks share the same fleet's supply ship.
+      if (kind === "supply" && u.leader !== null && other.leader === u.leader) {
+        const leader = units.find(v => v.id === u.leader && v.hp > 0);
+        if (leader && inStation(u, leader) && inStation(other, leader)) return other;
+      }
     }
   }
   return undefined;
@@ -83,6 +89,11 @@ export function relayRoutes(
           const path = tiles[j].land ? [] : [j];
           for (let cur = i; cur !== ship.tile; cur = prev[cur]) path.push(cur);
           path.push(ship.tile);
+          // A local ferry can bridge a small gap, never the entire board.
+          const mode = g.op?.contest?.options.format;
+          const reach = mode === "trade" ? 8 : mode === "expedition" ? 18 : Infinity;
+          if (path.length - Number(!tiles[j].land) > reach)
+            continue;
           routes.push({
             team,
             source: ship.tile,

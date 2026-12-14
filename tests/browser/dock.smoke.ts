@@ -53,7 +53,7 @@ try {
             // window's right inset; plain orders have no right column.
             const valued =
               row.matches(".productionJob") ||
-              !!row.querySelector(":scope > span:nth-child(3)");
+              !!row.querySelector(":scope > [data-command-detail]");
             return {
               label: row.textContent,
               height: Math.round(row.getBoundingClientRect().height),

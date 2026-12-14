@@ -25,7 +25,7 @@ import {
   startingMap,
   randomMapSeed,
 } from "../game/archipelago-map";
-import { localModes, formats, type Format } from "../game/experiments";
+import { localModes, formats, expeditionHoldTurns, crownRules, type Format } from "../game/experiments";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
 import { GameShot, airShots, fleetShots, type Shot } from "./GameArt";
@@ -148,8 +148,11 @@ function CheckField({
   );
 }
 
-function MapSettings({ children }: { children?: ReactNode }) {
+function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (format: Format) => void }) {
   const soloModes = !!children && localModes(location.hostname);
+  const [format, setFormat] = useState<Format>("domination");
+  const trade = format === "trade";
+  const expedition = format === "expedition";
   const [advanced, setAdvanced] = useState(false);
   const [size, setSize] = useState<string>(startingMap.size);
   const [ports, setPorts] = useState<number>(startingMap.ports);
@@ -189,7 +192,7 @@ function MapSettings({ children }: { children?: ReactNode }) {
   }
   const fields = (
     <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-x-3 gap-y-4">
-      <SelectField
+      {trade ? <div className="text-sm text-parch">9 ports · 2 passages per side</div> : <SelectField
         key={size}
         label="Ports"
         name="ports"
@@ -199,7 +202,7 @@ function MapSettings({ children }: { children?: ReactNode }) {
           value: String(n),
           label: String(n),
         }))}
-      />
+      />}
       <SelectField
         label="Sea type"
         name="sea"
@@ -235,6 +238,7 @@ function MapSettings({ children }: { children?: ReactNode }) {
   );
   return (
     <>
+      {expedition ? <div className="text-sm text-brass">Expedition · 129 × 129 · 13 ports · Full fleet</div> :
       <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
         <legend className={ui.label + " mb-2 p-0"}>Map size</legend>
         {presets.map((p) => (
@@ -257,11 +261,11 @@ function MapSettings({ children }: { children?: ReactNode }) {
               {p.title}
             </span>
             <span className="text-xs text-slate">
-              {p.dimensions} · {size === p.value ? ports : p.ports} ports
+              {p.dimensions} · {trade ? 9 : size === p.value ? ports : p.ports} ports
             </span>
           </label>
         ))}
-      </fieldset>
+      </fieldset>}
       <Collapsible
         open={advanced}
         onOpenChange={setAdvanced}
@@ -278,8 +282,8 @@ function MapSettings({ children }: { children?: ReactNode }) {
         >
           <div className="grid gap-5">
             <div className="grid min-w-0 content-start gap-4">
-              {soloModes && <VictoryRules />}
-              {fields}
+              {soloModes && <VictoryRules onFormat={value => { setFormat(value); onMode?.(value); }} />}
+              {!expedition && fields}
             </div>
             {children}
           </div>
@@ -328,12 +332,14 @@ function BackButton({ onBack }: { onBack: () => void }) {
 
 const victoryRules: ReadonlyArray<{ value: Format; blurb: string }> = [
   { value: "domination", blurb: "Hold supplied star ports. First to 100 VP." },
-  { value: "crown", blurb: "One gold port at the centre pays 10 VP a turn." },
-  { value: "trade", blurb: "Every supplied port in your network scores." },
+  { value: "crown", blurb: `Guard the central port. Open routes earn ${crownRules.base}–${crownRules.cap} VP per turn. First to ${crownRules.target} VP.` },
+  { value: "expedition", blurb: `Lead a distant carrier group. Keep Meridian supplied for ${expeditionHoldTurns} turns.` },
+  { value: "annihilation", blurb: "Take every rival port and destroy the last surviving unit." },
+  { value: "trade", blurb: "Nine ports. Hold the deep-water passes to keep trade flowing." },
 ];
 
 /** Victory rules as a radio list, so each choice explains itself. */
-function VictoryRules() {
+function VictoryRules({ onFormat }: { onFormat: (format: Format) => void }) {
   const id = useId();
   return (
     <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
@@ -346,6 +352,7 @@ function VictoryRules() {
           <input
             type="radio"
             name="format"
+            onChange={() => onFormat(rule.value)}
             value={rule.value}
             id={`${id}-${rule.value}`}
             defaultChecked={i === 0}
@@ -378,6 +385,7 @@ function VictoryRules() {
 
 function LocalSetup({ onBack }: { onBack: () => void }) {
   const local = localModes(location.hostname);
+  const [mode, setMode] = useState<Format>("domination");
   const [trials, setTrials] = useState(true);
   const [seed, setSeed] = useState("");
 
@@ -405,7 +413,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             new FormData(event.currentTarget).has("markers") ? "1" : "0",
           );
           const fields = new FormData(event.currentTarget);
-          if (fields.has("trials")) {
+          if (fields.has("trials") || mode === "expedition") {
             params.set("trials", "1");
             params.set("rail", String(fields.get("rail") ?? "standard"));
           }
@@ -415,12 +423,17 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             "format",
             local ? String(fields.get("format")) : "domination",
           );
+          if (params.get("format") === "expedition") {
+            for (const key of ["size","ports","sea","variation","islets","rough"]) params.delete(key);
+            params.set("trials", "1");
+            params.set("layout", "atolls");
+          }
           location.search = params.toString();
         }}
       >
-        <MapSettings>
+        <MapSettings onMode={setMode}>
           <div className="grid min-w-0 content-start gap-4">
-            <SelectField
+            {mode !== "expedition" && <SelectField
               label="Island shape"
               name="layout"
               defaultValue="classic"
@@ -430,7 +443,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                 { value: "atolls", label: "Atolls" },
                 { value: "canal", label: "Twin Locks canal" },
               ]}
-            />
+            />}
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="mapSeed" className={ui.label}>
@@ -463,17 +476,20 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               defaultChecked={defaults.markers}
             />
             <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
+              {mode === "expedition" ? <p className="text-sm text-parch">Seven ships start at the front. Three ships and a tank guard home.</p> : <>
               <CheckField
+                key={String(trials)}
                 label="Fleet trials"
                 name="trials"
                 onChange={setTrials}
-                defaultChecked
+                defaultChecked={trials}
               />
               <p className="m-0 text-[12.5px] leading-relaxed text-slate">
                 Open with five ship classes. Level 4 ports build battleships or
                 stealth bombers.
               </p>
-              {trials && (
+              </>}
+              {(trials || mode === "expedition") && (
                 <SelectField
                   label="Railgun effect"
                   name="rail"
@@ -518,7 +534,7 @@ function Invite({ link }: { link: string }) {
   }
 
   return (
-    <div className="grid gap-3 rounded-lg border border-shoal/35 bg-shoal/[0.06] p-4">
+    <div className="grid gap-3 rounded-[4px] border border-shoal/35 bg-shoal/[0.06] p-4">
       <span className={ui.label}>Private invite</span>
       <div className="flex gap-2">
         <Input
@@ -615,7 +631,7 @@ function LessonMarks({ progress }: { progress: number }) {
       {lessons.map((lesson, i) => (
         <span
           key={lesson}
-          className={`h-1.5 w-3 rounded-full ${progress & (1 << i) ? "bg-shoal" : "bg-parch/15"}`}
+          className={`h-1.5 w-3 rounded-none ${progress & (1 << i) ? "bg-shoal" : "bg-parch/15"}`}
         />
       ))}
     </span>
@@ -939,7 +955,7 @@ function AgentPrompt({ onHost }: { onHost?: () => void }) {
           Host a match for an agent
         </button> : <a className="text-sm text-star" href="/llms.txt">Read the agent guide ↗</a>}
       </div>
-      <div className="grid content-between gap-4 rounded-lg border border-parch/12 bg-sea-deep/80 p-4">
+      <div className="grid content-between gap-4 rounded-[4px] border border-parch/12 bg-sea-deep/80 p-4">
         <p className="font-serif text-[17px] leading-relaxed text-parch/90 italic">
           {agentPrompt}
         </p>
@@ -1279,7 +1295,7 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
       {/* One framed window onto the live board. On wide screens the menu
           floats over the frame's open water; on narrow ones it follows. */}
       <div className="mx-auto max-w-[1440px] px-2 sm:px-8">
-        <div className="relative isolate flex flex-col overflow-hidden rounded-xl border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[620px]">
+        <div className="relative isolate flex flex-col overflow-hidden rounded-none border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[620px]">
           <div className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}>
             {home ? <HeroFilm /> : <GameShot shot={shot} priority={false} />}
             <span
@@ -1320,7 +1336,7 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
           )}
 
           <div
-            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-lg lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:[scrollbar-width:thin] lg:w-[440px] lg:[scrollbar-gutter:stable] ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
+            className={`relative w-full lg:absolute lg:inset-y-6 lg:right-6 lg:my-auto lg:h-fit lg:max-h-[calc(100%-3rem)] lg:overflow-y-auto lg:rounded-none lg:border lg:border-parch/12 lg:bg-tide/85 lg:shadow-[0_30px_70px_-30px_#000] lg:backdrop-blur-md lg:[scrollbar-width:thin] lg:w-[440px] lg:[scrollbar-gutter:stable] ${home ? "max-lg:border-t max-lg:border-parch/12" : ""}`}
           >
             <section
               aria-label="Play"

@@ -19,19 +19,23 @@ body:not(.duel) {
   --hud-line: #efe6d224;
   --hud-shadow: 0 18px 48px -18px #02080ccc, 0 2px 6px #02080c40;
   --hud-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  /* Crisp frames: panels sit square like the scoreboard; controls inside
+     take a small shadcn-style radius. Circles stay for team dots only. */
+  --hud-radius: 0px;
+  --hud-control-radius: 4px;
 }
 body:not(.duel) :is(.hud-panel, #training, #hangar, #rangeKey, #events, dialog[open]) {
   background-color: var(--hud-glass);
   border: 1px solid var(--hud-line);
-  border-radius: 10px;
+  border-radius: var(--hud-radius);
   box-shadow: var(--hud-shadow);
   backdrop-filter: blur(14px) saturate(1.15);
 }
-body:not(.duel) :is(.hud-panel,dialog) :is(button, kbd, .hud-action, .hud-item),
+body:not(.duel) :is(.hud-panel,dialog) :is(button, kbd, select, .hud-action, .hud-item),
 body:not(.duel) :is(#hangar, #events) button {
-  border-radius: 6px;
+  border-radius: var(--hud-control-radius);
 }
-#markers .pin.city { border-radius: 6px; }
+#markers .pin.city { border-radius: 3px; }
 #blue { box-shadow: inset 0 -1px #5cc8c4; }
 #red { box-shadow: inset 0 -1px #ef7a52; }
 body:not(.duel) #objective {
@@ -49,6 +53,12 @@ body:not(.duel) #selection .unitOverview > :first-child {
   text-transform: none;
 }
 #logo svg { stroke: var(--paint); }
+/* Closing the menu with Escape returns focus here: a brass inset ring,
+   not the browser's rounded blue one. */
+body:not(.duel) #logo:focus-visible {
+  outline: 2px solid #f1c36b99;
+  outline-offset: -3px;
+}
 #training .lesson-next {
   background: #f1c36b;
   color: #0b1a24;
@@ -72,7 +82,7 @@ body:not(.duel) #selection .unitOverview > :first-child {
     url("/assets/game/home-port.webp") center 50% / cover;
   height: clamp(88px, 19vh, 172px);
   margin: -24px -24px 0;
-  border-radius: 10px 10px 0 0;
+  border-radius: var(--hud-radius) var(--hud-radius) 0 0;
 }
 #gameMenu:popover-open { max-height: calc(100dvh - 80px); overflow-y:auto; }
 #gameMenu::before {
@@ -131,7 +141,7 @@ body:not(.duel) #selection .unitOverview > :first-child {
 }
 .report-masthead > div:last-child, #rules > header button {
   background: var(--hud-glass);
-  border-radius: 8px;
+  border-radius: var(--hud-control-radius);
   padding: 8px 12px;
 }
 @media (max-height: 735px) {
@@ -158,7 +168,7 @@ body:not(.duel) #selection .unitOverview > :first-child {
     grid-row: 1 / span 4;
     height: auto;
     margin: -28px 0 -26px;
-    border-radius: 10px 0 0 10px;
+    border-radius: var(--hud-radius) 0 0 var(--hud-radius);
     background:
       linear-gradient(to left, var(--hud-glass), transparent 45%),
       url("/assets/game/home-port.webp") 30% 50% / cover;
@@ -263,7 +273,7 @@ body:not(.duel) {
   --row: 36px;
   box-sizing: border-box;
   border: 1px solid var(--hud-line);
-  border-radius: 12px;
+  border-radius: var(--hud-radius);
   background: var(--hud-glass);
   box-shadow: var(--hud-shadow);
   backdrop-filter: blur(14px) saturate(1.15);
@@ -315,6 +325,12 @@ body:not(.duel) {
 .cmd-window #selection .unitOverview > :first-child > span { grid-row: 2; grid-column: 2; }
 .cmd-window #selection .unitOverview > [role="meter"] { grid-row: 2; grid-column: 1; }
 .cmd-window #selection .unitOverview > small { grid-column: 1 / -1; }
+.cmd-window:not(.folded) #selection .unitOverview > small:is(.healing, .noRepair) {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  color: #89efc1;
+}
+.cmd-window:not(.folded) #selection .unitOverview > small.noRepair { color: #ffcd90; }
 /* Footer: same edges. Two toggles on the left, Details on the right. */
 .cmd-window-foot {
   display: flex;
@@ -348,7 +364,7 @@ body:not(.duel) {
 .domination .pin.unit.red {
   background: #0e212ceb;
   border: 1px solid #8cc4ff66;
-  border-radius: 6px;
+  border-radius: 3px;
   color: #e6eef2;
   box-shadow: 0 4px 12px #0007;
 }
@@ -366,7 +382,7 @@ body:not(.duel) #hangar button {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--hud-line);
-  border-radius: 7px;
+  border-radius: var(--hud-control-radius);
   background: #07121a66;
   color: var(--color-foam);
   font: 500 12.5px/1 Inter, I, sans-serif;
@@ -382,6 +398,22 @@ body:not(.duel) #hangar button:enabled:hover {
   filter: none;
 }
 body:not(.duel) #hangar .planeRow { border-color: var(--hud-line); }
+/* The base name is its own span (hidden in the phone sheet); keep it in
+   the heading's face rather than islands.css's bare-span caption style. */
+#hangar .baseHeading .baseName { font: inherit; color: inherit; }
+/* Slot counts use the HUD's brass, not the older lemon yellow. */
+body:not(.duel) #hangar .baseStats { color: var(--color-brass); }
+/* Desktop: the range key and the flight deck stack as one column, so they
+   share both edges whatever the deck lists (ports ran 30px narrower). A
+   visible thin scrollbar shows when the deck runs past the minimap. */
+@media not (pointer: coarse) {
+  #mapInfo #hangar {
+    box-sizing: border-box;
+    width: min(370px, 90vw);
+    scrollbar-width: thin;
+    scrollbar-color: #efe6d247 transparent;
+  }
+}
 
 /* Ports: income and production status always show in the header. The
    port's lists are laid out in CommandWindow.tsx. */

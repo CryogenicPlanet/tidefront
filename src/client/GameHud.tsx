@@ -1,8 +1,9 @@
-import { Bell, ChartNoAxesColumn, ChevronLeft, ChevronUp, Ellipsis, House, Map as MapIcon, Plane, X } from "lucide-react";
+import { Bell, ChartNoAxesColumn, ChevronLeft, ChevronUp, Ellipsis, Expand, House, Map as MapIcon, Plane, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { formats, type Format } from "../game/experiments";
+import { formats, victoryTarget, type Format } from "../game/experiments";
 import "./illustrated.css";
 import "./phone.css";
+import "./reveal.css";
 import { Button } from "../components/ui/button";
 import { MenuSettings } from "./MenuSettings";
 import { RotateCcw, LogOut } from "lucide-react";
@@ -231,13 +232,14 @@ function GameMenu() {
 type Ruleset = { format: Format; trials: boolean };
 
 function Briefing({ format, trials }: Ruleset) {
+  const campaign = format === "expedition" || format === "annihilation";
   return (
     <>
       <section
         id="briefing"
         popover="auto"
         aria-labelledby="briefingTitle"
-        className="hud-panel fixed inset-0 m-auto hidden h-fit w-[min(460px,calc(100vw-2rem))] gap-5 rounded-2xl bg-hull p-6 backdrop:bg-abyss/55 [&:popover-open]:grid"
+        className="hud-panel fixed inset-0 m-auto hidden h-fit max-h-[94dvh] overflow-y-auto w-[min(460px,calc(100vw-2rem))] gap-5 rounded-2xl bg-hull p-6 backdrop:bg-abyss/55 [&:popover-open]:grid"
       >
         <header className="static grid gap-1.5">
           <span className="font-sans text-[13px] font-medium text-brass">
@@ -256,7 +258,7 @@ function Briefing({ format, trials }: Ruleset) {
         >
           <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap border border-brass bg-brass/15 px-2.5 font-sans text-[14px] font-semibold text-brass-soft shadow-[0_0_0_3px_#ffd27a1f]">
             <span className="size-[7px] rounded-full bg-haze"></span>
-            {format === "trade"
+            {campaign ? "Orders" : format === "trade"
               ? "Port"
               : format === "crown"
                 ? "★ Central port"
@@ -279,7 +281,11 @@ function Briefing({ format, trials }: Ruleset) {
               Give your first order
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {trials
+              {format === "expedition" ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
+                : format === "annihilation" ? "Expand for income and reinforcements. Keep a destroyer or landed tank available to take the last enemy port."
+                : format === "crown"
+                ? "Send a destroyer, frigate or landed tank to the Crown. Leave one there to keep it."
+                : trials
                 ? "Select a destroyer or frigate, then choose a neutral port. End turn to sail. Stay beside the port to capture it."
                 : "Select a destroyer, then choose a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
             </p>
@@ -289,10 +295,10 @@ function Briefing({ format, trials }: Ruleset) {
               2
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              Keep them supplied
+              {campaign ? "Victory condition" : "Keep them supplied"}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {formats[format].rule}
+              <span data-format-rule>{formats[format].rule}</span>
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -300,11 +306,10 @@ function Briefing({ format, trials }: Ruleset) {
               3
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              First to 100 VP wins
+              {campaign ? "Watch the top bar" : <>First to <span data-vp-target>{victoryTarget(format)}</span> VP wins</>}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              Scores appear at the top of the screen. Holding the enemy ♛
-              capital for 3 turns also wins.
+              {format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
             </p>
           </li>
         </ol>
@@ -387,17 +392,17 @@ function Rules({ format, trials }: Ruleset) {
               )}
               <ul>
                 <li>
-                  {formats[format].rule} <b>First to 100 VP</b> wins.
+                  <span data-format-rule>{formats[format].rule}</span> {format !== "expedition" && format !== "annihilation" && <><b>First to <span data-vp-target>{victoryTarget(format)}</span> VP</b> wins.</>}
                 </li>
-                <li>
-                  Or capture the enemy capital ♛ and{" "}
-                  <b>keep it for three more turns</b>.
-                </li>
+                {format === "expedition" ? <li>Upgrade outposts to level 2 to relay supply across gaps up to 44 hexes. Supply ships relay up to 18 sea steps. Eliminating all rival ports and units also wins.</li> : format !== "annihilation" && <li>Or capture the enemy capital ♛ and <b>keep it for three more turns</b>.</li>}
                 <li>Losing a flagship alone never ends this match.</li>
               </ul>
             </section>
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
               <h3>Capturing ports</h3>
+              {format === "crown" && (
+                <p>At the Crown, one capture unit from each side stops scoring and resets the takeover. Extra units, walls and experience do not change its timer. Upgrade a port to level 2 to open more routes. Cyan lines count toward the bonus, amber lines are blocked, and grey lines add no VP. The usual rules below apply to other ports.</p>
+              )}
               <ul>
                 <li>
                   {trials ? (
@@ -436,8 +441,9 @@ function Rules({ format, trials }: Ruleset) {
                   a city to see its routes. One open path keeps it supplied.
                 </li>
                 <li>
-                  When all paths close, trade stops first, then scoring and
-                  production stop as reserves run out.
+                  {format === "trade"
+                    ? "Gold dots preview potential routes from home. Cyan routes are open, amber routes are blocked. Supply ships only relay up to 8 hexes. Isolated ports lose VP income immediately but can use reserves for production."
+                    : "When all paths close, trade stops first, then scoring and production stop as reserves run out."}
                 </li>
                 <li>
                   Trade ports earn full partner bonuses through four
@@ -529,7 +535,13 @@ function Rules({ format, trials }: Ruleset) {
               <h3>Submarines and blockades</h3>
               <ul>
                 <li>
-                  <b>Covert blockade</b> covers 1 hex. <b>Area blockade</b>{" "}
+                  Independent frigates close only their own route hex. Destroyers cover radius 1. Both need active signals. A defending destroyer within 2 hexes contests the raid.
+                </li>
+                <li>
+                  Port sonar spots surfaced and submerged subs. Level 2 or higher gives radius 1, a shipyard gives 2 and an observation tower gives 4. Only the longest range applies.
+                </li>
+                <li>
+                  <b>Covert blockade</b> covers radius 1. <b>Area blockade</b>{" "}
                   makes your sub public and closes routes within 3 hexes until
                   an enemy surface ship enters.
                 </li>
@@ -844,6 +856,70 @@ function CommandDock({ touch }: { touch: boolean }) {
   );
 }
 
+/** Shown only after the match, while the final board is revealed. */
+function RevealBar() {
+  return (
+    <>
+      <section
+        id="revealBar"
+        hidden
+        aria-label="Final board"
+        className="hud-panel fixed top-3 left-1/2 z-30 grid w-[min(760px,calc(100vw-24px))] -translate-x-1/2 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-2.5 font-sans"
+      >
+        <div className="grid min-w-0 gap-1">
+          <div className="flex items-center gap-2 text-[10.5px] font-semibold tracking-[.18em] whitespace-nowrap text-brass uppercase">
+            <MapIcon aria-hidden className="static size-3.5 stroke-[2.2]" />
+            Final board
+            <span className="revealTurn">· Fog lifted</span>
+            <span aria-hidden className="revealTurn h-px w-4 bg-brass/45" />
+            <span id="revealTurn" className="revealTurn"></span>
+          </div>
+          <strong
+            id="revealResult"
+            className="truncate font-[family-name:var(--hud-serif)] text-[20px] leading-none font-normal text-foam"
+          ></strong>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            id="revealFit"
+            type="button"
+            title="Show the whole map"
+            aria-label="Whole map"
+            className="hud-btn flex h-10 items-center gap-1.5 border border-solid border-rule px-3 text-[13px] text-foam hover:bg-deck"
+          >
+            <Expand aria-hidden className="static size-4" />
+            <span className="revealLabel">Whole map</span>
+          </button>
+          <button
+            id="revealBack"
+            type="button"
+            aria-keyshortcuts="Escape"
+            className="flex h-10 items-center gap-1.5 bg-brass px-3.5 font-display text-[17px] font-semibold text-abyss hover:bg-brass-soft"
+          >
+            <ChevronLeft aria-hidden className="static size-4 stroke-[2.5]" />
+            Results
+            <kbd className="revealEsc rounded-[3px] border border-solid border-abyss/30 px-1 font-sans text-[10px] font-semibold">
+              Esc
+            </kbd>
+          </button>
+        </div>
+        <ul className="revealKey col-span-2 m-0 flex list-none flex-wrap gap-x-4 gap-y-1 border-0 border-t border-solid border-rule p-0 pt-2">
+          <li data-team="0"><i /> <span id="revealYours"></span></li>
+          <li data-team="1"><i /> <span id="revealRival"></span></li>
+          <li data-team="-1"><i /> <span id="revealNeutral"></span></li>
+          <li className="revealHint">Select a port or ship for details</li>
+        </ul>
+      </section>
+      <aside
+        id="revealInspect"
+        hidden
+        aria-live="polite"
+        className="hud-panel fixed bottom-3 left-1/2 z-30 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-baseline gap-x-3 gap-y-2 py-2.5 pr-4 pl-3 font-sans"
+      ></aside>
+    </>
+  );
+}
+
 function ResultsDialog() {
   return (
     <>
@@ -868,6 +944,7 @@ export function GameHud({ format, trials }: Ruleset) {
       <MapControls touch={touch} />
       <CommandDock touch={touch} />
       <ResultsDialog />
+      <RevealBar />
     </>
   );
 }

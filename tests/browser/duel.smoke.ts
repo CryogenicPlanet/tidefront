@@ -213,6 +213,11 @@ try {
   assert.equal(app.count(), 1);
   const guest = await page(1);
   await join(guest);
+  // Before victory there is no way to lift the fog.
+  for (const screen of [a, guest]) {
+    assert.equal(await screen.locator("[data-reveal]").count(), 0);
+    assert(await screen.locator("#revealBar").isHidden());
+  }
   games[1].op!.contest!.points[1] = 100;
   await submit(a);
   await submit(guest);
@@ -231,10 +236,29 @@ try {
     assert.equal(await report.locator("polyline").count(), 2);
     assert.equal(await report.locator("[data-stat]").count(), 10);
   }
+  // Reveal map: each seat sees the whole final board, then returns.
+  for (const screen of [guest, a]) {
+    const rivals = await screen.locator(".pin.unit.red").count();
+    await screen.locator("dialog[open] [data-reveal]").click();
+    await screen.locator("#revealBar").waitFor();
+    assert.equal(await screen.locator("dialog[open]").count(), 0);
+    assert(await screen.locator("#root > footer").isHidden());
+    await screen.waitForFunction(
+      (n) => document.querySelectorAll(".pin.unit.red").length > n,
+      rivals,
+    );
+    await screen.keyboard.press("Escape");
+    await screen.locator("dialog[open] [data-reveal]").waitFor();
+    assert(await screen.locator("#revealBar").isHidden());
+  }
+  // Live frames never carried the final board.
+  for (const r of frames.flat())
+    if (r.type === "state")
+      assert.equal("reveal" in r.view, r.view.winner !== null);
   assert.equal(app.count(), 1);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS solo turn, private invite, independent Chrome contexts, both builds and moves, fog frames, disconnect, guest victory and cleanup",
+    "PASS solo turn, private invite, independent Chrome contexts, both builds and moves, fog frames, disconnect, guest victory, reveal map and cleanup",
   );
 } finally {
   await browser.close();

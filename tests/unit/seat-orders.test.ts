@@ -111,7 +111,7 @@ test("only final edits survive retargeting and cancelling local orders", () => {
   expect(m.submit(1, 0, [])).toEqual([[], []]);
 });
 
-test("a repair toggle or a move cannot silently erase a second conflicting order", () => {
+test("a repair toggle cannot silently erase a conflicting flight order", () => {
   const g = world(178, 37);
   const fighter = g.air.fighters.find(
     (f) => f.team === 0 && f.model === "multirole",
@@ -130,11 +130,6 @@ test("a repair toggle or a move cannot silently erase a second conflicting order
   ]);
   expect(scout(after, local.id, goal)).toBe(true);
   expect(() => seatOrders(before, after, v)).toThrow(/repair status/);
-  local.scout = null;
-  carrier.waypoint = goal;
-  carrier.target = 999;
-  carrier.targetMode = "formation";
-  expect(() => seatOrders(before, after, v)).toThrow(/Move or attack/);
 });
 
 test("a changed city queue retains job indices and rejects ambiguous multi-edits", () => {

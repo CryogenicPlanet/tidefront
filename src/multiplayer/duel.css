@@ -101,6 +101,10 @@
 
   --ease-tide: cubic-bezier(0.2, 0.8, 0.2, 1);
 
+  /* Crisp controls: shadcn's rounded-md is 4px here, not 6px, to sit with
+     the square HUD frames and the lobby's corner-bracket buttons. */
+  --radius-md: 4px;
+
   /* shadcn/ui token names, mapped onto the Tidefront palette. */
   --color-background: var(--color-abyss);
   --color-foreground: var(--color-foam);

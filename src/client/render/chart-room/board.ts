@@ -1,14 +1,25 @@
 import { cinemaRig, fullCinema, sunlight, type Cinematic } from "./cinematic";
+import { construction } from "./construction";
 import { stripAxis } from "./runway";
 import { portFinish } from "./port-finish";
 import { beaconLights } from "./beacons";
-import { portAngle, districtsFor, type District } from "./districts";
+import {
+  portAngle,
+  districtLayout,
+  type DistrictLayout,
+  type District,
+} from "./districts";
 import { groundFinish } from "./atmosphere";
 import { landscape } from "./landscape";
 import * as T from "three";
-import type { State, City } from "../../../game/isles";
+import { isSpecialty, type State, type City } from "../../../game/isles";
 import type { Grid } from "../../../game/grid";
-import { buildSettlement, flagMaterial, portTime } from "./settlement";
+import {
+  type Reservation,
+  buildSettlement,
+  flagMaterial,
+  portTime,
+} from "./settlement";
 import { createPelagicOcean } from "./water";
 import { liveChart } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
@@ -27,6 +38,7 @@ export function harbor(
   buildings: City["buildings"],
   plan: District[],
   yaw: number,
+  reserved: Reservation[] = [],
 ) {
   return buildSettlement(
     map,
@@ -37,6 +49,7 @@ export function harbor(
     buildings,
     plan,
     yaw,
+    reserved,
   );
 }
 export function chartBoard(
@@ -149,8 +162,11 @@ export function chartBoard(
       }
   }
   const angles = new Map<number, number>();
+  const updateConstruction = construction(scene, materials.architecture);
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
+  let layouts = new Map<number, DistrictLayout>();
+  const reserved = new Map<number, Reservation[]>();
   const terrain = landscape(g, renderer);
   // Only tiles within 2 hexes of a city can affect portAngle or districtsFor.
   const portZone = new Set<number>();
@@ -296,6 +312,12 @@ export function chartBoard(
       mixInt(c.tile + 1);
       mixInt(info.level * 17 + info.team + 7);
       if (info.team === 0 && c.team === 0) {
+        for (const job of c.jobs) {
+          if (job.remaining <= 0) continue;
+          const k = job.kind;
+          if (k === "upgrade" || isSpecialty(k))
+            mixInt(2000 + k.charCodeAt(0) * 31 + k.length);
+        }
         const b = c.buildings;
         mixInt(b.length + 100);
         for (let j = 0; j < b.length; j++) {
@@ -334,11 +356,26 @@ export function chartBoard(
     }
     for (const id of portZone) if (chart.has(id)) mixInt(id);
     if (sig1 !== h1 || sig2 !== h2) {
+      const previous = layouts;
+      layouts = new Map();
       plans.clear();
+      reserved.clear();
       for (const c of g.cities) {
         const info = g.op!.ports.get(c.tile);
         if (info) {
-          plans.set(c.tile, districtsFor(g, c, info.level));
+          const layout = districtLayout(g, c, info.level, previous.get(c.tile));
+          layouts.set(c.tile, layout);
+          plans.set(c.tile, layout.lots);
+          if (info.team === 0 && c.team === 0) {
+            const work: Reservation[] = [];
+            for (const job of c.jobs)
+              if (
+                job.remaining > 0 &&
+                (job.kind === "upgrade" || isSpecialty(job.kind))
+              )
+                work.push(job.kind);
+            if (work.length) reserved.set(c.tile, work);
+          }
           angles.set(c.tile, portAngle(g, c.tile));
         }
       }
@@ -415,6 +452,7 @@ export function chartBoard(
       }
       visionTex.needsUpdate = true;
     }
+    updateConstruction(g, angles, plans);
     terrain.detail(scale, cam, centerZ);
     terrain.setCoarse(scale < 24);
     lights.mesh.visible = scale > 10 && lights.mesh.geometry.instanceCount > 0;
@@ -489,6 +527,7 @@ export function chartBoard(
     reflect,
     precompile,
     plans,
+    reserved,
     angles,
     swell,
     airfields,

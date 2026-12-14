@@ -1,0 +1,9 @@
+{
+  "target": 150,
+  "base": 5,
+  "extraRoute": 1,
+  "cap": 10,
+  "cutOff": 1,
+  "neutralTurns": 2,
+  "captureTurns": 3
+}

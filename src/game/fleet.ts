@@ -2,7 +2,7 @@ import type { State, Unit, Kind } from "./isles";
 import { targetClass } from "./matchups";
 
 export const roles: Record<Kind, string> = {
-  supply: "Mobile supply hub · Repairs nearby idle ships and aircraft",
+  supply: "Mobile supply hub · Fleet repairs · +5 HP active, +20 idle",
   landing: "Assault transport · Faster sea crossings for nearby tanks",
   frigate: "Fast scout · fleet air cover, fragile alone",
   battleship: "Railgun · line and blast, needs a spotter",

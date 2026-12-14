@@ -19,7 +19,12 @@ const ink = "#172e38",
 
 // Local +Z follows the runway. Painted lines are flat so the moving aircraft
 // can cross them at deck height, including the wing sweep of the large planes.
-export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
+export function airfield(
+  site: SculptKit,
+  upgraded: boolean,
+  trim: string,
+  expanding = false,
+) {
   const slab = (
     c: string,
     x: number,
@@ -202,6 +207,7 @@ export function airfield(site: SculptKit, upgraded: boolean, trim: string) {
     }
   }
   if (!upgraded) {
+    if (expanding) return;
     slab("#ada28a", 0.446, 0.392, -0.408, 0.158, 0.126, 0.278);
     slab(zinc, 0.446, 0.463, -0.408, 0.182, 0.023, 0.298);
     slab(ink, 0.365, 0.39, -0.408, 0.008, 0.09, 0.183);

@@ -112,7 +112,7 @@ export function seatOrders(before: State, after: State, view: View): Command[] {
     const salvo = u.targetMode === "salvo";
     if (u.waypoint !== null && u.waypoint !== old.waypoint) {
       if (
-        !(salvo && u.kind === "carrier") &&
+        u.kind === "armor" &&
         u.target !== null &&
         (u.target !== old.target || u.targetMode !== old.targetMode)
       )

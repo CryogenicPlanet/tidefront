@@ -285,6 +285,24 @@ function attach(sheet: HTMLElement): () => void {
     { capture: true, signal },
   );
 
+  // Fade only the edges that have more commands beyond them. The port
+  // list scrolls independently of the bar that holds its tabs.
+  const bar = sheet.querySelector<HTMLElement>("#actionBar");
+  function edges() {
+    if (!bar || detentOf(sheet) !== "peek") return;
+    const row = bar.querySelector<HTMLElement>(".productionItems") ?? bar;
+    const left = row.scrollLeft > 1;
+    const right = row.scrollWidth - row.clientWidth - row.scrollLeft > 1;
+    row.toggleAttribute("data-scroll-left", left);
+    row.toggleAttribute("data-scroll-right", right);
+  }
+  const changes = new MutationObserver(edges);
+  if (bar) {
+    changes.observe(bar, { childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ["hidden"] });
+    bar.addEventListener("scroll", edges, { signal, capture: true, passive: true });
+  }
+
   // islands.ts unfolds the sheet on a new selection by removing .folded.
   const watch = new MutationObserver(() => {
     if (sheet.dataset.sheet !== detentOf(sheet)) label();
@@ -307,12 +325,14 @@ function attach(sheet: HTMLElement): () => void {
       label();
     }
     shown = now;
+    if (now) edges();
   });
   appear.observe(sheet);
   label();
   return () => {
     abort.abort();
     watch.disconnect();
+    changes.disconnect();
     deckWatch.disconnect();
     appear.disconnect();
   };

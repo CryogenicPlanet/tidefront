@@ -105,14 +105,15 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
   };
 }
 
-function plane(g: State, f: View["planes"][number]): Fighter {
+function plane(g: State, v: View, f: View["planes"][number]): Fighter {
   const home = basePosition(g, f.home) ?? f.position ?? { x: 0, z: 0 };
   const origin = { x: home.x, z: home.z };
   const position = f.position;
   const start = g.time - 10;
   return {
     id: f.id,
-    team: 0,
+    // Rival aircraft appear only on the final, fog-free board.
+    team: side(v, f.team),
     home: f.home,
     model: f.model,
     hp: f.hp,
@@ -226,7 +227,7 @@ export function syncSeat(g: State, v: View): void {
       g.units.find((u) => u.team === team && u.kind === "carrier")?.id ?? -1;
   }
   g.air = createAir();
-  g.air.fighters = v.planes.map((f) => plane(g, f));
+  g.air.fighters = v.planes.map((f) => plane(g, v, f));
   g.air.nextId = Math.max(0, ...v.planes.map((f) => f.id)) + 1;
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
 

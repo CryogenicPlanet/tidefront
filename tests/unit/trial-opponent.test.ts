@@ -1,3 +1,4 @@
+import { patrol, visible } from "../../src/game/missions";
 import { linked } from "../../src/game/fleet";
 import { test, expect } from "bun:test";
 import {
@@ -204,4 +205,98 @@ test("a passing carrier leaves the Crown defender on station", () => {
   tick(g, 0.05, "turn");
   expect(defender.leader).toBeNull();
   expect(defender.path).toHaveLength(0);
+});
+
+test("an established fleet invests out of normal cash while a lone escort gets reinforcements", () => {
+  for (const lone of [false, true]) {
+    const { g, count, find } = setup();
+    if (lone) find("destroyer").kind = "cruiser";
+    g.op!.contest!.round = 3;
+    g.time = 30;
+    g.cash[1] = 24;
+    tick(g, 0.05, "turn");
+    expect(count(lone ? "destroyer" : "factory")).toBe(1);
+    expect(g.cash[1]).toBe(lone ? 0 : 8);
+  }
+});
+
+test("an interrupted route sends one destroyer to charted water without leaking the blocker", () => {
+  const { g, memory, home, tile, place } = setup();
+  const d = g.op!.contest!;
+  const ships = g.units.filter((u) => u.team === 1 && u.kind === "destroyer");
+  const path = [15, 16, 17, 18, 19].map((x) => tile(x).id);
+  memory.chart = new Set(path);
+  d.network.connected.add(home.tile);
+  for (const blockedAt of [path[0], path[4]]) {
+    d.network.routes = [
+      { team: 1, source: home.tile, port: g.cities[1].tile, path, blockedAt },
+    ];
+    ships.forEach((u, i) => place(u, 28 + i));
+    const orders: number[] = [];
+    expand(g, d, ships, (_, t) => {
+      orders.push(t);
+    });
+    expect(orders.filter((i) => path.includes(i))).toEqual([path[2]]);
+  }
+});
+
+test("a raider needs charted shipping and releases its hold when the route disappears", () => {
+  const { g, memory, find, tile, place } = setup();
+  const d = g.op!.contest!;
+  const sub = find("submarine");
+  place(sub, 24);
+  const source = g.cities[0].tile,
+    port = g.cities[1].tile;
+  const path = [tile(24).id];
+  const plan = () => expand(g, d, [sub], () => false);
+  d.network.routes = [{ team: 0, source, port, path, blockedAt: null }];
+  memory.chart.clear();
+  memory.ports.set(source, { team: 0, level: 2 });
+  memory.ports.set(port, { team: 0, level: 1 });
+  plan();
+  expect(sub.blockading).toBeFalse();
+  memory.chart.add(path[0]);
+  plan();
+  expect(sub.blockading).toBe("covert");
+  expect(sub.stance).toBe("hold");
+  d.network.routes = [];
+  plan();
+  expect(sub.blockading).toBeFalse();
+  expect(sub.stance).toBe("auto");
+});
+
+test("a threatened capital keeps its nearby defender instead of sending it exploring", () => {
+  const { g, home, find } = setup();
+  const u = find("destroyer");
+  const t =
+    g.grid.tiles[
+      g.grid.neighbors[home.tile].find((i) => !g.grid.tiles[i].land)!
+    ];
+  u.x = t.x;
+  u.z = t.z;
+  u.path = [0];
+  home.progress = 0.4;
+  expand(g, g.op!.contest!, [u], () => {
+    throw Error("abandoned capital");
+  });
+  expect(u.path).toEqual([]);
+});
+
+test("distant sightings allow scouting but the carrier keeps its defensive wing on station", () => {
+  for (const phase of [0, 1]) {
+    const { g, find, place } = setup();
+    const carrier = find("carrier");
+    const contact = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+    place(carrier, 32);
+    place(contact, 8);
+    place(find("destroyer"), 9);
+    g.units = [carrier, contact, find("destroyer")];
+    g.time = phase * 10;
+    expect(visible(g, contact, 1)).toBeTrue();
+    patrol(g, () => false);
+    expect(g.air.defense.has(carrier.id)).toBe(phase === 1);
+    expect(g.air.fighters.some((f) => f.home === carrier.id && !!f.scout)).toBe(
+      phase === 0,
+    );
+  }
 });

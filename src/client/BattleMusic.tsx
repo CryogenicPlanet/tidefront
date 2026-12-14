@@ -43,7 +43,11 @@ export function BattleMusic() {
   const [music, setMusic] = useState(() => volume("Music"));
   const [file, setFile] = useState<File>();
   const [error, setError] = useState(false);
+
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("tf-music-override", { detail: Boolean(file) }),
+    );
     const player = audio.current;
     if (!file || !player) return;
     const url = URL.createObjectURL(file);
@@ -59,9 +63,11 @@ export function BattleMusic() {
       URL.revokeObjectURL(url);
     };
   }, [file]);
+
   return (
     <div className="shrink-0 px-2 text-sm">
       <Level channel="Ocean" />
+      <Level channel="Engines" />
       <Level channel="Combat" />
       <Level channel="Interface" />
       <div className="my-1 h-px bg-rule" />
@@ -73,26 +79,41 @@ export function BattleMusic() {
           if (audio.current) audio.current.volume = level;
         }}
       />
-      <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-md focus-within:ring-2">
-        Track
-        <span className="max-w-44 truncate text-brass">
-          {file?.name ?? "Choose audio file"}
-        </span>
-        <input
-          className="sr-only"
-          type="file"
-          accept="audio/*"
-          aria-label="Choose music"
-          onChange={(e) => {
-            const next = e.target.files?.[0];
-            if (next) {
-              setError(false);
-              setFile(next);
-            }
-            e.target.value = "";
+      <div className="flex min-h-10 items-center justify-between gap-2">
+        <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md focus-within:ring-2">
+          <span className="shrink-0">Track</span>
+          <span className="min-w-0 truncate text-brass">
+            {file?.name ?? "Adaptive score"}
+          </span>
+          <input
+            className="sr-only"
+            type="file"
+            accept="audio/*"
+            aria-label="Choose music"
+            onChange={(e) => {
+              const next = e.target.files?.[0];
+              if (next) {
+                setError(false);
+                setFile(next);
+              }
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          hidden={!file}
+          data-keep-menu=""
+          aria-label="Use adaptive score"
+          className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs text-mist hover:text-foam"
+          onClick={() => {
+            setError(false);
+            setFile(undefined);
           }}
-        />
-      </label>
+        >
+          Reset
+        </button>
+      </div>
       <audio
         ref={audio}
         onVolumeChange={(e) => {

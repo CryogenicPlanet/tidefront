@@ -203,7 +203,8 @@ test("Carrier follows a chosen enemy and hold fire cancels attacks", () => {
   advance(g, 1);
   expect(ship.path.length).toBeGreaterThan(0);
   expect(order(g, ship.id, g.cities[1].tile)).toBeTrue();
-  expect(ship.target).toBeNull();
+  expect(ship.target).toBe(target.id);
+  expect(ship.targetMode).not.toBe("pursue");
 });
 test("Explicit pursuit stops in range and clears after the target is removed", () => {
   const g = create(),

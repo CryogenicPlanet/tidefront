@@ -70,7 +70,13 @@ try {
     await lighting.selectOption("standard");
     await lighting.selectOption("cinematic");
     assert.equal(await camera.inputValue(), "manual");
-    for (const channel of ["Ocean", "Combat", "Interface", "Music"]) {
+    for (const channel of [
+      "Ocean",
+      "Engines",
+      "Combat",
+      "Interface",
+      "Music",
+    ]) {
       await p.locator("#volume-" + channel).fill("27");
     }
     await p.reload();
@@ -80,10 +86,10 @@ try {
     await p.locator("#logo").click();
     assert.equal(await camera.inputValue(), "manual");
     assert.equal(await lighting.inputValue(), "cinematic");
-    for (const channel of ["Ocean", "Combat", "Interface", "Music"])
+    for (const channel of ["Ocean", "Engines", "Combat", "Interface", "Music"])
       assert.equal(await p.locator("#volume-" + channel).inputValue(), "27");
     await p.waitForFunction(() =>
-      Reflect.get(window, "calls").includes("sea.mp3"),
+      Reflect.get(window, "calls").includes("ocean-bed.mp3"),
     );
     await p.locator("#cinemaOptions").waitFor();
     const overflow = await p
@@ -102,9 +108,15 @@ try {
     await p.waitForFunction(
       () => Reflect.get(window, "meter").context.state === "running",
     );
-    assert.deepEqual(await p.evaluate(() => Reflect.get(window, "calls")), [
-      "sea.mp3",
-    ]);
+    const loops = await p.evaluate(
+      () => Reflect.get(window, "calls") as string[],
+    );
+    assert.equal(loops.filter((c) => c === "ocean-bed.mp3").length, 1);
+    assert(!loops.includes("awacs.mp3"), "parked AWACS must be silent");
+    assert(
+      !loops.includes("battle-1.mp3") && !loops.includes("climax-1.mp3"),
+      "Turn 1 opening must stay peaceful",
+    );
     await p
       .getByLabel("Choose music")
       .setInputFiles("social/assets/sfx/sea.mp3");
@@ -117,6 +129,14 @@ try {
     });
     if (!("isMobile" in config && config.isMobile)) {
       await p.goto(origin + "/?mission=domination&tutorial=5");
+      // This scenario begins with AWACS already on patrol near two ships.
+      await p.locator("[data-awacs]").first().waitFor();
+      await p.keyboard.press("=");
+      await p.waitForFunction(() =>
+        ["awacs", "engine-capital", "engine-escort"].every((name) =>
+          Reflect.get(window, "calls").includes(name + ".mp3"),
+        ),
+      );
       for (let i = 0; i < 8; i++) {
         const heading = p.locator("#training h2");
         const title = await heading.innerText();

@@ -155,15 +155,19 @@ export function hangar(
       return b;
     }
     function render(base: Base) {
-    line(
-      "baseHeading",
-      name(base) +
-        " · " +
-        (port && port.level < 2
-          ? "Coastal defense"
-          : base < 0
-            ? "Airfield"
-            : "Flight deck"),
+    // The base's name is its own span so the phone sheet, whose title
+    // already names the carrier or port, can show just "Flight deck".
+    const heading = line("baseHeading", "");
+    const baseName = document.createElement("span");
+    baseName.className = "baseName";
+    baseName.textContent = name(base) + " · ";
+    heading.append(
+      baseName,
+      port && port.level < 2
+        ? "Coastal defense"
+        : base < 0
+          ? "Airfield"
+          : "Flight deck",
     );
     if (port) {
       for (const kind of ["air", "bomber", "battery"] as const) {

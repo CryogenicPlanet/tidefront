@@ -1,4 +1,6 @@
+import { playtestLog } from "./playtest-log";
 import { gameAudio } from "./game-audio";
+import { sampleMusicContext } from "./music-context";
 import { touchBoard } from "./touch-board";
 import { combatCamera } from "./combat-camera";
 import { isPeak } from "../game/relief";
@@ -13,6 +15,8 @@ import {
 } from "../game/rail";
 import {
   capturePreview,
+  crownContested,
+  crownProgress,
   captureResistance,
   captureStrength,
   isolationTurns,
@@ -22,7 +26,7 @@ import {
 import { logisticsAt, supportRadius } from "../game/logistics";
 import { lessonIndex, trainingGame } from "../game/tutorial";
 import { coach } from "./Tutorial";
-import { showReport as showMatchReport } from "./MatchReport";
+import { matchDuration, showReport as showMatchReport } from "./MatchReport";
 import { sensorPicker } from "./sensor-picker";
 import { projectileOverlay } from "../multiplayer/projectile-replay";
 import {
@@ -55,8 +59,10 @@ import {
   escortRadius,
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
-import { experiment, formats } from "../game/experiments";
-import { controlled, payout, turnIncome, winPoints } from "../game/domination";
+import { experiment, finishAt, formats, expeditionHoldTurns, victoryTarget, applyCrownRules, crownRules, localModes } from "../game/experiments";
+import { inspectPort, inspectUnit, type Inspection } from "./final-board";
+import { syncSeat } from "../multiplayer/seat-state";
+import { controlled, payout, turnIncome } from "../game/domination";
 import { openWater } from "../game/grid";
 import {
   missions,
@@ -70,15 +76,19 @@ import {
   seen,
   sources,
   cityVision,
+  portSonar,
   towerBonus,
   inSight,
   scout,
   scoutHexes,
   scoutPosition,
+  liftFog,
+  fogLifted,
 } from "../game/missions";
 import {
   updateSupply,
   tradeRoutes,
+  shippingLanes,
   tradePartners,
   fastWaters,
   score,
@@ -200,11 +210,17 @@ export function mountGame(
   mode: NonNullable<Parameters<typeof create>[0]>,
   match?: Session,
 ) {
+  const matchStarted = Date.now();
   const lesson =
     !match && mode === "domination"
       ? lessonIndex(new URLSearchParams(location.search))
       : null;
   const training = lesson === null ? null : trainingGame(lesson);
+  const finish = match
+    ? null
+    : finishAt(new URLSearchParams(location.search), location.hostname);
+  // True while the decided board is shown without fog (see revealBoard).
+  let revealing = false;
   const g =
       training?.g ??
       match?.state ??
@@ -212,8 +228,36 @@ export function mountGame(
         ...optionsFrom(new URLSearchParams(location.search)),
         ...experiment(new URLSearchParams(location.search), location.hostname),
       });
+  const log = !match && !training && !finish ? playtestLog(g) : undefined;
+  let logOpening = false;
   const { tiles, nearest } = g.grid;
   const contest = g.op?.contest;
+  const expedition = contest?.options.format === "expedition";
+  const annihilation = contest?.options.format === "annihilation";
+  const campaign = expedition || annihilation;
+  const trading = contest?.options.format === "trade";
+  let chartOwner: City["team"] | undefined;
+  let chartRoutes: Map<number, number[]> | undefined;
+  let winPoints = victoryTarget(contest?.options.format);
+  const crown = contest?.options.format === "crown" ? contest.objectives[0] : undefined;
+  function crownStatus(c: City) {
+    const contested = crownContested(g, c);
+    if (c.team === -1) {
+      if (contested) return "Contested";
+      if (!c.progress) return `Neutral · Hold ${crownRules.captureTurns} turns`;
+      return (g.claimants[g.cities.indexOf(c)] === 0 ? "Your claim " : "Rival claim ") +
+        Math.round(c.progress * 100) + "%";
+    }
+    const payout = turnIncome(g, contest!, c.team);
+    if (c.progress > 0)
+      return (contested ? "Contested" : "Unguarded") + " · Neutral in " +
+        Math.max(1, Math.ceil(crownRules.neutralTurns - (c.crownVacant ?? 0) / 10 - 1e-8)) + "t · +" + payout + " VP";
+    if (contested) return "Contested · 0 VP";
+    if (!contest!.network.connected.has(c.tile)) return `Cut off · +${payout} VP`;
+    const count = contest!.network.crownPartners.size;
+    const route = count ? count + (count === 1 ? " route" : " routes") : "Supplied";
+    return (c.team === 0 ? route + " · " : "") + "+" + payout + " VP";
+  }
   const expandedFleet = !!contest?.options.trials && !match && !training;
   const railRule = contest?.options.rail;
   const shotValues = railDamage(railRule);
@@ -225,7 +269,7 @@ export function mountGame(
         : "Enemies only";
   const canal = g.cities.find((c) => c.canal);
   const featured = (tile: number) =>
-    canal?.tile === tile ||
+    trading || annihilation || (expedition && contest.objectives[0]?.tile === tile) || canal?.tile === tile ||
     (contest?.options.format === "crown" &&
       contest.objectives[0]?.tile === tile) ||
     (contest?.options.markers &&
@@ -293,7 +337,10 @@ export function mountGame(
   }
   const view = board(g, undefined, contest ? lightingPreferences() : null,
     (cue, x, z) => play(cue, x, z));
-  const { play, tone, updateMix } = gameAudio(view, el("audio"));
+  const { play, tone, updateMix, musicCommit, musicEvent } = gameAudio(
+    view,
+    el("audio"),
+  );
   const resolution = preference("renderLimit");
   resolution.onchange = () => view.setResolutionLimit(Number(resolution.value));
   view.setResolutionLimit(Number(resolution.value));
@@ -301,16 +348,19 @@ export function mountGame(
   camera.onchange = () => { cameraChosen = true; };
   const lighting = el("visualStyle") as HTMLSelectElement;
   function defaultCamera() {
-    if (!cameraChosen) camera.value = contest && lighting.value === "cinematic" ? "follow" : "manual";
+    if (!cameraChosen) camera.value = crown || (contest && lighting.value === "cinematic") ? "follow" : "manual";
   }
   lighting.addEventListener("change", defaultCamera);
   defaultCamera();
   const speed = preference("battleSpeed");
   function manualCamera() {
-    if (match?.replaying ?? running()) director.interrupt();
+    if (director.finishing || (match?.replaying ?? running())) director.interrupt();
   }
-  for (const event of ["pointerdown", "wheel"])
-    el("minimap").addEventListener(event, manualCamera, true);
+  el("minimap").addEventListener("pointerdown", manualCamera, true);
+  el("minimap").addEventListener("wheel", e => { if (e.deltaY) manualCamera(); }, true);
+  el("root").addEventListener("pointerdown", () => {
+    if (director.finishing) director.interrupt();
+  }, true);
   const controls = el("simpleControls");
   const details = el("orderDetails");
   controls.hidden = !contest || !!training;
@@ -419,13 +469,15 @@ export function mountGame(
         : "Scout to find the five star ports hidden in the fog. Look for gold tags.";
       if (contest.options.format === "trade")
         el("briefingFog").textContent =
-          "Scout for any port. Every connected city can score, including ordinary ports.";
+          "Five of nine ports sit between the reefs. Select your capital to see potential routes in gold. Protect the north and south passes.";
       if (contest.options.format === "crown")
         el("briefingFog").textContent =
           "Sail to the map center. The only scoring city lies on the central island.";
       if (canal)
         el("briefingFog").textContent =
           "Twin Locks controls the central shortcut. Neutral locks are open. Capture the port to divert rival ships and trade around the north or south cape.";
+      if (expedition) el("briefingFog").textContent = "Your rear guard covers home. A lone submarine starts beyond Meridian. Keep the forward port connected to your capital.";
+      if (annihilation) el("briefingFog").textContent = "Port locations are charted. Scout to identify their owners.";
       if (!training && contest.round === 0) {
         const key =
           "tidefront.briefed" +
@@ -455,12 +507,12 @@ export function mountGame(
     el("logo").querySelector("span")!.textContent = "Sea Lanes";
   }
   const benefits = {
-    tower: `+${towerBonus} vision · 1 turn`,
+    tower: `+${towerBonus} vision · Sonar radius 4`,
     walls: `${expandedFleet ? "100 HP" : "3-turn capture"} · Auto vs ships · ${coastalGuns.range} hexes`,
     battery: "Auto fire · 10 hexes · 2 turns",
     depot: "3 turns of reserves",
     market: contest ? "+2 on open trade routes" : "+4 on open trade routes",
-    shipyard: "Ships −1 turn · +40 HP",
+    shipyard: contest ? "Ships −1 turn · +40 HP · Sonar 2" : "Ships −1 turn · +40 HP",
     aviation: contest ? "+1 slot · Faster repair" : "Fighters ◆5 · ½ turn",
     factory: contest ? "+2 credits / turn" : "+3 credits / turn",
   };
@@ -556,6 +608,20 @@ export function mountGame(
       s.textContent = text;
       return s;
     };
+    if (campaign && contest) {
+      const hold = contest.occupation[team];
+      const value = expedition ? (hold / 10).toFixed(1) + "/" + expeditionHoldTurns : String(g.units.filter(a => a.team === team).length);
+      const label = expedition ? "turns" : "units";
+      node.style.setProperty("--race", String(expedition ? hold / (10 * expeditionHoldTurns) : 0));
+      node.setAttribute("aria-label", name + " " + value + " " + label);
+      node.replaceChildren(
+        part("score-dot size-2 shrink-0 rounded-full " + (team ? "bg-coral" : "bg-ally"), ""),
+        part("score-name truncate text-xs text-mist", name),
+        part("score-points text-lg tabular-nums text-foam", value),
+        part("score-unit text-xs text-haze", label),
+      );
+      return;
+    }
     const income =
       contest?.options.format === "trade" ||
       contest?.options.format === "crown";
@@ -625,12 +691,14 @@ export function mountGame(
   let lastEchoTurn = -1;
   el("reset").onclick = el("replay").onclick = () => location.reload();
   function zoomMap(factor: number, x?: number, y?: number) {
+    if (factor === 1) return;
     manualCamera();
     view.magnify(factor, x, y);
     if (training?.index === 0 && training.navigation.panned && factor !== 1)
       training.navigation.zoomed = true;
   }
   function panMap(x: number, y: number) {
+    if (!x && !y) return;
     manualCamera();
     view.pan(x, y);
     if (training?.index === 0) training.navigation.panned = true;
@@ -714,6 +782,8 @@ export function mountGame(
     }));
   }
   function choose(p: Pick, strike: CityStrike | null = null) {
+    // The final board is for looking only: nothing can be selected or ordered.
+    if (revealing) return;
     showReport(false);
     manualCamera();
     if (
@@ -1201,7 +1271,9 @@ export function mountGame(
         notify(
           c.name + " is now yours · Select its blue banner to manage the city.",
         );
-      } else if (c.progress) entry(c.name + " under attack", p, pick);
+      } else if (c === crown && (c.progress || crownContested(g, c)))
+        entry(c.name + " · " + crownStatus(c), p, pick);
+      else if (c.progress) entry(c.name + " under attack", p, pick);
       else if (old.supplied !== supplied(g, c))
         entry(c.name + (supplied(g, c) ? " resupplied" : " cut off"), p, pick);
       else if (c.level !== old.level || old.buildings !== c.buildings.length)
@@ -1285,13 +1357,20 @@ export function mountGame(
     showReport(false);
     el("recap").hidden = true;
     if (match) {
+      musicCommit();
       match.submit();
       return;
     }
     if (contest) g.damageLog = [[], []];
+    // Local QA hook (?finish=N): decide a solo match without playing it out.
+    if (contest && finish && !training && contest.round + 1 >= finish.turn)
+      for (const t of finish.sides) contest.points[t] = winPoints;
+    log?.("orders");
+    logOpening = true;
     previousTurn = contest ? snapshot() : undefined;
     until = (Math.floor(g.time / 10) + 1) * 10;
     tone(320, 0.38, 0.09, 800);
+    musicCommit();
     expires = 0;
     refresh();
   }
@@ -1437,7 +1516,9 @@ export function mountGame(
       marker.set(id, b);
       el("markers").append(b);
     }
-    b.onclick = click;
+    b.onclick = revealing
+      ? () => inspect({ tag: id.startsWith("u") ? "unit" : "city", id: Number(id.slice(1)) })
+      : click;
     b.toggleAttribute("data-suggested", id === suggestedMarker);
     const isUnit = id.startsWith("u");
     const className = label.startsWith("Flagship")
@@ -1526,6 +1607,12 @@ export function mountGame(
       }
       b.dataset.team = String(team);
       b.innerHTML = str;
+      if (isUnit && (team === 0 || team === 1)) {
+        const symbol = document.createElement("span");
+        symbol.className = "team-symbol";
+        symbol.setAttribute("aria-hidden", "true");
+        b.append(symbol);
+      }
       b.dataset.text = str;
       b.title = label;
       const status =
@@ -1541,7 +1628,9 @@ export function mountGame(
         target ?? (contest && short === "S" ? "Sub" : short) + status;
       b.dataset.name = target ?? className + (status ? " " + status : "");
       const owner =
-        contest && !isUnit
+        isUnit
+          ? team === 0 ? "Your unit" : team === 1 ? "Enemy unit" : ""
+          : contest
           ? team === 0
             ? "Your city"
             : team === 1
@@ -1597,6 +1686,7 @@ export function mountGame(
     notify("Scout dispatched · Run time to reveal the route.");
   }
   function holdTime(c: City, u: Unit) {
+    if (c === crown) return `Hold alone for ${crownRules.captureTurns} turns total. Leave a defender to keep it.`;
     if (!expandedFleet) return "Hold for " + captureDuration(c) / 10 + " turns";
     if (!seen(g, tiles[c.tile])) return "Scout to see resistance";
     const strength = captureStrength(u);
@@ -1661,7 +1751,7 @@ export function mountGame(
         ? "Explore uncharted waters"
         : (dest?.name ?? u.path.length + " hexes");
     const lane =
-      (u.kind === "destroyer" || u.kind === "submarine") && g.lanes
+      (u.kind === "destroyer" || u.kind === "frigate" || u.kind === "submarine") && g.lanes
         ? [...tradeRoutes(g)].find(
             (l) =>
               (!contest || !l.team || g.op?.ports.has(l.port)) &&
@@ -1687,7 +1777,7 @@ export function mountGame(
       u.path.length
         ? action +
             " · " +
-            (running() ? "Order accepted" : "Queued · End turn to move")
+            (u.target !== null ? "Target kept · Fires in range" : running() ? "Order accepted" : "Queued · End turn to move")
         : "Holding position",
     );
   }
@@ -1861,7 +1951,7 @@ export function mountGame(
       finishOrder(
         source,
         source.targetMode !== "pursue"
-          ? "Holding formation · " +
+          ? (source.blockading === "area" ? "Area blockade maintained · " : source.path.length ? "Course kept · " : "Holding position · ") +
               title(u) +
               " targeted · Fires when in range"
           : (source.path.length ? "Closing on " : "Attacking ") +
@@ -2385,13 +2475,13 @@ export function mountGame(
         () => {
           intent = "move";
           clearShot(u);
-          if (u.target !== null && u.targetMode === "pursue")
+          if (u.kind === "armor" && u.target !== null && u.targetMode === "pursue")
             setStance(g, u.id, u.stance);
           expires = 0;
           refresh();
         },
         false,
-        intent === "move" && u.target === null && u.railTarget === undefined
+        intent === "move" && u.railTarget === undefined
           ? "active"
           : "",
       );
@@ -2547,7 +2637,7 @@ export function mountGame(
           intent = "move";
           notify(
             !on
-              ? "Blockade ended · Holding fire"
+              ? "Blockade ended · " + (u.target !== null ? "Target retained" : u.stance === "auto" ? "Auto fire on" : "Holding fire")
               : contested(g, u)
                 ? "Contested · Routes remain open"
                 : mode === "area"
@@ -2642,9 +2732,9 @@ export function mountGame(
             ? "attacking"
             : "",
         );
-      if (contest && !compact && !training && !u.blockading && u.kind !== "supply")
+      if (contest && !compact && !training && u.blockading !== "covert" && u.kind !== "supply")
         stance = stancePicker(u);
-      else if (!compact && !u.blockading && u.kind !== "supply")
+      else if (!compact && u.blockading !== "covert" && u.kind !== "supply")
         add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
           setDefense(g, u, false);
           clearShot(u);
@@ -2671,7 +2761,7 @@ export function mountGame(
         repairSite(g, u).amount &&
         (u.stance === "auto" || u.path.length > 0 || u.leader !== null);
       if (canStopForRepair)
-        add("Stop & repair<small>Hold fire</small>", () => {
+        add("Stop & repair<small>+" + Math.min(repairSite(g,u).amount, Math.ceil(u.max-u.hp)) + " HP · Hold fire</small>", () => {
           if (u.leader !== null) setLeader(g, u, null);
           setDefense(g, u, false);
           clearShot(u);
@@ -2692,16 +2782,18 @@ export function mountGame(
           intent = "move";
           refresh();
         });
-      else if (
+      if (
         u.leader === null &&
-        (u.path.length || u.target !== null) &&
+        (u.path.length || (u.target !== null && u.targetMode === "pursue")) &&
         !canStopForRepair
       )
-        add("Stop", () => {
+        add(u.target !== null && u.path.length ? "Stop & hold fire" : "Stop", () => {
           setDefense(g, u, false);
           clearShot(u);
           setStance(g, u.id, "hold");
           u.path = [];
+          u.waypoint = null;
+          u.blocked = false;
           intent = "move";
           notify("Stopped and holding fire.");
           refresh();
@@ -2710,6 +2802,16 @@ export function mountGame(
     const ordered = receipt();
     if (ordered?.railTarget !== undefined)
       add("Cancel shot", () => cancelShot(ordered));
+    if (ordered && !training && ordered.kind !== "armor" && ordered.kind !== "supply" && ordered.kind !== "landing" && ordered.railTarget === undefined) {
+      if (ordered.target !== null)
+        add("Move", () => choose({ tag: "unit", id: ordered.id }));
+      else if (ordered.path.length && (ordered.kind !== "carrier" || available(g, ordered.id).length))
+        add(special(ordered), () => {
+          choose({ tag: "unit", id: ordered.id });
+          intent = "attack";
+          refresh();
+        });
+    }
     if (ordered)
       add("Edit order", () => choose({ tag: "unit", id: ordered.id }));
     return orders();
@@ -2827,6 +2929,7 @@ export function mountGame(
           seen(g, tiles[c.tile]),
       );
       if (port) {
+        if (port === crown) return port.name + " · " + crownStatus(port);
         const preview = capturePreview(g, port);
         return (
           port.name +
@@ -2896,9 +2999,9 @@ export function mountGame(
       !u &&
       !c &&
       !receipt() &&
-      contest.objectives.some((c) => g.op!.ports.has(c.tile))
+      (contest.options.format === "trade" || contest.objectives.some((c) => g.op!.ports.has(c.tile)))
     )
-      return contest.options.format === "trade"
+      return campaign ? formats[contest.options.format!].rule : contest.options.format === "trade"
         ? formats.trade.rule
         : contest.options.format === "crown"
           ? formats.crown.rule
@@ -2909,6 +3012,7 @@ export function mountGame(
       return openings.get(c.tile)?.bomber.length
         ? "Click an arrowhead to queue a strike · Blue for fighters · Violet for bombers · Orange for missiles"
         : "Click an arrowhead to queue a strike · Blue for aircraft · Orange for missiles";
+    if (campaign && !u && !c && !receipt()) return formats[contest!.options.format!].rule;
     if (g.op && !u && !c && !receipt()) return missions[g.op.mode].hint;
     if (
       g.op &&
@@ -2927,9 +3031,9 @@ export function mountGame(
       u.leader === null &&
       u.kind !== "armor"
     )
-      return "Idle repairs · +5 HP at sea · +25 within 2 hexes of supply · +40 within 3 of a supplied shipyard";
+      return "Idle repairs · +5 HP at sea · +25 near a supplied port · +40 near a supplied shipyard";
     if (u?.kind === "supply")
-      return "Routes relay automatically · Within 3 hexes, idle ships repair 20 HP and idle carrier aircraft repair 40 HP.";
+      return "Fleet or 3 hexes · Ships recover 5 HP while active or 20 idle at turn end. Idle carrier aircraft recover 40 HP.";
     if (u?.kind === "landing")
       return "Tanks moving to hexes inside the ring spend 1 point to board, sail or land and can keep moving.";
     if (u?.kind === "armor" && logisticsAt(g, u, "landing"))
@@ -2981,7 +3085,7 @@ export function mountGame(
               : "Raid with Blockade near a route · Passive warns of nearby subs · Active reveals both sides.";
       if (u.kind === "frigate")
         return (
-          roles.frigate +
+          roles.frigate + " · Raids on its own hex with radar" +
           " · " +
           Math.round(captureStrength(u)) +
           " capture strength"
@@ -3009,6 +3113,7 @@ export function mountGame(
       if (u.kind === "carrier" && !guarding(g, u))
         return "Choose Scout beside a fighter, then click the map. Keep other fighters ready for strikes.";
     }
+    if (c && c === crown) return crownStatus(c) + " · Keep a capture unit here. Upgrade ports for more routes.";
     if (c && !supplied(g, c))
       return expandedFleet
         ? "Restore supply before five turns of isolation or the city becomes neutral. Supply ships can relay a route."
@@ -3159,6 +3264,8 @@ export function mountGame(
       );
     if (locked())
       return "Orders resume after this turn. The dotted ring shows attack range.";
+    if (intent === "attack" && u.kind !== "armor" && (u.path.length || u.blockading === "area"))
+      return "Select a target. Your ship holds its course or blockade and fires when in range.";
     if (intent === "attack")
       return u.kind === "submarine"
         ? "Close attacks reveal you (≤3 hexes) · Longer shots give a warning only · Range 15 across clear water."
@@ -3167,7 +3274,7 @@ export function mountGame(
               ? "Your carrier closes to range and sends all ready fighters."
               : "Your unit follows it into range and attacks.");
     if (u.target !== null)
-      return "Target locked. Stop cancels the attack and holds fire.";
+      return u.kind === "armor" ? "Target locked. Stop cancels the attack." : "Target locked. Pick a course to move independently and fire when in range.";
     if (atSea(u))
       return "Embarked · 2 points per sea hex · Landing costs 2 and ends movement · Cannot attack";
     if (u.path.length && splitRoute(g, u, u.path).later.length)
@@ -3287,7 +3394,16 @@ export function mountGame(
             formats[format].title + " · " + winPoints + " VP";
       }
     }
-    if (canal && contest && !contest.occupation.some(Boolean)) {
+    if (campaign && contest) {
+      const port = contest.objectives[0];
+      const status = !expedition ? "Annihilation" :
+        port.team !== 0 ? "Hold Meridian" :
+        crownContested(g, port) ? "Contested" :
+        contest.capitals[0].team !== 0 || !contest.network.connected.has(port.tile) ? "Cut off" : "Supplied";
+      el("objective").textContent = status;
+      el("objective").dataset.short = expedition && status === "Hold Meridian" ? "Meridian" : status;
+    }
+    if (!campaign && canal && contest && !contest.occupation.some(Boolean)) {
       delete el("objective").dataset.short;
       el("objective").textContent =
         "Twin Locks · " +
@@ -3464,6 +3580,8 @@ export function mountGame(
                               : "3 hex range · Captures ports";
     const cover = u && g.op ? protection(g, u) : null;
     const repair = u && repairForecast(g, u);
+    const repairSummary = u?.kind === "supply"
+      ? '<small class="healing">Fleet &amp; 3 hexes · +5 HP active · +20 idle</small>' : "";
     const fleet = u && formation(g, u);
     const inRing =
       u &&
@@ -3480,9 +3598,10 @@ export function mountGame(
         (g.op ? "<small>AA " : " HP · AA ") +
         Math.max(airDefense[u.kind], cover?.aa ?? 0) +
         (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
+        repairSummary +
         (repair
           ? repair.amount
-            ? `<small class="healing">✚ +${repair.amount} HP ${u.stance === "hold" ? "at turn end" : "if idle"} · ${repair.site}</small>`
+            ? `<small class="healing">+${repair.amount} HP ${repair.reason ? "if in supply range at turn end" : "if idle · " + repair.site}</small>`
             : `<small class="noRepair">No repair · ${repair.site}</small>`
           : "") +
         (fleet?.length
@@ -3551,6 +3670,7 @@ export function mountGame(
               airDefense.city +
               " · Vision " +
               cityVision(c, !!g.op.contest) +
+              (g.op.contest && portSonar(c) ? " · Sonar " + portSonar(c) : "") +
               "</small>"
             : " · AA " + airDefense.city) +
           (g.op
@@ -3564,6 +3684,7 @@ export function mountGame(
                   ? " · Trade blocked"
                   : " · Home port") +
               "</small>" +
+              (c === crown ? "<small>" + crownStatus(c) + "</small>" : "") +
               (c.buildings.length
                 ? "<small class=facilities>" +
                   c.buildings
@@ -3579,9 +3700,7 @@ export function mountGame(
           "<small>" +
           (!supplied(g, c)
             ? expandedFleet
-              ? "Isolated " +
-                isolationTurns(c) +
-                "/5 · " +
+              ? (c === crown ? "Isolated · " : "Isolated " + isolationTurns(c) + "/5 · ") +
                 (productionRate(c) === 1
                   ? "Reserves"
                   : productionRate(c) > 0
@@ -3617,7 +3736,7 @@ export function mountGame(
             (ordered.railTarget !== undefined
               ? effectLabel
               : ordered.target !== null
-                ? "Attack order"
+                ? ordered.path.length && ordered.targetMode !== "pursue" ? "Move + attack" : ordered.blockading === "area" ? "Blockade + attack" : "Attack order"
                 : "Move order") +
             "</small>"
           : "";
@@ -3691,11 +3810,14 @@ export function mountGame(
         // Phones: the unit to visit is the headline, "Next" a quiet kicker
         // and the remaining count a badge, so the button reads on one line.
         const [head, count = ""] = label.split(" · ");
-        const visit = head.match(/^(?:Select|Next) (?!unit$|city$)(.+)$/);
+        // "Choose production" splits the same way, or it clips on a 320px
+        // phone.
+        const visit = head.match(/^(Select|Next|Choose) (?!unit$|city$)(.+)$/);
+        const kicker = visit?.[1] === "Choose" ? "Choose" : "Next";
         const main = visit
-          ? visit[1][0].toUpperCase() + visit[1].slice(1)
+          ? visit[2][0].toUpperCase() + visit[2].slice(1)
           : head;
-        const key = [visit ? "Next" : "", main, count].join("|");
+        const key = [visit ? kicker : "", main, count].join("|");
         // Lessons write the plate's text directly, so check the parts exist.
         if (go.dataset.label !== key || !go.querySelector(".goMain")) {
           go.dataset.label = key;
@@ -3707,7 +3829,7 @@ export function mountGame(
           };
           go.setAttribute("aria-label", label);
           go.replaceChildren(
-            ...(visit ? [part("goKicker", "Next")] : []),
+            ...(visit ? [part("goKicker", kicker)] : []),
             part("goMain", main),
             ...(count ? [part("goCount", count)] : []),
           );
@@ -3764,6 +3886,7 @@ export function mountGame(
   touchBoard(canvas, panMap, zoomMap, (x, y, element) => {
     const badge = element.closest<HTMLButtonElement>("#markers button");
     if (badge) return badge.click();
+    if (revealing) return inspectAt(x, y);
     if (element.closest("[data-awacs],[data-city-preview]")) return routeTap(element);
     boardTap(x, y);
   });
@@ -3794,17 +3917,8 @@ export function mountGame(
     drag = null;
     if (click) boardTap(e.clientX, e.clientY);
   };
-  function boardTap(x: number, y: number) {
-    hover = null;
-    const p = view.pick(x, y);
-    const center = view.project(p.x, p.z, view.groundHeight(p.x, p.z));
-    if (
-      Math.hypot(center.x - x, center.y - y) >
-      view.scale * 1.3
-    )
-      return notify("Choose a hex inside the map.", true);
-    if (intent === "rail") return target(p.id);
-    const near =
+  function unitNear(x: number, y: number) {
+    return (
       view.pickHull(x, y) ??
       g.units
         .filter((u) => visible(g, u))
@@ -3816,7 +3930,21 @@ export function mountGame(
           }
         })
         .filter((v) => v.d < view.scale * (v.u.kind === "carrier" ? 1.45 : 0.9))
-        .sort((a, b) => a.d - b.d)[0]?.u;
+        .sort((a, b) => a.d - b.d)[0]?.u
+    );
+  }
+  function boardTap(x: number, y: number) {
+    hover = null;
+    if (revealing) return inspectAt(x, y);
+    const p = view.pick(x, y);
+    const center = view.project(p.x, p.z, view.groundHeight(p.x, p.z));
+    if (
+      Math.hypot(center.x - x, center.y - y) >
+      view.scale * 1.3
+    )
+      return notify("Choose a hex inside the map.", true);
+    if (intent === "rail") return target(p.id);
+    const near = unitNear(x, y);
     if (near) unitClick(near);
     else if (
       (!g.op || g.op.ports.has(p.id) || featured(p.id)) &&
@@ -4026,7 +4154,7 @@ export function mountGame(
           );
         }
       const inView = (p: { x: number; z: number }) =>
-        vision.some((s) => inSight(g, s, p));
+        fogLifted(g) || vision.some((s) => inSight(g, s, p));
       if (!contest)
         svg += `<defs><mask id="vision"><rect width="100%" height="100%" fill="white"/>${vision
           .map((s) => ellipse(s, s.radius, 'fill="black"'))
@@ -4042,6 +4170,12 @@ export function mountGame(
             p,
             cityVision(port, true) * Math.sqrt(3),
             'data-city-vision="" stroke="#a2e5ff" stroke-width="1.5" stroke-dasharray="2 5" fill="none"',
+          );
+        const sonar = portSonar(port);
+        if (sonar && !aiming && scouting === null)
+          svg += ellipse(
+            p, sonar * Math.sqrt(3),
+            'data-port-sonar="" stroke="#6ef0d1" stroke-width="1.8" stroke-dasharray="6 4" fill="#6ef0d10a"',
           );
         if (wallHP(port) > 0 && !aiming && supplied(g, port)) {
           svg += ellipse(
@@ -4489,9 +4623,27 @@ export function mountGame(
     }
     const selectedPort = city();
     const selectedHub = u?.kind === "supply" ? nearest(u.x, u.z).id : undefined;
+    // Published port locations and shipping corridors, never live ownership.
+    if (trading && !revealing && (selectedPort === contest.capitals[0] || (!selectedPort && contest.round === 0))) {
+      const home = contest.capitals[0].tile;
+      if (!chartRoutes || chartOwner !== canal?.team) {
+        chartOwner = canal?.team;
+        chartRoutes = shippingLanes(0, home, new Set(g.cities.slice(1).map(c => c.tile)), tiles, g.grid.neighbors);
+      }
+      for (const [port, path] of chartRoutes) {
+        if (g.lanes?.get(port)?.team === 0) continue;
+        const points = [home, ...path, port].map(id => {
+          const p = view.project(tiles[id].x, tiles[id].z);
+          return p.x.toFixed(1) + "," + p.y.toFixed(1);
+        }).join(" ");
+        svg += `<polyline data-trade-preview="" points="${points}" stroke="#ffdf9a" stroke-opacity=".64" stroke-width="2" stroke-dasharray="2 7" fill="none" stroke-linecap="round"/>`;
+      }
+    }
     for (const lane of tradeRoutes(g)) {
       const port = lane.port;
-      if (contest && (lane.team || lane.blockedAt === null)) {
+      const crownLane = crown?.team === 0 && lane.team === 0 &&
+        (port === crown.tile || lane.source === crown.tile);
+      if (!(expedition && !lane.team) && !crownLane && contest && (lane.team || lane.blockedAt === null)) {
         const direct = g.lanes?.get(port)?.source === lane.source;
         const relevant =
           selectedPort?.tile === lane.source ||
@@ -4510,7 +4662,7 @@ export function mountGame(
           if (
             !lane.team ||
             !u ||
-            (u.kind !== "submarine" && u.kind !== "destroyer")
+            (u.kind !== "submarine" && u.kind !== "destroyer" && u.kind !== "frigate")
           )
             continue;
           if (
@@ -4534,19 +4686,22 @@ export function mountGame(
         contest &&
         (!contest.network.connected.has(port) ||
           !contest.network.connected.has(lane.source));
+      const bonus = crownLane && contest!.network.crownPartners.has(
+        port === crown.tile ? lane.source : port,
+      );
       const ink =
         lane.blockedAt !== null
           ? "#ffbc55"
-          : disconnected
+          : disconnected || (crownLane && !bonus)
             ? "#8295a6"
             : lane.team
               ? "#ff7959"
               : "#7ceaff";
-      const masked = g.op ? ' clip-path="url(#knownRoute)"' : "";
+      const masked = g.op && !((trading || expedition) && !lane.team) ? ' clip-path="url(#knownRoute)"' : "";
       if (g.op && !svg.includes('id="knownRoute"'))
         svg +=
           '<defs><clipPath id="knownRoute"><use href="#explored"/></clipPath></defs>';
-      svg += `<g${masked} class="lane" fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
+      svg += `<g${masked} class="lane" ${crownLane ? 'data-crown-route=""' : ""} fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
     }
     reserved.length = 0;
     badges.length = 0;
@@ -4575,15 +4730,15 @@ export function mountGame(
       const keyPort = contest?.objectives.includes(c);
       const capital = contest?.capitals.some((v) => v === c);
       const known = g.op ? g.op.ports.get(c.tile) : c;
-      if (contest && (keyPort || capital) && (known || featured(c.tile))) {
+      if (contest && (trading || annihilation || keyPort || capital) && (known || featured(c.tile))) {
         const p = tiles[c.tile],
           v = view.project(p.x, p.z, known ? 2.6 : 0);
         const r = Math.max(13, view.scale * 1.35);
         const ground = view.project(p.x, p.z, 0.35);
-        const label = (capital ? "♛ " : "★ ") + c.name;
+        const label = (capital ? "♛ " : trading || annihilation ? "" : "★ ") + c.name;
         const owner = c.canal
           ? c.team
-          : (known?.team ?? (contest.options.markers ? c.team : -1));
+          : (known?.team ?? (contest.options.markers && !trading ? c.team : -1));
         const tint =
           owner === 0 ? "#67dfff" : owner === 1 ? "#ff9174" : "#ffd369";
         svg += `<g data-objective="${c.name}"><ellipse cx="${ground.x}" cy="${ground.y}" rx="${r}" ry="${r * 0.8}" stroke="${tint}" stroke-dasharray="4 4" stroke-width="2" fill="none"/></g>`;
@@ -4615,6 +4770,7 @@ export function mountGame(
         "c" + c.tile,
         (keyPort ? "★ " : capital ? "♛ " : "") +
           c.name +
+          (revealing ? "" : (c === crown && (c.team === 0 || seen(g, p)) ? " · " + crownStatus(c) : "") +
           (c !== city() && hasStrike(c.tile) ? " ↗ Strike" : "") +
           (known.level >= 2 ? " ✈" : "") +
           (c !== city() &&
@@ -4626,19 +4782,19 @@ export function mountGame(
             : "") +
           (expandedFleet &&
           (c.team === 0 || seen(g, p)) &&
-          isolationTurns(c) > 0
+          c !== crown && isolationTurns(c) > 0
             ? " · Isolated " + isolationTurns(c) + "/5"
             : "") +
           (g.op && c.team === 0 && tradeBonus(g, c)
             ? " · ◆+" + tradeBonus(g, c)
             : "") +
           (alternate ? " · Rerouted" : "") +
-          (lane?.blockedAt != null
+          (c !== crown && lane?.blockedAt != null
             ? lane.reserve > 0
               ? " · Supply " + durationLabel(lane.reserve)
               : " · CUT OFF"
             : "") +
-          (c.progress > 0 && (c.team === 0 || seen(g, p))
+          (c !== crown && c.progress > 0 && (c.team === 0 || seen(g, p))
             ? (g.claimants[g.cities.indexOf(c)] === 0
                 ? " · Your capture "
                 : " · Enemy capture ") +
@@ -4652,13 +4808,13 @@ export function mountGame(
                   j.remaining ? durationLabel(j.remaining) : "Waiting",
                 )
                 .join(" / ")
-            : ""),
+            : "")),
         c.canal ? c.team : known.team,
         v.x,
         v.y,
         c === city(),
         () => cityClick(c.tile),
-        ((c.team === 0 || seen(g, p)) && c.progress) ||
+        revealing ? -1 : ((c.team === 0 || seen(g, p)) && c.progress) ||
           (c.jobs[0] && c.team === 0
             ? 1 - c.jobs[0].remaining / c.jobs[0].duration
             : -1),
@@ -4755,12 +4911,12 @@ export function mountGame(
         if (badge)
           badge.classList.add(linked(g, a) ? "inFormation" : "regrouping");
       }
-      if (!a.team && a.hp < a.max) {
+      if (!revealing && !a.team && a.hp < a.max) {
         const forecast = repairForecast(g, a);
-        if (forecast && !forecast.amount && a === u)
-          svg += `<text data-repair-paused="" x="${v.x + 12}" y="${v.y - 12}" fill="#ffd39d" font-family="B" font-size="14" stroke="#072839" stroke-width="3" paint-order="stroke">No repair</text>`;
+        if (forecast && !forecast.amount && (a === u || u?.kind === "supply"))
+          svg += `<text data-repair-paused="" x="${v.x + 12}" y="${v.y - 12}" fill="#ffd39d" font-family="B" font-size="14" stroke="#072839" stroke-width="3" paint-order="stroke">No repair · ${forecast.site}</text>`;
         if (forecast?.amount)
-          svg += `<text data-healing="${a.id}" x="${v.x + 12}" y="${v.y - 12}" fill="#89ffc0" font-family="B" font-size="15" stroke="#072839" stroke-width="3" paint-order="stroke">✚${forecast.amount}</text>`;
+          svg += `<text data-healing="${a.id}" x="${v.x + 12}" y="${v.y - 12}" fill="#89ffc0" font-family="B" font-size="15" stroke="#072839" stroke-width="3" paint-order="stroke">✚${forecast.amount}${a === u || u?.kind === "supply" ? " · " + (forecast.reason || "Idle") : ""}</text>`;
       }
       if (canTarget) marker.get("u" + a.id)?.classList.add("strikeTarget");
       if (u && intent === "fleet" && a.team) {
@@ -4916,7 +5072,7 @@ export function mountGame(
         intent === "move" &&
         a === u &&
         !locked() &&
-        (a.target === null || a.targetMode !== "pursue");
+        (a.kind !== "armor" || a.target === null || a.targetMode !== "pursue");
       const dest = preview ? hover!.id : a.waypoint;
       const unknown = g.op && dest !== null && !g.op.chart.has(dest);
       const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
@@ -5056,12 +5212,188 @@ export function mountGame(
     if (lessonCoach) lessonCoach.center();
     else view.home();
   }
+  // Reveal map: after the match, the whole final board without fog. It never
+  // steps the world or accepts orders. Esc or Back to results returns.
+  const teamNames = match?.names ?? ["You", "Rival"];
+  let lifted = false,
+    reported = false,
+    inspected: { tag: "unit" | "city"; id: number } | null = null;
+  const resultDialog = () => document.querySelector("dialog")!;
+  // A private match can reveal only if the server sent its final board.
+  const canReveal = () =>
+    g.winner !== null && !!contest && (!match || !!match.view.reveal);
+  function revealBoard() {
+    if (!canReveal()) return;
+    if (!lifted) {
+      const reveal = match?.view.reveal;
+      if (reveal) syncSeat(g, reveal);
+      lifted = liftFog(g);
+    }
+    selected = { tag: "none" };
+    aiming = strikeVisit = null;
+    scouting = null;
+    intent = "move";
+    hover = null;
+    revealing = true;
+    inspect(null);
+    resultDialog().close();
+    document.body.classList.add("revealing");
+    el("revealBar").hidden = false;
+    const result =
+      g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
+    el("revealResult").textContent =
+      campaign ? result + " · " + formats[contest!.options.format!].title : result + " · " + contest!.points[0] + " – " + contest!.points[1] + " VP";
+    el("revealTurn").textContent =
+      "Turn " + (contest!.history.turns.at(-1)?.turn ?? contest!.round);
+    const count = (team: 0 | 1 | -1) => {
+      const ports = g.cities.filter((c) => c.team === team).length;
+      const ships = g.units.filter((u) => u.team === team && u.hp > 0).length;
+      const plural = (n: number, word: string) =>
+        n + " " + word + (n === 1 ? "" : "s");
+      return team === -1
+        ? plural(ports, "port")
+        : plural(ports, "port") + " · " + plural(ships, "unit");
+    };
+    el("revealYours").textContent = teamNames[0] + " · " + count(0);
+    el("revealRival").textContent = teamNames[1] + " · " + count(1);
+    el("revealNeutral").textContent = "Neutral · " + count(-1);
+    director.interrupt();
+    tabNavigation = false;
+    el("revealBack").focus({ preventScroll: true });
+    requestAnimationFrame(frame);
+  }
+  function backToResults() {
+    if (!revealing) return;
+    revealing = false;
+    inspect(null);
+    document.body.classList.remove("revealing");
+    el("revealBar").hidden = true;
+    const dialog = resultDialog();
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-reveal]")?.focus();
+  }
+  el("revealBack").onclick = backToResults;
+  // Frame the whole chart below the reveal bar. Landscape screens see all of
+  // it; portrait phones zoom until it fills most of the height, then pan.
+  function fitBoard() {
+    view.magnify(1e-3);
+    const top = el("revealBar").getBoundingClientRect().bottom + 12,
+      bottom = innerHeight - 16;
+    const span = () => {
+      const a = view.project(tiles[0].x, tiles[0].z),
+        b = view.project(tiles[tiles.length - 1].x, tiles[tiles.length - 1].z);
+      return { w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y), y: (a.y + b.y) / 2 };
+    };
+    const portrait = innerHeight > innerWidth * 1.2;
+    for (let i = 0; i < 3; i++) {
+      const { w, h } = span();
+      const k = portrait
+        ? ((bottom - top) * 0.78) / h
+        : Math.min((bottom - top) / h, (innerWidth - 32) / w);
+      if (Math.abs(k - 1) < 0.03) break;
+      view.magnify(k);
+    }
+    view.pan(0, (top + bottom) / 2 - span().y);
+  }
+  el("revealFit").onclick = fitBoard;
+  // Camera keys still pan and zoom. Every other shortcut stays inert.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!revealing) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        backToResults();
+        return;
+      }
+      if (
+        e.key === "Tab" ||
+        (e.target instanceof HTMLButtonElement && ["Enter", " "].includes(e.key)) ||
+        e.key.startsWith("Arrow") ||
+        ["Home", "+", "=", "-"].includes(e.key)
+      )
+        return;
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+  function inspection(): Inspection | undefined {
+    if (!inspected) return undefined;
+    const id = inspected.id;
+    if (inspected.tag === "unit") {
+      const u = g.units.find((u) => u.id === id && u.hp > 0);
+      return u && inspectUnit(u, names[u.kind], teamNames);
+    }
+    const c = g.cities.find((c) => c.tile === id);
+    return c && inspectPort(g, c, teamNames);
+  }
+  function inspect(target: typeof inspected) {
+    inspected = target;
+    const card = el("revealInspect");
+    const info = inspection();
+    card.hidden = !info;
+    if (!info) return card.replaceChildren();
+    card.dataset.team = String(info.team);
+    const part = (className: string, text: string) => {
+      const node = document.createElement("span");
+      node.className = className;
+      node.textContent = text;
+      return node;
+    };
+    const parts = [
+      part("revealKicker", info.kicker),
+      part("revealName", info.title),
+      part("revealDetail", info.detail),
+    ];
+    if (info.meter !== undefined) {
+      const meter = part("revealMeter", "");
+      meter.setAttribute("role", "meter");
+      meter.setAttribute("aria-label", "Health");
+      meter.setAttribute("aria-valuemin", "0");
+      meter.setAttribute("aria-valuemax", "100");
+      meter.setAttribute("aria-valuenow", String(Math.round(info.meter * 100)));
+      meter.style.setProperty("--fill", String(info.meter));
+      parts.push(meter);
+    }
+    card.replaceChildren(...parts);
+  }
+  function inspectAt(x: number, y: number) {
+    const near = unitNear(x, y);
+    if (near) return inspect({ tag: "unit", id: near.id });
+    const p = view.pick(x, y);
+    const port = g.cities.find((c) => c.tile === p.id);
+    if (port) return inspect({ tag: "city", id: port.tile });
+    // Zoomed out, pieces are tiny: take the closest one within a finger's reach.
+    const reach = touch.matches ? 30 : 20;
+    const closest = [
+      ...g.units
+        .filter((u) => u.hp > 0)
+        .map((u) => ({ pick: { tag: "unit", id: u.id } as const, at: projected(u) })),
+      ...g.cities.map((c) => ({
+        pick: { tag: "city", id: c.tile } as const,
+        at: view.project(tiles[c.tile].x, tiles[c.tile].z),
+      })),
+    ]
+      .map((o) => ({ ...o, d: Math.hypot(o.at.x - x, o.at.y - y) }))
+      .filter((o) => o.d < reach)
+      .sort((a, b) => a.d - b.d)[0];
+    inspect(closest?.pick ?? null);
+  }
   let watchingBattle = false;
   let restoreSheet = false;
   function frame(ms: number) {
     const dt = Math.min(0.2, (ms - last) / 1000);
     last = ms;
     if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
+    if (revealing) {
+      // Same board, camera and labels. Only the renderer clock advances.
+      view.draw(ms / 1000, dt, combatTime(g), true);
+      overlay(combatTime(g));
+      drawMinimap?.(ms);
+      requestAnimationFrame(frame);
+      return;
+    }
     const active = match?.replaying ?? running();
     const watching = active && touch.matches && camera.value === "follow";
     if (watching !== watchingBattle) {
@@ -5123,7 +5455,8 @@ export function mountGame(
     while (acc >= 0.05 && running() && g.winner === null) {
       acc -= 0.05;
       const prev = g.units,
-        owned = g.cities.filter((c) => !c.team).length;
+        owned = g.cities.filter((c) => !c.team).length,
+        enemyOwned = g.cities.filter((c) => c.team === 1).length;
       const tank = unit() ?? receipt(),
         wasSea = tank && atSea(tank),
         nextId = g.nextId;
@@ -5139,6 +5472,10 @@ export function mountGame(
       const diving = g.units.filter((v) => !v.team && v.submerged);
       view.beforeStep();
       tick(g, 0.05, "turn");
+      if (logOpening) {
+        logOpening = false;
+        log?.("opening");
+      }
       if (diving.some((v) => !v.submerged && inShallows(v)))
         notify("Submarine entered littoral water · Forced shallow", true);
       if (!g.settling && g.time % 10 === 0 && lastEchoTurn !== g.time) {
@@ -5179,11 +5516,12 @@ export function mountGame(
       )
         notify("Aircraft ready at airfield");
       const hits = g.air.impacts.map((hit) => hit.id);
-      for (const hit of g.air.impacts)
-        if (seen(g, hit)) {
-          director.hit(hit.x, hit.z, hit.heavy);
-          view.burst(hit.x, hit.z, false, hit.heavy);
-        }
+      for (const hit of g.air.impacts) {
+        // A sinking friendly may have been our last sight source here.
+        const lit = seen(g, hit);
+        if (!hit.team || lit) director.hit(hit.x, hit.z, hit.heavy);
+        if (lit) view.burst(hit.x, hit.z, false, hit.heavy);
+      }
       for (const event of g.air.events) {
         if (seen(g, event)) director.hit(event.x, event.z);
         const friendly = owner(g, event.attacker) === 0;
@@ -5300,8 +5638,19 @@ export function mountGame(
             },
           );
       }
-      if (g.cities.filter((c) => !c.team).length !== owned)
+      const nextOwned = g.cities.filter((c) => !c.team).length;
+      if (nextOwned !== owned) {
         tone(520, 0.5, 0.08, 1400);
+        // Only escalate music when an owned or enemy-held port changes hands, not neutral expansion.
+        if (
+          nextOwned < owned ||
+          g.cities.filter((c) => c.team === 1).length < enemyOwned
+        ) {
+          musicEvent();
+        }
+      }
+      if (g.winner !== null || (until !== null && !g.settling && g.time >= until - 0.0001))
+        log?.("resolved");
       if (until !== null && !g.settling && g.time >= until - 0.0001) {
         until = null;
         if (training) lastUi = -Infinity;
@@ -5327,7 +5676,14 @@ export function mountGame(
     const now = combatTime(g);
     const renderTime = running() ? Math.max(0, now + acc - 0.05) : now;
     view.draw(ms / 1000, dt, renderTime, !locked());
-    updateMix();
+    updateMix(
+      false,
+      sampleMusicContext(
+        g,
+        active,
+        contest?.round ?? Math.floor(g.time / 10) + 1,
+      ),
+    );
     overlay(renderTime);
     drawMinimap?.(ms);
     if (ms - lastUi > 125) {
@@ -5350,13 +5706,18 @@ export function mountGame(
       const result =
         g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
       if (contest?.history.turns.length) {
+        if (reported) return;
+        reported = true;
         showMatchReport(dialog, {
           turns: contest.history.turns,
-          names: match?.names ?? ["You", "Rival"],
+          names: teamNames,
           result,
           reason: contest.reason,
           menu: back.href,
           multiplayer: !!match,
+          elapsed: Date.now() - matchStarted,
+          mode: formats[contest.options.format ?? "domination"].title,
+          onReveal: canReveal() ? revealBoard : undefined,
         });
         return;
       }
@@ -5383,6 +5744,7 @@ export function mountGame(
                 ? "Meridian secured."
                 : "Haven fell.";
       if (contest) dialog.querySelector("p")!.textContent = contest.reason;
+      dialog.querySelector("p")!.append(" · " + matchDuration(Date.now() - matchStarted));
       dialog.showModal();
       return;
     }
@@ -5391,7 +5753,11 @@ export function mountGame(
   const nav = menu.parentElement!;
   const back = el("backToMenu") as HTMLAnchorElement;
   nav.addEventListener("click", (e) => {
-    if (e.target instanceof HTMLButtonElement && e.target.id !== "audio")
+    if (
+      e.target instanceof HTMLButtonElement &&
+      e.target.id !== "audio" &&
+      !e.target.hasAttribute("data-keep-menu")
+    )
       nav.hidePopover();
   });
   if (match) {
@@ -5432,6 +5798,32 @@ export function mountGame(
     };
     match.listen(update);
     update(false);
+  }
+  if (crown && !match && !training && localModes(location.hostname)) {
+    // The local build watcher copies the balance file on save. Never swap
+    // rules in the middle of simultaneous orders or replay prior scores.
+    const poll = async () => {
+      if (g.winner !== null || !document.body.contains(early)) return;
+      try {
+        if (running() || document.hidden) return;
+        const res = await fetch("/assets/crown.json", { cache: "no-store" });
+        const rules = res.ok ? await res.json() : null;
+        if (running() || g.winner !== null || !applyCrownRules(rules)) return;
+        winPoints = crownRules.target;
+        crown.progress = crownProgress(crown);
+        for (const node of document.querySelectorAll("[data-format-rule]"))
+          node.textContent = formats.crown.rule;
+        for (const node of document.querySelectorAll("[data-vp-target]"))
+          node.textContent = String(winPoints);
+        notify("Crown rules updated · " + winPoints + " VP to win");
+        refresh();
+      } catch {
+        // A rebuild or offline play can temporarily interrupt the read.
+      } finally {
+        setTimeout(poll, 2000);
+      }
+    };
+    setTimeout(poll, 2000);
   }
   refresh();
   requestAnimationFrame(frame);

@@ -21,7 +21,7 @@ export function sampleProjectiles(
   g: State,
   team: Team,
   time: number,
-  id: (obj: object) => number,
+  id: (obj: State["air"]["rounds"][number]) => number,
 ): ProjectileSample[] {
   if (!g.air.rounds.length) return [];
   const sight = sources(g, team);

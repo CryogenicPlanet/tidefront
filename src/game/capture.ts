@@ -1,4 +1,5 @@
 import type { City, State, Team, Unit } from "./isles";
+import { crownRules } from "./experiments";
 
 const turn = 10;
 const rounded = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -66,6 +67,68 @@ function contributions(g: State, c: City) {
     groups[u.team].push(u);
   }
   return groups;
+}
+
+export function isCrown(g: State, c: City) {
+  return g.op?.contest?.options.format === "crown" && c.star;
+}
+
+export function crownContested(g: State, c: City) {
+  const groups = contributions(g, c);
+  return c.team === -1
+    ? !!(groups[0].length && groups[1].length)
+    : groups[c.team === 0 ? 1 : 0].length > 0;
+}
+
+export function crownProgress(c: City) {
+  return Math.min(
+    1,
+    c.team === -1
+      ? (c.crownHold ?? 0) / (crownRules.captureTurns * turn)
+      : (c.crownVacant ?? 0) / (crownRules.neutralTurns * turn),
+  );
+}
+
+// Ownership lapses independently of the challenger's uninterrupted claim.
+// Two empty turns followed by a new arrival must not grant an instant capture.
+export function crownCapture(
+  g: State,
+  c: City,
+  index: number,
+  dt: number,
+): City["team"] | null {
+  const groups = contributions(g, c);
+  const side = groups[0].length ? 0 : groups[1].length ? 1 : null;
+  if (
+    (c.team !== -1 && groups[c.team].length) ||
+    (groups[0].length && groups[1].length)
+  ) {
+    c.progress = 0;
+    c.crownVacant = 0;
+    c.crownHold = 0;
+    g.claimants[index] = null;
+    return null;
+  }
+  c.crownHold =
+    side === null
+      ? 0
+      : rounded((g.claimants[index] === side ? (c.crownHold ?? 0) : 0) + dt);
+  g.claimants[index] = side;
+  if (c.team !== -1) {
+    c.crownVacant = rounded((c.crownVacant ?? 0) + dt);
+    c.progress = crownProgress(c);
+    if (c.progress < 1 - 1e-8) return null;
+    c.crownVacant = 0;
+    c.progress = c.crownHold / (crownRules.captureTurns * turn);
+    return -1;
+  }
+  c.progress = crownProgress(c);
+  if (side === null || c.progress < 1 - 1e-8) return null;
+  for (const u of groups[side]) u.xp += 20;
+  c.crownHold = 0;
+  c.progress = 0;
+  g.claimants[index] = null;
+  return side;
 }
 
 export function capturePreview(g: State, c: City, team: Team = 0) {
