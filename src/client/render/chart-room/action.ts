@@ -1,3 +1,4 @@
+import type { PlaySound } from "../../game-audio";
 import { hulls } from "./scale";
 import { airPair, formation } from "../../../multiplayer/flight-replay";
 import * as T from "three";
@@ -18,7 +19,7 @@ import type { State } from "../../../game/isles";
 import type { effects } from "./effects";
 
 type Spot = { x: number; y: number; z: number };
-type Track = { bow?: Spot; start?: Spot; points: Spot[]; kind: ProjectileSample["kind"]; time: number };
+type Track = { sounded?: boolean; bow?: Spot; start?: Spot; points: Spot[]; kind: ProjectileSample["kind"]; time: number };
 type Pose = { x: number; z: number; yaw: number };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const point = (a: Spot, b: Spot, t: number) => ({
@@ -37,6 +38,7 @@ export function action(
   poses: Map<number, Pose>,
   planes: Map<number, T.Mesh>,
   objects: Map<string, T.Mesh>,
+  play?: PlaySound,
 ) {
   const ids = new WeakMap<object, number>();
   let serial = 0;
@@ -103,6 +105,7 @@ export function action(
     if (!shot || shot.beat !== beat || time < shot.at) {
       shot={beat,from:{x:from.x,y:from.y,z:from.z},to:{x:p.x,y:p.y,z:p.z},at:time};
       bursts.set(id,shot);
+      play?.("aa", from.x, from.z);
     }
     const age=(time-shot.at)*2.8;
     fx.flash(shot.from,shot.to,age,.30);
@@ -227,6 +230,9 @@ export function action(
           defense(owner.id, p, time);
       }
       if (torpedo) p.y = 0.008;
+      if (!track.sounded && (local || g.remote || s.kind === "coastal") && (!missile || p.y < .55))
+        play?.(missile ? "launch" : torpedo ? "torpedo" : "gun", p.x, p.z);
+      track.sounded = true;
       // Never bridge a gap in visibility.
       if (time - track.time > 0.17 || time < track.time) {
         track.start = undefined;
@@ -289,6 +295,7 @@ export function action(
       }
       pass = { ...curve, aim };
       departure.set(key, pass);
+      play?.(a.userData.highWing ? "drop" : "air-missile", a.position.x, a.position.z);
     }
     pass.aim.x = point.x;
     pass.aim.z = point.z;
@@ -435,6 +442,7 @@ export function action(
                 dir.dot(a.getWorldDirection(start.clone())) >
                   (other ? 0.68 : 0.82) * gap
               ) {
+                play?.("strafe", start.x, start.z);
                 const q = (burst * 12) % 1;
                 fx.tracer(point(start,aim.position,Math.max(0,q-.22)),point(start,aim.position,q),.087,.98);
               }
@@ -451,10 +459,12 @@ export function action(
             if (!released.has(f)) released.set(f, new Set());
             released.get(f)!.add(key);
             jetShots.set(key, shot);
+            play?.("air-missile", a.position.x, a.position.z);
           }
           if (shot.finished) continue;
           if (advanceJetShot(shot, b.position, time)) {
             exchanges.set(key, { at: time, pos: b.position.clone() });
+            play?.("breakup", b.position.x, b.position.z);
           }
           if (shot.finished) continue;
           const trail = shot.trail;

@@ -1,3 +1,4 @@
+import type { PlaySound } from "../../game-audio";
 import * as T from "three";
 import type { Fighter } from "../../../game/air";
 import type { Unit } from "../../../game/isles";
@@ -18,6 +19,7 @@ type Track = {
 export function casualties(
   crashes: Pick<ReturnType<typeof createCrashes>, "start">,
   sinkings: Pick<ReturnType<typeof createSinkings>, "start">,
+  play?: PlaySound,
 ) {
   const tracks = new WeakMap<T.Mesh, Track>();
   return {
@@ -59,8 +61,11 @@ export function casualties(
       const { owner, velocity } = last;
       if ("model" in owner) {
         if (last.airborne) crashes.start(mesh, owner.model, velocity);
-      } else
+        if (last.airborne) play?.("breakup", last.position.x, last.position.z);
+      } else {
         sinkings.start(mesh, owner.kind, velocity, owner.submerged, last.land);
+        play?.(last.land ? "heavy" : "sink", last.position.x, last.position.z);
+      }
     },
   };
 }

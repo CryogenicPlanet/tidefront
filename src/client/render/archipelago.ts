@@ -1,3 +1,4 @@
+import type { PlaySound } from "../game-audio";
 import type { Cinematic } from "./chart-room/cinematic";
 import { fleetBatches } from "./chart-room/fleet-batches";
 import { casualties } from "./chart-room/casualties";
@@ -504,6 +505,7 @@ export function board(
   g: State,
   quality: "low" | "high" | "ultra" | "cinematic" = graphicsQuality(),
   initialLighting?: Cinematic | null,
+  play?: PlaySound,
 ) {
   const { tiles, nearest, width, height } = g.grid;
   ocean.uniforms.offsetX.value =
@@ -918,6 +920,8 @@ export function board(
         if (child.name === "dish") child.rotation.y = clock * 1.63;
       }
     }
+    if (mesh.userData.airborne === false && p.lift > 0.04)
+      play?.("catapult", mesh.position.x, mesh.position.z);
     mesh.userData.airborne = p.lift > 0.04;
     mesh.userData.highWing = f.model === "bomber";
     const error = angleDelta(mesh.rotation.y, yaw);
@@ -968,7 +972,8 @@ export function board(
     if (chart && agile) {
       let pass = passes.get(f.id);
       if (!pass) passes.set(f.id, pass = new SonicPass());
-      pass.sample(mesh.position,flightTime,trailTime,p.lift,mesh.scale.x);
+      if (pass.sample(mesh.position,flightTime,trailTime,p.lift,mesh.scale.x))
+        play?.("mach-mix", mesh.position.x, mesh.position.z);
     }
     if (p.lift > 0.28 && f.model !== "awacs") {
       // Sample both outlets after banking so the hot strokes stay attached
@@ -1072,7 +1077,7 @@ export function board(
   const crashes = createCrashes(scene, particles, groundHeight);
   const sinkings = createSinkings(scene, particles);
   const damage = createDamage(particles);
-  const losses = casualties(crashes, sinkings);
+  const losses = casualties(crashes, sinkings, play);
   // Camera-facing effects already lie on the water or above it. Keep
   // them out of the mirror and compile their programs before the first move.
   cam.layers.enable(1);
@@ -1135,17 +1140,19 @@ export function board(
     // Disposing the last material here evicts each wreck variant immediately.
   }
   const orders = new Map<number, number>();
-  const display = action(g, particles, poses, planes, objects);
+  const display = action(g, particles, poses, planes, objects, play);
   const drawLances = g.op?.contest?.options.trials
-    ? lances(g, objects, particles)
+    ? lances(g, objects, particles, play)
     : undefined;
   function burst(x: number, z: number, air: boolean, heavy = false) {
     if (heavy) {
+      play?.("heavy", x, z);
       if (!nearest(x,z).land) chart?.swell(x,z);
       particles.emit(x,z, nearest(x,z).land ? "heavyLand" : "heavy");
       return;
     }
     const hit = air ? undefined : display.impact(x, z);
+    play?.(air ? "breakup" : hit === "torpedo" ? "splash" : hit === "missile" ? "boom" : "impact", x, z);
     if (hit === "torpedo" || hit === "missile") chart?.swell(x, z);
     particles.emit(
       x,
@@ -1658,6 +1665,7 @@ export function board(
             e.from.copy(child.localToWorld(shotA.set(0, 0.046, 0.192)));
 
           e.lit = true;
+          play?.("gun", e.from.x, e.from.z);
         }
         const atInto = (u: number, out: T.Vector3) => {
           out.lerpVectors(e.from, e.to, u);

@@ -222,7 +222,6 @@ body:not(.duel) .goal #objective {
   font: 500 12.5px/1 var(--font-sans);
   letter-spacing: 0;
   text-transform: none;
-  border-radius: 999px;
 }
 
 /* Secondary order buttons stay quiet until needed. */
@@ -293,8 +292,18 @@ body:not(.duel) {
 .cmd-window #selection small.economy, .cmd-window #selection small.experience { color: var(--color-brass); }
 
 .cmd-window #actionBar { border-top: 1px solid var(--hud-line); padding: 6px 0 0; }
-/* Header: name on the first row with the sensors (EMCON) dropdown at its
-   right edge; the hull bar and readout share the second row. */
+/* Keep the full depth label independent of the sensor mode. */
+.cmd-window .emissionPicker {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 var(--pad) 0 var(--edge);
+  font: 400 13px/1 Inter, I, sans-serif;
+  color: var(--color-mist);
+}
+.cmd-window .emissionPicker::before { content: "Sensors"; }
 .cmd-window { position: relative; }
 .cmd-window #selection .unitOverview {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { formats, type Format } from "../game/experiments";
 import "./illustrated.css";
 import "./phone.css";
+import { Button } from "../components/ui/button";
+import { MenuSettings } from "./MenuSettings";
+import { RotateCcw, LogOut } from "lucide-react";
 import { bindSheet } from "./mobile-sheet";
 
 function MapLayers() {
@@ -80,7 +83,7 @@ function Scoreboard() {
           </kbd>
           <span hidden></span>
         </button>
-        <div className="goal hud-panel pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden rounded-xl">
+        <div className="goal hud-panel rounded-none! pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden">
           <b
             id="blue"
             className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
@@ -112,91 +115,77 @@ function Scoreboard() {
 }
 
 function GameMenu() {
+  const action =
+    "h-9 border border-solid border-input bg-deck px-1 text-[13px] text-foam hover:bg-deck-hover focus-visible:ring-brass/60 active:translate-y-0 phone:min-h-11";
   return (
     <>
       <nav
         id="gameMenu"
         aria-label="Game menu"
         popover="auto"
-        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden w-60 flex-col gap-0.5 rounded-xl bg-hull p-1.5 [&:popover-open]:flex"
+        className="hud-panel fixed inset-auto top-[64px] left-3 m-0 hidden w-[336px] max-w-[calc(100vw-24px)] grid-cols-2 gap-1.5 overflow-x-hidden overscroll-contain rounded-xl bg-hull p-3 font-sans text-sm [scrollbar-width:thin] before:hidden! [&:popover-open]:grid [&_svg]:pointer-events-none [&_svg]:static"
       >
-        <button
+        <header className="col-span-2 flex items-center justify-between pb-1 pl-2">
+          <div className="font-[family-name:var(--hud-serif)] text-2xl leading-none">
+            Game menu
+          </div>
+          <Button
+            aria-label="Close game menu"
+            popoverTarget="gameMenu"
+            popoverTargetAction="hide"
+            variant="ghost"
+            size="icon"
+            className="hud-btn text-mist hover:text-foam phone:size-11"
+          >
+            <X size={18} />
+          </Button>
+        </header>
+        <Button
           id="briefingButton"
           popoverTarget="briefing"
           hidden
-          className="hud-item"
+          variant="outline"
+          className={action}
         >
           How to win
-        </button>
-        <button
-          id="simpleControls"
-          className="hud-item"
-          hidden
-          aria-pressed="false"
-        >
-          Simple controls
-        </button>
-        <button
+        </Button>
+        <Button
           id="rulesButton"
           popoverTarget="rules"
           hidden
-          className="hud-item"
+          variant="outline"
+          className={action}
         >
           Full rules
-        </button>
-        <button
+        </Button>
+        <Button
           id="damageToggle"
           popoverTarget="damageGuide"
-          className="hud-item"
+          variant="outline"
+          className={action}
         >
           Damage guide
-        </button>
-        <button id="audio" title="Toggle sound" className="hud-item">
-          Sound on
-        </button>
-        <div id="visualSettings" className="shrink-0">
-          <select id="visualStyle" aria-label="Lighting preset" className="hud-item appearance-auto [color-scheme:dark]">
-            <option value="standard">Lighting · Standard</option>
-            <option value="cinematic">Lighting · Cinematic</option>
-          </select>
-          <fieldset id="cinemaOptions" hidden className="mx-1 rounded-lg bg-black/20 px-2 text-sm text-foam">
-            <legend className="sr-only">Cinematic effects</legend>
-            {[
-              ["sun", "Moving sun & shadows"],
-              ["rays", "Sun shafts"],
-              ["weather", "Cloud shadows & mist"],
-              ["lighting", "Battle light & reflections"],
-            ].map(([key, label]) => (
-              <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2">
-                <input type="checkbox" id={"cinema-" + key} defaultChecked className="size-4 shrink-0 accent-brass" />
-                {label}
-              </label>
-            ))}
-          </fieldset>
-        </div>
-        <select id="renderLimit" aria-label="Board resolution limit" className="hud-item appearance-auto [color-scheme:dark]">
-          <option value="0">Resolution · Auto</option>
-          <option value="1440">Up to 1440p</option>
-          <option value="1080">Up to 1080p</option>
-        </select>
-        <select id="battleCamera" aria-label="Combat camera" className="hud-item appearance-auto [color-scheme:dark]">
-          <option value="manual">Camera · Manual</option>
-          <option value="follow">Follow battles</option>
-        </select>
-        <select id="battleSpeed" aria-label="Combat playback" className="hud-item appearance-auto [color-scheme:dark]">
-          <option value="normal">Speed · Normal</option>
-          <option value="slow">Slow key moments</option>
-        </select>
-        <button id="reset" className="hud-item">
-          Restart
-        </button>
-        <a id="scenario" href="?navy" className="hud-item">
+        </Button>
+        <Button
+          id="simpleControls"
+          hidden
+          aria-pressed="false"
+          variant="outline"
+          className={
+            action +
+            " aria-pressed:border-teal/40 aria-pressed:bg-teal/10 aria-pressed:text-teal"
+          }
+        >
+          Simple controls
+        </Button>
+        <MenuSettings />
+        <a id="scenario" href="?navy" className="hud-item col-span-2">
           Play Sea Lanes ↗
         </a>
         <select
           id="missions"
           aria-label="Choose mission"
-          className="hud-item appearance-auto [color-scheme:dark]"
+          className="hud-item col-span-2 appearance-auto [color-scheme:dark]"
         >
           <option value="">Missions</option>
           <option value="domination">Archipelago Domination</option>
@@ -206,10 +195,19 @@ function GameMenu() {
           <option value="navy">Sea Lanes</option>
           <option value="classic">Classic</option>
         </select>
-        <div className="mx-2 my-1 h-px bg-rule"></div>
-        <a id="backToMenu" href="/" className="hud-item text-brass">
-          Main menu
-        </a>
+        <div className="col-span-2 mx-2 my-1 h-px bg-rule" />
+        <Button id="reset" variant="outline" className={action}>
+          <RotateCcw /> Restart
+        </Button>
+        <Button
+          asChild
+          variant="outline"
+          className={action + " text-brass no-underline"}
+        >
+          <a id="backToMenu" href="/">
+            <LogOut /> Main menu
+          </a>
+        </Button>
       </nav>
       <div id="cycle" hidden>
         <button

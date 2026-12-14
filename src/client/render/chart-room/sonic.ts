@@ -39,6 +39,7 @@ export class SonicPass {
     this.origin = { x: p.x, y: p.y, z: p.z };
     this.angle = Math.atan2(-0.8 * dz, dx);
     this.size = size;
+    return true;
   }
 
   draw(stamp: Stamp, p: Vector3, yaw: number, clock: number) {

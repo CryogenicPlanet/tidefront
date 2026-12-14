@@ -1,3 +1,4 @@
+import type { PlaySound } from "../../game-audio";
 import * as T from "three";
 import { angleDelta, clamp01, smooth } from "../../../game/motion";
 import type { State } from "../../../game/isles";
@@ -20,6 +21,7 @@ export function lances(
   g: State,
   objects: Map<string, T.Mesh>,
   fx: ReturnType<typeof effects>,
+  play?: PlaySound,
 ) {
   const played = new WeakSet<Flash>(),
     active = new Map<Flash, Burst>();
@@ -42,6 +44,7 @@ export function lances(
             ),
           )
         : 0;
+      if (hull?.visible) play?.("rail", tile.x, tile.z);
       active.set(shot, {
         charge: Math.max(0.32, arc / 2.55),
         sparks: new Set(),
@@ -384,6 +387,7 @@ export function lances(
         fx.emit(target.x, target.z, target.land ? "land" : "water");
 
         burst.struck = true;
+        play?.("heavy", target.x, target.z);
       }
       const ring = (shot.pulse ? 8 : 5) * Math.sqrt(hit),
         a = 1 - smooth(hit / 0.92);

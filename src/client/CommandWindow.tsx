@@ -61,7 +61,7 @@ export type Picker<T extends string = string> = {
 export type Orders = {
   kind: "orders";
   rows: Command[];
-  /** EMCON, shown on the header row beside the hull readout. */
+  /** EMCON, shown in a dedicated row beneath the hull readout. */
   sensors?: Picker;
   /** Fire stance, the last row of the list. */
   stance?: Picker;
@@ -112,7 +112,7 @@ function Commands({ model }: { model: CommandModel }) {
   return (
     <>
       {model.sensors && (
-        <div className="emissionPicker absolute top-3.5 right-4">
+        <div className="emissionPicker">
           <Dropdown picker={model.sensors} />
         </div>
       )}

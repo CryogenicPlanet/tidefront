@@ -1,3 +1,4 @@
+import { gameAudio } from "./game-audio";
 import { touchBoard } from "./touch-board";
 import { combatCamera } from "./combat-camera";
 import { isPeak } from "../game/relief";
@@ -242,13 +243,16 @@ export function mountGame(
     guided && !showDetails && scouting === null && !aiming && intent === "move";
   const touch = matchMedia("(pointer: coarse)");
   const director = combatCamera();
+  let cameraChosen = false;
   function preference(id: string) {
     const select = el(id) as HTMLSelectElement;
     const key = "tidefront." + id;
     try {
       const saved = localStorage.getItem(key);
-      if (saved && Array.from(select.options).some(o => o.value === saved))
+      if (saved && Array.from(select.options).some(o => o.value === saved)) {
         select.value = saved;
+        if (id === "battleCamera") cameraChosen = true;
+      }
     } catch { /* Keep the in-memory setting in private mode. */ }
     select.addEventListener("change", () => {
       try { localStorage.setItem(key, select.value); } catch { /* Storage unavailable. */ }
@@ -287,11 +291,20 @@ export function mountGame(
     style.onchange = applyLighting;
     return readLighting();
   }
-  const view = board(g, undefined, contest ? lightingPreferences() : null);
+  const view = board(g, undefined, contest ? lightingPreferences() : null,
+    (cue, x, z) => play(cue, x, z));
+  const { play, tone, updateMix } = gameAudio(view, el("audio"));
   const resolution = preference("renderLimit");
   resolution.onchange = () => view.setResolutionLimit(Number(resolution.value));
   view.setResolutionLimit(Number(resolution.value));
   const camera = preference("battleCamera");
+  camera.onchange = () => { cameraChosen = true; };
+  const lighting = el("visualStyle") as HTMLSelectElement;
+  function defaultCamera() {
+    if (!cameraChosen) camera.value = contest && lighting.value === "cinematic" ? "follow" : "manual";
+  }
+  lighting.addEventListener("change", defaultCamera);
+  defaultCamera();
   const speed = preference("battleSpeed");
   function manualCamera() {
     if (match?.replaying ?? running()) director.interrupt();
@@ -610,45 +623,6 @@ export function mountGame(
   const running = () => until !== null;
   const locked = () => match?.locked ?? running();
   let lastEchoTurn = -1;
-  let sound = true,
-    ctx: AudioContext | undefined;
-  try {
-    ctx = new AudioContext();
-    if (ctx.state === "running") void ctx.suspend().catch(() => {});
-  } catch {
-    // Retry on the first user gesture if the browser requires one.
-  }
-  function tone(f = 540, d = 0.11, vol = 0.05, end = f * 1.48, delay = 0) {
-    if (!sound || !ctx) return;
-    const a = ctx,
-      o = a.createOscillator(),
-      v = a.createGain(),
-      now = a.currentTime + delay;
-    o.type = f < 200 ? "triangle" : "sine";
-    o.frequency.setValueAtTime(f, now);
-    o.frequency.exponentialRampToValueAtTime(end, now + d);
-    v.gain.setValueAtTime(vol, now);
-    v.gain.exponentialRampToValueAtTime(0.0001, now + d);
-    o.connect(v);
-    v.connect(a.destination);
-    o.start(now);
-    o.stop(now + d);
-  }
-  document.addEventListener(
-    "pointerdown",
-    () => {
-      if (sound) {
-        ctx ??= new AudioContext();
-        void ctx.resume();
-      }
-    },
-    { capture: true },
-  );
-  el("audio").onclick = () => {
-    sound = !sound;
-    el("audio").textContent = sound ? "Sound on" : "Muted";
-    tone();
-  };
   el("reset").onclick = el("replay").onclick = () => location.reload();
   function zoomMap(factor: number, x?: number, y?: number) {
     manualCamera();
@@ -5239,7 +5213,7 @@ export function mountGame(
                     " aircraft"
                   : "Strike broke through air defense",
         );
-        tone(830, 0.32, 0.07, 380);
+        if (seen(g, event)) play("aa", event.x, event.z);
       }
       for (const { target, threat } of g.air.saves) {
         if (!visible(g, target)) continue;
@@ -5249,7 +5223,7 @@ export function mountGame(
           until: ms + 1300,
           text: threat === "torpedo" ? "Torpedo blocked" : "Missile blocked",
         });
-        tone(660, 0.18, 0.04, 940);
+        play("aa", target.x, target.z);
       }
       if (g.air.losses.some((f) => !f.team))
         notify(
@@ -5258,7 +5232,6 @@ export function mountGame(
             : "Fighter lost · Build replacements at an airfield",
           true,
         );
-      if (g.air.impacts.some((h) => seen(g, h))) tone(140, 0.38, 0.11, 32);
       if (previousTarget != null && tank?.target === null)
         notify(
           g.units.some((v) => v.id === previousTarget)
@@ -5309,12 +5282,6 @@ export function mountGame(
               text: "EMP · Shot lost",
             });
         }
-      if (g.flashes?.some((f) => f.time === g.time)) {
-        tone(165, 0.34, 0.047, 1240);
-        tone(1500, 0.18, 0.06, 125, 0.32);
-        tone(142, 0.69, 0.145, 35, 0.32);
-        tone(86, 0.82, 0.1, 28, 0.44);
-      }
       for (const shot of g.shots) {
         const a = prev.find((v) => v.id === shot.from),
           b = prev.find((v) => v.id === shot.to);
@@ -5333,10 +5300,6 @@ export function mountGame(
             },
           );
       }
-      if (
-        g.shots.some((s) => prev.some((u) => u.id === s.from && visible(g, u)))
-      )
-        tone(220, 0.12, 0.045, 90);
       if (g.cities.filter((c) => !c.team).length !== owned)
         tone(520, 0.5, 0.08, 1400);
       if (until !== null && !g.settling && g.time >= until - 0.0001) {
@@ -5356,15 +5319,15 @@ export function mountGame(
           until: ms + 850,
           text: kind === "blocked" ? "Intercepted" : "Miss",
         });
-        tone(340, 0.1);
+        play(kind === "blocked" ? "aa" : "splash", x, z);
       } else {
         view.burst(x, z, kind === "air", kind === "heavy");
-        tone(kind === "air" ? 260 : 96, 0.16);
       }
     }, replaySpeed);
     const now = combatTime(g);
     const renderTime = running() ? Math.max(0, now + acc - 0.05) : now;
     view.draw(ms / 1000, dt, renderTime, !locked());
+    updateMix();
     overlay(renderTime);
     drawMinimap?.(ms);
     if (ms - lastUi > 125) {
@@ -5442,6 +5405,7 @@ export function mountGame(
     el("reset").hidden = true;
     const status = el("peerStatus");
     const reset = document.createElement("button");
+    reset.className = el("reset").className;
     reset.textContent = "Reset orders";
     reset.onclick = match.reset;
     nav.insertBefore(reset, back);
