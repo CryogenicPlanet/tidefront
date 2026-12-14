@@ -13,11 +13,11 @@ export const musicManifest = {
     "sizeBytes": 680898
   },
   "peaceful": {
-    "duration": 120.137143,
+    "duration": 119.632404,
     "loopStart": 0.0,
-    "loopEnd": 120.137143,
+    "loopEnd": 119.632404,
     "lufs": -19.4,
-    "sizeBytes": 1923073
+    "sizeBytes": 1915132
   },
   "contact": {
     "duration": 24.774195,

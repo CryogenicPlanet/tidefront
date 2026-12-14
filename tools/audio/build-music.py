@@ -333,8 +333,9 @@ def main() -> None:
         bitrate="128k",
     )
 
-    # 1. Peaceful exploration theme (2-minute sunlit A-major / F#-minor felt piano, flute & strings).
-    # Trim any trailing dead silence past the natural final chord decay; plays in full with gentle ocean breaths.
+    # 1. Peaceful exploration theme (2-minute sunlit A-major / F#-minor electric guitar, strings & distant horn).
+    # Gently level internal dynamics so the quiet opening guitar arpeggio stays audible over ocean waves
+    # without the middle string swell jumping louder.
     mono_p = np.abs(peaceful).max(axis=1)
     active_idx = np.where(mono_p > 1e-4)[0]
     p_start = max(0, int(active_idx[0]) - int(0.05 * SR)) if len(active_idx) else 0
@@ -344,6 +345,7 @@ def main() -> None:
         peace_clip,
         OUT_DIR / "peaceful.mp3",
         target_lufs=-19.0,
+        af_pre="acompressor=threshold=-22dB:ratio=2.4:attack=60:release=400:makeup=2dB",
         bitrate="128k",
     )
 
