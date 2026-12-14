@@ -3,55 +3,36 @@ export const musicManifest = {
   bpm: 155.0,
   beatsPerBar: 4,
   barDuration: 1.548387,
-  coreBars: 32,
-  coreDuration: 49.548387,
-  ambientBars: 16,
-  ambientDuration: 24.774194,
   baseUrl: "/assets/music/",
   tracks: {
-  "bed": {
-    "duration": 49.54839,
-    "sizeBytes": 793747
-  },
-  "tactical": {
-    "duration": 49.54839,
-    "sizeBytes": 793747
-  },
-  "combat": {
-    "duration": 49.54839,
-    "sizeBytes": 793747
-  },
-  "hero": {
-    "duration": 49.54839,
-    "sizeBytes": 793747
-  },
-  "ambient": {
+  "planning": {
     "duration": 24.774195,
-    "sizeBytes": 397522
+    "lufs": -17.0,
+    "sizeBytes": 496893
   },
-  "stinger-commit": {
-    "duration": 2.322585,
-    "sizeBytes": 38077
+  "battle": {
+    "duration": 55.741927,
+    "lufs": -16.5,
+    "sizeBytes": 1115995
   },
-  "stinger-event": {
-    "duration": 2.8,
-    "sizeBytes": 46018
+  "climax": {
+    "duration": 49.54839,
+    "lufs": -16.0,
+    "sizeBytes": 992174
   },
   "coda-victory": {
-    "duration": 16.5,
-    "sizeBytes": 265029
+    "duration": 25.0,
+    "lufs": -17.5,
+    "sizeBytes": 501595
   },
   "coda-defeat": {
-    "duration": 12.5,
-    "sizeBytes": 201081
+    "duration": 12.2,
+    "lufs": -20.0,
+    "sizeBytes": 245595
   }
 },
 } as const;
 
-export type MusicStem = "ambient" | "bed" | "tactical" | "combat" | "hero";
-export type MusicStinger =
-  | "stinger-commit"
-  | "stinger-event"
-  | "coda-victory"
-  | "coda-defeat";
-export type MusicTrack = MusicStem | MusicStinger;
+export type MusicChapter = "planning" | "battle" | "climax";
+export type MusicCoda = "coda-victory" | "coda-defeat";
+export type MusicTrack = MusicChapter | MusicCoda;
