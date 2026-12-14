@@ -20,6 +20,7 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "local-music" / "music-base.mp3"
+PEACEFUL_SOURCE = ROOT / "local-music" / "music-peaceful.mp3"
 SEA_SOURCE = ROOT / "social" / "assets" / "sfx" / "sea.mp3"
 OUT_DIR = ROOT / "social" / "assets" / "music"
 MANIFEST_TS = ROOT / "src" / "client" / "music-manifest.ts"
@@ -297,10 +298,12 @@ def encode_asset(
 
 def main() -> None:
     audio = decode_audio(SOURCE)
+    peaceful = decode_audio(PEACEFUL_SOURCE)
     sea = decode_audio(SEA_SOURCE)
 
     # Clean old superseded assets
     for stale in [
+        "opening.mp3",
         "planning.mp3",
         "tension.mp3",
         "battle.mp3",
@@ -316,7 +319,7 @@ def main() -> None:
         (OUT_DIR / stale).unlink(missing_ok=True)
 
     encoded: dict[str, dict] = {}
-    print("Building guard-padded music cues, segment pools, and steady ocean bed:")
+    print("Building guard-padded music cues, peaceful exploration theme, and steady ocean bed:")
 
     # 0. Steady ocean foam bed (eliminates 19 dB wave splashes & tanh clipping)
     _, ocean_guarded = build_ocean_bed(sea, total_s=44.0)
@@ -330,13 +333,18 @@ def main() -> None:
         bitrate="128k",
     )
 
-    # 1. Opening chord (one-shot on Turn 1 — lush D-major strings fading cleanly into the sea; NEVER loops)
-    opening_clip = oneshot(audio, 349.1, 10.6, fade_in_s=2.4, fade_out_s=1.8)
-    encoded["opening"] = encode_asset(
-        opening_clip,
-        OUT_DIR / "opening.mp3",
-        target_lufs=-21.0,
-        af_pre="highpass=f=60,lowshelf=f=150:g=-4",
+    # 1. Peaceful exploration theme (2-minute sunlit A-major / F#-minor felt piano, flute & strings).
+    # Trim any trailing dead silence past the natural final chord decay; plays in full with gentle ocean breaths.
+    mono_p = np.abs(peaceful).max(axis=1)
+    active_idx = np.where(mono_p > 1e-4)[0]
+    p_start = max(0, int(active_idx[0]) - int(0.05 * SR)) if len(active_idx) else 0
+    p_end = min(len(peaceful), int(active_idx[-1]) + int(0.4 * SR)) if len(active_idx) else len(peaceful)
+    peace_clip = oneshot(peaceful, p_start / SR, (p_end - p_start) / SR, fade_in_s=0.12, fade_out_s=1.2)
+    encoded["peaceful"] = encode_asset(
+        peace_clip,
+        OUT_DIR / "peaceful.mp3",
+        target_lufs=-19.0,
+        bitrate="128k",
     )
 
     # 2. Contact (one-shot on first enemy sighting, Turn >= 2: 16 bars dark tension, sub-bass tamed)

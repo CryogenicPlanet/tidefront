@@ -12,12 +12,12 @@ export const musicManifest = {
     "lufs": -24.6,
     "sizeBytes": 680898
   },
-  "opening": {
-    "duration": 10.6,
+  "peaceful": {
+    "duration": 120.137143,
     "loopStart": 0.0,
-    "loopEnd": 10.6,
-    "lufs": -21.4,
-    "sizeBytes": 170570
+    "loopEnd": 120.137143,
+    "lufs": -19.4,
+    "sizeBytes": 1923073
   },
   "contact": {
     "duration": 24.774195,
