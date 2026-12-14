@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build Tidefront's studio-clean adaptive music chapters from local-music/music-base.mp3.
+"""Build Tidefront's studio-clean music cues, guard-padded segment pools, and ocean bed.
 
-Uses the untouched master recording (no stem-separation artifacts), cuts exact
-phrase-aligned movements with equal-power loop wraps, and matches perceived
-loudness across chapters with EBU R128 loudnorm so transitions never jump in volume.
+Zero stem separation, zero hard clipping before scaling, zero alimiter auto-leveling.
+Every looping asset is encoded with 0.5s guard audio before and after the loop region,
+decoded back to verify exact interior loopStart/loopEnd offsets and minimal seam jump,
+and measured with EBU R128 so the runtime mix calibrates gain precisely in dB.
 """
 
 from __future__ import annotations
@@ -19,25 +20,26 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "local-music" / "music-base.mp3"
+SEA_SOURCE = ROOT / "social" / "assets" / "sfx" / "sea.mp3"
 OUT_DIR = ROOT / "social" / "assets" / "music"
 MANIFEST_TS = ROOT / "src" / "client" / "music-manifest.ts"
 
-# Comb-refined grid measured on local-music/music-base.mp3:
+SR = 44100
 BPM = 155.0
 BEATS_PER_BAR = 4
 BEAT_SEC = 60.0 / BPM
 BAR_SEC = BEATS_PER_BAR * BEAT_SEC
-BEAT_PHASE = 0.010968
+GUARD_SEC = 0.50
 
 
-def snap_beat(t: float) -> float:
-    return BEAT_PHASE + round((t - BEAT_PHASE) / BEAT_SEC) * BEAT_SEC
+def snap_bar(t: float, bar_phase: float) -> float:
+    return bar_phase + round((t - bar_phase) / BAR_SEC) * BAR_SEC
 
 
-def decode_source(sr: int = 44100) -> np.ndarray:
-    if not SOURCE.exists():
-        sys.exit(f"Missing source track: {SOURCE}")
-    tmp = OUT_DIR / "_source.tmp.wav"
+def decode_audio(path: Path, sr: int = SR) -> np.ndarray:
+    if not path.exists():
+        sys.exit(f"Missing source audio: {path}")
+    tmp = OUT_DIR / f"_{path.stem}.tmp.wav"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
@@ -46,7 +48,7 @@ def decode_source(sr: int = 44100) -> np.ndarray:
             "-loglevel",
             "error",
             "-i",
-            str(SOURCE),
+            str(path),
             "-ar",
             str(sr),
             "-ac",
@@ -62,48 +64,14 @@ def decode_source(sr: int = 44100) -> np.ndarray:
     return data
 
 
-def seamless_loop(
-    audio: np.ndarray, sr: int, start_s: float, duration_s: float, xfade_s: float = 0.45
-) -> np.ndarray:
-    """Cut [start_s, start_s + duration_s) and wrap pre-roll into the tail with an equal-power crossfade."""
-    n = int(round(duration_s * sr))
-    s0 = int(round(start_s * sr))
-    xf = min(int(round(xfade_s * sr)), s0, n // 4)
-    out = audio[s0 : s0 + n].copy()
-    pre = audio[s0 - xf : s0]
-    t = np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32)[:, None]
-    out[-xf:] = out[-xf:] * np.cos(t) + pre * np.sin(t)
-    return out
-
-
-def oneshot(
-    audio: np.ndarray,
-    sr: int,
-    start_s: float,
-    duration_s: float,
-    fade_in_s: float,
-    fade_out_s: float,
-) -> np.ndarray:
-    s0 = int(round(start_s * sr))
-    n = min(int(round(duration_s * sr)), len(audio) - s0)
-    out = audio[s0 : s0 + n].copy()
-    fi = min(int(round(fade_in_s * sr)), n // 2)
-    fo = min(int(round(fade_out_s * sr)), n // 2)
-    if fi > 0:
-        out[:fi] *= np.sin(np.linspace(0.0, 0.5 * np.pi, fi, dtype=np.float32))[:, None]
-    if fo > 0:
-        out[-fo:] *= np.cos(np.linspace(0.0, 0.5 * np.pi, fo, dtype=np.float32))[:, None]
-    return out
-
-
-def measure_lufs(wav_path: Path) -> float:
+def measure_ebur128(path: Path) -> tuple[float, float, float]:
     proc = subprocess.run(
         [
             "ffmpeg",
             "-loglevel",
             "info",
             "-i",
-            str(wav_path),
+            str(path),
             "-af",
             "ebur128=peak=true",
             "-f",
@@ -114,24 +82,109 @@ def measure_lufs(wav_path: Path) -> float:
         text=True,
         check=True,
     )
-    matches = re.findall(r"I:\s+(-?\d+\.\d+)\s+LUFS", proc.stderr)
-    return float(matches[-1]) if matches else -18.0
+    i_m = re.findall(r"I:\s+(-?\d+\.\d+)\s+LUFS", proc.stderr)
+    lra_m = re.findall(r"LRA:\s+(-?\d+\.\d+)\s+LU", proc.stderr)
+    pk_m = re.findall(r"Peak:\s+(-?\d+\.\d+)\s+dBFS", proc.stderr)
+    return (
+        float(i_m[-1]) if i_m else -18.0,
+        float(lra_m[-1]) if lra_m else 0.0,
+        float(pk_m[-1]) if pk_m else -1.0,
+    )
 
 
-def level_and_encode(
+def equal_power_loop(
+    audio: np.ndarray, start_s: float, duration_s: float, xfade_s: float = 0.35
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (loop_core, guarded_audio) where guarded_audio has GUARD_SEC before and after."""
+    n = int(round(duration_s * SR))
+    g = int(round(GUARD_SEC * SR))
+    s0 = int(round(start_s * SR))
+    xf = min(int(round(xfade_s * SR)), s0, n // 4)
+
+    core = audio[s0 : s0 + n].copy()
+    pre = audio[s0 - xf : s0]
+    t = np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32)[:, None]
+    core[-xf:] = core[-xf:] * np.cos(t) + pre * np.sin(t)
+
+    # Guard before loopStart is the tail of core (continuous into sample 0);
+    # guard after loopEnd is the head of core (continuous past sample n-1).
+    guarded = np.vstack([core[-g:], core, core[:g]])
+    return core, guarded
+
+
+def oneshot(
     audio: np.ndarray,
-    sr: int,
+    start_s: float,
+    duration_s: float,
+    fade_in_s: float,
+    fade_out_s: float,
+) -> np.ndarray:
+    s0 = int(round(start_s * SR))
+    n = min(int(round(duration_s * SR)), len(audio) - s0)
+    out = audio[s0 : s0 + n].copy()
+    fi = min(int(round(fade_in_s * SR)), n // 2)
+    fo = min(int(round(fade_out_s * SR)), n // 2)
+    if fi > 0:
+        out[:fi] *= np.sin(np.linspace(0.0, 0.5 * np.pi, fi, dtype=np.float32))[:, None]
+    if fo > 0:
+        out[-fo:] *= np.cos(np.linspace(0.0, 0.5 * np.pi, fo, dtype=np.float32))[:, None]
+    return out
+
+
+def build_ocean_bed(sea: np.ndarray, total_s: float = 44.0) -> tuple[np.ndarray, np.ndarray]:
+    """Overlap-add four offset grains of sea.mp3 with smooth crossfades for steady ocean foam."""
+    grain_n = len(sea)
+    # Remove any DC offset and normalize softly before overlap-add
+    base = sea - np.mean(sea, axis=0, keepdims=True)
+    # Build two decorrelated staggered layers so wave peaks never line up into 19 dB swings
+    n = int(round(total_s * SR))
+    out = np.zeros((n, 2), dtype=np.float32)
+    offsets = [0.0, 0.27, 0.53, 0.79]
+    xf = int(round(2.0 * SR))
+    win = np.ones(grain_n, dtype=np.float32)
+    win[:xf] = np.sin(np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32))
+    win[-xf:] = np.cos(np.linspace(0.0, 0.5 * np.pi, xf, dtype=np.float32))
+
+    step = grain_n - xf
+    for layer_idx, frac in enumerate(offsets):
+        # Swap L/R on odd layers for wider stereo image
+        src = base[:, ::-1] if layer_idx % 2 == 1 else base
+        shift = int(round(frac * grain_n))
+        pos = -shift
+        while pos < n + grain_n:
+            g_start = max(0, -pos)
+            g_end = min(grain_n, n - pos)
+            if g_end > g_start:
+                out[pos + g_start : pos + g_end] += (
+                    src[g_start:g_end] * win[g_start:g_end, None] * 0.55
+                )
+            pos += step
+
+    # Seamless loop wrap on the finished 44s bed
+    wrap = int(round(2.5 * SR))
+    t = np.linspace(0.0, 0.5 * np.pi, wrap, dtype=np.float32)[:, None]
+    core = out[:-wrap].copy()
+    core[-wrap:] = core[-wrap:] * np.cos(t) + out[-wrap:] * np.sin(t)
+    g = int(round(GUARD_SEC * SR))
+    guarded = np.vstack([core[-g:], core, core[:g]])
+    return core, guarded
+
+
+def encode_asset(
+    audio: np.ndarray,
     out_path: Path,
     target_lufs: float,
-    af_extra: str = "",
-    bitrate: str = "160k",
+    loop_duration: float | None = None,
+    af_pre: str = "",
+    bitrate: str = "128k",
 ) -> dict:
-    """Apply optional gentle filter, measure true EBU R128 LUFS, apply constant gain, and encode MP3."""
+    """Encode clean float PCM -> leveled MP3 with zero auto-leveling or uncompensated limiter latency."""
     raw_wav = out_path.with_suffix(".raw.wav")
     pre_wav = out_path.with_suffix(".pre.wav")
-    sf.write(raw_wav, np.clip(audio, -1.0, 1.0), sr, subtype="FLOAT")
+    # Preserve full floating-point headroom (never hard-clip before scaling!).
+    sf.write(raw_wav, audio.astype(np.float32), SR, subtype="FLOAT")
 
-    if af_extra:
+    if af_pre:
         subprocess.run(
             [
                 "ffmpeg",
@@ -141,7 +194,7 @@ def level_and_encode(
                 "-i",
                 str(raw_wav),
                 "-af",
-                af_extra,
+                af_pre,
                 "-c:a",
                 "pcm_f32le",
                 str(pre_wav),
@@ -152,11 +205,31 @@ def level_and_encode(
     else:
         raw_wav.rename(pre_wav)
 
-    measured = measure_lufs(pre_wav)
+    # Measure integrated LUFS strictly on the core region (excluding guards) if looping
+    if loop_duration is not None:
+        pre_data, _ = sf.read(pre_wav, dtype="float32", always_2d=True)
+        g = int(round(GUARD_SEC * SR))
+        n_core = int(round(loop_duration * SR))
+        core_wav = out_path.with_suffix(".core.wav")
+        sf.write(core_wav, pre_data[g : g + n_core], SR, subtype="FLOAT")
+        measured, _, _ = measure_ebur128(core_wav)
+        core_wav.unlink(missing_ok=True)
+    else:
+        measured, _, _ = measure_ebur128(pre_wav)
+
     gain_db = target_lufs - measured
-    # Constant linear gain preserves musical phrasing & seamless loop continuity,
-    # followed by a gentle transparent limiter only for stray true peaks > -1.5 dBFS.
-    af = f"volume={gain_db:.2f}dB,alimiter=limit=0.85:attack=5:release=60"
+    pre_data, _ = sf.read(pre_wav, dtype="float32", always_2d=True)
+    pre_wav.unlink(missing_ok=True)
+
+    scaled = pre_data * float(10.0 ** (gain_db / 20.0))
+    peak = float(np.max(np.abs(scaled)))
+    # Keep true peaks safely below -1.5 dBFS without an auto-leveling limiter;
+    # if a stray transient exceeds 0.84, apply transparent peak-only attenuation.
+    if peak > 0.84:
+        scaled = scaled * (0.84 / peak)
+
+    final_wav = out_path.with_suffix(".final.wav")
+    sf.write(final_wav, scaled.astype(np.float32), SR, subtype="FLOAT")
     subprocess.run(
         [
             "ffmpeg",
@@ -164,41 +237,74 @@ def level_and_encode(
             "-loglevel",
             "error",
             "-i",
-            str(pre_wav),
-            "-af",
-            af,
+            str(final_wav),
             "-c:a",
             "libmp3lame",
             "-b:a",
             bitrate,
             "-ar",
-            str(sr),
+            str(SR),
             "-ac",
             "2",
             str(out_path),
         ],
         check=True,
     )
-    pre_wav.unlink(missing_ok=True)
-    final_lufs = measure_lufs(out_path)
-    dur = len(audio) / sr
+    final_wav.unlink(missing_ok=True)
+
+    final_lufs, final_lra, final_peak = measure_ebur128(out_path)
+    decoded = decode_audio(out_path)
+
+    loop_start = 0.0
+    loop_end = round(len(decoded) / SR, 6)
+    seam_note = ""
+    if loop_duration is not None:
+        # Cross-correlate decoded guard-padded audio with scaled reference to find
+        # exact sub-millisecond interior loopStart after LAME encoder framing.
+        g = int(round(GUARD_SEC * SR))
+        ref = scaled[g : g + int(0.4 * SR)].mean(axis=1)
+        search_lo = max(0, g - int(0.06 * SR))
+        search_hi = min(len(decoded) - len(ref), g + int(0.06 * SR))
+        dec_mono = decoded.mean(axis=1)
+        best_pos = g
+        best_corr = -1e18
+        for pos in range(search_lo, search_hi + 1):
+            seg = dec_mono[pos : pos + len(ref)]
+            c = float(np.dot(seg, ref))
+            if c > best_corr:
+                best_corr = c
+                best_pos = pos
+        n_core = int(round(loop_duration * SR))
+        end_pos = min(len(decoded) - 1, best_pos + n_core)
+        seam_jump = float(np.max(np.abs(decoded[end_pos - 1] - decoded[best_pos])))
+        loop_start = round(best_pos / SR, 6)
+        loop_end = round(end_pos / SR, 6)
+        seam_note = f" | seam={seam_jump:.4f} [{loop_start:.3f}..{loop_end:.3f}s]"
+
     size_kb = out_path.stat().st_size / 1024.0
+    dur = loop_duration if loop_duration is not None else len(decoded) / SR
     print(
-        f"  {out_path.name:20s} | {dur:6.2f}s | {final_lufs:6.1f} LUFS (gain {gain_db:+5.1f} dB) | {size_kb:6.1f} KB"
+        f"  {out_path.name:18s} | {dur:5.2f}s | {final_lufs:5.1f} LUFS (LRA {final_lra:4.1f}, pk {final_peak:+4.1f}) | {size_kb:5.1f} KB{seam_note}"
     )
     return {
         "duration": round(dur, 6),
+        "loopStart": loop_start,
+        "loopEnd": loop_end,
         "lufs": round(final_lufs, 2),
         "sizeBytes": out_path.stat().st_size,
     }
 
 
 def main() -> None:
-    sr = 44100
-    audio = decode_source(sr)
+    audio = decode_audio(SOURCE)
+    sea = decode_audio(SEA_SOURCE)
 
-    # Remove stale stem/stinger MP3s from earlier pipeline if present
+    # Clean old superseded assets
     for stale in [
+        "planning.mp3",
+        "tension.mp3",
+        "battle.mp3",
+        "climax.mp3",
         "ambient.mp3",
         "bed.mp3",
         "tactical.mp3",
@@ -210,73 +316,95 @@ def main() -> None:
         (OUT_DIR / stale).unlink(missing_ok=True)
 
     encoded: dict[str, dict] = {}
-    print("Building studio-clean adaptive chapters (true EBU R128 loudness matched):")
+    print("Building guard-padded music cues, segment pools, and steady ocean bed:")
 
-    # 1. Planning: noble French horns & pulsing strings from the intro (16 bars = 24.77s, sim=0.9959)
-    # Gently compressed internally so quiet bars and horn swells stay rock-steady.
-    plan_start = snap_beat(24.785)
-    plan_bars = 16
-    plan_dur = plan_bars * BAR_SEC
-    plan_loop = seamless_loop(audio, sr, plan_start, plan_dur, xfade_s=0.75)
-    encoded["planning"] = level_and_encode(
-        plan_loop,
-        sr,
-        OUT_DIR / "planning.mp3",
-        target_lufs=-18.0,
-        af_extra="acompressor=threshold=-22dB:ratio=2.5:attack=40:release=300:makeup=2dB",
+    # 0. Steady ocean foam bed (eliminates 19 dB wave splashes & tanh clipping)
+    _, ocean_guarded = build_ocean_bed(sea, total_s=44.0)
+    ocean_core_dur = 41.5
+    encoded["ocean-bed"] = encode_asset(
+        ocean_guarded,
+        OUT_DIR / "ocean-bed.mp3",
+        target_lufs=-24.0,
+        loop_duration=ocean_core_dur,
+        af_pre="acompressor=threshold=-30dB:ratio=3:attack=35:release=350",
+        bitrate="128k",
     )
 
-    # 2. Battle: pure instrumental Ace Combat orchestral action (36 bars = 55.74s, sim=0.9935)
-    # Zero vocals, zero stem artifacts — cohesive driving strings, brass & percussion.
-    battle_start = snap_beat(223.366)
-    battle_bars = 36
-    battle_dur = battle_bars * BAR_SEC
-    battle_loop = seamless_loop(audio, sr, battle_start, battle_dur, xfade_s=0.45)
-    encoded["battle"] = level_and_encode(
-        battle_loop,
-        sr,
-        OUT_DIR / "battle.mp3",
-        target_lufs=-17.5,
-    )
-
-    # 3. Climax: unbroken operatic Latin choir chorus from bar 1 beat 1 (32 bars = 49.55s)
-    # Tightly matched (+0.5 dB over battle) so entering climax feels epic without any volume jump.
-    climax_start = snap_beat(284.5271)
-    climax_bars = 32
-    climax_dur = climax_bars * BAR_SEC
-    climax_loop = seamless_loop(audio, sr, climax_start, climax_dur, xfade_s=0.50)
-    encoded["climax"] = level_and_encode(
-        climax_loop,
-        sr,
-        OUT_DIR / "climax.mp3",
-        target_lufs=-17.0,
-    )
-
-    # 4. Victory coda: natural orchestral finale cadence -> big final chord -> ethereal string fade
-    vic_start = snap_beat(334.85)
-    vic_clip = oneshot(audio, sr, vic_start, 25.0, fade_in_s=0.65, fade_out_s=1.8)
-    encoded["coda-victory"] = level_and_encode(
-        vic_clip,
-        sr,
-        OUT_DIR / "coda-victory.mp3",
-        target_lufs=-18.5,
-    )
-
-    # 5. Defeat coda: solemn sustained final string chord gently fading into ocean ambience
-    def_start = 347.8
-    def_clip = oneshot(audio, sr, def_start, 12.2, fade_in_s=0.9, fade_out_s=2.2)
-    encoded["coda-defeat"] = level_and_encode(
-        def_clip,
-        sr,
-        OUT_DIR / "coda-defeat.mp3",
+    # 1. Opening chord (one-shot on Turn 1 — lush D-major strings fading cleanly into the sea; NEVER loops)
+    opening_clip = oneshot(audio, 349.1, 10.6, fade_in_s=2.4, fade_out_s=1.8)
+    encoded["opening"] = encode_asset(
+        opening_clip,
+        OUT_DIR / "opening.mp3",
         target_lufs=-21.0,
-        af_extra="lowpass=f=3200",
+        af_pre="highpass=f=60,lowshelf=f=150:g=-4",
+    )
+
+    # 2. Contact (one-shot on first enemy sighting, Turn >= 2: 16 bars dark tension, sub-bass tamed)
+    contact_start = snap_bar(0.01, 0.0058)
+    contact_dur = 16 * BAR_SEC
+    contact_clip = oneshot(audio, max(0.0, contact_start), contact_dur, fade_in_s=1.8, fade_out_s=2.4)
+    encoded["contact"] = encode_asset(
+        contact_clip,
+        OUT_DIR / "contact.mp3",
+        target_lufs=-19.0,
+        af_pre="lowshelf=f=120:g=-5",
+    )
+
+    # 3. Call to arms (one-shot on first real exchange of fire: 16 bars noble French horns)
+    cta_start = snap_bar(24.785, 0.0058)
+    cta_dur = 16 * BAR_SEC
+    cta_clip = oneshot(audio, cta_start, cta_dur, fade_in_s=1.6, fade_out_s=1.8)
+    encoded["call-to-arms"] = encode_asset(
+        cta_clip,
+        OUT_DIR / "call-to-arms.mp3",
+        target_lufs=-18.0,
+    )
+
+    # 4. Operations pool (wartime planning turns: A-major orchestral march, bar_ph = 0.0097s)
+    ops_start_1 = snap_bar(114.98, 0.0097)
+    ops_dur = 16 * BAR_SEC
+    ops_start_2 = ops_start_1 + ops_dur
+    _, ops1_g = equal_power_loop(audio, ops_start_1, ops_dur, xfade_s=0.35)
+    _, ops2_g = equal_power_loop(audio, ops_start_2, ops_dur, xfade_s=0.35)
+    encoded["ops-1"] = encode_asset(ops1_g, OUT_DIR / "ops-1.mp3", target_lufs=-18.0, loop_duration=ops_dur)
+    encoded["ops-2"] = encode_asset(ops2_g, OUT_DIR / "ops-2.mp3", target_lufs=-18.0, loop_duration=ops_dur)
+
+    # 5. Battle pool (active combat: F#-minor instrumental action bridge, bar_ph = 0.3987s)
+    # Two contiguous 18-bar halves whose 36-bar combined wrap has 0.9935 chroma match.
+    bat_start_1 = snap_bar(223.37, 0.3987)
+    bat_dur = 18 * BAR_SEC
+    bat_start_2 = bat_start_1 + bat_dur
+    _, bat1_g = equal_power_loop(audio, bat_start_1, bat_dur, xfade_s=0.35)
+    _, bat2_g = equal_power_loop(audio, bat_start_2, bat_dur, xfade_s=0.35)
+    encoded["battle-1"] = encode_asset(bat1_g, OUT_DIR / "battle-1.mp3", target_lufs=-17.0, loop_duration=bat_dur)
+    encoded["battle-2"] = encode_asset(bat2_g, OUT_DIR / "battle-2.mp3", target_lufs=-17.0, loop_duration=bat_dur)
+
+    # 6. Climax pool (earned operatic choir: Chorus 1 & Chorus 2, alternated, 150s cooldown)
+    cl1_start = snap_bar(165.30, 0.0097)
+    cl2_start = snap_bar(284.53, 0.3994)
+    cl_dur = 32 * BAR_SEC
+    _, cl1_g = equal_power_loop(audio, cl1_start, cl_dur, xfade_s=0.40)
+    _, cl2_g = equal_power_loop(audio, cl2_start, cl_dur, xfade_s=0.40)
+    encoded["climax-1"] = encode_asset(cl1_g, OUT_DIR / "climax-1.mp3", target_lufs=-16.5, loop_duration=cl_dur)
+    encoded["climax-2"] = encode_asset(cl2_g, OUT_DIR / "climax-2.mp3", target_lufs=-16.5, loop_duration=cl_dur)
+
+    # 7. Resolution codas (played once on match end)
+    vic_start = snap_bar(334.85, 0.3994)
+    vic_clip = oneshot(audio, vic_start, 25.0, fade_in_s=0.6, fade_out_s=1.8)
+    encoded["coda-victory"] = encode_asset(vic_clip, OUT_DIR / "coda-victory.mp3", target_lufs=-18.0)
+
+    def_clip = oneshot(audio, 347.8, 12.2, fade_in_s=0.9, fade_out_s=2.2)
+    encoded["coda-defeat"] = encode_asset(
+        def_clip,
+        OUT_DIR / "coda-defeat.mp3",
+        target_lufs=-20.5,
+        af_pre="highpass=f=60",
     )
 
     total_kb = sum(v["sizeBytes"] for v in encoded.values()) / 1024.0
-    print(f"Total adaptive score pack size: {total_kb:.1f} KB ({total_kb/1024:.2f} MB)")
+    print(f"Total audio pack size: {total_kb:.1f} KB ({total_kb/1024:.2f} MB)")
 
-    manifest_source = f"""// Auto-generated by tools/audio/build-music.py from local-music/music-base.mp3.
+    manifest_source = f"""// Auto-generated by tools/audio/build-music.py from local-music/music-base.mp3 & sea.mp3.
 export const musicManifest = {{
   bpm: {BPM},
   beatsPerBar: {BEATS_PER_BAR},
@@ -285,9 +413,8 @@ export const musicManifest = {{
   tracks: {json.dumps(encoded, indent=2)},
 }} as const;
 
-export type MusicChapter = "planning" | "battle" | "climax";
-export type MusicCoda = "coda-victory" | "coda-defeat";
-export type MusicTrack = MusicChapter | MusicCoda;
+export type MusicTrack = keyof typeof musicManifest.tracks;
+export type MusicCue = Exclude<MusicTrack, "ocean-bed">;
 """
     MANIFEST_TS.write_text(manifest_source, encoding="utf-8")
     print(f"Wrote {MANIFEST_TS.relative_to(ROOT)}")

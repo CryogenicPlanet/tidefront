@@ -1,9 +1,4 @@
-import {
-  musicManifest,
-  type MusicChapter,
-  type MusicCoda,
-  type MusicTrack,
-} from "./music-manifest";
+import { musicManifest, type MusicCue } from "./music-manifest";
 
 export type MusicPhase =
   | "planning"
@@ -12,373 +7,612 @@ export type MusicPhase =
   | "defeat"
   | "draw";
 
-export type MusicTier = "silent" | MusicChapter | "coda";
+export type MusicMode =
+  | "silent"
+  | "contact"
+  | "call-to-arms"
+  | "operations"
+  | "battle"
+  | "climax"
+  | "coda";
 
 export type MusicContext = {
   phase: MusicPhase;
   turn: number;
   spottedEnemies: number;
-  contestedCities: number;
-  activeFlights: number;
-  activeShots: number;
+  threatenedPort: boolean;
+  visibleAttacks: number;
   heavyCombat: boolean;
-  recentCombat: number;
 };
 
-export type SpottingState = {
-  tier: MusicTier;
-  activeSince: number;
-  enteredAt: number;
-  cueDuration: number;
-  silentUntil: number;
+export type ScoreState = {
+  mode: MusicMode;
+  modeSince: number;
+  lastPhase: MusicPhase;
+  engagement: number;
+  contactSince: number | null;
+  battleSince: number | null;
+  attackTimes: number[];
+  restUntil: number;
+  climaxCooldownUntil: number;
+  contactPlayed: boolean;
+  callToArmsPlayed: boolean;
+  openingPlayed: boolean;
+  opsIndex: number;
+  battleIndex: number;
+  climaxIndex: number;
 };
 
-const TIER_RANK: Record<MusicTier, number> = {
-  silent: 0,
-  planning: 1,
-  battle: 2,
-  climax: 3,
-  coda: 4,
+// Target post-calibration loudness (at default Music fader = unity) before master safety limiter.
+const TARGET_LUFS: Record<MusicCue, number> = {
+  opening: -27.5,
+  contact: -27.0,
+  "call-to-arms": -25.5,
+  "ops-1": -25.0,
+  "ops-2": -25.0,
+  "battle-1": -24.0,
+  "battle-2": -24.0,
+  "climax-1": -23.5,
+  "climax-2": -23.5,
+  "coda-victory": -24.0,
+  "coda-defeat": -26.5,
 };
 
-// Minimum time a chapter stays in place before stepping down, so the score
-// flows smoothly across turns instead of whipping back and forth every 3s.
-export const CHAPTER_HOLD: Record<MusicChapter, number> = {
-  planning: 12,
-  battle: 32,
-  climax: 46,
-};
+export function calibrationGain(cue: MusicCue): number {
+  const measured = musicManifest.tracks[cue].lufs;
+  return 10 ** ((TARGET_LUFS[cue] - measured) / 20);
+}
 
-export function evaluateTier(
+export function nextBarBoundary(
+  now: number,
+  anchor: number,
+  barDuration: number,
+  bars = 2,
+  lookahead = 0.05,
+): number {
+  const step = Math.max(0.05, barDuration * bars);
+  const minTime = now + lookahead;
+  if (minTime <= anchor) return anchor;
+  const k = Math.ceil((minTime - anchor) / step);
+  return anchor + k * step;
+}
+
+export function createScoreState(now = 0): ScoreState {
+  return {
+    mode: "silent",
+    modeSince: now,
+    lastPhase: "planning",
+    engagement: 0,
+    contactSince: null,
+    battleSince: null,
+    attackTimes: [],
+    restUntil: 0,
+    climaxCooldownUntil: 0,
+    contactPlayed: false,
+    callToArmsPlayed: false,
+    openingPlayed: false,
+    opsIndex: 0,
+    battleIndex: 0,
+    climaxIndex: 0,
+  };
+}
+
+export function stepScore(
+  prev: ScoreState,
   ctx: MusicContext,
-): Exclude<MusicTier, "silent"> {
+  now: number,
+  decisiveEvent = false,
+): { state: ScoreState; transition: boolean } {
+  let s: ScoreState = { ...prev };
+
+  // Match resolution always overrides immediately.
   if (
     ctx.phase === "victory" ||
     ctx.phase === "defeat" ||
     ctx.phase === "draw"
   ) {
-    return "coda";
+    const transition = s.mode !== "coda";
+    s.mode = "coda";
+    if (transition) s.modeSince = now;
+    s.lastPhase = ctx.phase;
+    return { state: s, transition };
   }
-  if (ctx.phase === "resolving") {
-    if (
-      ctx.heavyCombat ||
-      ctx.recentCombat >= 0.75 ||
-      ctx.activeShots >= 5 ||
-      (ctx.activeFlights >= 2 && ctx.activeShots >= 2)
-    ) {
-      return "climax";
+
+  // Recover cleanly if a fresh match starts after a coda.
+  if (s.mode === "coda") {
+    s = createScoreState(now);
+  }
+
+  // Decrement engagement memory at the start of each planning phase.
+  if (ctx.phase === "planning" && s.lastPhase === "resolving") {
+    s.engagement = Math.max(0, s.engagement - 1);
+  }
+  s.lastPhase = ctx.phase;
+
+  // Track recent distinct visible attacks within a 6-second sliding window.
+  const recentAttacks = s.attackTimes.filter((t) => now - t <= 6);
+  if (ctx.phase === "resolving" && ctx.visibleAttacks > 0) {
+    const lastAt = recentAttacks.at(-1) ?? -Infinity;
+    if (now - lastAt >= 0.45) {
+      recentAttacks.push(now);
+      if (ctx.visibleAttacks >= 2) recentAttacks.push(now);
     }
+  }
+  s.attackTimes = recentAttacks;
+
+  const activeFire =
+    ctx.phase === "resolving" &&
+    (recentAttacks.length >= 2 || ctx.heavyCombat || decisiveEvent);
+
+  if (activeFire) {
+    s.engagement = 3;
+    if (s.battleSince === null) s.battleSince = now;
+  } else if (ctx.threatenedPort) {
+    s.engagement = Math.max(s.engagement, 2);
+  }
+
+  // Sustained visible hostile contact timer (5s before triggering Contact).
+  if (ctx.spottedEnemies > 0 || ctx.threatenedPort) {
+    if (s.contactSince === null) s.contactSince = now;
+  } else {
+    s.contactSince = null;
+  }
+
+  const prevMode = s.mode;
+  const elapsed = now - s.modeSince;
+
+  // 1. Actual combat overrides opening silence and rest cooldowns.
+  if (activeFire) {
+    if (s.mode === "climax") {
+      // Let the current choir pass play out cleanly.
+      return { state: s, transition: false };
+    }
+    const sustainedBattle =
+      s.battleSince !== null && now - s.battleSince >= 18;
     if (
-      ctx.activeShots > 0 ||
-      ctx.activeFlights > 0 ||
-      ctx.recentCombat >= 0.22
+      (ctx.heavyCombat || decisiveEvent) &&
+      sustainedBattle &&
+      now >= s.climaxCooldownUntil
     ) {
-      return "battle";
+      s.mode = "climax";
+      s.modeSince = now;
+      s.climaxCooldownUntil = now + 150;
+      return { state: s, transition: prevMode !== "climax" };
+    }
+    if (s.mode === "silent" || s.mode === "contact") {
+      if (!s.callToArmsPlayed) {
+        s.callToArmsPlayed = true;
+        s.mode = "call-to-arms";
+        s.modeSince = now;
+        return { state: s, transition: true };
+      }
+      s.mode = "battle";
+      s.modeSince = now;
+      return { state: s, transition: true };
+    }
+    if (s.mode === "call-to-arms") {
+      // Hand off cleanly once Call to Arms nears its 16-bar finish.
+      if (elapsed >= musicManifest.tracks["call-to-arms"].duration - 3.2) {
+        s.mode = "battle";
+        s.modeSince = now;
+        return { state: s, transition: true };
+      }
+      return { state: s, transition: false };
+    }
+    if (s.mode === "operations") {
+      s.mode = "battle";
+      s.modeSince = now;
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  // 2. Non-firing moments: never start orchestral loops on Turn 1 opening planning.
+  if (ctx.turn <= 1 && s.engagement === 0) {
+    return { state: s, transition: false };
+  }
+
+  // Handle one-shot completions cleanly.
+  if (s.mode === "contact") {
+    if (elapsed >= musicManifest.tracks.contact.duration - 2.4) {
+      s.mode = s.engagement >= 2 ? "operations" : "silent";
+      s.modeSince = now;
+      if (s.mode === "silent") s.restUntil = now + 45;
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  if (s.mode === "call-to-arms") {
+    if (elapsed >= musicManifest.tracks["call-to-arms"].duration - 3.2) {
+      s.mode = s.engagement >= 1 ? "operations" : "silent";
+      s.modeSince = now;
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  if (s.mode === "climax") {
+    // Finish at least 16 bars (~24.8s) or full choir pass before stepping back.
+    if (elapsed >= musicManifest.barDuration * 16) {
+      s.mode = s.engagement >= 1 ? "operations" : "silent";
+      s.modeSince = now;
+      if (s.mode === "silent") {
+        s.battleSince = null;
+        s.restUntil = now + 60;
+      }
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  if (s.mode === "battle") {
+    // Hold battle for at least one full 16-bar / ~24.8s phrase so it never whips per turn.
+    if (elapsed >= musicManifest.barDuration * 16) {
+      if (s.engagement >= 1) {
+        s.mode = "operations";
+        s.modeSince = now;
+        return { state: s, transition: true };
+      }
+      s.mode = "silent";
+      s.modeSince = now;
+      s.battleSince = null;
+      s.restUntil = now + 60;
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  if (s.mode === "operations") {
+    if (s.engagement === 0 && elapsed >= musicManifest.barDuration * 14) {
+      s.mode = "silent";
+      s.modeSince = now;
+      s.battleSince = null;
+      s.restUntil = now + 60;
+      return { state: s, transition: true };
+    }
+    return { state: s, transition: false };
+  }
+
+  // Currently silent on Turn >= 2: check for first sustained hostile contact.
+  if (s.mode === "silent" && now >= s.restUntil) {
+    const sustainedContact =
+      s.contactSince !== null && now - s.contactSince >= 5;
+    if ((sustainedContact || ctx.threatenedPort) && !s.contactPlayed) {
+      s.contactPlayed = true;
+      s.mode = "contact";
+      s.modeSince = now;
+      return { state: s, transition: true };
+    }
+    if (ctx.threatenedPort && s.engagement >= 2) {
+      s.mode = "operations";
+      s.modeSince = now;
+      return { state: s, transition: true };
     }
   }
-  if (
-    ctx.recentCombat >= 0.35 ||
-    ctx.contestedCities > 0 ||
-    ctx.spottedEnemies >= 2
-  ) {
-    return "battle";
-  }
-  return "planning";
+
+  return { state: s, transition: false };
 }
 
-export function createSpottingState(
-  now = 0,
-  rand: () => number = Math.random,
-): SpottingState {
-  return {
-    tier: "planning",
-    activeSince: now,
-    enteredAt: now,
-    cueDuration: 95 + rand() * 40,
-    silentUntil: 0,
-  };
+export function combatDuckDb(rmsDb: number): number {
+  if (!Number.isFinite(rmsDb)) return 0;
+  return Math.max(0, Math.min(3.0, (rmsDb + 28) * 0.3));
 }
 
-export function stepSpotting(
-  state: SpottingState,
-  desired: Exclude<MusicTier, "silent">,
-  now: number,
-  rand: () => number = Math.random,
-): SpottingState {
-  if (desired === "coda") {
-    return { ...state, tier: "coda", enteredAt: now };
-  }
-  if (state.tier === "coda") {
-    return {
-      tier: desired,
-      activeSince: now,
-      enteredAt: now,
-      cueDuration: 95 + rand() * 40,
-      silentUntil: 0,
-    };
-  }
-  if (state.tier === "silent") {
-    const urgent = desired === "battle" || desired === "climax";
-    if (!urgent && now < state.silentUntil) return state;
-    return {
-      tier: desired,
-      activeSince: now,
-      enteredAt: now,
-      cueDuration: 95 + rand() * 40,
-      silentUntil: 0,
-    };
-  }
-  // Rest into 30-45s of ocean & engine ambience after ~95-135s once the board is calm.
-  if (
-    desired === "planning" &&
-    state.tier === "planning" &&
-    now - state.activeSince >= state.cueDuration
-  ) {
-    return {
-      ...state,
-      tier: "silent",
-      enteredAt: now,
-      silentUntil: now + 30 + rand() * 15,
-    };
-  }
-  // Escalate cleanly right away; hold elevated chapters long enough for full phrases to breathe.
-  if (TIER_RANK[desired] > TIER_RANK[state.tier]) {
-    return { ...state, tier: desired, enteredAt: now };
-  }
-  if (TIER_RANK[desired] < TIER_RANK[state.tier]) {
-    const hold = CHAPTER_HOLD[state.tier];
-    if (now - state.enteredAt < hold) return state;
-    return { ...state, tier: desired, enteredAt: now };
-  }
-  return state;
-}
-
-// Only duck subtly on the biggest impacts so SFX stays punchy without audible volume pumping.
-export function duckProfile(
-  cue: string,
-): { gain: number; release: number; heat: number } | null {
-  if (cue === "heavy" || cue === "boom" || cue === "sink" || cue === "rail") {
-    return { gain: 0.75, release: 0.35, heat: 0.45 };
-  }
-  if (
-    cue === "impact" ||
-    cue === "launch" ||
-    cue === "air-missile" ||
-    cue === "torpedo"
-  ) {
-    return { gain: 1, release: 0.2, heat: 0.18 };
-  }
-  return null;
-}
-
-// Keep perceived music loudness rock-steady across camera zoom; only warm the high end when zoomed out.
-export function zoomTone(zoom: number): { frequency: number; gain: number } {
-  const z = Math.min(1, Math.max(0, zoom));
-  return {
-    frequency: 5500 + 13000 * z,
-    gain: 1,
-  };
-}
-
-function equalPowerCurve(
+// Piecewise equal-power linear ramp helper (immune to overlapping setValueCurveAtTime errors).
+function scheduleEqualPowerRamp(
+  param: AudioParam,
   from: number,
   to: number,
-  steps = 64,
-): Float32Array<ArrayBuffer> {
-  const curve = new Float32Array(new ArrayBuffer(steps * 4));
-  for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1);
-    const weight = to >= from ? Math.sin(t * Math.PI * 0.5) : 1 - Math.cos(t * Math.PI * 0.5);
-    curve[i] = from + (to - from) * weight;
+  startAt: number,
+  duration: number,
+  steps = 12,
+) {
+  param.setValueAtTime(from, startAt);
+  if (duration <= 0.02) {
+    param.setValueAtTime(to, startAt);
+    return;
   }
-  return curve;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const weight =
+      to >= from
+        ? Math.sin(t * Math.PI * 0.5)
+        : 1 - Math.cos(t * Math.PI * 0.5);
+    param.linearRampToValueAtTime(
+      from + (to - from) * weight,
+      startAt + t * duration,
+    );
+  }
 }
 
-function holdAndClear(param: AudioParam, now: number) {
-  if (typeof param.cancelAndHoldAtTime === "function") {
-    param.cancelAndHoldAtTime(now);
-  } else {
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
-  }
-}
-
-type Voice = {
-  track: MusicTrack;
+type ActiveVoice = {
+  cue: MusicCue;
   source: AudioBufferSourceNode;
   gain: GainNode;
-  stopTimer?: ReturnType<typeof setTimeout>;
+  anchorTime: number;
+  fadeFrom: number;
+  fadeTo: number;
+  fadeStart: number;
+  fadeDuration: number;
 };
+
+function currentEnvelope(v: ActiveVoice, now: number): number {
+  if (now <= v.fadeStart) return v.fadeFrom;
+  if (v.fadeDuration <= 0.02 || now >= v.fadeStart + v.fadeDuration) {
+    return v.fadeTo;
+  }
+  const t = (now - v.fadeStart) / v.fadeDuration;
+  const weight =
+    v.fadeTo >= v.fadeFrom
+      ? Math.sin(t * Math.PI * 0.5)
+      : 1 - Math.cos(t * Math.PI * 0.5);
+  return v.fadeFrom + (v.fadeTo - v.fadeFrom) * weight;
+}
 
 export type MusicEngine = ReturnType<typeof createMusicEngine>;
 
 export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
-  const duckGain = ctx.createGain();
-  const zoomFilter = ctx.createBiquadFilter();
-  const overrideGain = ctx.createGain();
-  const masterGain = ctx.createGain();
+  // Full-bandwidth music chain (NO zoom lowpass!).
+  // Subtle dynamic presence EQ + smooth RMS ducking + planning shelf trim.
+  const hpf = ctx.createBiquadFilter();
+  hpf.type = "highpass";
+  hpf.frequency.value = 32;
+  hpf.Q.value = -3;
 
-  zoomFilter.type = "lowpass";
-  zoomFilter.Q.value = 0.5;
-  zoomFilter.frequency.value = 12000;
+  const dynPeak = ctx.createBiquadFilter();
+  dynPeak.type = "peaking";
+  dynPeak.frequency.value = 2500;
+  dynPeak.Q.value = 1.1;
+  dynPeak.gain.value = 0;
+
+  const planShelf = ctx.createBiquadFilter();
+  planShelf.type = "highshelf";
+  planShelf.frequency.value = 4500;
+  planShelf.gain.value = 0;
+
+  const planTrim = ctx.createGain();
+  planTrim.gain.value = 1;
+
+  const duckGain = ctx.createGain();
   duckGain.gain.value = 1;
+
+  const overrideGain = ctx.createGain();
   overrideGain.gain.value = 1;
+
+  const masterGain = ctx.createGain();
   masterGain.gain.value = 0;
 
-  duckGain
-    .connect(zoomFilter)
+  hpf
+    .connect(dynPeak)
+    .connect(planShelf)
+    .connect(planTrim)
+    .connect(duckGain)
     .connect(overrideGain)
     .connect(masterGain)
     .connect(output);
 
-  const cache = new Map<MusicTrack, Promise<AudioBuffer | undefined>>();
-  const retiring = new Set<Voice>();
-  let current: Voice | undefined;
-  let pendingTrack: MusicTrack | undefined;
-  let transitionEpoch = 0;
+  const cache = new Map<MusicCue, Promise<AudioBuffer | undefined>>();
+  const retiring = new Set<ActiveVoice>();
+  let current: ActiveVoice | undefined;
+  let pendingCue: MusicCue | undefined;
+  let epoch = 0;
 
   let active = true;
   let externalOverride = false;
-  let spotting = createSpottingState(ctx.currentTime);
-  let heat = 0;
-  let lastTick = ctx.currentTime;
+  let faderGain = 0;
+  let score = createScoreState(ctx.currentTime);
   let codaPlayed = false;
-  let lastLevel = 0;
-  let initialized = false;
+  let openingScheduled = false;
+  let pendingDecisive = false;
+  let duckSmoothed = 0;
+  let lastDuckAt = ctx.currentTime;
 
   let latestContext: MusicContext = {
     phase: "planning",
     turn: 1,
     spottedEnemies: 0,
-    contestedCities: 0,
-    activeFlights: 0,
-    activeShots: 0,
+    threatenedPort: false,
+    visibleAttacks: 0,
     heavyCombat: false,
-    recentCombat: 0,
   };
 
-  function loadTrack(track: MusicTrack): Promise<AudioBuffer | undefined> {
-    const cached = cache.get(track);
+  function loadCue(cue: MusicCue): Promise<AudioBuffer | undefined> {
+    const cached = cache.get(cue);
     if (cached) return cached;
-    const req = fetch(musicManifest.baseUrl + track + ".mp3")
+    const req = fetch(musicManifest.baseUrl + cue + ".mp3")
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.arrayBuffer();
       })
       .then((buf) => ctx.decodeAudioData(buf))
       .catch((error) => {
-        cache.delete(track);
-        console.warn("Could not load music track", track, error);
+        cache.delete(cue);
+        console.warn("Could not load music cue", cue, error);
         return undefined;
       });
-    cache.set(track, req);
+    cache.set(cue, req);
     return req;
   }
 
-  function fadeOutVoice(voice: Voice, duration: number) {
-    const now = ctx.currentTime;
-    holdAndClear(voice.gain.gain, now);
-    const startVal = voice.gain.gain.value;
-    if (startVal <= 0.001 || duration <= 0.05) {
-      voice.gain.gain.setValueAtTime(0, now);
-      try {
-        voice.source.stop();
-      } catch {}
-      retiring.delete(voice);
-      return;
-    }
-    voice.gain.gain.setValueCurveAtTime(
-      equalPowerCurve(startVal, 0),
-      now,
-      duration,
-    );
-    retiring.add(voice);
-    voice.stopTimer = setTimeout(
-      () => {
-        try {
-          voice.source.stop();
-        } catch {}
-        retiring.delete(voice);
-      },
-      Math.ceil((duration + 0.15) * 1000),
-    );
+  function retireVoice(v: ActiveVoice, at: number, fadeDuration: number) {
+    const startVal = currentEnvelope(v, at);
+    v.gain.gain.cancelScheduledValues(at);
+    scheduleEqualPowerRamp(v.gain.gain, startVal, 0, at, fadeDuration);
+    v.fadeFrom = startVal;
+    v.fadeTo = 0;
+    v.fadeStart = at;
+    v.fadeDuration = fadeDuration;
+    retiring.add(v);
+    try {
+      v.source.stop(at + fadeDuration + 0.04);
+    } catch {}
   }
 
-  function stopAllRetiring() {
-    for (const v of retiring) {
-      if (v.stopTimer) clearTimeout(v.stopTimer);
-      try {
-        v.source.stop();
-      } catch {}
-    }
-    retiring.clear();
+  function cancelPending() {
+    epoch++;
+    pendingCue = undefined;
   }
 
-  function transitionTo(track: MusicTrack | null, fadeSec: number, loop: boolean) {
-    if (track === null) {
-      transitionEpoch++;
-      pendingTrack = undefined;
-      if (current) {
-        fadeOutVoice(current, fadeSec);
-        current = undefined;
-      }
+  function startCue(
+    cue: MusicCue,
+    opts: { loop: boolean; fadeSec: number; quantizeBars?: number; delaySec?: number },
+  ) {
+    if (current?.cue === cue) {
+      cancelPending();
       return;
     }
-    if (current?.track === track || pendingTrack === track) return;
-    pendingTrack = track;
-    const epoch = ++transitionEpoch;
+    if (pendingCue === cue) return;
+    const myEpoch = ++epoch;
+    pendingCue = cue;
 
-    void loadTrack(track).then((buf) => {
-      if (epoch !== transitionEpoch || !buf || !active || externalOverride) {
-        if (pendingTrack === track) pendingTrack = undefined;
-        return;
-      }
-      pendingTrack = undefined;
-      if (current) {
-        fadeOutVoice(current, fadeSec);
-        current = undefined;
-      }
+    void loadCue(cue).then((buf) => {
+      if (myEpoch !== epoch) return;
+      pendingCue = undefined;
+      if (!buf || !active || externalOverride || faderGain <= 0) return;
+
       const now = ctx.currentTime;
+      const startAt =
+        opts.delaySec !== undefined
+          ? now + opts.delaySec
+          : current && opts.quantizeBars
+            ? nextBarBoundary(
+                now,
+                current.anchorTime,
+                musicManifest.barDuration,
+                opts.quantizeBars,
+              )
+            : now + 0.05;
+
+      // Keep at most two voices sounding: stop older retiring voices cleanly.
+      for (const old of retiring) {
+        try {
+          old.source.stop(startAt);
+        } catch {}
+      }
+      if (current) {
+        retireVoice(current, startAt, opts.fadeSec);
+        current = undefined;
+      }
+
+      const info = musicManifest.tracks[cue];
+      const targetGain = calibrationGain(cue);
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
       source.buffer = buf;
-      source.loop = loop;
-      if (loop) {
-        source.loopStart = 0;
-        const expected = musicManifest.tracks[track].duration;
-        source.loopEnd = Math.min(buf.duration, expected);
+      source.loop = opts.loop;
+      const offset = info.loopStart > 0 ? Math.min(info.loopStart, buf.duration) : 0;
+      if (opts.loop) {
+        source.loopStart = offset;
+        source.loopEnd = Math.min(buf.duration, info.loopEnd);
       }
+
       gain.gain.setValueAtTime(0, now);
-      gain.gain.setValueCurveAtTime(equalPowerCurve(0, 1), now, fadeSec);
-      source.connect(gain).connect(duckGain);
-      const voice: Voice = { track, source, gain };
+      scheduleEqualPowerRamp(gain.gain, 0, targetGain, startAt, opts.fadeSec);
+      source.connect(gain).connect(hpf);
+
+      const voice: ActiveVoice = {
+        cue,
+        source,
+        gain,
+        anchorTime: startAt,
+        fadeFrom: 0,
+        fadeTo: targetGain,
+        fadeStart: startAt,
+        fadeDuration: opts.fadeSec,
+      };
       current = voice;
       source.onended = () => {
         if (current === voice) current = undefined;
         retiring.delete(voice);
       };
-      source.start(now);
+      source.start(startAt, offset);
 
-      // Quietly warm the next likely chapter in the background so future crossfades are instant.
-      if (track === "planning") void loadTrack("battle");
-      else if (track === "battle") void loadTrack("climax");
+      // Quietly prefetch the next likely cue so transitions are instant.
+      if (cue === "contact") void loadCue("call-to-arms");
+      else if (cue === "call-to-arms") void loadCue("battle-1");
+      else if (cue === "battle-1") void loadCue("battle-2");
+      else if (cue === "ops-1") void loadCue("ops-2");
     });
   }
 
-  function playCoda(phase: MusicPhase) {
-    if (codaPlayed) return;
-    codaPlayed = true;
-    const track: MusicCoda =
-      phase === "victory" ? "coda-victory" : "coda-defeat";
-    transitionTo(track, 1.8, false);
+  function fadeOutToSilence(fadeSec: number) {
+    cancelPending();
+    if (!current) return;
+    const now = ctx.currentTime;
+    const at = nextBarBoundary(
+      now,
+      current.anchorTime,
+      musicManifest.barDuration,
+      2,
+    );
+    retireVoice(current, at, fadeSec);
+    current = undefined;
   }
 
-  function update(zoom: number, level: number, context?: MusicContext) {
-    lastLevel = level;
+  function triggerMode(mode: MusicMode, phase: MusicPhase) {
+    if (mode === "silent") {
+      fadeOutToSilence(5.0);
+      return;
+    }
+    if (mode === "coda") {
+      if (codaPlayed) return;
+      codaPlayed = true;
+      const cue: MusicCue =
+        phase === "victory" ? "coda-victory" : "coda-defeat";
+      startCue(cue, { loop: false, fadeSec: 1.8 });
+      return;
+    }
+    if (mode === "contact") {
+      startCue("contact", { loop: false, fadeSec: 3.5 });
+      return;
+    }
+    if (mode === "call-to-arms") {
+      startCue("call-to-arms", {
+        loop: false,
+        fadeSec: 2.2,
+        quantizeBars: current ? 1 : undefined,
+      });
+      return;
+    }
+    if (mode === "operations") {
+      const cue: MusicCue = score.opsIndex % 2 === 0 ? "ops-1" : "ops-2";
+      score.opsIndex++;
+      startCue(cue, {
+        loop: true,
+        fadeSec: musicManifest.barDuration * 2,
+        quantizeBars: 2,
+      });
+      return;
+    }
+    if (mode === "battle") {
+      const cue: MusicCue =
+        score.battleIndex % 2 === 0 ? "battle-1" : "battle-2";
+      score.battleIndex++;
+      startCue(cue, {
+        loop: true,
+        fadeSec: musicManifest.barDuration * 2,
+        quantizeBars: current ? 1 : undefined,
+      });
+      return;
+    }
+    if (mode === "climax") {
+      const cue: MusicCue =
+        score.climaxIndex % 2 === 0 ? "climax-1" : "climax-2";
+      score.climaxIndex++;
+      startCue(cue, {
+        loop: false,
+        fadeSec: musicManifest.barDuration * 2,
+        quantizeBars: 2,
+      });
+    }
+  }
+
+  function update(levelGain: number, context?: MusicContext) {
+    faderGain = levelGain;
     const now = ctx.currentTime;
-    const dt = Math.max(0, Math.min(1, now - lastTick));
-    lastTick = now;
-    if (heat > 0) heat = Math.max(0, heat * Math.exp(-dt * 0.08));
+    const targetMaster = active && !externalOverride ? levelGain : 0;
+    masterGain.gain.setTargetAtTime(targetMaster, now, 0.12);
 
     if (context) latestContext = context;
     if (
@@ -389,107 +623,99 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       codaPlayed = false;
     }
 
-    const tone = zoomTone(zoom);
-    zoomFilter.frequency.setTargetAtTime(tone.frequency, now, 0.3);
-    const targetMaster = active && !externalOverride ? level / 100 : 0;
-    masterGain.gain.setTargetAtTime(targetMaster, now, 0.14);
+    // Subtle planning trim when wartime music continues into a planning turn.
+    const stepBack =
+      latestContext.phase === "planning" &&
+      (score.mode === "operations" || score.mode === "battle");
+    planTrim.gain.setTargetAtTime(stepBack ? 0.74 : 1, now, 0.65);
+    planShelf.gain.setTargetAtTime(stepBack ? -2.0 : 0, now, 0.65);
 
-    if (!active || externalOverride || level <= 0) return;
+    if (!active || externalOverride || levelGain <= 0) return;
 
-    const merged: MusicContext = {
-      ...latestContext,
-      recentCombat: Math.min(1, Math.max(latestContext.recentCombat, heat)),
-    };
-    const desired = evaluateTier(merged);
-
-    if (!initialized) {
-      initialized = true;
-      spotting = {
-        ...createSpottingState(now),
-        tier: desired,
-        enteredAt: now,
-      };
-      if (desired === "coda") playCoda(merged.phase);
-      else transitionTo(desired, 2.2, true);
-      return;
+    // Authored peaceful opening: one non-looping luminous string chord settling into the sea.
+    if (
+      !openingScheduled &&
+      !score.openingPlayed &&
+      score.mode === "silent" &&
+      latestContext.phase === "planning" &&
+      latestContext.turn <= 1
+    ) {
+      openingScheduled = true;
+      score.openingPlayed = true;
+      startCue("opening", { loop: false, fadeSec: 2.2, delaySec: 1.0 });
     }
 
-    const prevTier = spotting.tier;
-    spotting = stepSpotting(spotting, desired, now);
+    const decisive = pendingDecisive;
+    pendingDecisive = false;
+    const next = stepScore(score, latestContext, now, decisive);
+    score = next.state;
 
-    if (spotting.tier === "coda") {
-      playCoda(merged.phase);
-    } else if (spotting.tier === "silent") {
-      if (prevTier !== "silent") transitionTo(null, 4.5, false);
+    if (next.transition) {
+      triggerMode(score.mode, latestContext.phase);
     } else if (
-      spotting.tier !== prevTier ||
-      (!current && !pendingTrack)
+      (score.mode === "operations" || score.mode === "battle") &&
+      !current &&
+      !pendingCue
     ) {
-      const fadeSec = prevTier === "silent" ? 3.5 : 3.2;
-      transitionTo(spotting.tier, fadeSec, true);
+      triggerMode(score.mode, latestContext.phase);
     }
   }
 
-  function duck(cue: string) {
-    const profile = duckProfile(cue);
-    if (!profile) return;
-    heat = Math.min(1, heat + profile.heat);
-    if (
-      profile.gain >= 0.99 ||
-      !active ||
-      externalOverride ||
-      lastLevel <= 0
-    )
-      return;
+  function setCombatRmsDb(rmsDb: number) {
     const now = ctx.currentTime;
-    holdAndClear(duckGain.gain, now);
-    duckGain.gain.linearRampToValueAtTime(profile.gain, now + 0.08);
-    duckGain.gain.setTargetAtTime(1, now + 0.14, profile.release);
+    const dt = Math.max(0.01, Math.min(0.25, now - lastDuckAt));
+    lastDuckAt = now;
+    const targetDb = combatDuckDb(rmsDb);
+    const tau = targetDb > duckSmoothed ? 0.08 : 0.6;
+    duckSmoothed += (targetDb - duckSmoothed) * (1 - Math.exp(-dt / tau));
+    const gain = 10 ** (-duckSmoothed / 20);
+    duckGain.gain.setTargetAtTime(gain, now, 0.04);
+    dynPeak.gain.setTargetAtTime(-0.75 * duckSmoothed, now, 0.05);
   }
 
   function onCommit() {
-    // Keep turn commits clean: let the chapter flow uninterrupted without jarring stingers.
+    // No jarring commit stingers; let phrasing breathe.
   }
 
-  function onMajorEvent() {
-    heat = Math.min(1, heat + 0.65);
+  function onDecisiveEvent() {
+    pendingDecisive = true;
   }
 
   function setExternalOverride(overridden: boolean) {
     externalOverride = overridden;
     const now = ctx.currentTime;
     overrideGain.gain.setTargetAtTime(overridden ? 0 : 1, now, 0.25);
-    if (overridden) {
-      stopAllRetiring();
-    } else if (active && lastLevel > 0 && !current && !pendingTrack) {
-      initialized = false;
-    }
+    if (overridden) cancelPending();
   }
 
   function setActive(nextActive: boolean) {
     active = nextActive;
     if (!nextActive) {
-      stopAllRetiring();
+      cancelPending();
+      for (const v of retiring) {
+        try {
+          v.source.stop();
+        } catch {}
+      }
+      retiring.clear();
     }
   }
 
   function state() {
     return {
       started: Boolean(current),
-      tier: spotting.tier,
-      track: current?.track ?? null,
+      mode: score.mode,
+      cue: current?.cue ?? null,
+      engagement: score.engagement,
       externalOverride,
-      heat,
-      bpm: musicManifest.bpm,
-      barDuration: musicManifest.barDuration,
     };
   }
 
   return {
     update,
-    duck,
+    setCombatRmsDb,
     onCommit,
-    onMajorEvent,
+    onDecisiveEvent,
     setExternalOverride,
     setActive,
     state,
