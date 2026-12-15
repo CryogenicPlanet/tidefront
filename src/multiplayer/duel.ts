@@ -1,59 +1,24 @@
 import { seatDrones, visibleDrones } from "./drone-replay";
-import {
-  buyDrone,
-  canBuyDrone,
-  canOrderDrone,
-  droneCost,
-  droneHost,
-  droneSpace,
-  findDrone,
-  orderDrone,
-} from "../game/ornithopter";
-import { availableGold } from "../game/production";
+import { planOrders, type PlannedStep } from "../game/planner";
 import { wallHP } from "../game/capture";
 import { seatDamage } from "../game/damage-log";
-import {
-  decodeDuel,
-  isAirSlotJob,
-  jobs,
-  maxOrders,
-  Order,
-  orderCommandsByPhase,
-  orderPairedKey,
-  orderSlotKey,
-  type Command,
-} from "../schema";
+import { decodeDuel, jobs, maxOrders, Order, type Command } from "../schema";
 export { decodeDuel, jobs, Order, type Command };
 import { recordTurn, type TurnReplay } from "./turn-replay";
 import {
   blockadeRadius,
-  contactRange,
   canSetSensors,
-  sensorMode,
-  type SensorMode,
+  contactRange,
   emissions,
   hasRadar,
   unitVision,
 } from "../game/emissions";
-import { canHit, inShallows } from "../game/matchups";
+import { inShallows } from "../game/matchups";
 import { defaults, type MapOptions } from "../game/archipelago-map";
 import {
-  canRush,
-  rush,
-  rushCost,
   create,
   tick,
-  order,
-  engage,
-  fleetPreview,
-  queueSalvo,
-  setStance,
-  setLeader,
-  standGround,
-  canCapture,
   canBuy,
-  buy,
-  cancelBuild,
   quote,
   recoveryTurns,
   moveLimit,
@@ -61,46 +26,25 @@ import {
   type Team,
   type State,
 } from "../game/isles";
-import { queueRail, railReach } from "../game/rail";
 import {
-  aircraftHP,
-  setGrounded,
-  setEscort,
-  flightFor,
-  setOrbit,
   available,
-  interceptors,
   canRebase,
-  rebase,
-  capacity,
-  slotCount,
-  supportFull,
   cityBase,
   airCoverCounts,
   portTarget,
-  canPortAttack,
-  orderPortAttack,
   runwayHP,
   runwayClosed,
-  patrolIssue,
   canPatrol,
   cityReady,
   cityTarget,
-  moveAwacs,
-  orderCityStrike,
-  setDefense,
 } from "../game/air";
-import { deploy, provider, canJoin, formation, stations } from "../game/fleet";
+import { provider, canJoin, formation, stations } from "../game/fleet";
 import {
   visible,
   seen,
   sources,
   cityVision,
   liveChart,
-  setDive,
-  setSensors,
-  scout,
-  scoutHexes,
   scoutPosition,
   passiveContact,
 } from "../game/missions";
@@ -109,7 +53,6 @@ import {
   shippingLanes,
   tradePartners,
   nearLane,
-  setBlockade,
   supplied,
   tradeRoutes,
 } from "../game/supply";
@@ -533,494 +476,12 @@ export type Board = ReturnType<typeof project>;
 /** A seat's view. `reveal`, the whole final board, exists only after the match ends. */
 export type View = Board & { reveal?: Board };
 
-type PreparedStep = {
-  readonly index: number;
-  readonly command: Command;
-  readonly run: () => boolean;
-};
-
-type PrepareResult =
-  | { readonly ok: true; readonly steps: PreparedStep[] }
-  | { readonly ok: false; readonly failedIndex: number };
-
-// Validate against the frozen planning state in canonical phase order so
-// refunds and state changes precede spends and attacks for every client.
-function prepare(
-  g: State,
-  t: Team,
-  s: Seat,
-  orders: readonly Command[],
-): PrepareResult {
-  if (orders.length > maxOrders) return { ok: false, failedIndex: maxOrders };
-  const used = new Set<string>();
-  let budget = availableGold(g, t);
-  const planned: PreparedStep[] = [];
-  // Phase-ordered validation checks all departures and resumes before strikes.
-  const departing = new Set<number>();
-  const plannedReady = new Set<number>();
-  const hasWing = (base: number, kind: "air" | "bomber" = "air") =>
-    available(g, base, kind, plannedReady).some((f) => !departing.has(f.id));
-  function detach(plane: { home: number; id: number }) {
-    departing.add(plane.id);
-    return true;
-  }
-  const arrivals = new Map<number, number>();
-  const freedAirSlots = new Map<number, number>();
-  const support = new Set<number>();
-  const freedSupport = new Set<number>();
-  function reserve(base: number, awacs: boolean) {
-    if (awacs) {
-      if (support.has(base)) return false;
-      if (supportFull(g, base) && !freedSupport.has(base)) return false;
-      support.add(base);
-      return true;
-    }
-    const count = (arrivals.get(base) ?? 0) + 1;
-    const freed = freedAirSlots.get(base) ?? 0;
-    if (slotCount(g, base) - freed + count > capacity(base, g)) return false;
-    arrivals.set(base, count);
-    return true;
-  }
-  const incomingDrones = new Map<number, number>();
-  const hostId = (base: number) => (base < 0 ? base : s.units.internal(base));
-  const joining = new Map<number, number>();
-  const plannedBlockade = new Map<number, boolean>();
-  const plannedMode = new Map<number, SensorMode>();
-  const plannedDepth = new Map<number, boolean>();
-  const plannedGuard = new Set<number>();
-  const validate = (m: Command): (() => boolean) | undefined => {
-    let scheduled: (() => boolean) | undefined;
-    const schedule = (run: () => boolean) => {
-      scheduled = run;
-    };
-    const u = g.units.find(
-      (v) => v.id === s.units.internal(m.id) && v.team === t,
-    );
-    const c = g.cities.find((v) => v.tile === m.id && v.team === t);
-    const target =
-      "target" in m && m.target >= 0
-        ? g.units.find(
-            (v) =>
-              v.id === s.units.internal(m.target) &&
-              v.team !== t &&
-              visible(g, v, t),
-          )
-        : undefined;
-    const key = orderSlotKey(m);
-    if (used.has(key) || ("tile" in m && !g.grid.tiles[m.tile])) return;
-    const other = orderPairedKey(m, u?.kind);
-    if (other) {
-      if (used.has(other)) return;
-      used.add(other);
-    }
-    used.add(key);
-    switch (m.kind) {
-      case "buyDrone": {
-        if (!c) return;
-        const base = cityBase(c.tile);
-        const host = droneHost(g, base);
-        if (!host || !canBuyDrone(g, host, t, budget)) return;
-        if ((budget -= droneCost) < 0) return;
-        const count = (incomingDrones.get(base) ?? 0) + 1;
-        if (!droneSpace(g, host, count)) return;
-        incomingDrones.set(base, count);
-        schedule(() => buyDrone(g, host, t));
-        break;
-      }
-      case "buoy":
-      case "torpedo":
-      case "return": {
-        const found = findDrone(g, s.planes.internal(m.id));
-        if (!found || found.host.team !== t) return;
-        const order =
-          m.kind === "return"
-            ? ({ kind: "return" } as const)
-            : ({ kind: m.kind, tile: "tile" in m ? m.tile : -1 } as const);
-        if (!canOrderDrone(g, found.host, order, t, found.slot)) return;
-        schedule(() => orderDrone(g, found.host, order, t, found.slot));
-        break;
-      }
-      case "orbit":
-      case "ground": {
-        const f = g.air.fighters.find(
-          (f) => f.team === t && f.id === s.planes.internal(m.id),
-        );
-        if (!f || f.transit || f.scout) return;
-        if (
-          m.kind === "orbit"
-            ? !canPatrol(g, f, t) || !!f.orbit === m.on
-            : !!f.orbit ||
-              !!flightFor(g, f) ||
-              (m.on && (f.hp >= aircraftHP || !detach(f)))
-        )
-          return;
-        if (m.kind === "ground" && !m.on && f.grounded) plannedReady.add(f.id);
-        schedule(() =>
-          m.kind === "orbit"
-            ? setOrbit(g, f, m.on, t)
-            : setGrounded(g, f.id, m.on, t),
-        );
-        break;
-      }
-      case "escort": {
-        const f = g.air.fighters.find(
-          (a) => a.team === t && a.id === s.planes.internal(m.id),
-        );
-        if (
-          !g.op?.contest?.options.trials ||
-          !f ||
-          f.model !== "interceptor" ||
-          f.transit ||
-          f.scout ||
-          f.grounded ||
-          flightFor(g, f) ||
-          departing.has(f.id)
-        )
-          return;
-        schedule(() =>
-          setEscort(g, f.id, m.role === "defense" ? undefined : m.role, t),
-        );
-        break;
-      }
-      case "cityGuard": {
-        const guards = g.op?.contest?.guardOnly;
-        if (!c || c.level < 2 || !guards) return;
-        const base = cityBase(c.tile);
-        schedule(() => {
-          if (m.on) guards.add(base);
-          else guards.delete(base);
-          return true;
-        });
-        break;
-      }
-      case "rush":
-        if (!c || !canRush(g, c, m.index, t, budget)) return;
-        budget -= rushCost(c.jobs[m.index]);
-        schedule(() => rush(g, c, m.index, t));
-        break;
-      case "rebase": {
-        const internal = s.planes.internal(m.id);
-        const base = hostId(m.base);
-        if (base === undefined) return;
-        const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
-        if (f) {
-          if (
-            !canRebase(g, f.id, base, t, true) ||
-            !reserve(base, f.model === "awacs") ||
-            !detach(f)
-          )
-            return;
-          schedule(() => rebase(g, f.id, base, t));
-          break;
-        }
-        const found = findDrone(g, internal);
-        const arrival = droneHost(g, base);
-        if (
-          !found ||
-          found.host.team !== t ||
-          !arrival ||
-          arrival.team !== t ||
-          !canOrderDrone(g, found.host, { kind: "rebase", base }, t, found.slot)
-        )
-          return;
-        const count = (incomingDrones.get(base) ?? 0) + 1;
-        if (!droneSpace(g, arrival, count)) return;
-        incomingDrones.set(base, count);
-        schedule(() =>
-          orderDrone(g, found.host, { kind: "rebase", base }, t, found.slot),
-        );
-        break;
-      }
-      case "buy":
-        if (
-          !c ||
-          !canBuy(g, t, c, m.job, budget, { ignoreAirSlots: true }) ||
-          ((m.job === "awacs" || isAirSlotJob(m.job)) &&
-            !reserve(cityBase(c.tile), m.job === "awacs")) ||
-          (budget -= quote(g, c, m.job).paid) < 0
-        )
-          return;
-        schedule(() => buy(g, c.tile, m.job, t));
-        break;
-      case "cancel": {
-        const job = c?.jobs[m.index];
-        if (!c || !job) return;
-        budget += job.paid;
-        const base = cityBase(c.tile);
-        if (job.kind === "awacs") freedSupport.add(base);
-        else if (isAirSlotJob(job.kind))
-          freedAirSlots.set(base, (freedAirSlots.get(base) ?? 0) + 1);
-        schedule(() => cancelBuild(g, c.tile, m.index, t));
-        break;
-      }
-      case "air":
-      case "bomber":
-      case "battery": {
-        if (!c) return;
-        const destination =
-          m.target < 0
-            ? canPortAttack(g, c, m.target, m.kind, plannedReady)
-              ? m.target
-              : undefined
-            : target &&
-                cityReady(g, c, m.kind, plannedReady) &&
-                cityTarget(g, c, m.kind, target)
-              ? target.id
-              : undefined;
-        if (destination === undefined) return;
-        if (m.kind !== "battery") {
-          const base = cityBase(c.tile);
-          if (!hasWing(base, m.kind)) return;
-        }
-        const kind = m.kind;
-        schedule(() => orderCityStrike(g, c, kind, destination, t));
-        break;
-      }
-      case "scout":
-      case "patrol": {
-        const internal = s.planes.internal(m.id);
-        const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
-        if (!f && m.kind === "patrol") {
-          const found = findDrone(g, internal);
-          if (
-            !found ||
-            found.host.team !== t ||
-            !canOrderDrone(
-              g,
-              found.host,
-              { kind: "patrol", tile: m.tile },
-              t,
-              found.slot,
-            )
-          )
-            return;
-          schedule(() =>
-            orderDrone(
-              g,
-              found.host,
-              { kind: "patrol", tile: m.tile },
-              t,
-              found.slot,
-            ),
-          );
-          break;
-        }
-        if (
-          !f ||
-          f.transit ||
-          f.grounded ||
-          (m.kind === "scout"
-            ? !interceptors(g, f.home).includes(f)
-            : !canPatrol(g, f, t))
-        )
-          return;
-        if (m.kind === "scout" && !detach(f)) return;
-        const p = g.grid.tiles[m.tile],
-          base =
-            f.home < 0
-              ? g.grid.tiles[-1 - f.home]
-              : g.units.find((v) => v.id === f.home);
-        const from = scoutPosition(g, f) ?? base;
-        if (
-          !from ||
-          !base ||
-          (m.kind === "patrol"
-            ? patrolIssue(from, base, p)
-            : Math.hypot(from.x - p.x, from.z - p.z) >
-              scoutHexes(f) * Math.sqrt(3) + 1e-6)
-        )
-          return;
-        schedule(() =>
-          m.kind === "scout"
-            ? scout(g, f.id, m.tile, t)
-            : moveAwacs(g, f, m.tile, t),
-        );
-        break;
-      }
-      default:
-        if (!u) return;
-        switch (m.kind) {
-          case "link": {
-            const carrier = g.units.find(
-              (v) => v.team === t && v.id === s.units.internal(m.base),
-            );
-            if (!carrier || !canJoin(u, carrier)) return;
-            const size =
-              (joining.get(carrier.id) ?? formation(g, carrier).length) + 1;
-            if (size > stations.length) return;
-            joining.set(carrier.id, size);
-            schedule(() => setLeader(g, u, carrier, t));
-            break;
-          }
-          case "unlink":
-            if (u.leader === null) return;
-            schedule(() => setLeader(g, u, null, t));
-            break;
-          case "move":
-            schedule(() => order(g, u.id, m.tile, t));
-            break;
-          case "rail": {
-            const tile = g.grid.tiles[m.tile];
-            const origin = g.grid.nearest(u.x, u.z);
-            // Reject invalid inputs using observable information only. Hidden
-            // ridges along the path are checked by queueRail at resolution.
-            if (
-              !g.op?.contest?.options.trials ||
-              u.kind !== "battleship" ||
-              u.hp <= 0 ||
-              u.reloadAt > (Math.floor(g.time / 10) + 1) * 10 ||
-              origin === tile ||
-              Math.hypot(tile.x - origin.x, tile.z - origin.z) >
-                railReach(u) * Math.sqrt(3) + 1e-6 ||
-              !seen(g, tile, t)
-            )
-              return;
-            schedule(() => queueRail(g, u, tile));
-            break;
-          }
-          case "salvo":
-          case "attack":
-            if (u.kind === "armor") return;
-            if (m.target < 0) {
-              if (
-                m.kind !== "attack" ||
-                !canPortAttack(g, u, m.target, "air", plannedReady) ||
-                (u.kind === "carrier" &&
-                  (plannedGuard.has(u.id) || !hasWing(u.id)))
-              )
-                return;
-              schedule(() => orderPortAttack(g, u, m.target, t));
-              break;
-            }
-            if (
-              !target ||
-              !canHit(
-                plannedDepth.has(u.id)
-                  ? { ...u, submerged: plannedDepth.get(u.id)! }
-                  : u,
-                target,
-              ) ||
-              (u.kind === "carrier" &&
-                (plannedGuard.has(u.id) || !hasWing(u.id)))
-            )
-              return;
-            if (m.kind === "salvo") {
-              schedule(
-                () =>
-                  fleetPreview(g, u, target, t).ships.includes(u) &&
-                  queueSalvo(g, u, target),
-              );
-            } else schedule(() => engage(g, u.id, target.id, t));
-            break;
-          case "stop":
-            schedule(() => {
-              u.path = [];
-              u.target = null;
-              u.waypoint = null;
-              u.blocked = false;
-              return true;
-            });
-            break;
-          case "stand":
-            if (!canCapture(u) || u.leader !== null) return;
-            schedule(() => standGround(g, u));
-            break;
-          case "boost":
-            if (
-              !provider(u) ||
-              u.screenReady > g.time ||
-              (plannedMode.get(u.id) ?? sensorMode(u)) === "quiet"
-            )
-              return;
-            schedule(() => deploy(g, u));
-            break;
-          case "hold":
-            schedule(() => setStance(g, u.id, m.on ? "hold" : "auto", t));
-            break;
-          case "guard":
-            if (u.kind !== "carrier") return;
-            if (m.on) plannedGuard.add(u.id);
-            else plannedGuard.delete(u.id);
-            schedule(() => setDefense(g, u, m.on, t));
-            break;
-          case "emcon":
-          case "sonar": {
-            if (plannedMode.has(u.id)) return;
-            if (
-              m.kind === "emcon"
-                ? !hasRadar(u)
-                : (u.kind !== "destroyer" && u.kind !== "submarine") ||
-                  u.sonar === m.on
-            )
-              return;
-            const mode: SensorMode =
-              m.kind === "emcon"
-                ? m.on
-                  ? "quiet"
-                  : "radar"
-                : m.on
-                  ? "active"
-                  : hasRadar(u)
-                    ? "radar"
-                    : "quiet";
-            if (
-              sensorMode(u) === mode ||
-              !canSetSensors(g, [u], mode, t) ||
-              (mode === "quiet" && used.has("boost:" + m.id))
-            )
-              return;
-            plannedMode.set(u.id, mode);
-            schedule(() => setSensors(g, [u], mode, t));
-            break;
-          }
-          case "dive":
-            if (
-              u.kind !== "submarine" ||
-              m.on === u.submerged ||
-              (m.on && inShallows(u)) ||
-              (m.on && (plannedBlockade.get(u.id) ?? u.blockading))
-            )
-              return;
-            plannedDepth.set(u.id, m.on);
-            schedule(() => setDive(g, u.id, m.on, t));
-            break;
-          case "area":
-          case "blockade": {
-            const submerged = plannedDepth.get(u.id) ?? u.submerged;
-            if (
-              u.kind !== "submarine" ||
-              (m.on &&
-                (submerged ||
-                  (m.kind === "blockade" &&
-                    !nearLane(g, u, plannedDepth.get(u.id) === false))))
-            )
-              return;
-            plannedBlockade.set(u.id, m.on);
-            schedule(() =>
-              setBlockade(
-                g,
-                u.id,
-                m.on,
-                t,
-                m.kind === "area" ? "area" : "covert",
-              ),
-            );
-            break;
-          }
-        }
-    }
-    return scheduled;
-  };
-  const indexed = orderCommandsByPhase(
-    orders.map((command, index) => ({ command, index })),
-    (entry) => entry.command,
-  );
-  for (const { command, index } of indexed) {
-    const run = validate(command);
-    if (!run) return { ok: false, failedIndex: index };
-    planned.push({ index, command, run });
-  }
-  return { ok: true, steps: planned };
+// Delegate order validation and scheduling to the single shared game planner.
+function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
+  return planOrders(g, t, orders, {
+    unit: s.units.internal,
+    plane: s.planes.internal,
+  });
 }
 // Solo playback advances through the normal client ticks. Seal seat orders
 // before local edits, then apply the prepared actions without advancing time.
@@ -1031,7 +492,7 @@ export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
     throw new Error("Expected a local solo contest");
   g.op.admiral = true;
   let plannedRound = -1;
-  let actions: PreparedStep[] = [];
+  let actions: PlannedStep[] = [];
   const prepareTurn = () => {
     if (g.winner !== null || plannedRound === contest.round) return;
     const commands = plan(project(g, 1, rival));
@@ -1073,7 +534,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
   const replays: TurnReplay[] = [];
   if (record) g.air.outcomes = new Map();
   const seats = [seat(saved?.[0]), seat(saved?.[1])];
-  const plans: (PreparedStep[] | undefined)[] = [];
+  const plans: (PlannedStep[] | undefined)[] = [];
   const view = (t: Team): View => {
     const live = project(g, t, seats[t]);
     if (g.winner === null) return live;

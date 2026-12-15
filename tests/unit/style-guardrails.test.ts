@@ -382,6 +382,7 @@ test("aircraft and drone UI/validation avoid hardcoded 100 HP literals and clien
     }
   }
   for (const rel of [
+    "src/game/planner.ts",
     "src/multiplayer/duel.ts",
     "src/multiplayer/seat-orders.ts",
     "src/multiplayer/admiral/orders.ts",
@@ -450,4 +451,86 @@ test("treasury debits go through debitGold in src/game/production.ts and no publ
   }
   expect(violations).toEqual([]);
   expect(publicPlaceholderViolations()).toEqual([]);
+});
+
+// Ratchet on literal unit-kind, air-model, and format comparisons outside
+// registries, rendering, audio tables, and tutorial. Counts may only decrease.
+const literalComparisonCaps: Readonly<Record<string, number>> = {
+  "src/client/islands.ts": 197,
+  "src/multiplayer/admiral/player.ts": 101,
+  "src/game/air.ts": 77,
+  "src/game/isles.ts": 49,
+  "src/game/computer-ai.ts": 38,
+  "src/game/missions.ts": 36,
+  "src/game/domination.ts": 29,
+  "src/client/hangar.ts": 26,
+  "src/game/pathfinding.ts": 23,
+  "src/client/GameHud.tsx": 21,
+  "src/multiplayer/lobby.tsx": 19,
+  "src/game/supply.ts": 17,
+  "src/game/production.ts": 16,
+  "src/multiplayer/duel.ts": 15,
+  "src/game/planner.ts": 11,
+  "src/game/matchups.ts": 9,
+  "src/multiplayer/flight-replay.ts": 8,
+  "src/multiplayer/agent-brief.ts": 8,
+  "src/game/ornithopter.ts": 7,
+  "src/game/archipelago-map.ts": 6,
+  "src/game/survival.ts": 6,
+  "src/client/unit-audio.ts": 6,
+  "src/client/turn-recap.ts": 5,
+  "src/game/logistics.ts": 4,
+  "src/multiplayer/seat-state.ts": 4,
+  "src/game/rail.ts": 3,
+  "src/game/fleet.ts": 3,
+  "src/multiplayer/checkpoint.ts": 3,
+  "src/game/emissions.ts": 2,
+  "src/game/submarine-search.ts": 2,
+  "src/schema/catalog.ts": 2,
+  "src/client/music-context.ts": 2,
+  "src/game/capture.ts": 1,
+  "src/game/damage-log.ts": 1,
+  "src/game/free-for-all.ts": 1,
+  "src/game/tactics.ts": 1,
+  "src/schema/orders.ts": 1,
+  "src/client/App.tsx": 1,
+  "src/client/sensor-picker.ts": 1,
+  "src/client/playtest-log.ts": 1,
+  "src/client/final-board.ts": 1,
+  "src/client/minimap.ts": 1,
+  "src/client/rangeKey.ts": 1,
+  "src/client/engine-audio.ts": 1,
+  "src/client/alerts.ts": 1,
+  "src/multiplayer/room-core.ts": 1,
+  "src/multiplayer/seat-orders.ts": 1,
+};
+
+const literalComparisonPattern =
+  /(?:===|!==)\s*"(?:armor|destroyer|frigate|battleship|carrier|submarine|cruiser|supply|landing|multirole|interceptor|bomber|awacs|drone|domination|trade|annihilation|crown|expedition|survival)"/g;
+
+test("unit-kind, air-model, and format literal comparisons do not grow past the ratchet", () => {
+  const violations: string[] = [];
+  for (const file of collectFiles(join(root, "src"))) {
+    const rel = relative(root, file).replaceAll("\\", "/");
+    if (
+      rel.startsWith("src/client/render/") ||
+      rel.endsWith("/tutorial.ts") ||
+      rel.endsWith("/unit-spec.ts") ||
+      rel.endsWith("/experiments.ts") ||
+      rel.endsWith("/glossary.ts") ||
+      rel.endsWith("/FieldGuide.tsx") ||
+      rel.endsWith("/sound.ts") ||
+      rel.endsWith("/sound-bank.ts")
+    )
+      continue;
+    const source = readFileSync(file, "utf8");
+    const count = (source.match(literalComparisonPattern) ?? []).length;
+    const cap = literalComparisonCaps[rel] ?? 0;
+    if (count > cap) {
+      violations.push(
+        `${rel} has ${count} unit-kind/model/format literal comparisons (cap ${cap}); read capabilities from unit-spec.ts / experiments.ts instead`,
+      );
+    }
+  }
+  expect(violations).toEqual([]);
 });

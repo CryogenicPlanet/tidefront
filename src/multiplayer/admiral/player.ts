@@ -1863,7 +1863,7 @@ export function createAdmiral(
       if (!own || book.hasSlot("buy", c.tile)) return false;
       const offer = own.offers.find((o) => o.job === job);
       if (!offer || offer.paid > book.budget) return false;
-      if (book.add({ kind: "buy", id: c.tile, job }, offer.paid)) {
+      if (book.add({ kind: "buy", id: c.tile, job })) {
         if (job in counts) counts[job as keyof typeof counts]++;
         return true;
       }
@@ -2077,7 +2077,7 @@ export function createAdmiral(
           (job.kind === "destroyer" && counts.destroyer < 9) ||
           (c.star && job.kind === "walls");
         if (urgent && cost <= book.budget * 0.75) {
-          book.add({ kind: "rush", id: c.tile, index: 0 }, cost);
+          book.add({ kind: "rush", id: c.tile, index: 0 });
         }
       }
     }

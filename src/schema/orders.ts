@@ -7,6 +7,14 @@ import { jobs, type Kind } from "./catalog";
 // with its slot, phase, and doc declared once in commandRules.
 
 const id = Schema.Int;
+const tileCmd = <const K extends string>(kind: K) =>
+  Schema.Struct({ kind: Schema.Literal(kind), id, tile: id });
+const targetCmd = <const K extends string>(kind: K) =>
+  Schema.Struct({ kind: Schema.Literal(kind), id, target: id });
+const toggleCmd = <const K extends string>(kind: K) =>
+  Schema.Struct({ kind: Schema.Literal(kind), id, on: Schema.Boolean });
+const idCmd = <const K extends string>(kind: K) =>
+  Schema.Struct({ kind: Schema.Literal(kind), id });
 
 export const Order = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("link"), id, base: id }),
@@ -16,50 +24,33 @@ export const Order = Schema.Union([
     id,
     role: Schema.Literals(["air", "bomber", "defense"]),
   }),
-  Schema.Struct({
-    kind: Schema.Literals([
-      "move",
-      "scout",
-      "patrol",
-      "rail",
-      "buoy",
-      "torpedo",
-    ]),
-    id,
-    tile: id,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals(["attack", "salvo", "air", "bomber", "battery"]),
-    id,
-    target: id,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals([
-      "ground",
-      "orbit",
-      "cityGuard",
-      "hold",
-      "dive",
-      "sonar",
-      "emcon",
-      "guard",
-      "blockade",
-      "area",
-    ]),
-    id,
-    on: Schema.Boolean,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals([
-      "stop",
-      "boost",
-      "stand",
-      "unlink",
-      "return",
-      "buyDrone",
-    ]),
-    id,
-  }),
+  tileCmd("move"),
+  tileCmd("scout"),
+  tileCmd("patrol"),
+  tileCmd("rail"),
+  tileCmd("buoy"),
+  tileCmd("torpedo"),
+  targetCmd("attack"),
+  targetCmd("salvo"),
+  targetCmd("air"),
+  targetCmd("bomber"),
+  targetCmd("battery"),
+  toggleCmd("ground"),
+  toggleCmd("orbit"),
+  toggleCmd("cityGuard"),
+  toggleCmd("hold"),
+  toggleCmd("dive"),
+  toggleCmd("sonar"),
+  toggleCmd("emcon"),
+  toggleCmd("guard"),
+  toggleCmd("blockade"),
+  toggleCmd("area"),
+  idCmd("stop"),
+  idCmd("boost"),
+  idCmd("stand"),
+  idCmd("unlink"),
+  idCmd("return"),
+  idCmd("buyDrone"),
   Schema.Struct({
     kind: Schema.Literal("buy"),
     id,
@@ -70,6 +61,11 @@ export const Order = Schema.Union([
 ]);
 
 export type Command = typeof Order.Type;
+
+export type CommandOf<K extends Command["kind"]> = Extract<
+  Command,
+  { readonly kind: K }
+>;
 
 export type CommandPhase = "cancel" | "economy" | "order" | "attack";
 
@@ -219,6 +215,10 @@ export function commandPhase(cmd: Command): CommandPhase {
   return commandRules[cmd.kind].phase;
 }
 
+export function commandPhaseRank(cmd: Command): number {
+  return phaseOrder[commandPhase(cmd)];
+}
+
 export function orderCommandsByPhase<T>(
   items: readonly T[],
   getCommand: (item: T) => Command,
@@ -227,7 +227,7 @@ export function orderCommandsByPhase<T>(
     .map((item, index) => ({
       item,
       index,
-      rank: phaseOrder[commandPhase(getCommand(item))],
+      rank: commandPhaseRank(getCommand(item)),
     }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map((entry) => entry.item);

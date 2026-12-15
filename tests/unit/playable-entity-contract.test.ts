@@ -407,28 +407,36 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
   expect(book.budget).toBe(0);
   // Second buy on same port or over budget is rejected.
   expect(book.add({ kind: "buyDrone", id: port.tile })).toBe(false);
-  // Independent drone IDs on the same host do not collide.
+  // Independent drone IDs on the same host do not collide, and illegal land patrol is rejected.
   const cruiser = view.units.find((u) => u.own && u.kind === "cruiser");
-  if (cruiser?.own?.drones && cruiser.own.drones.length >= 2) {
+  if (cruiser?.own?.drones && cruiser.own.drones.length >= 2 && rawCruiser) {
+    const waterTile = duelWorld.grid.nearest(rawCruiser.x, rawCruiser.z).id;
     expect(
       book.add({
         kind: "patrol",
         id: cruiser.own.drones[0].id,
         tile: port.tile,
+      }),
+    ).toBe(false);
+    expect(
+      book.add({
+        kind: "patrol",
+        id: cruiser.own.drones[0].id,
+        tile: waterTile,
       }),
     ).toBe(true);
     expect(
       book.add({
         kind: "patrol",
         id: cruiser.own.drones[1].id,
-        tile: port.tile,
+        tile: waterTile,
       }),
     ).toBe(true);
     expect(
       book.add({
         kind: "patrol",
         id: cruiser.own.drones[0].id,
-        tile: port.tile,
+        tile: waterTile,
       }),
     ).toBe(false);
   }
