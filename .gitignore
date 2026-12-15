@@ -10,11 +10,7 @@ dist/
 solo-audit.json
 /public/assets/match-*.html
 /public/assets/replays.html
-/art-study/*
-!/art-study/ui-reset/
-/art-study/ui-reset/*
-!/art-study/ui-reset/index.html
-!/art-study/ui-reset/src/
+/art-study/
 /service/
 
 *.sqlite*

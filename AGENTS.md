@@ -9,6 +9,7 @@ Contributor guide (`docs/AGENTS.md` is the public HTTP play guide for external A
 - `bun run check` — `effect-tsgo tsc --noEmit` (`strict`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly`).
 - `bun run check:worker` — typecheck `worker/` (required when touching `worker/` or `src/multiplayer/`).
 - `bun test` — full unit suite (including AST guardrails in `tests/unit/style-guardrails.test.ts`).
+- `bun run studio` / `bun run studio:shot [outDir] [scenario ...]` — interactive & headless prototype renderer (`tools/studio/`, uses real `board()`).
 
 ## Architecture & Boundaries
 

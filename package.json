@@ -18,6 +18,8 @@
     "arena": "bun tools/arena/play.ts referee",
     "series": "bun tools/analysis/series.ts",
     "gallery": "bun tools/replays/gallery.ts",
+    "studio": "vite --open /studio.html",
+    "studio:shot": "bun tools/studio/capture.ts",
     "build:worker": "vite build --mode duel --outDir service/dist",
     "dev:worker": "bun run build:worker && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --local",
     "check:worker": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types worker/worker-configuration.d.ts && effect-tsgo tsc --noEmit -p worker",
