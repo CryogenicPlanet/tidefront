@@ -723,78 +723,12 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
   blockade: planBlockade,
 };
 
-function dispatchCommand(
+function dispatchCommand<K extends Command["kind"]>(
   ctx: HandlerContext,
-  cmd: Command,
+  cmd: CommandOf<K>,
 ): (() => boolean) | undefined {
-  switch (cmd.kind) {
-    case "buyDrone":
-      return commandHandlers.buyDrone(ctx, cmd);
-    case "buoy":
-      return commandHandlers.buoy(ctx, cmd);
-    case "torpedo":
-      return commandHandlers.torpedo(ctx, cmd);
-    case "return":
-      return commandHandlers.return(ctx, cmd);
-    case "orbit":
-      return commandHandlers.orbit(ctx, cmd);
-    case "ground":
-      return commandHandlers.ground(ctx, cmd);
-    case "escort":
-      return commandHandlers.escort(ctx, cmd);
-    case "cityGuard":
-      return commandHandlers.cityGuard(ctx, cmd);
-    case "rush":
-      return commandHandlers.rush(ctx, cmd);
-    case "rebase":
-      return commandHandlers.rebase(ctx, cmd);
-    case "buy":
-      return commandHandlers.buy(ctx, cmd);
-    case "cancel":
-      return commandHandlers.cancel(ctx, cmd);
-    case "air":
-      return commandHandlers.air(ctx, cmd);
-    case "bomber":
-      return commandHandlers.bomber(ctx, cmd);
-    case "battery":
-      return commandHandlers.battery(ctx, cmd);
-    case "scout":
-      return commandHandlers.scout(ctx, cmd);
-    case "patrol":
-      return commandHandlers.patrol(ctx, cmd);
-    case "link":
-      return commandHandlers.link(ctx, cmd);
-    case "unlink":
-      return commandHandlers.unlink(ctx, cmd);
-    case "move":
-      return commandHandlers.move(ctx, cmd);
-    case "rail":
-      return commandHandlers.rail(ctx, cmd);
-    case "attack":
-      return commandHandlers.attack(ctx, cmd);
-    case "salvo":
-      return commandHandlers.salvo(ctx, cmd);
-    case "stop":
-      return commandHandlers.stop(ctx, cmd);
-    case "stand":
-      return commandHandlers.stand(ctx, cmd);
-    case "boost":
-      return commandHandlers.boost(ctx, cmd);
-    case "hold":
-      return commandHandlers.hold(ctx, cmd);
-    case "guard":
-      return commandHandlers.guard(ctx, cmd);
-    case "emcon":
-      return commandHandlers.emcon(ctx, cmd);
-    case "sonar":
-      return commandHandlers.sonar(ctx, cmd);
-    case "dive":
-      return commandHandlers.dive(ctx, cmd);
-    case "area":
-      return commandHandlers.area(ctx, cmd);
-    case "blockade":
-      return commandHandlers.blockade(ctx, cmd);
-  }
+  const handler: CommandHandler<K> = commandHandlers[cmd.kind];
+  return handler(ctx, cmd);
 }
 
 export type PlanOutcome =

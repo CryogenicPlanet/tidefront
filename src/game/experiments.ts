@@ -1,7 +1,8 @@
 import { Option, Schema } from "effect";
 import type { Format } from "../schema";
 import defaults from "../../social/assets/crown.json";
-import { formatSurvivalRules, survivalRules } from "./survival";
+import { formatSpecs, formatSurvivalRules, survivalRules } from "./mode-rules";
+export { formatSpecs, type FormatSpec } from "./mode-rules";
 export type { Format };
 
 const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
@@ -86,30 +87,24 @@ export function localModes(host: string) {
     host === "[::1]"
   );
 }
+const isFormat = (value: string | null): value is Format =>
+  value !== null && Object.hasOwn(formatSpecs, value);
+
 export function experiment(params: URLSearchParams, _host = "") {
   const rail = params.get("rail");
-  const layout = params.get("layout"),
-    format = params.get("format");
+  const layout = params.get("layout");
+  const rawFormat = params.get("format");
+  const format: Format = isFormat(rawFormat) ? rawFormat : "domination";
 
   return {
     rail: rail === "friendly" || rail === "pulse" ? rail : "standard",
-    trials:
-      params.get("trials") === "1" ||
-      format === "expedition" ||
-      format === "survival",
+    trials: params.get("trials") === "1" || formatSpecs[format].forcesTrials,
     grand: params.get("size") === "grand",
     layout:
       layout === "canal" || layout === "atolls" || layout === "fjords"
         ? layout
         : undefined,
-    format:
-      format === "crown" ||
-      format === "trade" ||
-      format === "expedition" ||
-      format === "survival" ||
-      format === "annihilation"
-        ? format
-        : "domination",
+    format,
   } as const;
 }
 /**

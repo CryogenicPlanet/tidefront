@@ -1,3 +1,4 @@
+import type { AirModel, Kind } from "../schema";
 // Simulation rules only. Client sound, presentation, AI, telemetry and docs
 // tables must cover this same union. Explicit zeroes distinguish unarmed or
 // non-capturing units from missing data.
@@ -376,7 +377,7 @@ export const surfaceUnits = {
       "portRepair",
     ],
   },
-} satisfies Record<string, SurfaceSpec>;
+} satisfies Record<Kind, SurfaceSpec>;
 
 export const aircraftHP = 100;
 const plane = {
@@ -503,7 +504,7 @@ export const aircraft = {
     aiRole: "strike",
     boosts: ["supply", "aviation", "portRepair"],
   },
-} satisfies Record<string, AirSpec>;
+} satisfies Record<AirModel, AirSpec>;
 
 type DroneSpec = {
   readonly label: string;

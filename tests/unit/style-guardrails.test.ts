@@ -467,7 +467,7 @@ const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/client/hangar.ts": 16,
   "src/game/pathfinding.ts": 23,
   "src/client/GameHud.tsx": 21,
-  "src/multiplayer/lobby.tsx": 19,
+  "src/multiplayer/lobby.tsx": 13,
   "src/game/supply.ts": 17,
   "src/game/production.ts": 16,
   "src/multiplayer/duel.ts": 15,
@@ -576,4 +576,73 @@ test("city-base ID arithmetic stays inside src/game/air.ts (use cityBase / cityT
     });
   }
   expect(violations).toEqual([]);
+});
+
+test("src/game leaf modules have zero internal deps and value-import cycles stay within ratchet", () => {
+  const gameDir = join(root, "src/game");
+  const files = collectFiles(gameDir);
+  const fileSet = new Set(files);
+  const adj = new Map<string, string[]>();
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const deps: string[] = [];
+    for (const stmt of parsed.program.body) {
+      if (!isNode(stmt)) continue;
+      if (
+        (stmt.type === "ImportDeclaration" ||
+          stmt.type === "ExportNamedDeclaration" ||
+          stmt.type === "ExportAllDeclaration") &&
+        stmt.importKind !== "type" &&
+        stmt.exportKind !== "type" &&
+        isNode(stmt.source) &&
+        stmt.source.type === "Literal" &&
+        typeof stmt.source.value === "string" &&
+        stmt.source.value.startsWith("./")
+      ) {
+        const target = join(gameDir, `${stmt.source.value.slice(2)}.ts`);
+        if (fileSet.has(target)) deps.push(target);
+      }
+    }
+    adj.set(file, deps);
+  }
+  let index = 0;
+  const indices = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  let inCycles = 0;
+  function strongConnect(v: string) {
+    indices.set(v, index);
+    lowlink.set(v, index);
+    index++;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of adj.get(v) ?? []) {
+      if (!indices.has(w)) {
+        strongConnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
+      }
+    }
+    if (lowlink.get(v) === indices.get(v)) {
+      const scc: string[] = [];
+      let w = "";
+      while (w !== v) {
+        w = stack.pop()!;
+        onStack.delete(w);
+        scc.push(w);
+      }
+      if (scc.length > 1) inCycles += scc.length;
+    }
+  }
+  for (const file of files) {
+    if (!indices.has(file)) strongConnect(file);
+  }
+  for (const leaf of ["mode-rules.ts", "hex.ts", "unit-spec.ts"]) {
+    expect(adj.get(join(gameDir, leaf))).toEqual([]);
+  }
+  expect(inCycles).toBeLessThanOrEqual(16);
 });

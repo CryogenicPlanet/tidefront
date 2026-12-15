@@ -41,6 +41,7 @@ import {
 import {
   localModes,
   formats,
+  formatSpecs,
   expeditionHoldTurns,
   crownRules,
   type Format,
@@ -228,7 +229,7 @@ function FleetSettings({ mode }: { mode: Format }) {
           </p>
         </>
       )}
-      {(trials || mode === "expedition" || mode === "survival") && (
+      {(trials || formatSpecs[mode].forcesTrials) && (
         <SelectField
           label="Railgun effect"
           name="rail"
@@ -537,7 +538,7 @@ function GameModes({
         {privateRoom ? "Game mode" : "Try out game modes"}
       </legend>
       {modeOrder
-        .filter((value) => !privateRoom || value !== "survival")
+        .filter((value) => !privateRoom || !formatSpecs[value].soloOnly)
         .map((value) => (
           <ChoiceCard
             key={value}
@@ -651,11 +652,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             new FormData(event.currentTarget).has("markers") ? "1" : "0",
           );
           const fields = new FormData(event.currentTarget);
-          if (
-            fields.has("trials") ||
-            mode === "expedition" ||
-            mode === "survival"
-          ) {
+          if (fields.has("trials") || formatSpecs[mode].forcesTrials) {
             params.set("trials", "1");
             params.set("rail", formText(fields, "rail", "standard"));
           }
@@ -723,7 +720,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                 {seed ? "Clear" : "Roll"}
               </Button>
             </div>
-            {mode !== "survival" && (
+            {!formatSpecs[mode].soloOnly && (
               <CheckField
                 label="Show objectives and capitals through fog"
                 name="markers"
@@ -966,7 +963,12 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     void open(
       code
         ? { type: "join", name: player, code, token }
-        : { type: "host", name: player, ...(map !== undefined ? { map } : {}), token },
+        : {
+            type: "host",
+            name: player,
+            ...(map !== undefined ? { map } : {}),
+            token,
+          },
     );
   }
   async function open(request: {

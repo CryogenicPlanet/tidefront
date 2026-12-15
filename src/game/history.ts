@@ -2,7 +2,7 @@ import type { State, Team } from "./isles";
 import type { Contest } from "./domination";
 import { supplied } from "./supply";
 import { surfaceUnits, unitBountyPrice, type PlayableKind } from "./unit-spec";
-import { bountyRatePercent } from "./survival";
+import { bountyRatePercent } from "./mode-rules";
 
 export type Totals = {
   points: number;
