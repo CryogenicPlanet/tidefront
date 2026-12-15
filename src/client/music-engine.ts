@@ -30,14 +30,16 @@ export type ScoreState = {
   mode: MusicMode;
   modeSince: number;
   lastPhase: MusicPhase;
-  engagement: number;
+  lastFireAt: number;
   contactSince: number | null;
   battleSince: number | null;
   attackTimes: number[];
   restUntil: number;
+  battleCooldownUntil: number;
   climaxCooldownUntil: number;
   contactPlayed: boolean;
   callToArmsPlayed: boolean;
+  battlePasses: number;
   opsIndex: number;
   battleIndex: number;
   climaxIndex: number;
@@ -48,12 +50,12 @@ const TARGET_LUFS: Record<MusicCue, number> = {
   peaceful: -25.5,
   contact: -26.0,
   "call-to-arms": -25.0,
-  "ops-1": -24.8,
-  "ops-2": -24.8,
-  "battle-1": -23.8,
-  "battle-2": -23.8,
-  "climax-1": -23.2,
-  "climax-2": -23.2,
+  "ops-1": -25.5,
+  "ops-2": -25.5,
+  "battle-1": -24.0,
+  "battle-2": -24.0,
+  "climax-1": -23.5,
+  "climax-2": -23.5,
   "coda-victory": -24.0,
   "coda-defeat": -26.5,
 };
@@ -82,14 +84,16 @@ export function createScoreState(now = 0): ScoreState {
     mode: "peaceful",
     modeSince: now,
     lastPhase: "planning",
-    engagement: 0,
+    lastFireAt: -Infinity,
     contactSince: null,
     battleSince: null,
     attackTimes: [],
     restUntil: 0,
+    battleCooldownUntil: 0,
     climaxCooldownUntil: 0,
     contactPlayed: false,
     callToArmsPlayed: false,
+    battlePasses: 0,
     opsIndex: 0,
     battleIndex: 0,
     climaxIndex: 0,
@@ -123,10 +127,6 @@ export function stepScore(
     return { state: s, transition: true };
   }
 
-  // Decrement engagement memory at the start of each planning phase.
-  if (ctx.phase === "planning" && s.lastPhase === "resolving") {
-    s.engagement = Math.max(0, s.engagement - 1);
-  }
   s.lastPhase = ctx.phase;
 
   // Track recent distinct visible attacks within a 6-second sliding window.
@@ -145,10 +145,8 @@ export function stepScore(
     (recentAttacks.length >= 2 || ctx.heavyCombat || decisiveEvent);
 
   if (activeFire) {
-    s.engagement = 3;
+    s.lastFireAt = now;
     if (s.battleSince === null) s.battleSince = now;
-  } else if (ctx.threatenedPort) {
-    s.engagement = Math.max(s.engagement, 2);
   }
 
   // Sustained visible hostile contact timer (5s before triggering Contact).
@@ -160,10 +158,21 @@ export function stepScore(
 
   const prevMode = s.mode;
   const elapsed = now - s.modeSince;
+  const quietSinceFire = now - s.lastFireAt;
 
-  // 1. Actual combat overrides peaceful exploration and rest breaths.
+  // 1. Active exchange of fire during Turn Resolution.
   if (activeFire) {
     if (s.mode === "climax") {
+      const fullDur = musicManifest.tracks["climax-1"].duration - 3.2;
+      if (elapsed >= fullDur) {
+        s.mode = "silent";
+        s.modeSince = now;
+        s.battleSince = null;
+        s.battlePasses = 0;
+        s.restUntil = now + 22;
+        s.battleCooldownUntil = now + 85;
+        return { state: s, transition: true };
+      }
       return { state: s, transition: false };
     }
     const sustainedBattle =
@@ -175,7 +184,7 @@ export function stepScore(
     ) {
       s.mode = "climax";
       s.modeSince = now;
-      s.climaxCooldownUntil = now + 150;
+      s.climaxCooldownUntil = now + 180;
       return { state: s, transition: prevMode !== "climax" };
     }
     if (
@@ -183,6 +192,17 @@ export function stepScore(
       s.mode === "silent" ||
       s.mode === "contact"
     ) {
+      // Respect the high-intensity cooldown so back-to-back combat turns breathe in
+      // ocean + c-horizon instead of looping peak battle music nonstop.
+      if (now < s.battleCooldownUntil) {
+        // Still allow peaceful music to resume once an ocean breath ends during cooldown.
+        if (s.mode === "silent" && now >= s.restUntil) {
+          s.mode = "peaceful";
+          s.modeSince = now;
+          return { state: s, transition: true };
+        }
+        return { state: s, transition: false };
+      }
       if (!s.callToArmsPlayed) {
         s.callToArmsPlayed = true;
         s.mode = "call-to-arms";
@@ -191,25 +211,48 @@ export function stepScore(
       }
       s.mode = "battle";
       s.modeSince = now;
+      s.battlePasses = 1;
       return { state: s, transition: true };
     }
     if (s.mode === "call-to-arms") {
       if (elapsed >= musicManifest.tracks["call-to-arms"].duration - 3.2) {
         s.mode = "battle";
         s.modeSince = now;
+        s.battlePasses = 1;
         return { state: s, transition: true };
       }
       return { state: s, transition: false };
     }
     if (s.mode === "operations") {
+      if (now < s.battleCooldownUntil) return { state: s, transition: false };
       s.mode = "battle";
       s.modeSince = now;
+      s.battlePasses = 1;
       return { state: s, transition: true };
+    }
+    if (s.mode === "battle") {
+      // Cap active battle waves at 2 segments (~55s total), then wind down cleanly into
+      // an ocean breath + calm c-horizon cooldown so intensity never loops endlessly.
+      const segDur = musicManifest.tracks["battle-1"].duration - 3.1;
+      if (elapsed >= segDur) {
+        if (s.battlePasses < 2) {
+          s.modeSince = now;
+          s.battlePasses++;
+          return { state: s, transition: true };
+        }
+        s.mode = "silent";
+        s.modeSince = now;
+        s.battleSince = null;
+        s.battlePasses = 0;
+        s.restUntil = now + 18;
+        s.battleCooldownUntil = now + 75;
+        return { state: s, transition: true };
+      }
     }
     return { state: s, transition: false };
   }
 
-  // 2. Peaceful exploration: plays the full 2-minute theme, takes a brief 20s ocean breath, then resumes.
+  // 2. Peaceful exploration: plays the full 2m theme, takes a brief 20s ocean breath, then resumes.
   if (s.mode === "peaceful") {
     if (ctx.turn >= 2) {
       const sustainedContact =
@@ -217,11 +260,6 @@ export function stepScore(
       if ((sustainedContact || ctx.threatenedPort) && !s.contactPlayed) {
         s.contactPlayed = true;
         s.mode = "contact";
-        s.modeSince = now;
-        return { state: s, transition: true };
-      }
-      if (ctx.threatenedPort && s.engagement >= 2) {
-        s.mode = "operations";
         s.modeSince = now;
         return { state: s, transition: true };
       }
@@ -235,84 +273,95 @@ export function stepScore(
     return { state: s, transition: false };
   }
 
-  // 3. One-shot completions & smooth wartime step-downs.
+  // 3. One-shot Contact cue finishes -> brief ocean breath -> back to peaceful.
   if (s.mode === "contact") {
     if (elapsed >= musicManifest.tracks.contact.duration - 2.4) {
-      s.mode = s.engagement >= 2 ? "operations" : "silent";
+      s.mode = "silent";
       s.modeSince = now;
-      if (s.mode === "silent") s.restUntil = now + 12;
+      s.restUntil = now + 12;
       return { state: s, transition: true };
     }
     return { state: s, transition: false };
   }
 
+  // 4. Call to Arms finishes without ongoing fire -> brief wind-down or ocean breath -> peaceful.
   if (s.mode === "call-to-arms") {
-    if (elapsed >= musicManifest.tracks["call-to-arms"].duration - 3.2) {
-      s.mode = s.engagement >= 1 ? "operations" : "silent";
+    if (
+      elapsed >= musicManifest.tracks["call-to-arms"].duration - 3.2 ||
+      (ctx.phase === "planning" && elapsed >= 14 && quietSinceFire >= 10)
+    ) {
+      s.mode = "silent";
       s.modeSince = now;
-      if (s.mode === "silent") s.restUntil = now + 20;
+      s.battleSince = null;
+      s.restUntil = now + 14;
+      s.battleCooldownUntil = now + 65;
       return { state: s, transition: true };
     }
     return { state: s, transition: false };
   }
 
+  // 5. Climax (single choir pass): once fire stops and at least 16 bars have played, wind down to ocean -> peaceful.
   if (s.mode === "climax") {
-    if (elapsed >= musicManifest.barDuration * 16) {
-      s.mode = s.engagement >= 1 ? "operations" : "silent";
+    const fullDur = musicManifest.tracks["climax-1"].duration - 3.2;
+    if (
+      elapsed >= fullDur ||
+      (ctx.phase === "planning" &&
+        elapsed >= musicManifest.barDuration * 16 &&
+        quietSinceFire >= 12)
+    ) {
+      s.mode = "silent";
       s.modeSince = now;
-      if (s.mode === "silent") {
-        s.battleSince = null;
-        s.restUntil = now + 30;
-      }
+      s.battleSince = null;
+      s.battlePasses = 0;
+      s.restUntil = now + 22;
+      s.battleCooldownUntil = now + 85;
       return { state: s, transition: true };
     }
     return { state: s, transition: false };
   }
 
+  // 6. Battle: NEVER loops endlessly! Plays at most one 18-bar pass (~27.9s) when fire stops,
+  // or winds down smoothly ~14s into quiet planning into one calm Operations wind-down (or ocean breath).
   if (s.mode === "battle") {
-    if (elapsed >= musicManifest.barDuration * 16) {
-      if (s.engagement >= 1) {
+    const segDur = musicManifest.tracks["battle-1"].duration - 3.1;
+    const settledInPlanning =
+      ctx.phase === "planning" && elapsed >= 14 && quietSinceFire >= 12;
+    if (elapsed >= segDur || settledInPlanning) {
+      if (s.battlePasses <= 1 && ctx.threatenedPort) {
+        // Active siege on our port: one calm-trimmed Operations bridge before breathing.
         s.mode = "operations";
         s.modeSince = now;
         return { state: s, transition: true };
       }
+      // Otherwise release the tension cleanly into an ocean breath -> peaceful c-horizon!
       s.mode = "silent";
       s.modeSince = now;
       s.battleSince = null;
-      s.restUntil = now + 30;
+      s.battlePasses = 0;
+      s.restUntil = now + 18;
+      s.battleCooldownUntil = now + 75;
       return { state: s, transition: true };
     }
     return { state: s, transition: false };
   }
 
+  // 7. Operations: single finite wind-down pass (max 16 bars = ~24.8s), NEVER loops forever!
   if (s.mode === "operations") {
-    if (s.engagement === 0 && elapsed >= musicManifest.barDuration * 14) {
+    const segDur = musicManifest.tracks["ops-1"].duration - 3.1;
+    if (elapsed >= segDur || (ctx.phase === "planning" && quietSinceFire >= 20 && elapsed >= 14)) {
       s.mode = "silent";
       s.modeSince = now;
       s.battleSince = null;
-      s.restUntil = now + 30;
+      s.battlePasses = 0;
+      s.restUntil = now + 18;
+      s.battleCooldownUntil = now + 75;
       return { state: s, transition: true };
     }
     return { state: s, transition: false };
   }
 
-  // 4. Brief ocean breath ("silent"): return gently to peaceful music once the breath ends!
+  // 8. Brief ocean breath ("silent"): smoothly return to calm peaceful exploration theme!
   if (s.mode === "silent" && now >= s.restUntil) {
-    if (ctx.turn >= 2) {
-      const sustainedContact =
-        s.contactSince !== null && now - s.contactSince >= 5;
-      if ((sustainedContact || ctx.threatenedPort) && !s.contactPlayed) {
-        s.contactPlayed = true;
-        s.mode = "contact";
-        s.modeSince = now;
-        return { state: s, transition: true };
-      }
-      if (ctx.threatenedPort && s.engagement >= 2) {
-        s.mode = "operations";
-        s.modeSince = now;
-        return { state: s, transition: true };
-      }
-    }
     s.mode = "peaceful";
     s.modeSince = now;
     return { state: s, transition: true };
@@ -480,7 +529,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
 
   function startCue(
     cue: MusicCue,
-    opts: { loop: boolean; fadeSec: number; quantizeBars?: number; delaySec?: number },
+    opts: { fadeSec: number; quantizeBars?: number; delaySec?: number },
   ) {
     if (current?.cue === cue) {
       cancelPending();
@@ -523,12 +572,13 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
       source.buffer = buf;
-      source.loop = opts.loop;
+      // Every cue is a finite musical arc (no infinite high-intensity looping).
+      source.loop = false;
       const offset = info.loopStart > 0 ? Math.min(info.loopStart, buf.duration) : 0;
-      if (opts.loop) {
-        source.loopStart = offset;
-        source.loopEnd = Math.min(buf.duration, info.loopEnd);
-      }
+      const playDuration =
+        info.loopStart > 0 && info.loopEnd > info.loopStart
+          ? info.loopEnd - info.loopStart + 0.45
+          : undefined;
 
       gain.gain.setValueAtTime(0, now);
       scheduleEqualPowerRamp(gain.gain, 0, targetGain, startAt, opts.fadeSec);
@@ -549,13 +599,16 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
         if (current === voice) current = undefined;
         retiring.delete(voice);
       };
-      source.start(startAt, offset);
+      if (playDuration !== undefined) {
+        source.start(startAt, offset, Math.min(playDuration, buf.duration - offset));
+      } else {
+        source.start(startAt, offset);
+      }
 
       if (cue === "peaceful") void loadCue("contact");
       else if (cue === "contact") void loadCue("call-to-arms");
       else if (cue === "call-to-arms") void loadCue("battle-1");
       else if (cue === "battle-1") void loadCue("battle-2");
-      else if (cue === "ops-1") void loadCue("ops-2");
     });
   }
 
@@ -578,11 +631,11 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
 
   function triggerMode(mode: MusicMode, phase: MusicPhase) {
     if (mode === "silent") {
-      fadeOutToSilence(4.5);
+      fadeOutToSilence(3.8);
       return;
     }
     if (mode === "peaceful") {
-      startCue("peaceful", { loop: false, fadeSec: 2.2, delaySec: 0.4 });
+      startCue("peaceful", { fadeSec: 2.5, delaySec: 0.4 });
       return;
     }
     if (mode === "coda") {
@@ -590,16 +643,15 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       codaPlayed = true;
       const cue: MusicCue =
         phase === "victory" ? "coda-victory" : "coda-defeat";
-      startCue(cue, { loop: false, fadeSec: 1.8 });
+      startCue(cue, { fadeSec: 1.8 });
       return;
     }
     if (mode === "contact") {
-      startCue("contact", { loop: false, fadeSec: 3.5 });
+      startCue("contact", { fadeSec: 3.5 });
       return;
     }
     if (mode === "call-to-arms") {
       startCue("call-to-arms", {
-        loop: false,
         fadeSec: 2.4,
         quantizeBars: current ? 1 : undefined,
       });
@@ -609,7 +661,6 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       const cue: MusicCue = score.opsIndex % 2 === 0 ? "ops-1" : "ops-2";
       score.opsIndex++;
       startCue(cue, {
-        loop: true,
         fadeSec: musicManifest.barDuration * 2,
         quantizeBars: 2,
       });
@@ -620,7 +671,6 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
         score.battleIndex % 2 === 0 ? "battle-1" : "battle-2";
       score.battleIndex++;
       startCue(cue, {
-        loop: true,
         fadeSec: musicManifest.barDuration * 2,
         quantizeBars: current ? 1 : undefined,
       });
@@ -631,7 +681,6 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
         score.climaxIndex % 2 === 0 ? "climax-1" : "climax-2";
       score.climaxIndex++;
       startCue(cue, {
-        loop: false,
         fadeSec: musicManifest.barDuration * 2,
         quantizeBars: 2,
       });
@@ -655,9 +704,11 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
 
     const stepBack =
       latestContext.phase === "planning" &&
-      (score.mode === "operations" || score.mode === "battle");
-    planTrim.gain.setTargetAtTime(stepBack ? 0.74 : 1, now, 0.65);
-    planShelf.gain.setTargetAtTime(stepBack ? -2.0 : 0, now, 0.65);
+      (score.mode === "operations" ||
+        score.mode === "battle" ||
+        score.mode === "call-to-arms");
+    planTrim.gain.setTargetAtTime(stepBack ? 0.7 : 1, now, 0.65);
+    planShelf.gain.setTargetAtTime(stepBack ? -2.5 : 0, now, 0.65);
 
     if (!active || externalOverride || levelGain <= 0) return;
 
@@ -683,12 +734,6 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
     score = next.state;
 
     if (next.transition) {
-      triggerMode(score.mode, latestContext.phase);
-    } else if (
-      (score.mode === "operations" || score.mode === "battle") &&
-      !current &&
-      !pendingCue
-    ) {
       triggerMode(score.mode, latestContext.phase);
     }
   }
@@ -742,7 +787,6 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       started: Boolean(current),
       mode: score.mode,
       cue: current?.cue ?? null,
-      engagement: score.engagement,
       externalOverride,
     };
   }

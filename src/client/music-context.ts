@@ -32,16 +32,8 @@ export function sampleMusicContext(
   let threatenedPort = false;
   for (let i = 0; i < g.cities.length; i++) {
     const c = g.cities[i];
-    if (c.team !== 0) continue;
-    if (c.progress > 0 && g.claimants[i] === 1) {
-      threatenedPort = true;
-      break;
-    }
-    const tile = g.grid.tiles[c.tile];
-    if (
-      tile &&
-      visibleEnemies.some((e) => Math.hypot(e.x - tile.x, e.z - tile.z) <= 6)
-    ) {
+    // Only treat an owned port as actively threatened when an enemy is actually capturing it.
+    if (c.team === 0 && c.progress > 0 && g.claimants[i] === 1) {
       threatenedPort = true;
       break;
     }

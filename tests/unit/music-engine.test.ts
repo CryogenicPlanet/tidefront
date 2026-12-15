@@ -26,7 +26,6 @@ test("Turn 1 opens peacefully, plays the full 2m exploration theme, takes a brie
   let s = createScoreState(0);
   expect(s.mode).toBe("peaceful");
 
-  // Stays peaceful throughout Turn 1 even if distant units appear
   for (const t of [1, 30, 60, 100]) {
     const res = stepScore(s, { ...turn1Calm, spottedEnemies: 2 }, t);
     s = res.state;
@@ -34,18 +33,15 @@ test("Turn 1 opens peacefully, plays the full 2m exploration theme, takes a brie
     expect(res.transition).toBe(false);
   }
 
-  // After full peaceful track completes (~120s), takes a brief 20s ocean breath
   let res = stepScore(s, turn1Calm, 121);
   s = res.state;
   expect(s.mode).toBe("silent");
   expect(res.transition).toBe(true);
 
-  // Stays in ocean breath during the 20s window
   res = stepScore(s, turn1Calm, 130);
   s = res.state;
   expect(s.mode).toBe("silent");
 
-  // Gently resumes peaceful music instead of staying dead silent forever
   res = stepScore(s, turn1Calm, 142);
   s = res.state;
   expect(s.mode).toBe("peaceful");
@@ -56,19 +52,16 @@ test("first sustained hostile contact on Turn >= 2 plays Contact once, then retu
   let s = createScoreState(0);
   const contactCtx: MusicContext = { ...turn1Calm, turn: 2, spottedEnemies: 1 };
 
-  // Under 5s sustained contact stays peaceful
   let res = stepScore(s, contactCtx, 10);
   s = res.state;
   expect(s.mode).toBe("peaceful");
 
-  // At 5s sustained contact -> Contact one-shot triggers once
   res = stepScore(s, contactCtx, 15.2);
   s = res.state;
   expect(s.mode).toBe("contact");
   expect(res.transition).toBe(true);
   expect(s.contactPlayed).toBe(true);
 
-  // After Contact finishes without combat -> brief ocean breath -> back to peaceful
   res = stepScore(s, { ...turn1Calm, turn: 2 }, 40);
   s = res.state;
   expect(s.mode).toBe("silent");
@@ -77,7 +70,7 @@ test("first sustained hostile contact on Turn >= 2 plays Contact once, then retu
   expect(s.mode).toBe("peaceful");
 });
 
-test("real exchange of fire triggers Call to Arms -> Battle -> Climax (150s cooldown) -> Operations -> Breath -> Peaceful", () => {
+test("nonstop combat caps battle waves, enforces a 75s cooldown in ocean + c-horizon, and limits climax choir", () => {
   let s = createScoreState(0);
   const fireCtx: MusicContext = {
     phase: "resolving",
@@ -88,47 +81,75 @@ test("real exchange of fire triggers Call to Arms -> Battle -> Climax (150s cool
     heavyCombat: false,
   };
 
+  // First fire -> Call to Arms
   let res = stepScore(s, fireCtx, 10);
   s = res.state;
   expect(s.mode).toBe("call-to-arms");
-  expect(s.engagement).toBe(3);
 
+  // Call to Arms finishes under fire -> Battle pass 1
   res = stepScore(s, fireCtx, 33);
   s = res.state;
   expect(s.mode).toBe("battle");
+  expect(s.battlePasses).toBe(1);
 
-  res = stepScore(s, { ...fireCtx, heavyCombat: true }, 35);
+  // Battle pass 1 finishes under fire -> Battle pass 2
+  res = stepScore(s, fireCtx, 59);
   s = res.state;
-  expect(s.mode).toBe("climax");
-  expect(s.climaxCooldownUntil).toBeGreaterThanOrEqual(185);
+  expect(s.mode).toBe("battle");
+  expect(s.battlePasses).toBe(2);
+  expect(res.transition).toBe(true);
 
-  res = stepScore(s, { ...turn1Calm, turn: 3 }, 62);
+  // Battle pass 2 finishes EVEN UNDER NONSTOP FIRE -> winds down to ocean breath + 75s cooldown!
+  res = stepScore(s, fireCtx, 85);
   s = res.state;
-  expect(s.mode).toBe("operations");
-  expect(s.engagement).toBe(2);
+  expect(s.mode).toBe("silent");
+  expect(s.battleCooldownUntil).toBeGreaterThanOrEqual(160);
 
-  // Climax cannot retrigger during 150s cooldown even on heavy combat
-  res = stepScore(s, { ...fireCtx, turn: 3, heavyCombat: true }, 70);
+  // During the 75s cooldown, routine combat turns stay calm: breath ends -> peaceful c-horizon!
+  res = stepScore(s, fireCtx, 105);
+  s = res.state;
+  expect(s.mode).toBe("peaceful");
+  res = stepScore(s, fireCtx, 130);
+  s = res.state;
+  expect(s.mode).toBe("peaceful");
+
+  // Once cooldown expires, real combat brings battle back fresh
+  res = stepScore(s, fireCtx, 165);
   s = res.state;
   expect(s.mode).toBe("battle");
 
-  // Two quiet turns drain engagement to 0 -> 30s ocean breath -> return to peaceful exploration
-  res = stepScore(s, { ...turn1Calm, turn: 4 }, 96);
+  // Sustained battle + heavy decisive clash -> Climax choir once with 180s cooldown
+  res = stepScore(s, { ...fireCtx, heavyCombat: true }, 185);
   s = res.state;
-  expect(s.mode).toBe("operations");
-  res = stepScore(s, { ...turn1Calm, phase: "resolving", turn: 4 }, 100);
-  s = res.state;
-  res = stepScore(s, { ...turn1Calm, turn: 5 }, 102);
-  s = res.state;
-  res = stepScore(s, { ...turn1Calm, phase: "resolving", turn: 5 }, 106);
-  s = res.state;
-  res = stepScore(s, { ...turn1Calm, turn: 6 }, 108);
-  s = res.state;
-  expect(s.engagement).toBe(0);
-  res = stepScore(s, { ...turn1Calm, turn: 6 }, 135);
+  expect(s.mode).toBe("climax");
+  expect(s.climaxCooldownUntil).toBeGreaterThanOrEqual(365);
+
+  // Climax finishes cleanly into ocean breath even under fire
+  res = stepScore(s, fireCtx, 235);
   s = res.state;
   expect(s.mode).toBe("silent");
-  res = stepScore(s, { ...turn1Calm, turn: 6 }, 170);
+});
+
+test("quiet planning after a fight winds down cleanly without looping war music", () => {
+  let s = createScoreState(0);
+  const fireCtx: MusicContext = {
+    phase: "resolving",
+    turn: 2,
+    spottedEnemies: 2,
+    threatenedPort: false,
+    visibleAttacks: 2,
+    heavyCombat: false,
+  };
+  s.callToArmsPlayed = true;
+  let res = stepScore(s, fireCtx, 10);
+  s = res.state;
+  expect(s.mode).toBe("battle");
+
+  // Planning quietly for 15s after the fight ends releases battle into ocean breath -> peaceful
+  res = stepScore(s, { ...turn1Calm, turn: 3, spottedEnemies: 2 }, 25);
+  s = res.state;
+  expect(s.mode).toBe("silent");
+  res = stepScore(s, { ...turn1Calm, turn: 3, spottedEnemies: 2 }, 45);
   s = res.state;
   expect(s.mode).toBe("peaceful");
 });
