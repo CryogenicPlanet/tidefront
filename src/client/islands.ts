@@ -72,6 +72,7 @@ import {
   escortRadius,
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
+import { activeZoneCount, survivalClock, zoneInterval } from "../game/survival";
 import { experiment, finishAt, formats, expeditionHoldTurns, victoryTarget, applyCrownRules, crownDescription, localModes } from "../game/experiments";
 import { inspectPort, inspectUnit, type Inspection } from "./final-board";
 import { syncSeat } from "../multiplayer/seat-state";
@@ -283,7 +284,8 @@ export function mountGame(
   const contest = g.op?.contest;
   const expedition = contest?.options.format === "expedition";
   const annihilation = contest?.options.format === "annihilation";
-  const campaign = expedition || annihilation;
+  const survival = contest?.survival;
+  const campaign = expedition || annihilation || !!survival;
   const trading = contest?.options.format === "trade";
   let chartOwner: City["team"] | undefined;
   let chartRoutes: Map<number, number[]> | undefined;
@@ -533,6 +535,9 @@ export function mountGame(
           "Twin Locks controls the central shortcut. Neutral locks are open. Capture the port to divert rival ships and trade around the north or south cape.";
       if (expedition) el("briefingFog").textContent = "Your level 4 capital and two nearby ports fund reinforcements. Keep the forward port connected. Your lone submarine starts beyond Meridian.";
       if (annihilation) el("briefingFog").textContent = "Scout to discover ports. Once a fleet expands and falls back to one port, its last port is revealed.";
+      if (survival)
+        el("briefingFog").textContent =
+          "Take neutral ports for income. Raiders have no capital, but can seize your ports and build ships there.";
       if (!training && contest.round === 0) {
         const key =
           "tidefront.briefed" +
@@ -547,9 +552,20 @@ export function mountGame(
       }
       el("home").hidden = false;
       el("home").onclick = () => homeView();
-      el("logo").querySelector("span")!.textContent = "Archipelago";
+      if (survival) {
+        let zoneIndex = 0;
+        el("red").onclick = () => {
+          const count = Math.min(survival.zones.length, activeZoneCount(g.time));
+          if (!count) return;
+          const zone = tiles[survival.zones[zoneIndex % count]];
+          zoneIndex = (zoneIndex + 1) % count;
+          manualCamera();
+          view.recenter(zone.x, zone.z);
+        };
+      }
+      el("logo").querySelector("span")!.textContent = survival ? "Last Stand" : "Archipelago";
     }
-    document.title = "Tidefront · " + missions[g.op.mode].title;
+    document.title = "Tidefront · " + (survival ? formats.survival.title : missions[g.op.mode].title);
   } else if (g.lanes) {
     el("scenario").textContent = "Play Classic ↗";
     el("scenario").setAttribute("href", "?mission=classic");
@@ -3381,26 +3397,29 @@ export function mountGame(
           ? "Click a coastal city to capture it. Friendly units nearby add capture strength."
           : "Click a coastal city to capture it. Hold the harbor uncontested for 2 turns.";
   }
-  let lastSelection = "";
-  function refresh() {
-    refreshOpenings();
-    el("cycle").hidden = !planning() || !!el("recap").hidden;
-    const ordered = receipt();
-    if (
-      (selected.tag === "ordered" && (!ordered || !progress(ordered))) ||
-      (selected.tag === "unit" && !unit()) ||
-      (selected.tag === "city" && city()?.team !== 0)
-    )
-      selected = { tag: "none" };
-    if (intent === "rail" && (!unit() || locked())) intent = "move";
-    const selectedUnit = unit(),
-      c = city();
-    if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
-    if (
-      intent === "fleet" &&
-      (!selectedUnit || !formation(g, selectedUnit).length)
-    )
-      intent = "move";
+  function refreshScore() {
+    if (survival && contest) {
+      const capital = contest.capitals[0];
+      const count = Math.min(survival.zones.length, activeZoneCount(g.time));
+      const clock = el("objective");
+      clock.textContent = survivalClock(g.time);
+      clock.title = "Time survived · 10 seconds per full turn";
+      const home = el("blue");
+      home.textContent = capital.team !== 0 ? "Fallen" : capital.progress > 0
+        ? "♛ " + Math.round(capital.progress * 100) + "%"
+        : "♛ Held";
+      home.toggleAttribute("data-danger", capital.progress > 0 || capital.team !== 0);
+      home.title = capital.name + (capital.progress > 0 ? " · Enemy capture progress" : " · Capital");
+      const red = el("red");
+      red.textContent = count + (count === 1 ? " zone" : " zones");
+      const next = count < survival.zones.length
+        ? "Next in " + survivalClock(Math.ceil(count * zoneInterval - g.time))
+        : "All open";
+      red.dataset.next = next;
+      red.title = "Show " + (count > 1 ? "next " : "") + "raider zone";
+      red.setAttribute("aria-label", red.title + " · " + red.textContent + " · " + next);
+      return;
+    }
     for (const [i, id] of ["blue", "red"].entries())
       el(id).textContent =
         (i ? "Red " : "Blue ") +
@@ -3487,6 +3506,29 @@ export function mountGame(
         "Capture Twin Locks to control passage. Rivals must sail around the capes. " +
         (crown ? crownDescription(contest.rules) : formats[contest.options.format ?? "domination"].rule);
     }
+  }
+
+  let lastSelection = "";
+  function refresh() {
+    refreshOpenings();
+    el("cycle").hidden = !planning() || !!el("recap").hidden;
+    const ordered = receipt();
+    if (
+      (selected.tag === "ordered" && (!ordered || !progress(ordered))) ||
+      (selected.tag === "unit" && !unit()) ||
+      (selected.tag === "city" && city()?.team !== 0)
+    )
+      selected = { tag: "none" };
+    if (intent === "rail" && (!unit() || locked())) intent = "move";
+    const selectedUnit = unit(),
+      c = city();
+    if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
+    if (
+      intent === "fleet" &&
+      (!selectedUnit || !formation(g, selectedUnit).length)
+    )
+      intent = "move";
+    refreshScore();
     el("cash").innerHTML =
       '<span class="font-display text-[15px] text-brass/70">◆</span>' +
       g.cash[0] +
@@ -4230,6 +4272,18 @@ export function mountGame(
     };
     if (g.op) {
       drawChart();
+      if (survival && !revealing) {
+        const count = Math.min(survival.zones.length, activeZoneCount(g.time));
+        for (let i = 0; i < count; i++) {
+          const tile = tiles[survival.zones[i]];
+          const p = view.project(tile.x, tile.z);
+          const r = Math.min(32, Math.max(14, view.scale * 0.85));
+          svg += `<g data-raider-zone="${i + 1}" transform="translate(${p.x} ${p.y})" aria-label="Raider zone ${i + 1}">
+            <path d="M0 -${r} L${r} 0 0 ${r} -${r} 0 Z" fill="#ee623623" stroke="#ff8668" stroke-width="2"/>
+            <path d="M0 -5 L5 0 0 5 -5 0 Z" fill="#ff8668" stroke="#371814" stroke-width="1.5"/>
+          </g>`;
+        }
+      }
       for (const e of echoes(g, 0)) {
         const tile = tiles[e.tile],
           p = view.project(tile.x, tile.z),
@@ -5322,7 +5376,7 @@ export function mountGame(
   }
   // Reveal map: after the match, the whole final board without fog. It never
   // steps the world or accepts orders. Esc or Back to results returns.
-  const teamNames = match?.names ?? ["You", "Rival"];
+  const teamNames = match?.names ?? ["You", survival ? "Raiders" : "Rival"];
   let lifted = false,
     reported = false,
     inspected: { tag: "unit" | "city"; id: number } | null = null;
@@ -5350,7 +5404,7 @@ export function mountGame(
     const result =
       g.winner === -1 ? "Draw" : g.winner === 0 ? "Victory" : "Defeat";
     el("revealResult").textContent =
-      campaign ? result + " · " + formats[contest!.options.format!].title : result + " · " + contest!.points[0] + " – " + contest!.points[1] + " VP";
+      survival ? "Last Stand · " + survivalClock(g.time) : campaign ? result + " · " + formats[contest!.options.format!].title : result + " · " + contest!.points[0] + " – " + contest!.points[1] + " VP";
     el("revealTurn").textContent =
       "Turn " + (contest!.history.turns.at(-1)?.turn ?? contest!.round);
     const count = (team: 0 | 1 | -1) => {
@@ -5835,6 +5889,7 @@ export function mountGame(
           menu: back.href,
           multiplayer: !!match,
           elapsed: Date.now() - matchStarted,
+          survived: survival ? survivalClock(g.time) : undefined,
           mode: formats[contest.options.format ?? "domination"].title,
           onReveal: canReveal() ? revealBoard : undefined,
         });

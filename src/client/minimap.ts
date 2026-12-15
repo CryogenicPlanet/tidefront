@@ -1,5 +1,6 @@
 import type { board } from "./render/archipelago";
 import type { State } from "../game/isles";
+import { activeZoneCount } from "../game/survival";
 import { echoes } from "../game/submarine-search";
 import { visible } from "../game/missions";
 import type { UnitAlerts } from "./alerts";
@@ -104,6 +105,24 @@ export function minimap(
       } else {
         ctx.fillRect(px - 5, py - 5, 10, 10);
         ctx.strokeRect(px - 5, py - 5, 10, 10);
+      }
+    }
+    if (contest.survival && g.winner === null) {
+      const zones = contest.survival.zones;
+      const count = Math.min(zones.length, activeZoneCount(g.time));
+      ctx.strokeStyle = "#ff8668";
+      ctx.lineWidth = 3;
+      for (let i = 0; i < count; i++) {
+        const p = tiles[zones[i]];
+        const px = x(p.x),
+          py = y(p.z);
+        ctx.beginPath();
+        ctx.moveTo(px, py - 10);
+        ctx.lineTo(px + 10, py);
+        ctx.lineTo(px, py + 10);
+        ctx.lineTo(px - 10, py);
+        ctx.closePath();
+        ctx.stroke();
       }
     }
     for (const u of g.units) {

@@ -78,7 +78,7 @@ export const buildTime: Record<JobKind, number> = {
   battery: 20,
 };
 
-const contestPrices: Record<JobKind, number> = {
+export const contestPrices: Record<JobKind, number> = {
   ...costs,
   carrier: 100,
   destroyer: 24,

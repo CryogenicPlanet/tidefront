@@ -19,10 +19,15 @@ try {
       const url = new URL(route.request().url());
       if (url.origin !== "https://lab.invalid") return route.abort();
       const path = resolve(
-        "service/dist",
+        process.env.TIDEFRONT_DIST ?? "service/dist",
         "." + (url.pathname === "/" ? "/index.html" : url.pathname),
       );
-      if (!path.startsWith(resolve("service/dist") + "/")) return route.abort();
+      if (
+        !path.startsWith(
+          resolve(process.env.TIDEFRONT_DIST ?? "service/dist") + "/",
+        )
+      )
+        return route.abort();
       return route.fulfill({ path });
     });
   page.on("pageerror", console.error);
@@ -55,7 +60,12 @@ try {
   await advanced.click();
   assert.deepEqual(await bounds(), closed);
   assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
-  assert.equal(await panel.evaluate((el) => getComputedStyle(el, "::-webkit-scrollbar").width), "9px");
+  assert.equal(
+    await panel.evaluate(
+      (el) => getComputedStyle(el, "::-webkit-scrollbar").width,
+    ),
+    "9px",
+  );
   const expanded = await start.boundingBox();
   assert(expanded && expanded.y + expanded.height <= 768);
   const seed = page.locator("#mapSeed");
@@ -71,13 +81,14 @@ try {
   await advanced.click();
   assert.deepEqual(await bounds(), closed);
   assert.equal(await page.getByText("First game", { exact: true }).count(), 0);
-  assert.equal(await page.locator('[name="format"]').count(), 5);
+  assert.equal(await page.locator('[name="format"]').count(), 6);
   assert(await page.getByRole("radio", { name: /Small/ }).isChecked());
   await page.getByRole("radio", { name: /Large/ }).check();
   await start.click();
   await page.locator("#briefing:popover-open").waitFor();
   const settings = new URL(page.url()).searchParams;
   assert(Number(settings.get("seed")) > 0);
+  assert.equal(settings.get("starts"), "varied");
   assert.equal(settings.get("trials"), "1");
   assert.equal(settings.get("rail"), "standard");
   assert(!page.url().includes("guided=1"));

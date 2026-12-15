@@ -9,7 +9,13 @@ import { missions } from "../game/missions";
 import { shots } from "./GameArt";
 
 const mode = missions.domination;
-const betaModes = ["crown", "trade", "expedition", "annihilation"] as const;
+const betaModes = [
+  "crown",
+  "trade",
+  "expedition",
+  "annihilation",
+  "survival",
+] as const;
 
 // domination.ts: a turn is 10 seconds of game time (Math.floor(g.time / 10)),
 // and holding the enemy capital wins at 30 seconds of occupation.

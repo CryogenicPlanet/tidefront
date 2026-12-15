@@ -1,3 +1,4 @@
+import { directRaiders } from "./survival";
 import {
   airfieldCapacity,
   orderPortAttack,
@@ -539,6 +540,11 @@ export function runOperationComputerTurn(
   let saving = false;
   if (op.contest) {
     const contest = op.contest;
+    if (contest.survival) {
+      directRaiders(g, contest);
+      if (op.policy) apportionFire(g, fleet);
+      return;
+    }
     const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
     for (const city of cities) {
       if (!city.progress) continue;
@@ -548,7 +554,12 @@ export function runOperationComputerTurn(
     const desired = op.policy
       ? Math.min(16, 4 + cities.length)
       : Math.min(8, 3 + cities.length);
-    let front = cities.sort((a, b) => tiles[a.tile].x - tiles[b.tile].x);
+    const homePort = tiles[contest.capitals[1].tile];
+    let front = cities.sort((a, b) =>
+      contest.options.variedStarts
+        ? dist(tiles[b.tile], homePort) - dist(tiles[a.tile], homePort)
+        : tiles[a.tile].x - tiles[b.tile].x,
+    );
     let reinforced = false;
     if (
       (op.policy && contest.options.format !== "expedition") ||

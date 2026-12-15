@@ -61,6 +61,7 @@ type Props = {
   multiplayer: boolean;
   elapsed: number;
   mode: string;
+  survived?: string;
   /** Opens the fog-free final board. Omitted when it cannot be revealed. */
   onReveal?: () => void;
 };
@@ -147,12 +148,14 @@ function Report({
   multiplayer,
   elapsed,
   mode,
+  survived,
   onReveal,
 }: Props) {
   const last = turns.length - 1;
   const final = turns[last];
-  const campaign = mode === "Expedition" || mode === "Annihilation";
-  const metrics = campaign ? allMetrics.filter(([key]) => key !== "points" && (mode !== "Annihilation" || (key !== "stars" && key !== "supplied"))) : allMetrics;
+  const survival = survived !== undefined;
+  const campaign = survival || mode === "Expedition" || mode === "Annihilation";
+  const metrics = campaign ? allMetrics.filter(([key]) => key !== "points" && ((!survival && mode !== "Annihilation") || (key !== "stars" && key !== "supplied"))) : allMetrics;
   const [metric, setMetric] = useState<keyof Totals>(campaign ? "kills" : "points");
   const [index, setIndex] = useState(last);
   const sample = turns[index];
@@ -184,7 +187,8 @@ function Report({
       ? [i]
       : [],
   );
-  const events = useMemo(() => highlights(turns, names), [turns, names]);
+  const events = useMemo(() => highlights(turns, names), [turns, names])
+    .filter((event) => metrics.some(([key]) => key === event.metric));
   const winner = result === "Victory" ? 0 : result === "Defeat" ? 1 : -1;
   const time = index === 0 ? "Start" : "Turn " + sample.turn;
   const path = (side: number) =>
@@ -231,13 +235,13 @@ function Report({
             <span>{mode}</span>
             <span aria-hidden="true" className="h-px w-5 bg-brass/50" />
             <span>Turn {final.turn}</span>
-            <span data-duration="" className="whitespace-nowrap tabular-nums text-foam">Time {matchDuration(elapsed)}</span>
+            <span data-duration="" className="whitespace-nowrap tabular-nums text-foam">{survival ? "Session" : "Time"} {matchDuration(elapsed)}</span>
           </div>
           <h1 className="mt-3.5 text-[58px] leading-[.92] sm:mt-4 sm:text-[84px]">
-            {result}
+            {survived ?? result}
           </h1>
           <p className="report-verdict mt-2 mb-0 max-w-[34ch] text-[17px] leading-snug text-foam/85">
-            {verdict(result, reason, names)}
+            {survival ? "Time held before your capital fell." : verdict(result, reason, names)}
           </p>
         </div>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 text-center sm:gap-5">

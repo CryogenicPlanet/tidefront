@@ -585,7 +585,7 @@ export function board(
     return obj;
   }
   const forward = g.op?.contest?.options.format === "expedition";
-  const start = g.remote || forward
+  const start = g.remote || forward || g.op?.contest?.options.variedStarts || g.op?.contest?.options.format === "survival"
     ? (g.units.find((u) => !u.team)?.x ?? 0)
     : g.op?.contest
       ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x

@@ -1,3 +1,4 @@
+import { survivalClock, type Survival } from "./survival";
 import { supportRadius } from "./logistics";
 import { crownContested } from "./capture";
 import {
@@ -34,7 +35,8 @@ export function createContest(cities: City[], options: MapOptions) {
       feeders: new Map<number, TradeRoute>(),
     },
     objectives: cities.filter((c) => c.star),
-    capitals: [cities[0], cities.at(-1)!] as const,
+    survival: undefined as Survival | undefined,
+    capitals: [cities[0], options.format === "survival" ? cities[0] : cities.at(-1)!] as const,
     points: [0, 0],
     occupation: [0, 0],
     round: 0,
@@ -56,6 +58,7 @@ export const controlled = (g: State, d: Contest, t: Team) =>
 export const payout = (count: number) => Math.max(0, 3 * count - 4);
 export function turnIncome(g: State, d: Contest, t: Team) {
   switch (d.options.format) {
+    case "survival":
     case "expedition":
     case "annihilation":
       return 0;
@@ -83,6 +86,15 @@ export function turnIncome(g: State, d: Contest, t: Team) {
 export function resolveDomination(g: State, d: Contest, dt: number) {
   const turn = Math.floor(g.time / 10);
   const mode = d.options.format;
+  if (mode === "survival") {
+    if (turn > d.round) d.rushed.clear();
+    d.round = turn;
+    if (d.capitals[0].team !== 0) {
+      g.winner = 1;
+      d.reason = d.capitals[0].name + " held for " + survivalClock(g.time) + ".";
+    }
+    return;
+  }
   if (mode === "annihilation" || mode === "expedition") {
     const ports = [false, false];
     for (const c of g.cities) if (c.team !== -1) ports[c.team] = true;

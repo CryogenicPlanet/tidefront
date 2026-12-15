@@ -61,7 +61,7 @@ function MapLayers() {
   );
 }
 
-function Scoreboard() {
+function Scoreboard({ format }: Pick<Ruleset, "format">) {
   return (
     <>
       <header className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between">
@@ -87,7 +87,7 @@ function Scoreboard() {
           </kbd>
           <span hidden></span>
         </button>
-        <div className="goal hud-panel rounded-none! pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden">
+        <div data-format={format} className="goal hud-panel rounded-none! pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden">
           <b
             id="blue"
             className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
@@ -98,10 +98,18 @@ function Scoreboard() {
           >
             Hold 3 cities for 30s
           </div>
-          <b
-            id="red"
-            className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
-          ></b>
+          {format === "survival" ? (
+            <button
+              id="red"
+              type="button"
+              className="hud-btn cursor-pointer px-4 text-foam hover:bg-deck"
+            />
+          ) : (
+            <b
+              id="red"
+              className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
+            ></b>
+          )}
         </div>
         <div
           id="cash"
@@ -264,7 +272,8 @@ function GameMenu() {
 type Ruleset = { format: Format; trials: boolean };
 
 function Briefing({ format, trials }: Ruleset) {
-  const campaign = format === "expedition" || format === "annihilation";
+  const survival = format === "survival";
+  const campaign = survival || format === "expedition" || format === "annihilation";
   return (
     <>
       <section
@@ -290,7 +299,7 @@ function Briefing({ format, trials }: Ruleset) {
         >
           <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap border border-brass bg-brass/15 px-2.5 font-sans text-[14px] font-semibold text-brass-soft shadow-[0_0_0_3px_#ffd27a1f]">
             <span className="size-[7px] rounded-full bg-haze"></span>
-            {campaign ? "Orders" : format === "trade"
+            {survival ? "♛ Capital" : campaign ? "Orders" : format === "trade"
               ? "Port"
               : format === "crown"
                 ? "★ Central port"
@@ -313,7 +322,8 @@ function Briefing({ format, trials }: Ruleset) {
               Give your first order
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {format === "expedition" ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
+              {survival ? "Select the zone count up top to find the red diamonds. Send ships between these entry points and your capital."
+                : format === "expedition" ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
                 : format === "annihilation" ? "Expand for income and reinforcements. Keep a destroyer or landed tank available to take the last enemy port."
                 : format === "crown"
                 ? "Send a destroyer, frigate or landed tank to the Crown. Leave one there to keep it."
@@ -327,10 +337,10 @@ function Briefing({ format, trials }: Ruleset) {
               2
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              {campaign ? "Victory condition" : "Keep them supplied"}
+              {survival ? "Hold the capital" : campaign ? "Victory condition" : "Keep them supplied"}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              <span data-format-rule>{formats[format].rule}</span>
+              {survival ? "The clock stops as soon as raiders take your capital. Keep a ship close to interrupt their capture." : <span data-format-rule>{formats[format].rule}</span>}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -338,10 +348,10 @@ function Briefing({ format, trials }: Ruleset) {
               3
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              {campaign ? "Watch the top bar" : <>First to <span data-vp-target>{victoryTarget(format)}</span> VP wins</>}
+              {survival ? "Count every second" : campaign ? "Watch the top bar" : <>First to <span data-vp-target>{victoryTarget(format)}</span> VP wins</>}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
+              {survival ? "Each full turn adds 10 seconds to your score. Planning pauses the clock. More zones open as time passes." : format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
             </p>
           </li>
         </ol>
@@ -402,7 +412,7 @@ function Rules({ format, trials }: Ruleset) {
         <div className="overflow-y-auto px-6 pt-5 pb-1 font-sans text-[13.5px] leading-relaxed text-mist [&_b]:font-medium [&_b]:text-foam [&_h3]:m-0 [&_h3]:font-sans [&_h3]:text-[11.5px] [&_h3]:font-medium [&_h3]:tracking-[0.12em] [&_h3]:text-brass [&_h3]:uppercase [&_li]:relative [&_li]:pl-3.5 [&_li]:before:absolute [&_li]:before:top-[0.7em] [&_li]:before:left-0 [&_li]:before:size-1 [&_li]:before:rounded-full [&_li]:before:bg-rule-strong [&_ul]:m-0 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-1.5 [&_ul]:p-0">
           <div className="columns-2 gap-x-8">
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
-              <h3>Winning</h3>
+              <h3>{format === "survival" ? "Survival" : "Winning"}</h3>
               {format === "domination" && (
                 <div
                   className="flex flex-wrap gap-1.5"
@@ -424,9 +434,15 @@ function Rules({ format, trials }: Ruleset) {
               )}
               <ul>
                 <li>
-                  <span data-format-rule>{formats[format].rule}</span> {format !== "expedition" && format !== "annihilation" && <><b>First to <span data-vp-target>{victoryTarget(format)}</span> VP</b> wins.</>}
+                  <span data-format-rule>{formats[format].rule}</span> {format !== "survival" && format !== "expedition" && format !== "annihilation" && <><b>First to <span data-vp-target>{victoryTarget(format)}</span> VP</b> wins.</>}
                 </li>
-                {format === "expedition" ? <li>Upgrade outposts to level 2 to relay supply across gaps up to 44 hexes. Supply ships relay up to 18 sea steps. Eliminating all rival ports and units also wins.</li> : format !== "annihilation" && <li>Or capture the enemy capital ♛ and <b>keep it for three more turns</b>.</li>}
+                {format === "survival" ? (
+                  <>
+                    <li>Each full turn lasts <b>10 seconds</b> of game time. Planning and playback speed do not affect your score.</li>
+                    <li>Raider fleets grow continuously. Red diamonds mark active sea zones. Raiders start without cities, but can take ports and build reinforcements there.</li>
+                    <li>Capture neutral ports to fund your defense. Keep your capital guarded even when you expand.</li>
+                  </>
+                ) : format === "expedition" ? <li>Upgrade outposts to level 2 to relay supply across gaps up to 44 hexes. Supply ships relay up to 18 sea steps. Eliminating all rival ports and units also wins.</li> : format !== "annihilation" && <li>Or capture the enemy capital ♛ and <b>keep it for three more turns</b>.</li>}
                 <li>Losing a flagship alone never ends this match.</li>
               </ul>
             </section>
@@ -988,7 +1004,7 @@ export function GameHud({
   return (
     <>
       <MapLayers />
-      <Scoreboard />
+      <Scoreboard format={format} />
       <GameMenu />
       <Briefing format={format} trials={trials} />
       <Rules format={format} trials={trials} />

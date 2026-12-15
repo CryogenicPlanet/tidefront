@@ -1011,3 +1011,33 @@
     display: none;
   }
 }
+
+/* In Last Stand, time replaces the score race on all screen sizes. */
+#root .goal[data-format="survival"]::before { display: none; }
+#root .goal[data-format="survival"] #objective {
+  font: 600 21px/1 Inter, I, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-brass);
+  white-space: nowrap;
+}
+#root .goal[data-format="survival"] :is(#blue, #red) {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  font: 600 13px/1.1 Inter, I, sans-serif;
+  font-variant-numeric: tabular-nums;
+  min-height: 44px;
+  border-radius: 0;
+}
+#root .goal[data-format="survival"] #blue[data-danger] { color: #ff9078; }
+#root .goal[data-format="survival"] #red::after {
+  content: attr(data-next);
+  font-size: 11px;
+  color: #ffab91;
+}
+@media (max-width: 480px) {
+  #root .goal[data-format="survival"] #objective { font-size: 17px; padding: 0 2px; }
+  #root .goal[data-format="survival"] :is(#blue, #red) { font-size: 11px; padding: 0 4px; }
+  #root .goal[data-format="survival"] #red::after { font-size: 9px; }
+}

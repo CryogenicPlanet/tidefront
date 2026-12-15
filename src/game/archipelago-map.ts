@@ -5,6 +5,7 @@ import type { RailRule } from "./rail";
 import type { Format } from "./experiments";
 
 export type MapOptions = {
+  variedStarts?: boolean;
   layout?: "fjords" | "atolls" | "canal";
   grand?: boolean;
   trials?: boolean;
@@ -29,7 +30,8 @@ export const defaults: MapOptions = {
   rough: true,
   markers: false,
 };
-export const randomMapSeed = () => String(1 + Math.floor(Math.random() * 2147483646));
+export const randomMapSeed = () =>
+  String(1 + Math.floor(Math.random() * 2147483646));
 
 // New games use this preset. Preserve earlier seeds, tutorials and URLs that
 // omit the size by keeping the original generation defaults above.
@@ -44,6 +46,7 @@ export function optionsFrom(params: URLSearchParams): MapOptions {
     sea = params.get("sea"),
     variation = params.get("variation");
   return {
+    ...(params.get("starts") === "varied" ? { variedStarts: true } : {}),
     seed:
       seed >= 1 && seed < 2147483647 && Number.isInteger(seed)
         ? seed
@@ -164,8 +167,9 @@ const expeditionFleet = [
 
 // Roll after terrain generation so the map never carves a telltale clearing
 // around a hidden submarine. Move each squadron as a formation.
-function deployments(map: Grid, pick: (n: number) => number) {
+function deployments(map: Grid, pick: (n: number) => number, start: number) {
   const center = (map.height - 1) / 2;
+  const latitude = (x: number) => (x > 32 ? center : start);
   const band = center + (pick(3) - 1) * 34;
   const excluded = new Set<number>();
   return ([0, 1] as const).map((team) => {
@@ -179,7 +183,7 @@ function deployments(map: Grid, pick: (n: number) => number) {
       const spread = front ? 7 : 1;
       for (let dy = -spread; dy <= spread; dy++)
         for (let dx = -1; dx <= 1; dx++)
-          if (group.every(([, x, y]) => water(x + dx, center + y + dy)))
+          if (group.every(([, x, y]) => water(x + dx, latitude(x) + y + dy)))
             offsets.push({ dx, dy });
       return offsets[pick(offsets.length)];
     };
@@ -187,7 +191,7 @@ function deployments(map: Grid, pick: (n: number) => number) {
       rear = shift(false);
     const fleet = expeditionFleet.map(([kind, x, y]) => {
       const { dx, dy } = x > 32 ? main : rear;
-      return [kind, ...station(x + dx, center + y + dy)] as const;
+      return [kind, ...station(x + dx, latitude(x) + y + dy)] as const;
     });
     const candidates = [];
     for (let row = band - 10; row <= band + 10; row++)
@@ -209,8 +213,24 @@ function deployments(map: Grid, pick: (n: number) => number) {
 export function generateMap(opts: MapOptions) {
   const compact = !opts.grand && opts.size === "compact";
   const expedition = opts.format === "expedition";
-  const X = expedition ? expeditionRadius : opts.grand ? 80 : opts.size === "vast" ? 60 : compact ? 36 : 48,
-    Y = expedition ? expeditionRadius : opts.grand ? 48 : opts.size === "vast" ? 36 : compact ? 22 : 28,
+  const X = expedition
+      ? expeditionRadius
+      : opts.grand
+        ? 80
+        : opts.size === "vast"
+          ? 60
+          : compact
+            ? 36
+            : 48,
+    Y = expedition
+      ? expeditionRadius
+      : opts.grand
+        ? 48
+        : opts.size === "vast"
+          ? 36
+          : compact
+            ? 22
+            : 28,
     W = 2 * X + 1;
   let state = opts.seed;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
@@ -222,8 +242,11 @@ export function generateMap(opts: MapOptions) {
   const trade = opts.format === "trade";
   const count = expedition ? 6 : trade ? 4 : (opts.ports - 1) / 2;
   const spread = { low: 0.45, medium: 0.78, high: 1 }[opts.variation];
+  const varied = opts.variedStarts && opts.format !== "survival";
   const preset =
-    !expedition && !opts.grand &&
+    !varied &&
+    !expedition &&
+    !opts.grand &&
     !opts.layout &&
     opts.seed === 178 &&
     opts.variation === "medium" &&
@@ -237,18 +260,54 @@ export function generateMap(opts: MapOptions) {
         : opts.sea === "banks"
           ? 2
           : roll; // scattered chains, mountainous spines or broad banks
-  const start = expedition || trade || preset
-    ? Y
-    : Y + 2 * Math.round((random() - 0.5) * (Y - 13) * spread);
-  const ships = [
-    [12, start],
-    [15, start - 6],
-    [15, start + 6],
-    [17, start - 2],
-    [9, start + 5],
+  // Preserve the original random stream for saved seeds. New starts use an
+  // even row so their mirror preserves hex offsets for the entire formation.
+  // Use independent bits from the mixed seed. Consecutive lobby seeds
+  // would otherwise start on the same coast for long runs.
+  const placement = Math.imul(opts.seed, 0x9e3779b1) >>> 0;
+  const east = !!varied && placement >= 0x80000000;
+  const maxHomeX = trade
+    ? Math.min(8, Math.round(X * 0.6) - 16)
+    : Math.floor(X * 0.32);
+  const homeX =
+    !varied || expedition
+      ? 5
+      : 5 + (((placement >>> 12) & 0xffff) % (maxHomeX - 4));
+  // Expedition must keep the relay within 44 hexes and avoid cutting a
+  // home port into the open east-west shipping channel at the equator.
+  const expeditionOffsets = [-24, -20, -10, 0, 10, 20, 24];
+  const start = varied
+    ? expedition
+      ? Y + expeditionOffsets[(placement & 0xfff) % expeditionOffsets.length]
+      : 10 + 2 * ((placement & 0xfff) % (Y - 9))
+    : expedition || trade || preset
+      ? Y
+      : Y + 2 * Math.round((random() - 0.5) * (Y - 13) * spread);
+  const station = (team: 0 | 1, dx: number, dy: number) =>
+    Boolean(team) !== east
+      ? flip(homeX + dx, start + dy)
+      : ([homeX + dx, start + dy] as const);
+  const openingFleet = [
+    ["carrier", 7, 0],
+    ["frigate", 10, -6],
+    ["destroyer", 10, 6],
+    ["submarine", 12, -2],
+    ["cruiser", 4, 5],
+  ] as const;
+  const ships = openingFleet.map(
+    ([, dx, dy]) => [homeX + dx, start + dy] as const,
+  );
+  if (expedition)
+    ships.push(
+      ...expeditionFleet.map(
+        ([, x, y]) => [x, (x > 32 ? Y : start) + y] as const,
+      ),
+    );
+  const names = [
+    ...pairs.flat(),
+    ...(expedition ? [] : ["Meridian"]),
+    ...extra,
   ];
-  if (expedition) ships.push(...expeditionFleet.map(([, x,y]) => [x,Y+y]));
-  const names = [...pairs.flat(), ...(expedition ? [] : ["Meridian"]), ...extra];
   for (let i = names.length - 1; i > 0; i--) {
     const j = pick(i + 1);
     [names[i], names[j]] = [names[j], names[i]];
@@ -274,11 +333,11 @@ export function generateMap(opts: MapOptions) {
     function add(x: number, y: number, w: number, h: number, side = 1) {
       islands.push({ x, y, w, h, side });
     }
-    add(5, start, 4, 3);
+    add(homeX, start, 4, 3);
     if (expedition) {
       add(43, Y, 3, 3);
       for (const sign of [-1, 1]) {
-        add(11 + pick(4), Y + sign * 15, 3, 2, sign);
+        add(11 + pick(4), start + sign * 15, 3, 2, sign);
         add(X - 13 + pick(4), Y + sign * (29 + pick(6)), 3, 3, sign);
       }
     } else if (trade) {
@@ -286,7 +345,16 @@ export function generateMap(opts: MapOptions) {
       // passages, with approaches facing the open central basin.
       const offset = opts.layout === "canal" ? 9 : 5 + pick(2);
       const flank = Math.round(Y * 0.52);
-      add(10 + pick(3), Y - 12, 2, 2, 1);
+      const inland = start < Y ? 1 : -1;
+      // Keep the outpost out of both dredged passages near the equator.
+      const outpost = start + inland * 12;
+      add(
+        10 + pick(3),
+        Math.abs(outpost - Y) < 6 ? Y + inland * 6 : outpost,
+        2,
+        2,
+        1,
+      );
       add(X - offset, Y - flank, 2, 2, -1);
       add(X - offset, Y + flank, 2, 2);
     } else if (preset) {
@@ -350,7 +418,7 @@ export function generateMap(opts: MapOptions) {
           b = Math.round(y);
         if (
           far(a, b, basinX, basinY, basinRadius * 0.8) &&
-          far(a, b, 5, start, 10) &&
+          far(a, b, homeX, start, 10) &&
           far(a, b, X, Y, 5)
         ) {
           for (let u = -3; u <= 3; u++)
@@ -485,7 +553,8 @@ export function generateMap(opts: MapOptions) {
       // Keep both approaches navigable even in dense fjords.
       for (const sign of [-1, 1]) {
         for (let x = 10; x <= islands[2].x + 1; x++) {
-          const y = Y + sign * Math.round(pass * Math.min(1, (x - 8) / (reef - 10)));
+          const y =
+            Y + sign * Math.round(pass * Math.min(1, (x - 8) / (reef - 10)));
           for (let i = -1; i <= 1; i++) clear(x, y + i);
         }
       }
@@ -503,12 +572,11 @@ export function generateMap(opts: MapOptions) {
     }
     if (expedition) {
       // Leave a deep main crossing, and ample sea room for the forward fleet.
-      for (let x = 5; x <= X; x++)
-        for (let j = 1; j <= 3; j++) clear(x, Y - j);
+      for (let x = 5; x <= X; x++) for (let j = 1; j <= 3; j++) clear(x, Y - j);
       for (let x = 46; x <= 55; x++)
         for (let j = -6; j <= 6; j++) clear(x, Y + j);
     }
-    put(5, start + 1);
+    put(homeX, start + 1);
     const map = grid(W, Y * 2 + 1, (x, y) => land.has(y * W + x));
     const port = (
       name: string,
@@ -530,13 +598,24 @@ export function generateMap(opts: MapOptions) {
         port(
           preset ? pairs[i][team] : names[2 * i + team],
           team ? map.id(...flip(x, y)) : map.id(x, y),
-          i === 0 || (expedition && (i === 1 || i === 2 || i === 4)) ? team : -1,
-          !trade && !expedition && opts.format !== "annihilation" && opts.format !== "crown" && (i === 2 || i === 3),
+          i === 0 || (expedition && (i === 1 || i === 2 || i === 4))
+            ? team
+            : -1,
+          !trade &&
+            !expedition &&
+            opts.format !== "annihilation" &&
+            opts.format !== "crown" &&
+            (i === 2 || i === 3),
         ),
       );
     const cities = [
       ...side(0),
-      port(preset ? "Meridian" : names[2 * count], map.id(X, Y), -1, !trade && opts.format !== "annihilation"),
+      port(
+        preset ? "Meridian" : names[2 * count],
+        map.id(X, Y),
+        -1,
+        !trade && opts.format !== "annihilation",
+      ),
       ...side(1).reverse(),
     ];
     if (expedition) {
@@ -592,7 +671,7 @@ export function generateMap(opts: MapOptions) {
         map.islands.push(p);
       }
     shapeRanges(map, cities, ridges, opts, coast);
-    assignElevations(map,opts.seed);
+    assignElevations(map, opts.seed);
     const depths = new Uint8Array(map.tiles.length);
     const queue = map.islands.map((t) => t.id);
     for (const i of queue) {
@@ -616,9 +695,22 @@ export function generateMap(opts: MapOptions) {
         );
       tile.littoral = depths[id] > 0 && depths[id] <= (trade ? 1 : width);
     }
-    const fleets = expedition ? deployments(map, pick) : undefined;
-    if (fleets?.some(f => !f)) continue;
-    return { map, cities, start, fleets };
+    const fleets = expedition ? deployments(map, pick, start) : undefined;
+    if (fleets?.some((f) => !f)) continue;
+    if (east) {
+      cities.reverse();
+      for (const c of cities) if (c.team !== -1) c.team = c.team === 0 ? 1 : 0;
+      fleets?.reverse();
+    }
+    const deployment = (team: 0 | 1) => {
+      const sea =
+        fleets?.[team] ??
+        openingFleet.map(
+          ([kind, dx, dy]) => [kind, ...station(team, dx, dy)] as const,
+        );
+      return [...sea, ["armor", ...station(team, 0, 1)] as const];
+    };
+    return { map, cities, start, deployment };
   }
   throw Error("Unable to generate connected ports");
 }

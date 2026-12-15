@@ -21,7 +21,8 @@ import {
   inStation,
   formation,
 } from "./fleet";
-import { generateMap, defaults, mirror } from "./archipelago-map";
+import { prepareDefense, startDefense, advancePressure } from "./survival";
+import { generateMap, defaults } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
 import { matchups, canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
@@ -452,6 +453,8 @@ export function create(
   options = defaults,
   opponent: "computer" | "human" = "computer",
 ): State {
+  const survival = mode === "domination" && options.format === "survival";
+  if (survival) options = { ...options, trials: true, markers: false };
   const expedition = mode === "domination" && options.format === "expedition";
   if (expedition) options = { ...options, trials: true, ports: 13, layout: "atolls", grand: false };
   const classic = createClassicGrid();
@@ -550,6 +553,7 @@ export function create(
           port("Orchid", 44, 31, -1),
           port("Caldera", 60, 19, 1, 2),
         ];
+    if (survival) prepareDefense(g, options.seed);
     g.claimants = g.cities.map(() => null);
     if (sandbox) g.cash = [32, 32];
     const op: Operation = {
@@ -584,40 +588,27 @@ export function create(
     };
     g.op = op;
     g.lanes = new Map();
-    for (const t of [0, 1] as const) {
-      const x = sandbox ? (t ? g.grid.width - 13 : 12) : t ? 50 : 13,
-        y = generated ? generated.start : t ? approach : 19;
+    if (survival && op.contest) startDefense(g, op.contest);
+    else for (const t of [0, 1] as const) {
       const fleet = (kind: Kind, col: number, row: number) =>
         spawn(g, t, kind, pos(col, row));
-      const detachment = generated?.fleets?.[t];
-      if (detachment) {
-        const deck = g.nextId;
-        g.op.flagships[t] = deck;
-        for (const [kind, col, row] of detachment)
-          fleet(kind, col, row);
-        fleet("armor", t ? g.grid.width - 7 : 5, t ? y - 1 : y + 1);
-        for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-        commission(g, t, deck, "awacs");
-        commission(g, t, cityBase(g.op.contest!.capitals[t].tile));
-        continue;
-      }
       const deck = g.nextId;
       g.op.flagships[t] = deck;
-      fleet("carrier", x, sandbox && t ? g.grid.height - 1 - y : y);
-      for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-      commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
-      if (sandbox) {
-        commission(g, t, deck, "awacs");
-        const place = (kind: Kind, x: number, y: number) =>
-          fleet(kind, ...(t ? mirror(g.grid, x, y) : ([x, y] as const)));
+      if (generated) {
         const trials = options.trials && opponent === "computer";
-        place(trials ? "frigate" : "destroyer", 15, y - 6);
-        place("destroyer", 15, y + 6);
-        place("submarine", 17, y - 2);
-        place("cruiser", 9, y + 5);
-        place("armor", 5, y + 1);
+        for (const [kind, col, row] of generated.deployment(t))
+          fleet(kind === "frigate" && !trials && !expedition ? "destroyer" : kind, col, row);
+        for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
+        // Keep plane IDs stable for old seeds and replays.
+        if (expedition) commission(g, t, deck, "awacs");
+        commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
+        if (!expedition) commission(g, t, deck, "awacs");
         continue;
       }
+      const x = t ? 50 : 13, y = t ? approach : 19;
+      fleet("carrier", x, y);
+      for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
+      commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
       fleet("destroyer", x + (t ? -3 : 2), y - 4);
       fleet("destroyer", x + (t ? -3 : 2), y + 4);
       if (!t && mode === "blockade") fleet("submarine", 53, 20);
@@ -1342,6 +1333,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   if (g.op) {
     if (!g.op.eastIntel && before % 10 === 0)
       runOperationComputerTurn(g, g.op, assign);
+    if (g.op.contest?.survival) advancePressure(g, g.op.contest, before);
   } else if (before === 0 && !g.lanes) {
     const target = g.cities[3].tile;
     for (const u of g.units) if (u.team === 1) assign(g, u, target);

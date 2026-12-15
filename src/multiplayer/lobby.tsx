@@ -88,7 +88,7 @@ function formText(fields: FormData, key: string, fallback = "") {
 
 function mapParams(form: HTMLFormElement) {
   const fields = new FormData(form);
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ starts: "varied" });
   for (const key of ["size", "ports", "sea", "variation", "islets", "rough"]) {
     params.set(key, formText(fields, key, "0"));
   }
@@ -397,6 +397,8 @@ const modeBlurbs: Readonly<Record<Format, string>> = {
   trade: "Nine ports. Hold the deep-water passes to keep trade flowing.",
   expedition: `Lead a distant carrier group. Keep Meridian supplied for ${expeditionHoldTurns} turns.`,
   annihilation: "Take every rival port and destroy the last surviving unit.",
+  survival:
+    "Defend your capital against growing fleets. Your score is time survived.",
 };
 const modeOrder = [
   "domination",
@@ -404,6 +406,7 @@ const modeOrder = [
   "trade",
   "expedition",
   "annihilation",
+  "survival",
 ] as const satisfies ReadonlyArray<Format>;
 
 /** One radio card: a name, with its release status underneath. */
@@ -469,7 +472,11 @@ function GameModes({
           checked={format === value}
           onSelect={() => onFormat(value)}
           describedBy={blurb}
-          className={value === "domination" ? "col-span-full" : ""}
+          className={
+            value === "domination" || value === "survival"
+              ? "col-span-full"
+              : ""
+          }
         />
       ))}
       <p
@@ -544,7 +551,11 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             new FormData(event.currentTarget).has("markers") ? "1" : "0",
           );
           const fields = new FormData(event.currentTarget);
-          if (fields.has("trials") || mode === "expedition") {
+          if (
+            fields.has("trials") ||
+            mode === "expedition" ||
+            mode === "survival"
+          ) {
             params.set("trials", "1");
             params.set("rail", formText(fields, "rail", "standard"));
           }
@@ -618,13 +629,21 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                 {seed ? "Clear" : "Roll"}
               </Button>
             </div>
-            <CheckField
-              label="Show objectives and capitals through fog"
-              name="markers"
-              defaultChecked={defaults.markers}
-            />
+            {mode !== "survival" && (
+              <CheckField
+                label="Show objectives and capitals through fog"
+                name="markers"
+                defaultChecked={defaults.markers}
+              />
+            )}
             <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
-              {mode === "expedition" ? (
+              {mode === "survival" ? (
+                <p className="text-sm text-parch">
+                  Fleet trials are on. Raiders arrive from sea zones and have no
+                  capital. Take neutral ports for income, then guard them
+                  against raids.
+                </p>
+              ) : mode === "expedition" ? (
                 <p className="text-sm text-parch">
                   A level 4 capital and two nearby ports fund your fleet.
                   Protect the forward port and send reinforcements to Meridian.
@@ -644,7 +663,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                   </p>
                 </>
               )}
-              {(trials || mode === "expedition") && (
+              {(trials || mode === "expedition" || mode === "survival") && (
                 <SelectField
                   label="Railgun effect"
                   name="rail"

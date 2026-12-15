@@ -44,6 +44,11 @@ export function crownDescription(r: CrownRules) {
   return `Earn ${r.base} VP per turn plus ${r.extraRoute} per extra open port route, up to ${r.cap}. Cut off earns ${r.cutOff}. Enemy presence stops scoring. Unguarded for ${r.neutralTurns} turns, the Crown goes neutral. Hold alone for ${r.captureTurns} turns total to take it.`;
 }
 export const formats = {
+  survival: {
+    title: "Last Stand",
+    goal: "Hold your capital",
+    rule: "Survive as long as you can. Each turn adds 10 seconds. Offshore fleets grow stronger and open new approaches every minute. Capture neutral ports for income. Raiders can seize them and build ships too.",
+  },
   expedition: {
     title: "Expedition",
     goal: "Keep the lifeline open",
@@ -86,7 +91,7 @@ export function experiment(params: URLSearchParams, _host = "") {
 
   return {
     rail: rail === "friendly" || rail === "pulse" ? rail : "standard",
-    trials: params.get("trials") === "1" || format === "expedition",
+    trials: params.get("trials") === "1" || format === "expedition" || format === "survival",
     grand: params.get("size") === "grand",
     layout:
       layout === "canal" || layout === "atolls" || layout === "fjords"
@@ -96,6 +101,7 @@ export function experiment(params: URLSearchParams, _host = "") {
       format === "crown" ||
       format === "trade" ||
       format === "expedition" ||
+      format === "survival" ||
       format === "annihilation"
         ? format
         : "domination",

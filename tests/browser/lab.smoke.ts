@@ -39,8 +39,8 @@ try {
     await page.getByText("Play solo", { exact: true }).click();
     await page.getByRole("button", { name: "Advanced settings" }).click();
     const modes = page.getByRole("group", { name: "Try out game modes" });
-    assert.equal(await modes.getByRole("radio").count(), 5);
-    assert.equal(await modes.getByRole("radio", { name: /Beta/ }).count(), 4);
+    assert.equal(await modes.getByRole("radio").count(), 6);
+    assert.equal(await modes.getByRole("radio", { name: /Beta/ }).count(), 5);
     assert(
       await modes
         .getByRole("radio", { name: "Archipelago Domination" })
@@ -65,6 +65,34 @@ try {
     assert.equal(param("ai"), "veteran");
     console.log(mode, "public");
   }
+  await page.goto("https://lab.invalid/");
+  await page.getByText("Play solo", { exact: true }).click();
+  await page.getByRole("button", { name: "Advanced settings" }).click();
+  await page.getByRole("radio", { name: "Last Stand" }).check();
+  await page.locator("#mapSeed").fill("42");
+  await page.getByText("Start game", { exact: true }).click();
+  const briefing = page.locator("#briefing:popover-open");
+  await briefing.waitFor();
+  assert.equal(param("format"), "survival");
+  assert.equal(param("starts"), "varied");
+  assert.equal(param("trials"), "1");
+  assert.doesNotMatch(await briefing.innerText(), /VP|star port/i);
+  await page.keyboard.press("Escape");
+  const clock = page.locator("#objective");
+  await clock.filter({ hasText: "0:00" }).waitFor();
+  assert.equal(await page.locator("[data-raider-zone]").count(), 1);
+  assert.equal(await page.locator("#red").innerText(), "1 zone");
+  for (const width of [320, 390, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    assert(
+      await page
+        .locator(".goal")
+        .evaluate((e) => e.scrollWidth <= e.clientWidth),
+    );
+  }
+  await page.keyboard.press("Shift+Enter");
+  await clock.filter({ hasText: "0:10" }).waitFor({ timeout: 20000 });
+  console.log("Last Stand public turn 2");
   for (const [mode, layout] of [
     ["Trading League", "Atolls"],
     ["Crown Island", "Fjords"],
@@ -116,6 +144,7 @@ try {
         ...startingMap,
         seed: 2,
         format: "crown",
+        variedStarts: true,
         layout: "fjords",
       }).cities.find((c) => c.star)!;
       assert.equal(
