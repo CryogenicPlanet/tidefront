@@ -1,3 +1,4 @@
+import { unitAudio } from "../../unit-audio";
 import type { PlaySound } from "../../game-audio";
 import { hulls } from "./scale";
 import { airPair, formation } from "../../../multiplayer/flight-replay";
@@ -81,6 +82,9 @@ export function action(
     const ship = objects.get("u" + id),
       pose = poses.get(id);
     if (!ship || !pose || defending.has(id)) return;
+    // A mobile laser has its own timed beam. The generic ship effect would
+    // otherwise superimpose tracers and a gun sound on the incoming strike.
+    if (g.units.find((u) => u.id === id)?.kind === "armor") return;
     const guard = getGuard(ship);
     const from = guard
       ? guard.getWorldPosition(v0)
@@ -231,7 +235,11 @@ export function action(
       }
       if (torpedo) p.y = 0.008;
       if (!track.sounded && (local || g.remote || s.kind === "coastal") && (!missile || p.y < .55))
-        play?.(missile ? "launch" : torpedo ? "torpedo" : "gun", p.x, p.z);
+        play?.(
+          missile ? unitAudio.cruiser.action.attack
+            : torpedo ? unitAudio.submarine.action.attack : unitAudio.destroyer.action.attack,
+          p.x, p.z,
+        );
       track.sounded = true;
       // Never bridge a gap in visibility.
       if (time - track.time > 0.17 || time < track.time) {
@@ -287,7 +295,17 @@ export function action(
     if (!pass) {
       if (left < 0.22 || (flight && released.get(flight)?.has(key))) return;
       const aim = { x: point.x, z: point.z };
-      const curve = surfacePass(a, aim, time);
+      // Replay samples deliberately omit target IDs. Match only a visible
+      // vehicle already at the mark and leave sea and transport passes alone.
+      const aa = g.units.find(
+        (u) => u.kind === "armor" && Math.hypot(u.x - aim.x, u.z - aim.z) < 0.1,
+      );
+      const vehicle = aa && objects.get("u" + aa.id);
+      const optics = vehicle?.visible && vehicle.getObjectByName("optics");
+      const height = optics && vehicle
+        ? vehicle.position.y + vehicle.scale.y * optics.position.y
+        : undefined;
+      const curve = surfacePass(a, aim, time, height);
       if (!curve) return;
       if (flight) {
         if (!released.has(flight)) released.set(flight, new Set());
@@ -295,15 +313,18 @@ export function action(
       }
       pass = { ...curve, aim };
       departure.set(key, pass);
-      play?.(a.userData.highWing ? "drop" : "air-missile", a.position.x, a.position.z);
+      play?.(
+        a.userData.highWing ? unitAudio.bomber.action.attack : unitAudio.multirole.action.attack,
+        a.position.x, a.position.z,
+      );
     }
     pass.aim.x = point.x;
     pass.aim.z = point.z;
     const t = clamp01((time - pass.start) / (time + left - pass.start));
     const heavy = !!a.userData.highWing;
-    // The fighter crosses the same distance by impact. Give the missile
-    // a head start, with a nonzero exit speed through the final frame.
-    const progress = heavy ? t : .29*t+.71*(1-(1-t)**4);
+    // The descent steepens as the curve approaches its mark. Preserve a
+    // head start without easing to a crawl before the damage event.
+    const progress = heavy ? t : t + 0.48 * t * (1 - t);
     const head = pass.at(progress);
     const tangent = pass.at(Math.min(1, progress + 0.005)).sub(pass.atInto(Math.max(0, progress - 0.005), v2));
     fx.release(head, tangent, heavy);
@@ -442,7 +463,7 @@ export function action(
                 dir.dot(a.getWorldDirection(start.clone())) >
                   (other ? 0.68 : 0.82) * gap
               ) {
-                play?.("strafe", start.x, start.z);
+                play?.(unitAudio.interceptor.action.strafe, start.x, start.z);
                 const q = (burst * 12) % 1;
                 fx.tracer(point(start,aim.position,Math.max(0,q-.22)),point(start,aim.position,q),.087,.98);
               }
@@ -459,7 +480,7 @@ export function action(
             if (!released.has(f)) released.set(f, new Set());
             released.get(f)!.add(key);
             jetShots.set(key, shot);
-            play?.("air-missile", a.position.x, a.position.z);
+            play?.(unitAudio.interceptor.action.attack, a.position.x, a.position.z);
           }
           if (shot.finished) continue;
           if (advanceJetShot(shot, b.position, time)) {

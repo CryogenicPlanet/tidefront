@@ -1,16 +1,17 @@
 import type { State, Unit, Kind } from "./isles";
 import { targetClass } from "./matchups";
+import { surfaceUnits } from "./unit-spec";
 
 export const roles: Record<Kind, string> = {
   supply: "Mobile supply hub · Fleet repairs · +5 HP active, +20 idle",
-  landing: "Assault transport · Faster sea crossings for nearby tanks",
+  landing: "Assault transport · Faster sea crossings for nearby mobile AA units",
   frigate: "Fast scout · fleet air cover, fragile alone",
   battleship: "Railgun · line and blast, needs a spotter",
-  destroyer: "Captures ports · close combat and submarine defense",
+  destroyer: "Captures ports · Carries one ASW drone",
   carrier: "Mobile airfield · needs escorts and ready aircraft",
-  cruiser: "Longest reach · needs spotters, cannot capture",
+  cruiser: "Long range · 2–4 ASW drone slots · Cannot capture",
   submarine: "Hidden raider · disrupts trade",
-  armor: "Land control · captures ports",
+  armor: "Automatic laser air defense · captures ports · no ground attack",
 };
 export const formationBonus = { block: 15, aa: 9, cap: 90, boostedCap: 95 };
 export const escortRadius = 3;
@@ -42,14 +43,7 @@ export function inStation(ship: Unit, leader: Unit) {
 
 export function canJoin(ship: Unit, carrier: Unit) {
   if (
-    !(
-      ship.kind === "supply" ||
-      ship.kind === "landing" ||
-      ship.kind === "frigate" ||
-      ship.kind === "battleship" ||
-      ship.kind === "destroyer" ||
-      ship.kind === "cruiser"
-    ) ||
+    !surfaceUnits[ship.kind].canJoinFleet ||
     carrier.kind !== "carrier" ||
     ship.team !== carrier.team ||
     ship.hp <= 0 ||
@@ -83,8 +77,7 @@ export const profiles: Partial<Record<Kind, Protection>> = {
   carrier: { missile: 25, torpedo: 25, aa: 12 },
   cruiser: { missile: 15, torpedo: 0, aa: 14 },
 };
-export const provider = (u: Unit) =>
-  u.kind === "frigate" || u.kind === "destroyer" || u.kind === "carrier";
+export const provider = (u: Unit) => surfaceUnits[u.kind].escortCover;
 export const screening = (g: State, u: Unit) => u.screenReady > g.time + 20;
 export function deploy(g: State, u: Unit) {
   if (

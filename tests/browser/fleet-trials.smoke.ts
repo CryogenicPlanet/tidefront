@@ -49,15 +49,15 @@ try {
         .map((pin) => pin.getAttribute("data-name")?.split(" ")[0] ?? "")
         .sort((a, b) => a.localeCompare(b)),
     ),
-    ["Carrier", "Cruiser", "Destroyer", "Frigate", "Submarine", "Tank"],
+    ["Carrier", "Cruiser", "Destroyer", "Frigate", "Mobile", "Submarine"],
   );
   await page.locator(".city.blue").first().click();
   const items = page.locator(".productionItems");
   const tabs = page.locator(".productionTabs");
   for (const [tab, include, exclude] of [
-    ["Air", /Multirole fighter/, /Tank|Destroyer/],
-    ["Land", /Tank/, /AWACS|Destroyer/],
-    ["Naval", /Frigate/, /Tank|AWACS/],
+    ["Air", /Multirole fighter/, /Mobile AA|Destroyer/],
+    ["Land", /Mobile AA/, /AWACS|Destroyer/],
+    ["Naval", /Frigate/, /Mobile AA|AWACS/],
   ] as const) {
     await tabs.getByRole("button", { name: tab, exact: true }).click();
     assert.match(await items.innerText(), include);

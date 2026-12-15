@@ -459,3 +459,21 @@ html body[data-scroll-locked] { position: static !important; }
   #mapInfo #hangar .planeRow { padding-block: 4px; }
   #mapInfo #hangar .baseStats { margin: 2px 0 5px; }
 }
+
+/* Drones use the fighter row. Four orders fit beside the hull with tighter
+   padding; a fifth order or a status line moves the orders beneath. */
+#hangar .droneRow { gap: 4px 3px; }
+#hangar .planeRow small { display: block; }
+body #hangar .planeRow.droneRow > button:not(:only-of-type) { padding-inline: 5px; }
+#hangar .droneRow:has(> button:nth-of-type(5)),
+#hangar .droneRow:has(small):has(> button:nth-of-type(4)) { flex-wrap: wrap; }
+#hangar .droneRow:has(> button:nth-of-type(5)) > div,
+#hangar .droneRow:has(small):has(> button:nth-of-type(4)) > div { flex-basis: 100%; }
+#hangar .droneRow:has(> button:nth-of-type(5)) > button,
+#hangar .droneRow:has(small):has(> button:nth-of-type(4)) > button { flex: 1 1 auto; }
+/* A rule keeps the port's strike order out of the drones' transfer list. */
+#hangar :is(.droneRow, .droneRow ~ .dest, .droneRow ~ .transferNote) + .strikeRow {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hud-line);
+}

@@ -1,6 +1,11 @@
 import type { State, Team } from "./isles";
 import type { Contest } from "./domination";
 import { supplied } from "./supply";
+import {
+  surfaceUnits,
+  unitBountyPrice,
+  type PlayableKind,
+} from "./unit-spec";
 
 export type Totals = {
   points: number;
@@ -39,8 +44,9 @@ export function recordTurnStats(
       cities: cities.length,
       stars: stars.length,
       supplied: stars.filter((c) => supplied(g, c)).length,
-      ships: g.units.filter((u) => u.team === team && u.kind !== "armor")
-        .length,
+      ships: g.units.filter(
+        (u) => u.team === team && surfaceUnits[u.kind].countsAs === "ship",
+      ).length,
       aircraft: g.air.fighters.filter((f) => f.team === team).length,
     };
   };
@@ -50,9 +56,23 @@ export function recordTurnStats(
   });
 }
 
-export function recordLoss(g: State, team: Team, combat: boolean) {
+export function recordLoss(
+  g: State,
+  team: Team,
+  combat: boolean,
+  kind: PlayableKind,
+) {
   const history = g.op?.contest?.history;
   if (!history) return;
   history.losses[team]++;
-  if (combat) history.kills[1 - team]++;
+  if (!combat) return;
+  history.kills[1 - team]++;
+  const defense = g.op?.contest?.survival;
+  if (team === 1 && defense) {
+    defense.bountyCents += unitBountyPrice(kind) * (g.time >= 300 ? 25 : 10);
+    const coins = Math.floor(defense.bountyCents / 100);
+    defense.bountyCents %= 100;
+    defense.bounty += coins;
+    g.cash[0] += coins;
+  }
 }

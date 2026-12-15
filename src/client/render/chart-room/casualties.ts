@@ -1,3 +1,5 @@
+import { unitPresentation } from "../unit-presentation";
+import { lossCue } from "../../unit-audio";
 import type { PlaySound } from "../../game-audio";
 import * as T from "three";
 import type { Fighter } from "../../../game/air";
@@ -60,11 +62,27 @@ export function casualties(
         return;
       const { owner, velocity } = last;
       if ("model" in owner) {
-        if (last.airborne) crashes.start(mesh, owner.model, velocity);
-        if (last.airborne) play?.("breakup", last.position.x, last.position.z);
+        if (last.airborne)
+          crashes.start(mesh, unitPresentation[owner.model].loss, velocity);
+        if (last.airborne)
+          play?.(
+            lossCue(owner.model, last.land),
+            last.position.x,
+            last.position.z,
+          );
       } else {
-        sinkings.start(mesh, owner.kind, velocity, owner.submerged, last.land);
-        play?.(last.land ? "heavy" : "sink", last.position.x, last.position.z);
+        sinkings.start(
+          mesh,
+          unitPresentation[owner.kind].loss,
+          velocity,
+          owner.submerged,
+          last.land,
+        );
+        play?.(
+          lossCue(owner.kind, last.land),
+          last.position.x,
+          last.position.z,
+        );
       }
     },
   };

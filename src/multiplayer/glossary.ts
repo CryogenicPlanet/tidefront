@@ -2,6 +2,13 @@ import { formats } from "../game/experiments";
 import { escortRadius, formationBonus, joinRadius } from "../game/fleet";
 import { unitDiscount } from "../game/isles";
 import { supportRadius } from "../game/logistics";
+import {
+  buoyFixRadius,
+  buoyRadius,
+  buoySignalRadius,
+  droneCost,
+} from "../game/ornithopter";
+import { droneSpec, surfaceUnits } from "../game/unit-spec";
 
 type Chapter = { title: string; entries: [string, string][] };
 
@@ -33,7 +40,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Cruiser",
-        "Keep a scout ahead of it. A cruiser can strike a visible contact across open water, but cannot claim the port it clears. Bring a destroyer or tank to finish the job.",
+        "Keep a scout ahead of it. A cruiser can strike a visible contact across open water, but cannot claim the port it clears. Bring a destroyer or mobile AA to finish the job.",
       ],
       [
         "Submarine",
@@ -44,8 +51,8 @@ export const glossary: Chapter[] = [
         "A newly built carrier starts with two multirole fighters. Keep aircraft ready for a strike or reserve them for defense. Move escorts with the carrier so the air wing still has a base to come home to.",
       ],
       [
-        "Tank",
-        "Choose a destination across water to embark automatically. A tank must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.",
+        "Mobile AA",
+        `Mobile AA units fire lasers at attacking aircraft only. They protect a ${surfaceUnits.armor.sam!.stationary}-hex radius when stationary, ${surfaceUnits.armor.sam!.moving} while moving and none at sea. Choose a destination across water to embark automatically. A mobile AA unit must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.`,
       ],
       [
         "Frigate",
@@ -57,7 +64,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Amphibious assault",
-        `Keep it within ${supportRadius} hexes of the crossing. A tank pays one move per supported water hex instead of two. The tank takes the port after landing.`,
+        `Keep it within ${supportRadius} hexes of the crossing. A mobile AA unit pays one move per supported water hex instead of two. The mobile AA unit takes the port after landing.`,
       ],
       [
         "Battleship",
@@ -83,6 +90,14 @@ export const glossary: Chapter[] = [
       [
         "AWACS",
         "This airborne radar plane sees 13 hexes. Each patrol order can shift it up to 14 hexes from its position while keeping it within 28 of home. Send it along the coast to see beyond ridges.",
+      ],
+      [
+        "ASW drone",
+        `Carried by destroyers (1), cruisers (2–4 with experience) and level 2+ port runways (${droneSpec.portSlots} slots, ${droneCost} credits each). Moves ${droneSpec.moves} hexes per order within ${droneSpec.limit} of home, sees ${droneSpec.sight} hexes, spots nearby submarines, drops sonobuoys and fires torpedoes at ships and submarines up to ${droneSpec.range} hexes (${droneSpec.weapons.submarine} damage). It can fly over land to drop a torpedo into clear water and stays at the drop point. Starts with ${droneSpec.hp} HP and repairs on deck when idle. Hostile air cover deals ${droneSpec.defense.airDamage} HP and enemy warships within 2 hexes deal ${droneSpec.defense.shipDamage} HP per half-second.`,
+      ],
+      [
+        "Sonobuoy",
+        `Deployed by an ASW drone for three turns. Pinpoints ships and submarines across open water within ${buoyFixRadius} hexes, hears passive contacts within ${buoyRadius}, loud submarines within 6 and active sonar within ${buoySignalRadius}.`,
       ],
       [
         "Rebase",
@@ -128,11 +143,11 @@ export const glossary: Chapter[] = [
     entries: [
       [
         "Capture strength",
-        "A healthy rookie tank contributes 125 strength, a destroyer 100 and a frigate 75. Each rank adds 10% to base strength. Multiply by remaining health fraction. A half-health rookie destroyer contributes 50.",
+        "A healthy rookie mobile AA contributes 125 strength, a destroyer 100 and a frigate 75. Each rank adds 10% to base strength. Multiply by remaining health fraction. A half-health rookie destroyer contributes 50.",
       ],
       [
         "Combined capture",
-        "The strongest unit counts in full, then the next units contribute 60%, 35%, 20% and 10% each thereafter. Subtract the opposing force. A fresh tank and destroyer give 185 together, enough to take an uncontested neutral port with 150 resistance in one full turn.",
+        "The strongest unit counts in full, then the next units contribute 60%, 35%, 20% and 10% each thereafter. Subtract the opposing force. A fresh mobile AA unit and destroyer give 185 together, enough to take an uncontested neutral port with 150 resistance in one full turn.",
       ],
       [
         "Isolation",
@@ -165,7 +180,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Airfield works",
-        "Adds a fifth combat aircraft slot, cuts aircraft prices by a third before the port discount, halves aircraft build time and improves idle repair.",
+        "Provides 5/6/8 combat slots at levels 2/3/4, cuts aircraft prices by a third before the port discount, halves aircraft build time and improves idle repair.",
       ],
       [
         "Market & factory",
@@ -186,7 +201,10 @@ export const glossary: Chapter[] = [
 export function glossaryText() {
   return glossary
     .map(({ title, entries }) =>
-      [`## ${title}`, ...entries.map(([name, body]) => `${name} — ${body}`)].join("\n\n"),
+      [
+        `## ${title}`,
+        ...entries.map(([name, body]) => `${name} — ${body}`),
+      ].join("\n\n"),
     )
     .join("\n\n");
 }

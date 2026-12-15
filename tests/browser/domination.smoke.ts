@@ -31,7 +31,7 @@ try {
     (await port("Reef").getAttribute("aria-label")) ?? "",
     /Neutral city/,
   );
-  for (const name of ["Tank", "Destroyer", "Cruiser", "Submarine", "Carrier"]) {
+  for (const name of ["Mobile AA", "Destroyer", "Cruiser", "Submarine", "Carrier"]) {
     await ui('.unit.blue.named[data-name="' + name + '"]')
       .first()
       .waitFor();

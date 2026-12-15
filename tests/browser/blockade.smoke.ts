@@ -76,7 +76,7 @@ try {
   assert.ok(await dive.isDisabled());
   await action("End blockade").click();
   await p.locator(".city.blue").first().click();
-  for (const kind of ["Tank", "Tank"])
+  for (const kind of ["Mobile AA", "Mobile AA"])
     await p
       .locator("#actions button")
       .filter({ hasText: kind })

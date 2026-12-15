@@ -47,7 +47,7 @@ export const formats = {
   survival: {
     title: "Last Stand",
     goal: "Hold your capital",
-    rule: "Survive as long as you can. Each turn adds 10 seconds. Offshore fleets grow stronger and open new approaches every minute. Capture neutral ports for income. Raiders can seize them and build ships too.",
+    rule: "Survive as long as you can. Each turn adds 10 seconds. Cruisers and subs arrive at 2:00, carriers at 4:00, battleships at 6:00, multiple carrier groups at 8:00 and armadas at 10:00. Kills pay 10% of build cost, then 25% from 5:00. Capture neutral ports for income. Your income rises to 1.5× at 5:00 and 2× at 10:00. Raiders can seize ports and build ships too.",
   },
   expedition: {
     title: "Expedition",
@@ -57,7 +57,7 @@ export const formats = {
   annihilation: {
     title: "Annihilation",
     goal: "Eliminate the rival fleet",
-    rule: "Take every rival port and eliminate their remaining ships and tanks. Neutral ports can stay neutral. Without a port, submarines surface and all your units are revealed.",
+    rule: "Take every rival port and eliminate their remaining ships and mobile AA units. Neutral ports can stay neutral. Without a port, submarines surface and all your units are revealed.",
   },
   domination: {
     title: "Archipelago Domination",

@@ -1,27 +1,11 @@
-import type { Kind, State, Unit } from "./isles";
+import { surfaceUnits, surfaceValues } from "./unit-spec";
+import type { State, Unit } from "./isles";
 import { screening, protects, escortRadius } from "./fleet";
 import { inShallows } from "./matchups";
 
-export const sight: Record<Kind, number> = {
-  frigate: 8,
-  battleship: 6,
-  carrier: 5,
-  supply: 4,
-  landing: 4,
-  destroyer: 6,
-  armor: 3,
-  submarine: 8,
-  cruiser: 4,
-};
+export const sight = surfaceValues("sight");
 export const signalPoints = { base: 3, radar: 3, sonar: 4, boost: 2 };
-export const hasRadar = (u: Unit) =>
-  u.kind === "supply" ||
-  u.kind === "landing" ||
-  u.kind === "frigate" ||
-  u.kind === "battleship" ||
-  u.kind === "carrier" ||
-  u.kind === "destroyer" ||
-  u.kind === "cruiser";
+export const hasRadar = (u: Unit) => surfaceUnits[u.kind].radar;
 export type SensorPosture =
   | {
       readonly _tag: "Jammed";
@@ -76,7 +60,7 @@ export const unitVision = (u: Unit) => {
   if (posture._tag === "Jammed") return 2;
   return u.radarOff
     ? signalPoints.base
-    : sight[u.kind] + (u.kind === "frigate" && u.xp >= 100 ? 2 : 0);
+    : sight[u.kind] + (u.xp >= 100 ? surfaceUnits[u.kind].veteranSight : 0);
 };
 
 // Board-game signal points. An emitting piece can be visible outside charted terrain.
@@ -108,13 +92,13 @@ export function sensorMode(u: Unit): SensorMode {
 export function modesFor(g: State, ships: readonly Unit[]): SensorMode[] {
   const modes: SensorMode[] = ["quiet"];
   if (g.op?.contest && ships.every(hasRadar)) modes.push("radar");
-  if (ships.some((u) => u.kind === "destroyer" || u.kind === "submarine"))
+  if (ships.some((u) => surfaceUnits[u.kind].activeSonar))
     modes.push("active");
   return modes;
 }
 
 export function modeForShip(u: Unit, mode: SensorMode): SensorMode {
-  return mode === "active" && u.kind !== "destroyer" && u.kind !== "submarine"
+  return mode === "active" && !surfaceUnits[u.kind].activeSonar
     ? "radar"
     : mode;
 }
@@ -139,7 +123,7 @@ export function canSetSensors(
       !g.units.includes(u) ||
       u.team !== team ||
       u.hp <= 0 ||
-      (!hasRadar(u) && u.kind !== "submarine")
+      (!hasRadar(u) && !surfaceUnits[u.kind].activeSonar)
     )
       return false;
     const next = modeForShip(u, mode);

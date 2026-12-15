@@ -6,6 +6,7 @@ import { beaconLights } from "./beacons";
 import {
   portAngle,
   districtLayout,
+  droneStrips,
   type DistrictLayout,
   type District,
 } from "./districts";
@@ -170,6 +171,7 @@ export function chartBoard(
   const plans = new Map<number, District[]>();
   let layouts = new Map<number, DistrictLayout>();
   const closed = new Set<number>();
+  const strips = new Set<number>();
   const reserved = new Map<number, Reservation[]>();
   const terrain = landscape(g, renderer);
   // Only tiles within 2 hexes of a city can affect portAngle or districtsFor.
@@ -350,6 +352,7 @@ export function chartBoard(
     };
     const ports = g.op!.ports;
     closed.clear();
+    droneStrips(g, strips);
     for (let i = 0; i < g.cities.length; i++) {
       const c = g.cities[i];
       const info = ports.get(c.tile);
@@ -361,6 +364,7 @@ export function chartBoard(
       }
       mixInt(info.level * 17 + info.team + 7);
       if (info.team === 0 && c.team === 0) {
+        if (strips.has(c.tile)) mixInt(-3001);
         for (const job of c.jobs) {
           if (job.remaining <= 0) continue;
           const k = job.kind;
@@ -412,7 +416,13 @@ export function chartBoard(
       for (const c of g.cities) {
         const info = g.op!.ports.get(c.tile);
         if (info) {
-          const layout = districtLayout(g, c, info.level, previous.get(c.tile));
+          const layout = districtLayout(
+            g,
+            c,
+            info.level,
+            previous.get(c.tile),
+            strips,
+          );
           layouts.set(c.tile, layout);
           plans.set(c.tile, layout.lots);
           if (info.team === 0 && c.team === 0) {

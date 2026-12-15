@@ -1,3 +1,4 @@
+import type { Drone } from "../../../game/ornithopter";
 import { airfield } from "./airfield";
 import type { State, Tile, City } from "../../../game/isles";
 import { SculptKit } from "./palette";
@@ -30,6 +31,28 @@ export function portAngle(g: State, id: number) {
 }
 export type DistrictLayout = { lots: District[]; compact: Use[] };
 
+// Keep a working strip even when the port has no fixed-wing aircraft.
+// Incoming transfers need their destination drawn before touchdown.
+export function droneStrips(g: State, active = new Set<number>()) {
+  active.clear();
+  function record(drones: Drone[], home?: number) {
+    for (const { state } of drones) {
+      if (state.mode === "lost") continue;
+      if (home !== undefined) active.add(home);
+      if (
+        state.mode === "patrol" &&
+        state.transfer !== undefined &&
+        state.transfer < 0
+      )
+        active.add(-1 - state.transfer);
+    }
+  }
+  for (const c of g.cities)
+    if (c.team === 0 && c.drones) record(c.drones, c.tile);
+  for (const u of g.units) if (u.team === 0 && u.drones) record(u.drones);
+  return active;
+}
+
 export function districtsFor(g: State, city: City, level: number) {
   return districtLayout(g, city, level).lots;
 }
@@ -41,6 +64,7 @@ export function districtLayout(
   city: City,
   level: number,
   previous?: DistrictLayout,
+  strips = droneStrips(g),
 ): DistrictLayout {
   const map = g.grid,
     port = map.tiles[city.tile];
@@ -63,13 +87,14 @@ export function districtLayout(
   // Short islands use the harbor fallback instead of displacing a tenant.
   const runway =
     own &&
-    g.air.fighters.some(
-      (f) =>
-        !f.team &&
-        f.hp > 0 &&
-        !f.grounded &&
-        (f.home === -city.tile - 1 || f.transit?.to === -city.tile - 1),
-    );
+    (strips.has(city.tile) ||
+      g.air.fighters.some(
+        (f) =>
+          !f.team &&
+          f.hp > 0 &&
+          !f.grounded &&
+          (f.home === -city.tile - 1 || f.transit?.to === -city.tile - 1),
+      ));
   if (runway)
     uses.push(city.buildings.includes("aviation") ? "airfield" : "strip");
   if (level >= 3) uses.push("village");

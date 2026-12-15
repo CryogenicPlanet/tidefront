@@ -240,12 +240,6 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
           float rib=abs(fract(8.*z-2.1*h)-.5);
           if(rib<.014 || abs(h-.107)<.001)enamel*=.49;
         }
-        // Two sunlit service panels on the sloped aft face of the island.
-        if(h>.134 && h<.211 && z<-.12 && x<.105){
-          float frame=max(x+.31*(h-.134)-.094,abs(h-.171)-.032);
-          if(frame<.001)enamel=frame>-.002 || x<.002 ? navy : mix(enamel,bone,.61);
-          if(abs(x-.041)<.009 && abs(h-.192)<.004)enamel=navy;
-        }
         if(h>.139 && h<.237 && z>-.12 && z<.182 && x>.069){
           float bay=fract((z-.29*h)*12.);
           if(bay<.023 || abs(h-.156)<.001)enamel*=.28;
@@ -302,10 +296,6 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
         }
         if(h>.112 && h<.144 && abs(fract(z*39.)-.5)<.06 && x>.079)
           enamel*=.51;
-        if(h>.101 && h<.102 && z<-.57 && x<.09){
-          float chevron=abs(z+.619-.42*x);
-          if(abs(chevron-.025)<.012)enamel=fleet;
-        }
         if((abs(z+.197)<.058 && abs(h-.273)<.011) ||
            (abs(z+.335)<.057 && abs(h-.228)<.011)){
           if(x<.049)enamel=mix(navy,fleet,.32);
@@ -458,7 +448,7 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
         if(abs(h-3.8)<.55 && v< -38. && mod(v,5.)<1.65)enamel=navy;
       }
       enamel*=1.+.056*grain;
-    } else if(style>8.5){
+    } else if(style>8.5 && style<9.5){
       float band=abs(z+.37*panel.x);
       float radius=length(panel.xz);
       enamel=vec3(.014,.026,.031);
@@ -498,6 +488,16 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
       outgoingLight+=(skylight+(hull?seaLight:vec3(0.)))*(1.-key)*(.56+.44*facing);
     }
     ${daylight}
+    // Dark fabric and ivory shell keep their local pigment in direct sun.
+    if(style>9.5) {
+      vec3 surface=diffuseColor.rgb;
+      vec3 light=mix(vec3(.32,.44,.55),vec3(1.21,1.12,.95),key);
+      if(style>10.5) light*=vec3(.46,.65,.8);
+      outgoingLight=surface*light*mix(vec3(1.),vec3(.32,.55,.84),moonKey)
+        +.048*outgoingLight;
+      if(style<10.5 && surface.r>.88 && surface.b<.44)
+        outgoingLight+=vec3(1.,.27,.023);
+    }
     ${firelight}
     vec3 stepSize = fwidth(edgeDistance);
     vec3 stroke = (1.-smoothstep(vec3(.0),vec3(1.34),edgeDistance/max(stepSize,vec3(.0001))))

@@ -60,7 +60,7 @@ try {
   await page.screenshot({ path: "/tmp/straits-blockade.jpg" });
   await ui("#logo").click();
   await ui("#missions").selectOption("invasion");
-  await ship("Tank").waitFor({ state: "attached" });
+  await ship("Mobile AA").waitFor({ state: "attached" });
   await ui(".city.blue").first().click();
   await ui("#actions button").filter({ hasText: "Buildings" }).click();
   assert.match(await ui("#actions").innerText(), /Factory/);

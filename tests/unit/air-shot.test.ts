@@ -233,3 +233,46 @@ test("the pass follows a moving visible mark without moving the release point", 
   expect(pass.at(0)).toEqual(origin);
   expect(pass.at(1)).toEqual(new Vector3(aim.x, 0.19, aim.z));
 });
+
+test("air strike graphics finish at the elevated Mobile AA mount and keep moving to impact", () => {
+  const g = create("domination", 13, { ...defaults, trials: true });
+  const target = g.units.find((u) => !u.team && u.kind === "armor")!;
+  const base = g.units.find((u) => u.team && u.kind === "carrier")!;
+  const jet = new Mesh();
+  jet.position.set(target.x, 2.55, target.z - 5);
+  const vehicle = new Mesh();
+  vehicle.position.set(target.x, 0.322, target.z);
+  vehicle.scale.setScalar(0.64);
+  const mount = new Object3D();
+  mount.position.y = 0.58;
+  mount.name = "optics";
+  vehicle.add(mount);
+  g.air.flights.set(base.id, {
+    ids: [41],
+    role: "strike",
+    start: 0,
+    leg: 3.2,
+    aim: target,
+    target: target.id,
+  });
+  g.strikes.push({ from: base.id, to: target.id, arrival: 3.2 });
+  const points: Vector3[] = [];
+  const fx = {
+    release(point: Vector3) {
+      points.push(point);
+    },
+    tracer() {},
+    stamp() {},
+  };
+  const display = action(
+    g,
+    fx as unknown as Parameters<typeof action>[1],
+    new Map(),
+    new Map([[41, jet]]),
+    new Map([["u" + target.id, vehicle]]),
+  );
+  for (const t of [2, 2.6, 3.2]) display.draw(t, t);
+  expect(points).toHaveLength(3);
+  expect(points[1].z).toBeLessThan(target.z - 1);
+  expect(points[2].y).toBeCloseTo(0.322 + 0.58 * 0.64);
+});

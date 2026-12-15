@@ -1,6 +1,7 @@
-import { attackRange, stats, type State, type Unit, type Tile } from "./isles";
-import { canHit, matchups } from "./matchups";
+import { attackRange, type State, type Unit, type Tile } from "./isles";
+import { canHit } from "./matchups";
 import { splitRoute } from "./pathfinding";
+import { surfaceThreatPower, surfaceUnits } from "./unit-spec";
 
 export type Policy = Readonly<{
   star: number;
@@ -37,19 +38,20 @@ export function maneuver(
   if (!intel || !contacts.length) return;
   const { tiles, neighbors, nearest } = g.grid;
   for (const u of fleet) {
+    const spec = surfaceUnits[u.kind];
     if (
       u.leader !== null ||
       u.blockading ||
-      u.kind === "armor" ||
-      u.kind === "landing" ||
-      u.kind === "supply" ||
-      u.kind === "submarine" ||
+      spec.type === "land" ||
+      spec.support !== null ||
+      spec.submersible ||
+      surfaceThreatPower(u.kind) === 0 ||
       (u.targetMode === "pursue" && u.target !== null)
     )
       continue;
     const foes = contacts.filter((e) => distance(e, u) < 23);
     if (!foes.length) continue;
-    const capturer = u.kind === "destroyer" || u.kind === "frigate";
+    const capturer = spec.capture > 0;
     const goal = u.waypoint === null ? undefined : tiles[u.waypoint];
     if (
       capturer &&
@@ -67,11 +69,12 @@ export function maneuver(
         opportunity = 0;
       for (const e of foes) {
         const gap = distance(p, e);
+        const enemySpec = surfaceUnits[e.kind];
         const reach =
-          e.kind === "carrier" ? 13 : stats[e.kind].range / Math.sqrt(3);
+          enemySpec.aiRole === "carrier" ? 13 : enemySpec.range / Math.sqrt(3);
         if (gap <= reach + 1)
           threat +=
-            Math.min(1, matchups[e.kind].surface / 45) *
+            Math.min(1, enemySpec.weapons.surface / 45) *
             (gap <= reach ? 1 : 0.4);
         if (gap <= range && canHit(u, e))
           opportunity = Math.max(opportunity, 1 + (1 - e.hp / e.max) * 0.5);

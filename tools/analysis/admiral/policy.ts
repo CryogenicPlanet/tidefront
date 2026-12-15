@@ -450,6 +450,7 @@ class OrderBook {
       if (size > MAX_ESCORT_STATIONS) return false;
       this.joining.set(cmd.base, size);
     }
+    if (cmd.kind === "ground" && cmd.on) this.departing.add(cmd.id);
     if (cmd.kind === "scout") {
       const p = meta?.plane;
       if (!p || !this.canDetachPlane(p)) return false;
@@ -1379,7 +1380,7 @@ export function createAdmiralAgent(genome: AdmiralGenome): AdmiralAgent {
       const own = u.own;
       if (!own) continue;
       if (book.hasSlot("target", u.id)) continue;
-      if (u.kind === "armor" && book.hasSlot("course", u.id)) continue; // armor cannot move + attack
+      if (u.kind === "armor") continue; // Mobile AA only defends airspace.
       if (u.kind === "carrier" && !book.hasAvailableWing(u.id)) continue;
 
       const uSubmerged = book.isSubmergedPlanned(u);
@@ -1401,7 +1402,7 @@ export function createAdmiralAgent(genome: AdmiralGenome): AdmiralAgent {
         if (u.kind === "carrier" && d > AIR_STRIKE_RANGE_WORLD) continue;
         // Capturers already committed to an objective should only fire on foes actually in weapon range.
         if (
-          (u.kind === "destroyer" || u.kind === "armor") &&
+          u.kind === "destroyer" &&
           d > uRange + SQ3
         ) {
           continue;
@@ -1701,6 +1702,14 @@ export function createAdmiralAgent(genome: AdmiralGenome): AdmiralAgent {
           );
         case "awacs":
           return genome.buildAwacs - counts.awacs * 28;
+        // V1 was trained before multiplayer offered trial units.
+        case "landing":
+        case "frigate":
+        case "supply":
+        case "battleship":
+        case "bomber":
+        case "interceptor":
+          return -Infinity;
       }
     };
 

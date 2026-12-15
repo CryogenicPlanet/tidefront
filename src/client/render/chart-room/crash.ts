@@ -2,9 +2,10 @@ import * as T from "three";
 import type { Fighter } from "../../../game/air";
 import type { effects } from "./effects";
 
-type Model = Fighter["model"];
+type Model = Fighter["model"] | "drone";
 // Local +Z is the nose. A bank toward the failed engine tightens as lift is lost.
 const damage = {
+  drone: {roll: 5.4, turn: .32, gravity: 3.6, vents:[[.14,.06,.09]]},
   multirole: {
     roll: 1.72,
     turn: -0.095,
@@ -273,7 +274,7 @@ export function createCrashes(
     const { x, y, z } = loss.body.position;
     const wet = y <= 0;
     const scale =
-      loss.model === "bomber" ? 1.34 : loss.model === "awacs" ? 1.18 : 1;
+      loss.model === "drone" ? .43 : loss.model === "bomber" ? 1.34 : loss.model === "awacs" ? 1.18 : 1;
     const a = exp(-9 * t);
     stamp(x, y + 0.16, z, 3 * scale, 2 * scale, 0, glow, 1, 0.45, 0.11, a);
     stamp(x, y + 0.16, z, 2 * scale, 2 * scale, 0.34, flash, 1, 0.66, 0.23, a);
@@ -476,6 +477,11 @@ export function createCrashes(
       loss.age += Math.max(0, dt);
       while (!loss.impact && loss.tick + 1 <= loss.age * rate + 1e-8)
         advance(loss);
+      if(loss.model==="drone"&&loss.age<.22){
+        const p=loss.body.position, a=1-loss.age/.22;
+        stamp(p.x,p.y,p.z,.66,.66,0,glow,1,.28,.04,a);
+        stamp(p.x,p.y,p.z,.44,.32,loss.age,flash,1,.81,.4,a);
+      }
       paintTrail(loss);
       if (loss.impact) {
         const t = Math.max(0, loss.age - loss.impact);

@@ -111,3 +111,174 @@ test("the capital falling ends the match mid-turn, regardless of income, VP or o
   expect(g.time).toBe(73.15);
   expect(survivalClock(3601)).toBe("60:01");
 });
+
+test("Last Stand pays boosted defender income on the milestone turns only once", () => {
+  for (const [seconds, before, payout] of [
+    [300, 7, 11],
+    [600, 11, 14],
+    [610, 14, 14],
+  ] as const) {
+    const g = game();
+    g.time = seconds - 0.05;
+    const cash = g.cash[0];
+    expect(income(g, 0)).toBe(before);
+    tick(g, 0.05, "turn");
+    expect(income(g, 0)).toBe(payout);
+    expect(g.cash[0] - cash).toBe(payout);
+  }
+});
+test("the defender bonus leaves raider ports and other modes alone", () => {
+  const g = game();
+  g.cities[1].team = 1;
+  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  const base = income(g, 1);
+  expect(base).toBeGreaterThan(0);
+  g.time = 600;
+  expect(income(g, 1)).toBe(base);
+  const other = create("domination", 13, defaults);
+  const normal = income(other, 0);
+  other.time = 600;
+  expect(income(other, 0)).toBe(normal);
+});
+
+test("offshore groups escalate on the survival clock across map layouts", () => {
+  for (const layout of [undefined, "fjords", "atolls", "canal"] as const) {
+    const g = game(9, layout),
+      d = g.op!.contest!,
+      state = d.survival!;
+    g.time = 119;
+    advancePressure(g, d, 0);
+    expect(
+      g.units
+        .filter((u) => u.team === 1)
+        .every((u) => u.kind === "frigate" || u.kind === "destroyer"),
+    ).toBe(true);
+    state.nextLaunch = 999;
+    for (const at of [120, 180, 240, 300, 360, 420, 480, 540, 600, 660]) {
+      g.units = g.units.filter((u) => !u.team);
+      g.air.fighters = g.air.fighters.filter((f) => !f.team);
+      g.time = at;
+      advancePressure(g, d, at - 1);
+      const fleet = g.units.filter((u) => u.team === 1);
+      const carriers = fleet.filter((u) => u.kind === "carrier");
+      expect(carriers.length).toBe(
+        at < 240 ? 0 : at < 480 ? 1 : at < 600 ? 2 : 3,
+      );
+      expect(fleet.filter((u) => u.kind === "battleship").length).toBe(
+        at < 360 ? 0 : at < 600 ? 1 : 3,
+      );
+      if (at < 240)
+        expect(fleet.map((u) => u.kind)).toEqual([
+          "cruiser",
+          "cruiser",
+          "submarine",
+        ]);
+      for (const cv of carriers) {
+        expect(
+          fleet.filter((u) => u.leader === cv.id).length,
+        ).toBeGreaterThanOrEqual(2);
+        const deck = g.air.fighters.filter((f) => f.home === cv.id);
+        expect(deck.filter((f) => f.model === "multirole")).toHaveLength(2);
+        expect(deck.find((f) => f.model === "awacs")?.orbit).toBeTruthy();
+      }
+      expect(state.pending).toHaveLength(0);
+    }
+  }
+});
+
+test("kill gold carries fractional credits, changes at five minutes and never boosts port income", () => {
+  const g = game(),
+    d = g.op!.contest!,
+    s = d.survival!;
+  s.nextLaunch = 999;
+  s.nextAssault = 999;
+  const start = g.cash[0];
+  function sink(team: 0 | 1) {
+    spawn(g, team, "frigate", s.zones[0]);
+    g.units[g.units.length - 1].hp = 0;
+    tick(g, 0.05, "turn");
+  }
+  sink(0);
+  expect(g.cash[0]).toBe(start);
+  sink(1);
+  expect(g.cash[0]).toBe(start + 1);
+  sink(1);
+  expect(g.cash[0]).toBe(start + 3);
+  g.time = 300;
+  sink(1);
+  expect(g.cash[0]).toBe(start + 7);
+  g.time = 600;
+  sink(1);
+  expect(g.cash[0]).toBe(start + 11);
+  expect(s.bounty).toBe(11);
+  expect(s.bountyCents).toBe(20);
+});
+
+test("isolated reinforcement groups fly an actual strike and fire a battleship shot", () => {
+  const g = create("domination", 13, {
+    ...defaults,
+    seed: 9,
+    format: "survival",
+    variedStarts: true,
+  });
+  const d = g.op!.contest!,
+    s = d.survival!;
+  // Isolate the reinforcement schedule from ordinary offshore spawns.
+  s.nextLaunch = 999;
+  s.nextAssault = 240;
+  g.time = 240;
+  advancePressure(g, d, 239);
+  let strike = false,
+    shot = false;
+  for (let i = 0; i < 3600 && g.winner === null && !(strike && shot); i++) {
+    tick(g, 0.05, "turn");
+    for (const [key, f] of g.air.flights) {
+      if (
+        f.role === "strike" &&
+        g.units.some(
+          (u) =>
+            u.id === (f.home ?? key) && u.team === 1 && u.kind === "carrier",
+        )
+      )
+        strike = true;
+    }
+    if (
+      g.units.some(
+        (u) => u.team === 1 && u.kind === "battleship" && u.reloadAt > 0,
+      )
+    )
+      shot = true;
+  }
+  expect(strike).toBe(true);
+  expect(shot).toBe(true);
+});
+
+test("a Last Stand raider yields the narrow capital entrance after the defenders fall", () => {
+  // With two neighboring water hexes on seed 9 the incoming ships used to
+  // block each other at ~1.6 hexes even after all six defenders died.
+  const g = game(9);
+  for (let i = 0; i < 300 * 20 && g.winner === null; i++) tick(g, 0.05, "turn");
+  expect(g.winner).toBe(1);
+  expect(g.cities[0].team).toBe(1);
+});
+
+test("raiders stop at the requested number of hexes from the capital", () => {
+  for (const [kind, radius] of [
+    ["carrier", 8],
+    ["cruiser", 10],
+    ["battleship", 7],
+    ["submarine", 6],
+  ] as const) {
+    const g = game(9),
+      d = g.op!.contest!;
+    g.units = [];
+    spawn(g, 1, kind, d.survival!.zones[0]);
+    directRaiders(g, d);
+    const destination = g.grid.tiles[g.units[0].waypoint!];
+    const home = g.grid.tiles[d.capitals[0].tile];
+    const hexes =
+      Math.hypot(destination.x - home.x, destination.z - home.z) / Math.sqrt(3);
+    expect(hexes).toBeGreaterThan(radius - 1 - 1e-6);
+    expect(hexes).toBeLessThanOrEqual(radius + 1e-6);
+  }
+});

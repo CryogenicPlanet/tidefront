@@ -13,7 +13,8 @@ import {
 import {hulls} from "./chart-room/scale";
 import { SonicPass } from "./chart-room/sonic";
 import { inkFinish, markCreases } from "./chart-room/ink";
-import { lances } from "./chart-room/lance";
+import { unitPresentation } from "./unit-presentation";
+import { unitAudio, gunCue } from "../unit-audio";
 import type { Variant } from "./chart-room/vessels";
 import { fogOrder } from "./chart-room/fog";
 import { sailing, motionClock } from "./chart-room/sailing";
@@ -29,6 +30,7 @@ import {
   taxiway,
 } from "./chart-room/deck";
 import { effects as createEffects } from "./chart-room/effects";
+import { droneDisplay } from "./chart-room/ornithopter";
 import { patrolAircraft } from "./chart-room/rotors";
 import {
   bankedPass,
@@ -555,6 +557,8 @@ export function board(
   }
   const immersed = immersedHull();
   const objects = new Map<string, T.Mesh>();
+
+  const sam = chart ? unitPresentation.armor.action(scene, g, play) : null;
   const fleet = chart ? fleetBatches(scene, enamel) : null;
   function place(
     id: string,
@@ -882,24 +886,19 @@ export function board(
     dt: number,
     clock: number,
   ) {
+    const animation = unitPresentation[f.model];
     let mesh = planes.get(f.id);
     if (!mesh) {
       mesh =
-        f.model === "awacs"
+        animation.model === "awacs"
           ? asset("awacs" + f.team, () =>
               chart
                 ? patrolAircraft(f.team, enamel)
                 : surveillancePlane(f.team),
             )
           : asset("jet" + f.model + f.team, () =>
-              vessel(
-                "air",
-                f.team,
-                !!chart,
-                f.model === "bomber" || f.model === "interceptor"
-                  ? f.model
-                  : undefined,
-              ),
+              vessel("air", f.team, !!chart,
+                animation.model === "fighter" ? undefined : animation.model),
             );
       // Aerial silhouettes already cast a sun shadow. Keep the entire
       // aircraft, including its rotating dish, out of the planar sea mirror.
@@ -917,19 +916,20 @@ export function board(
       scene.add(mesh);
     }
 
-    if (chart && f.model === "awacs") {
+    if (chart && animation.action === "radar") {
       for (const child of mesh.children) {
         if (child.name === "dish") child.rotation.y = clock * 1.63;
       }
     }
     if (mesh.userData.airborne === false && p.lift > 0.04)
-      play?.("catapult", mesh.position.x, mesh.position.z);
+      play?.(unitAudio[f.model].launch, mesh.position.x, mesh.position.z);
     mesh.userData.airborne = p.lift > 0.04;
     mesh.userData.aircraftModel = f.model;
-    mesh.userData.highWing = f.model === "bomber";
+    mesh.userData.aircraftTeam = f.team;
+    mesh.userData.highWing = animation.action === "bomb";
     const error = angleDelta(mesh.rotation.y, yaw);
-    const heavy = f.model === "bomber",
-      agile = f.model === "interceptor";
+    const heavy = animation.motion === "heavy",
+      agile = animation.motion === "agile";
     const limit = heavy ? 0.41 : agile ? 1.09 : 0.98;
     const bank =
       T.MathUtils.clamp(
@@ -972,13 +972,13 @@ export function board(
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
-    if (chart && agile) {
+    if (chart && animation.action === "intercept") {
       let pass = passes.get(f.id);
       if (!pass) passes.set(f.id, pass = new SonicPass());
       if (pass.sample(mesh.position,flightTime,trailTime,p.lift,mesh.scale.x))
-        play?.("mach-mix", mesh.position.x, mesh.position.z);
+        play?.(unitAudio.interceptor.action.pass, mesh.position.x, mesh.position.z);
     }
-    if (p.lift > 0.28 && f.model !== "awacs") {
+    if (p.lift > 0.28 && animation.action !== "radar") {
       // Sample both outlets after banking so the hot strokes stay attached
       // through a tight roll. The older samples linger as condensation.
       const offset = heavy ? 0.694 : agile ? 0.112 : 0.049;
@@ -1078,8 +1078,23 @@ export function board(
 
   const particles = createEffects(scene, chart?.cinema, chart?.noise);
   const crashes = createCrashes(scene, particles, groundHeight);
+  const drones = chart
+    ? droneDisplay(
+        scene,
+        g,
+        enamel,
+        friendlyAir,
+        play,
+        (body, velocity) => {
+          crashes.start(body, unitPresentation.drone.loss, velocity);
+          play?.(unitAudio.drone.loss, body.position.x, body.position.z);
+        },
+        chart.airfields,
+        chart.elevation,
+      )
+    : null;
   const sinkings = createSinkings(scene, particles);
-  const damage = createDamage(particles);
+  const damage = createDamage(particles, cam);
   const losses = casualties(crashes, sinkings, play);
   // Camera-facing effects already lie on the water or above it. Keep
   // them out of the mirror and compile their programs before the first move.
@@ -1145,7 +1160,7 @@ export function board(
   const orders = new Map<number, number>();
   const display = action(g, particles, poses, planes, objects, play);
   const drawLances = g.op?.contest?.options.trials
-    ? lances(g, objects, particles, play)
+    ? unitPresentation.battleship.action(g, objects, particles, play)
     : undefined;
   function burst(x: number, z: number, air: boolean, heavy = false) {
     if (heavy) {
@@ -1181,10 +1196,13 @@ export function board(
     to: T.Vector3;
   }[] = [];
   function shot(a: Unit, b: Unit) {
+    const route = unitPresentation[a.kind].action;
     if (
-      a.kind === "carrier" ||
-      a.kind === "cruiser" ||
-      (a.kind === "submarine" && !closeAttack(a, b))
+      route === unitPresentation.armor.action ||
+      route === "support" ||
+      route === "flightDeck" ||
+      route === "hatch" ||
+      (route === "torpedo" && !closeAttack(a, b))
     )
       return;
     focus.set(a.id, { target: b, x: b.x, z: b.z, until: g.time + 1.2 });
@@ -1192,7 +1210,7 @@ export function board(
     const yaw = poses.get(a.id)?.yaw ?? 0;
     const x = origin.x + 0.5 * Math.sin(yaw),
       z = origin.z + 0.5 * Math.cos(yaw);
-    const delay = chart && a.kind === "destroyer" ? 0.155 : 0;
+    const delay = chart && route === "mount" ? 0.155 : 0;
     effects.push({
       target: b,
       duration: surfaceTime - delay,
@@ -1316,8 +1334,9 @@ export function board(
       const prior = previous.get(u) ?? u;
       const dx = prior.x + (u.x - prior.x) * alpha - pose.x,
         dz = prior.z + (u.z - prior.z) * alpha - pose.z;
+      const animation = unitPresentation[u.kind];
       const seaPose =
-        chart && u.kind !== "armor"
+        chart && animation.motion !== "amphibious"
           ? motion.move(
               u,
               pose,
@@ -1404,25 +1423,8 @@ export function board(
       poses.set(u.id, pose);
       const land = nearest(pose.x, pose.z).land;
       unitLand.set(u.id, land);
-      const variant =
-        u.kind === "frigate" ||
-        u.kind === "battleship" ||
-        u.kind === "landing" ||
-        u.kind === "supply"
-          ? u.kind
-          : undefined;
-      const kind =
-        u.kind === "supply"
-          ? "transport"
-          : u.kind === "landing"
-            ? "carrier"
-            : u.kind === "frigate"
-              ? "destroyer"
-              : u.kind === "battleship"
-                ? "cruiser"
-                : u.kind === "armor" && !land
-                  ? "transport"
-                  : u.kind;
+      const [model, variant] = animation.model;
+      const kind = animation.motion === "amphibious" && !land ? "transport" : model;
       const obj = place(
         "u" + u.id,
         (variant ?? kind) + u.team,
@@ -1507,9 +1509,9 @@ export function board(
           obj.rotation.z += obj.userData.hitRoll;
         }
       }
-      if (chart && (kind === "cruiser" || kind === "destroyer")) {
+      if (chart && (animation.action === "hatch" || animation.action === "mount")) {
         const round =
-          kind === "cruiser" &&
+          animation.action === "hatch" &&
           g.air.rounds.find((r) => r.from === u.id && r.missile);
         animateRig(
           obj,
@@ -1519,7 +1521,7 @@ export function board(
           round ? round.arrival - missileTime : undefined,
         );
       }
-      if (chart && kind === "submarine") {
+      if (chart && animation.motion === "dive") {
         let below = obj.children[0];
         if (!below) {
           below = new T.Mesh(obj.geometry, immersed);
@@ -1570,9 +1572,11 @@ export function board(
         focus.delete(id);
         orders.delete(id);
       }
+    drones?.draw(objects, time, scale, simTime);
     motion.prune(poses);
     flightTime = g.remote?.playbackTime ?? simTime;
     fighters(simTime, poseDt, time);
+    sam?.draw(objects, planes, dt, scale, planning);
     ribbons.draw(trailTime, time, viewBounds);
 
     particles.draw(dt, () => {
@@ -1602,6 +1606,9 @@ export function board(
           losses.sample(mesh, f, poseDt, false, mesh.userData.airborne);
           damage.plane(f, mesh);
         }
+        drones?.forEachDamageable((key, hp, mesh) =>
+          damage.drone(key, hp, mesh),
+        );
         for (let i = 0; i < g.units.length; i++) {
           const u = g.units[i];
           const pose = poses.get(u.id);
@@ -1671,7 +1678,7 @@ export function board(
             e.from.copy(child.localToWorld(shotA.set(0, 0.046, 0.192)));
 
           e.lit = true;
-          play?.("gun", e.from.x, e.from.z);
+          play?.(gunCue(unitsById.get(e.source)?.kind), e.from.x, e.from.z);
         }
         const atInto = (u: number, out: T.Vector3) => {
           out.lerpVectors(e.from, e.to, u);
@@ -1704,9 +1711,11 @@ export function board(
     beforeStep,
     burst,
     position,
+    dronePosition: (id: number, slot: number) => drones?.position(id, slot),
     planePosition: (id: number) => planes.get(id)?.position,
     // Use displayed poses after fog filtering, including multiplayer replay.
     forEachEngine(visit: EngineListener) {
+      drones?.forEachEngine(visit);
       for (const id of visibleUnits) {
         const unit = unitsById.get(id);
         const mesh = objects.get("u" + id);
@@ -1760,6 +1769,8 @@ export function board(
     shot,
     dispose() {
       removeEventListener("resize", resize);
+      drones?.dispose();
+      sam?.dispose();
       chart?.dispose();
       renderer.dispose();
       canvas.remove();

@@ -1,3 +1,4 @@
+import { buildVesselGeometry as chartVessel } from "./chart-room/vessels";
 import * as THREE from "three";
 import {
   SculptKit,
@@ -682,109 +683,8 @@ export function buildVesselGeometry(
     kit.add(BOX, subHullDark, 0, 0.065, -0.39, 0.018, 0.078, 0.062);
     kit.add(BOX, subHullDark, 0, 0.045, -0.39, 0.13 * beamBoost, 0.015, 0.048);
   } else if (kind === "armor") {
-    // Sleek modern low-profile stealth MBT (land hex unit!)
-    const s = isStrat ? 1.28 : 1.16;
-    // Armored side track sponsons
-    kit.add(
-      BOX,
-      t.hullBoot,
-      -0.17 * s,
-      0.055,
-      0,
-      0.095 * s,
-      0.11,
-      0.56 * s,
-      0,
-      0,
-      0,
-      0.18,
-    );
-    kit.add(
-      BOX,
-      t.hullBoot,
-      0.17 * s,
-      0.055,
-      0,
-      0.095 * s,
-      0.11,
-      0.56 * s,
-      0,
-      0,
-      0,
-      0.18,
-    );
-    // Sloped polygonal stealth chassis
-    kit.addChamferFrustum(
-      t.hullTop,
-      0,
-      0.04,
-      0,
-      0.36 * s,
-      0.56 * s,
-      0.3 * s,
-      0.44 * s,
-      0.095,
-      0.2,
-      -0.02,
-    );
-    // Faceted low-profile turret
-    kit.addChamferFrustum(
-      t.superstructure,
-      0,
-      0.132,
-      -0.02,
-      0.26 * s,
-      0.3 * s,
-      0.2 * s,
-      0.22 * s,
-      0.088,
-      0.26,
-      -0.02,
-    );
-    // Long forward railgun / main cannon barrel
-    kit.add(
-      BOX,
-      t.hullBoot,
-      0,
-      0.176,
-      0.24 * s,
-      0.034 * s,
-      0.03,
-      0.34 * s,
-      0,
-      0,
-      0,
-      0.08,
-    );
-    // Restrained team accent on turret bustle + forward glacis chevron
-    kit.add(
-      BOX,
-      t.accent,
-      0,
-      0.222,
-      -0.09 * s,
-      0.18 * s,
-      0.016,
-      0.075 * s,
-      0,
-      0,
-      0,
-      0.03,
-    );
-    kit.add(
-      BOX,
-      t.accent,
-      0,
-      0.138,
-      0.2 * s,
-      0.16 * s,
-      0.012,
-      0.045 * s,
-      0,
-      0,
-      0,
-      0.03,
-    );
+    const scale = isStrat ? 0.6 : 0.54;
+    return chartVessel("armor", teamId === 1 ? 1 : 0).scale(scale, scale, scale);
   } else {
     // Fighter: modern swept diamond-delta stealth jet (scaled generously for 30px clarity!)
     const s = isStrat ? 1.38 : 1.24;

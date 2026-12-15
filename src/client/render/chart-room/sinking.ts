@@ -12,7 +12,7 @@ type Profile = {
   list: number;
   turn: number;
   flood: number;
-  // Longitudinal fire stations, in fractions of waterline length from amidships.
+  // Fire stations use hull-length fractions at sea and model-space Z on land.
   fires: number[];
 };
 const profiles: Record<Kind | "transport" | "deep" | "rise", Profile> = {
@@ -106,11 +106,11 @@ const profiles: Record<Kind | "transport" | "deep" | "rise", Profile> = {
   },
   armor: {
     seconds: 4,
-    pitch: 0.14,
-    list: -0.22,
-    turn: 0.18,
+    pitch: 0.04,
+    list: -0.11,
+    turn: 0.045,
     flood: 0,
-    fires: [-0.11],
+    fires: [-0.11, -0.53],
   },
 };
 
@@ -151,7 +151,7 @@ export function createArmorWreckMaterials(
   material.transparent = true;
   material.depthWrite = false;
   material.customProgramCacheKey = () => "armor-wreck";
-  // Drop the living tank’s depth bias so fire can appear over its tracks.
+  // Drop the live vehicle’s depth bias so fire can appear over the wreck.
   material.onBeforeCompile = (shader, renderer) => {
     inkFinish(shader, renderer);
     shader.uniforms.lossFade = fade;
@@ -160,8 +160,8 @@ export function createArmorWreckMaterials(
       "uniform float lossFade, wreckCoverage;\n" +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
-        `float charred = (1.-lossFade)*(.43+.52*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
-          outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.55,.36,.27),charred);
+        `float charred = (1.-lossFade)*(.69+.3*(1.-smoothstep(.06,.47,length(panel.xz+vec2(.0,.12)))));
+          outgoingLight=mix(outgoingLight,vec3(.019,.011,.009)+outgoingLight*vec3(.32,.19,.14),charred);
           diffuseColor.a=pow(wreckCoverage,2.4);
 #include <opaque_fragment>`,
       );
@@ -232,9 +232,19 @@ function wreck(
   if (ground && mesh.material instanceof T.MeshStandardMaterial) {
     const built = createArmorWreckMaterials(mesh.material, fade, coverage);
     shadow = built.shadow;
-    mesh.customDepthMaterial = shadow;
-    mesh.material = owned = built.material;
+    owned = built.material;
+    // Share one fade and shadow pass across the chassis and rotating optics.
+    // Only the clone changes, and remove() releases the pair once per wreck.
+    mesh.traverse((part) => {
+      if (!(part instanceof T.Mesh)) return;
+      part.material = built.material;
+      part.customDepthMaterial = built.shadow;
+    });
   }
+  const head = ground ? mesh.getObjectByName("optics") : undefined;
+  const tracking = head?.rotation.clone();
+  const headHeight = head?.position.y ?? 0.58;
+  const chassisHeight = mesh.scale.y;
   // Evaluate the rigid body at emission time too. Detached smoke and spray
   // retain their launch points even as the deck rolls out from under them.
   const position = new T.Vector3(),
@@ -271,7 +281,8 @@ function wreck(
       return;
     }
     if (ground) {
-      position.y += 0.09 * kick - 0.014 * smooth(t / 0.48);
+      // A short upward jolt, then the suspension folds under one side.
+      position.y += 0.045 * kick - 0.018 * smooth(t / 0.43);
     } else {
       const plunge =
         0.5 * length * Math.abs(Math.sin(pitch)) + 0.5 * width + 0.19;
@@ -314,14 +325,39 @@ function wreck(
   };
   let foamStrips: FoamStrip[] | undefined;
 
+  // Sample the same suspension pose for the mesh and particle births.
+  function collapse(t: number) {
+    const fall = smooth((t - 0.13) / 0.48);
+    const bounce = Math.sin(25 * t) * Math.exp(-5 * t);
+    return {
+      fall,
+      bounce,
+      scale: chassisHeight * (1 - 0.12 * fall + 0.064 * bounce),
+      height: headHeight - 0.06 * fall + 0.045 * bounce,
+    };
+  }
+  function roof(at: number, rear: boolean, t: number) {
+    const { height, scale } = collapse(t);
+    return point
+      .set(
+        (rear ? 0.12 : 0) * mesh.scale.x,
+        (rear ? 0.44 : height) * scale,
+        at * mesh.scale.z,
+      )
+      .applyEuler(rotation)
+      .add(position);
+  }
   function burn(t: number) {
-    const fireY = ground ? 0.25 : 0.16;
+    // On land use local model coordinates for the optical head and the
+    // rear grille. The latter flares once as the roof assembly slumps.
+    const fireY = 0.16;
     for (let i = 0; i < fires.length; i++) {
       const at = fires[i];
-      const start = i * (kind === "battleship" ? 0.44 : 0.24);
+      const start = i * (ground ? 0.58 : kind === "battleship" ? 0.44 : 0.24);
       const elapsed = t - start;
       if (elapsed < 0) continue;
       const side = Math.sin(i * 4 + phase) * width * 0.21;
+      const secondary = ground && i === 1;
       const cache = firePuffs[i];
       const jMin = Math.floor((elapsed - 1.64) * 10);
       const jMax = Math.floor(elapsed * 10);
@@ -330,11 +366,11 @@ function wreck(
         if (j < 0) continue;
         const birth = start + j * 0.1,
           age = Math.max(0, t - birth);
-        if (birth > seconds * 0.84) continue;
+        if (birth > (secondary ? 1.27 : seconds * 0.84)) continue;
         let p = cache.get(j);
         if (!p) {
           pose(birth);
-          const s = station(at, side, fireY);
+          const s = ground ? roof(at, secondary, birth) : station(at, side, fireY);
           p = { x: s.x, y: s.y, z: s.z };
           cache.set(j, p);
         }
@@ -405,11 +441,16 @@ function wreck(
       let p = fireStarts[i];
       if (!p) {
         pose(start);
-        const s = station(at, side, 0.19);
+        const s = ground ? roof(at, secondary, start) : station(at, side, 0.19);
         p = { x: s.x, y: s.y, z: s.z };
         fireStarts[i] = p;
       }
       const flash = Math.exp(-elapsed * 10);
+      if (ground && elapsed < 0.22) {
+        const hit = 1 - smooth(elapsed / 0.22);
+        stamp(p.x, p.y, p.z, 1.34, 0.21, 0, Glow, 1, 0.82, 0.39, hit);
+        stamp(p.x, p.y + elapsed * 0.46, p.z, 0.44 + elapsed, 0.48, phase, Flame, 1, 0, 0, hit);
+      }
       stamp(p.x, p.y, p.z, 2 * size, 1.6 * size, 0, Glow, 1, 0.44, 0.09, flash);
       for (let j = 0; j < 14; j++) {
         const a = phase + j * 2.4 + i,
@@ -445,8 +486,8 @@ function wreck(
           p.x + vx * age,
           h,
           p.z + vz * age,
-          0.078,
-          0.018,
+          ground ? 0.115 : 0.078,
+          ground ? 0.024 : 0.018,
           Math.atan2(0.6 * (vy - 7.2 * age) - 0.8 * vz, vx),
           Spark,
           1,
@@ -546,17 +587,29 @@ function wreck(
       burn(age);
       pose(age);
       if (ground) {
+        const { fall, bounce, scale, height } = collapse(age);
+        mesh.scale.y = scale;
+        if (head && tracking) {
+          // Pitch out of the last tracked angle and cant into the roof.
+          head.position.y = height;
+          head.rotation.set(
+            tracking.x * (1 - fall) + 0.17 * fall - 0.21 * bounce,
+            tracking.y + 0.54 * fall,
+            tracking.z - 0.25 * fall,
+            "YXZ",
+          );
+        }
         const ash =
           smooth(age / 0.52) * (1 - smooth((age - seconds + 0.25) / 1.6));
         for (let j = 0; j < 6; j++) {
           const p = station(
-            0.32 * Math.sin(j * 2.4),
+            0.55 * Math.sin(j * 2.4),
             0.09 * Math.cos(j * 2.4),
             0.014,
           );
           stamp(
             p.x,
-            p.y,
+            origin.y + 0.014,
             p.z,
             0.65,
             0.52,

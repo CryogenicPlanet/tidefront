@@ -1,10 +1,12 @@
-import { cityBase, commission } from "./air";
+import { cityBase, commission, setOrbit } from "./air";
 import type { Contest } from "./domination";
-import { spawn, type State, type Tile, type Unit } from "./isles";
-import { search } from "./pathfinding";
+import { setLeader, spawn, type State, type Tile, type Unit } from "./isles";
+import { atSea, clear, search } from "./pathfinding";
 import { contestPrices, purchase } from "./production";
 
 export const zoneInterval = 60;
+export const defenderIncomeMultiplier = (seconds: number) =>
+  seconds >= 600 ? 2 : seconds >= 300 ? 1.5 : 1;
 const maxZones = 6;
 export const activeZoneCount = (seconds: number) =>
   Math.min(maxZones, 1 + Math.floor(seconds / zoneInterval));
@@ -18,6 +20,11 @@ export function survivalClock(seconds: number) {
 export type Survival = {
   zones: number[];
   arrivals: number;
+  bounty: number;
+  bountyCents: number;
+  nextAssault: number;
+  assaultZone: number;
+  pending: Raid[];
   nextZone: number;
   nextLaunch: number;
 };
@@ -79,7 +86,17 @@ export function startDefense(g: State, d: Contest) {
     }
     zones.push(pick.id);
   }
-  d.survival = { zones, arrivals: 0, nextZone: 0, nextLaunch: 0 };
+  d.survival = {
+    zones,
+    arrivals: 0,
+    bounty: 0,
+    bountyCents: 0,
+    nextAssault: 120,
+    assaultZone: 0,
+    pending: [],
+    nextZone: 0,
+    nextLaunch: 0,
+  };
   g.cash = [48, 40];
   const deck = g.nextId;
   if (g.op) g.op.flagships = [deck, -1];
@@ -103,13 +120,20 @@ export function startDefense(g: State, d: Contest) {
   commission(g, 0, cityBase(home.id));
 }
 
+const captureDistance = 1.85;
+const standoffHexes: Partial<Record<Unit["kind"], number>> = {
+  carrier: 8,
+  battleship: 7,
+  cruiser: 10,
+  submarine: 6,
+};
 function advance(g: State, d: Contest, u: Unit) {
   const { tiles } = g.grid;
   const home = tiles[d.capitals[0].tile];
   let target = home;
   // Keep most ships on the capital. Detach a minority to contest exposed
   // income ports, using only the attacker's last known ownership.
-  if (u.id % 3 === 0) {
+  if (u.id % 3 === 0 && u.kind !== "carrier" && u.kind !== "battleship") {
     let nearest = g.op?.policy ? 18 : 12;
     for (const c of g.cities) {
       if (c.team === 1 || g.op?.computerIntel?.ports.get(c.tile)?.team !== 0)
@@ -121,16 +145,68 @@ function advance(g: State, d: Contest, u: Unit) {
       }
     }
   }
-  const radius = u.kind === "cruiser" ? 10 : u.kind === "submarine" ? 6 : 1.85;
+  // Pathfinding consumes world units. Only the capture radius is already in them.
+  const hexes = standoffHexes[u.kind];
+  const radius = hexes === undefined ? captureDistance : hexes * Math.sqrt(3);
   u.path = search(u, g, target, radius).path;
   u.waypoint = u.path.at(-1) ?? null;
   u.blocked = false;
 }
 
+// Two raiders can each block the other's final edge into a narrow cove.
+// Give one a legal retreat and queue the other's approach. Movement still
+// checks separation every tick, so the lead waits until the lane is clear.
+function clearApproach(g: State, home: Tile) {
+  const { tiles, nearest, neighbors } = g.grid;
+  const nearby = g.units.filter(
+    (u) => u.team === 1 && u.hp > 0 && atSea(u) && distance(u, home) <= 4,
+  );
+  const capturers = nearby.filter(
+    (u) => u.kind === "destroyer" || u.kind === "frigate",
+  );
+  const atPort = (p: Pick<Tile, "x" | "z">) =>
+    Math.hypot(p.x - home.x, p.z - home.z) < captureDistance;
+  if (
+    capturers.some(
+      (u) => atPort(u) || (u.waypoint !== null && atPort(tiles[u.waypoint])),
+    )
+  )
+    return;
+  for (const lead of capturers) {
+    if (lead.leader !== null || lead.path.length) continue;
+    for (const id of neighbors[nearest(lead.x, lead.z).id]) {
+      const goal = tiles[id];
+      if (goal.land || goal.lock || !atPort(goal)) continue;
+      const blockers = nearby.filter(
+        (v) => v !== lead && !clear([v], lead, lead, goal),
+      );
+      if (blockers.length !== 1) continue;
+      const blocker = blockers[0];
+      if (blocker.leader !== null || blocker.path.length) continue;
+      const retreat = search(blocker, g).available.find(
+        (t) =>
+          distance(t, home) > distance(blocker, home) &&
+          clear([{ ...blocker, x: t.x, z: t.z }], lead, lead, goal),
+      );
+      if (!retreat) continue;
+      const path = search(blocker, g, retreat).path;
+      if (path.at(-1) !== retreat.id) continue;
+      blocker.path = path;
+      blocker.waypoint = retreat.id;
+      lead.path = [id];
+      lead.waypoint = id;
+      return;
+    }
+  }
+}
+
 export function directRaiders(g: State, d: Contest) {
   const state = d.survival;
   if (!state) return;
-  for (const u of g.units) if (u.team === 1) advance(g, d, u);
+  for (const u of g.units)
+    if (u.team === 1 && u.leader === null) advance(g, d, u);
+  const home = g.grid.tiles[d.capitals[0].tile];
+  clearApproach(g, home);
   // Port builds share the invasion treasury. Keep funding the offshore
   // fleet between local orders, even with a chain of captured harbors.
   // Protect the next offshore launch using the guaranteed budget for the
@@ -141,7 +217,6 @@ export function directRaiders(g: State, d: Contest) {
       (budget(g.time + 10) - budget(g.time)),
   );
   const ports = g.cities.filter((c) => c.team === 1);
-  const home = g.grid.tiles[d.capitals[0].tile];
   ports.sort(
     (a, b) =>
       distance(g.grid.tiles[a.tile], home) -
@@ -158,10 +233,82 @@ export function directRaiders(g: State, d: Contest) {
 }
 
 function nextHull(n: number, seconds: number) {
-  if (seconds >= 120 && n % 8 === 7) return "cruiser";
-  if (seconds >= 60 && n % 7 === 5) return "submarine";
+  if (seconds < 120) return n % 2 ? "destroyer" : "frigate";
+  if (n % 8 === 7) return "cruiser";
+  if (n % 7 === 5) return "submarine";
   if (n % 4 === 2) return "cruiser";
   return n % 2 === 0 ? "frigate" : "destroyer";
+}
+
+// Timed reinforcement packages arrive alongside the continuous, gold-funded
+// raiders. Keep blocked groups queued instead of spawning on occupied water.
+type Raid = "screen" | "carrier" | "heavy" | "armada";
+function assault(seconds: number): Raid[] {
+  if (seconds < 240) return ["screen"];
+  if (seconds < 360) return ["carrier"];
+  if (seconds < 480) return ["heavy"];
+  if (seconds < 600) return ["heavy", "carrier"];
+  return ["armada", "armada", "heavy"];
+}
+function launchGroup(
+  g: State,
+  d: Contest,
+  state: Survival,
+  raid: Raid,
+  count: number,
+  used: Set<number>,
+) {
+  const { tiles, neighbors } = g.grid;
+  const group: Unit["kind"][] =
+    raid === "screen"
+      ? ["cruiser", "cruiser", "submarine"]
+      : raid === "carrier"
+        ? ["carrier", "destroyer", "cruiser"]
+        : raid === "heavy"
+          ? ["carrier", "battleship", "destroyer"]
+          : ["carrier", "battleship", "cruiser", "destroyer", "frigate"];
+  for (let j = 0; j < count; j++) {
+    const i = (state.assaultZone + j) % count;
+    if (used.has(i)) continue;
+    const zone = state.zones[i];
+    const water = new Set([zone]);
+    for (const id of water) {
+      if (distance(tiles[zone], tiles[id]) >= 4) continue;
+      for (const n of neighbors[id])
+        if (!tiles[n].land && !tiles[n].lock) water.add(n);
+    }
+    const slots: Tile[] = [];
+    for (const id of water) {
+      const tile = tiles[id];
+      if (slots.length && distance(slots[0], tile) > 6) continue;
+      if (
+        slots.some((t) => distance(t, tile) < 1.99) ||
+        g.units.some((u) => distance(u, tile) < 1.99)
+      )
+        continue;
+      slots.push(tile);
+      if (slots.length === group.length) break;
+    }
+    if (slots.length < group.length) continue;
+    let flagship: Unit | undefined;
+    for (const [k, kind] of group.entries()) {
+      spawn(g, 1, kind, slots[k].id);
+      const ship = g.units[g.units.length - 1];
+      if (kind === "carrier") {
+        flagship = ship;
+        commission(g, 1, ship.id);
+        commission(g, 1, ship.id);
+        commission(g, 1, ship.id, "awacs");
+        setOrbit(g, g.air.fighters[g.air.fighters.length - 1], true, 1);
+      }
+      if (!flagship || ship === flagship || !setLeader(g, ship, flagship, 1))
+        advance(g, d, ship);
+    }
+    used.add(i);
+    state.assaultZone = (i + Math.floor(count / 2) + 1) % count;
+    return true;
+  }
+  return false;
 }
 
 const budget = (s: number) => Math.floor(1.6 * s + (s * s) / 100);
@@ -174,11 +321,21 @@ export function advancePressure(g: State, d: Contest, before: number) {
   const { tiles, neighbors } = g.grid;
   for (let s = Math.floor(before) + 1; s <= Math.floor(g.time); s++) {
     g.cash[1] += budget(s) - budget(s - 1);
+    const count = activeZoneCount(s);
+    if (s >= state.nextAssault) {
+      state.pending.push(...assault(s));
+      state.nextAssault = s + 60;
+    }
+    if (state.pending.length) {
+      const used = new Set<number>();
+      state.pending = state.pending.filter(
+        (raid) => !launchGroup(g, d, state, raid, count, used),
+      );
+    }
     if (s < state.nextLaunch) continue;
     const kind = nextHull(state.arrivals, s);
     const price = contestPrices[kind];
     if (g.cash[1] < price) continue;
-    const count = activeZoneCount(s);
     for (let j = 0; j < count; j++) {
       const i = (state.nextZone + j) % count;
       const zone = state.zones[i];

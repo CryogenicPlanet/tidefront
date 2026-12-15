@@ -492,3 +492,13 @@ body.duel {
   }
   #lobby .solo-actions > :last-child { grid-area: 1 / 1; }
 }
+
+#lobby .invite-link:focus {
+  outline: none;
+  border-color: var(--color-shoal);
+  box-shadow: 0 1px var(--color-shoal);
+}
+#lobby .invite-link::selection {
+  background: color-mix(in srgb, var(--color-shoal) 35%, transparent);
+  color: var(--color-parch);
+}

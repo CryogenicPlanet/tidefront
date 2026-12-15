@@ -24,3 +24,12 @@ export type ProjectileSample = {
   // Filled locally from earlier visible samples, never sent by the server.
   trail?: [x: number, z: number, y: number][];
 };
+
+// Local to one visible interval. No world, slot or host identifiers.
+export type DroneSample = Point & {
+  id: number;
+  yaw: number;
+  lift: number;
+  wear?: number;
+  lost?: true;
+};

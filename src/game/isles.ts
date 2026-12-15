@@ -1,8 +1,8 @@
+import { surfaceUnits, type SurfaceKind } from "./unit-spec";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
 import { wallHP, crownCapture, isCrown, productionRate, trialCapture, updateIsolation } from "./capture";
 import {
-  railBaseRange,
   railReach,
   release,
   updatePulse,
@@ -12,7 +12,7 @@ import { logisticsAt } from "./logistics";
 import { acrossRidge, gateClosed } from "./grid";
 import { newSearch, resolveSearch, type Echo, type SearchState } from "./submarine-search";
 import type { Damage } from "./damage-log";
-import type { PlaneSample, ProjectileSample } from "./remote";
+import type { DroneSample, PlaneSample, ProjectileSample } from "./remote";
 import { simulationScratch } from "./simulation-scratch";
 import {
   canJoin,
@@ -21,11 +21,11 @@ import {
   inStation,
   formation,
 } from "./fleet";
-import { prepareDefense, startDefense, advancePressure } from "./survival";
+import { prepareDefense, startDefense, advancePressure, defenderIncomeMultiplier } from "./survival";
 import { generateMap, defaults } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
-import { matchups, canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
+import { canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
 import {
   type Mission,
   type Operation,
@@ -85,6 +85,8 @@ import {
   buildTime,
   buy,
   canBuy,
+  canOperatePort,
+  canRush,
   cancelBuild,
   canSpecialize,
   costs,
@@ -107,6 +109,8 @@ export {
   buildTime,
   buy,
   canBuy,
+  canOperatePort,
+  canRush,
   cancelBuild,
   canSpecialize,
   costs,
@@ -141,6 +145,8 @@ export type Tile = {
   lock?: City;
 };
 export type City = {
+  drones?: Drone[];
+  buyDrone?: number | undefined;
   crownHold?: number;
   crownVacant?: number;
   isolation?: number;
@@ -176,17 +182,11 @@ export function isSpecialty(kind: JobKind): kind is Specialty {
 }
 export type JobKind =
   Specialty | Kind | "repairWalls" | "upgrade" | "fighter" | "awacs" | "interceptor" | "bomber";
-export type Kind =
-  | "supply"
-  | "landing"
-  | "frigate"
-  | "battleship"
-  | "submarine"
-  | "cruiser"
-  | "carrier"
-  | "destroyer"
-  | "armor";
+export type Kind = SurfaceKind;
+import { newDrone, recoverDrones, updateDrones, type Drone, type Buoy } from "./ornithopter";
 export type Unit = {
+  drones?: Drone[];
+  buyDrone?: number | undefined;
   railTarget?: number;
   jammedUntil?: number;
   disruptedAt?: number;
@@ -229,14 +229,17 @@ export type Unit = {
   targetMode: "pursue" | "formation" | "salvo";
 };
 export type State = {
+  buoys?: Buoy[];
   scratch: ReturnType<typeof simulationScratch>;
   damageLog?: [Damage[], Damage[]];
   flashes?: Flash[];
+  samEffects?: {gun?:true;source?:number;plane?:number;from:{x:number;z:number};to:{x:number;z:number};time:number}[];
   dice?: number;
   remote?: {
     airCover?: Map<number,{multirole:number;interceptor:number}>;
     playbackTime?: number;
     planes?: PlaneSample[];
+    enemyDrones?: DroneSample[];
     projectiles?: ProjectileSample[];
     detected: Set<number>;
     warnings: Set<number>;
@@ -302,35 +305,7 @@ function createClassicGrid(): Grid {
   classic.classic = true;
   return classic;
 }
-export const stats = {
-  supply: { moves: 4, hp: 90, speed: 1.75, range: 0, hit: 0 },
-  landing: { moves: 5, hp: 130, speed: 1.85, range: 2 * dx, hit: 6 },
-  frigate: { moves: 7, hp: 80, speed: 2.35, range: 3 * dx, hit: 8 },
-  battleship: {
-    moves: 6,
-    hp: 250,
-    speed: 2,
-    range: railBaseRange * dx,
-    hit: matchups.battleship.surface,
-  },
-  submarine: {
-    moves: 5,
-    hp: 85,
-    speed: 1.85,
-    range: 15 * dx,
-    hit: 52,
-  },
-  cruiser: {
-    moves: 4,
-    hp: 145,
-    speed: 1.9,
-    range: 18 * dx,
-    hit: 32,
-  },
-  armor: { moves: 4, hp: 100, speed: 1.45, range: 3.6, hit: 9 },
-  destroyer: { moves: 6, hp: 130, speed: 2.1, range: 5.5, hit: 12 },
-  carrier: { moves: 3, hp: 165, speed: 1.6, range: 5 * dx, hit: 20 },
-};
+export const stats = surfaceUnits;
 export function attackRange(
   g: State,
   u: Unit,
@@ -399,19 +374,25 @@ export function baseMoves(grid: Grid, kind: Kind) {
 export const moveLimit = (u: Unit) =>
   baseMoves(u.grid, u.kind) + (u.trial ? Math.min(1, rank(u)) : rank(u));
 export function income(g: State, t: Team) {
-  return g.cities.reduce(
+  const base = g.cities.reduce(
     (sum, c) => sum + (c.team === t ? cityIncome(g, c) : 0),
     0,
   );
+  return t === 0 && g.op?.contest?.survival
+    ? Math.round(base * defenderIncomeMultiplier(g.time))
+    : base;
 }
 export const startingHP = (kind: Kind, trials: boolean) =>
-  stats[kind].hp + (kind === "destroyer" && trials ? 15 : 0);
+  stats[kind].hp + (trials ? stats[kind].trialHP : 0);
 
 export function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
     max = startingHP(kind, !!g.op?.contest?.options.trials);
   const trial = g.op?.contest?.options.trials;
   g.units.push({
+    ...(surfaceUnits[kind].droneSlots && g.op?.contest
+      ? { drones: [newDrone()] }
+      : {}),
     ...(trial !== undefined ? { trial } : {}),
     radarOff: false,
     radarReady: 0,
@@ -595,7 +576,7 @@ export function create(
       const deck = g.nextId;
       g.op.flagships[t] = deck;
       if (generated) {
-        const trials = options.trials && opponent === "computer";
+        const trials = options.trials;
         for (const [kind, col, row] of generated.deployment(t))
           fleet(kind === "frigate" && !trials && !expedition ? "destroyer" : kind, col, row);
         for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
@@ -845,9 +826,11 @@ export function order(g: State, id: number, tile: number, team: Team = 0) {
   const target = u.target;
   if (!assign(g, u, tile)) return false;
   // An explicit course replaces pursuit, never the ship's target.
+  // Moving an escort detaches it from formation, so only carriers keep a fleet salvo.
   if (u.kind !== "armor" && target !== null) {
     u.target = target;
-    if (u.targetMode !== "salvo") u.targetMode = "formation";
+    if (u.targetMode !== "salvo" || u.kind !== "carrier")
+      u.targetMode = "formation";
   }
   delete u.railTarget;
   const detached = u.leader !== null;
@@ -987,6 +970,7 @@ export function fleetAttack(g: State, source: Unit, enemy: Unit) {
 // Apply only the participant the player committed, never re-enlist a ship
 // that received a different individual order later in planning.
 export function queueSalvo(g: State, ship: Unit, enemy: Unit) {
+  if (ship.kind === "armor") return false;
   clearPursuit(ship);
   if (ship.kind === "carrier") g.air.defense.delete(ship.id);
   ship.stance = "auto";
@@ -1011,6 +995,7 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
       u.blockading === "area" ||
       (u.kind !== "armor" && u.waypoint !== null && u.path.length > 0)) {
     clearPursuit(u);
+    if (u.kind === "carrier") g.air.defense.delete(u.id);
     u.stance = "auto";
     delete u.railTarget;
     u.target = enemyId;
@@ -1019,6 +1004,7 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   }
   const planned = pursuit(g, u, enemy);
   if (!planned) return false;
+  if (u.kind === "carrier") g.air.defense.delete(u.id);
   if (u.blockading) {
     u.blockading = false;
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
@@ -1080,6 +1066,8 @@ function fire(g: State, airReady: boolean) {
   const pending: Array<() => void> = [];
   // All groups that were alive at the start of the volley act together.
   for (const u of g.units) {
+    // Mobile AA responds to aircraft in advanceAir, never in the surface volley.
+    if (u.kind === "armor") continue;
     const close = secondaryTarget(g, u);
     if (close) {
       launchSurface(g, u, close, true);
@@ -1107,7 +1095,7 @@ function fire(g: State, airReady: boolean) {
     if (u.targetMode === "salvo") u.targetMode = "formation";
     if (target) {
       if (u.kind === "battleship") {
-        if (target.kind === "submarine") {
+        if (targetClass(target) === "submarine") {
           launchSurface(g, u, target);
           u.acted = true;
           g.shots.push({ from: u.id, to: target.id });
@@ -1128,34 +1116,23 @@ function fire(g: State, airReady: boolean) {
 }
 export const shipyardRadius = 3;
 export function repairSite(g: State, u: Unit) {
-  const tank = u.kind === "armor";
-  let best = {
-    amount: tank ? 0 : 5,
-    site: tank ? "Outside friendly territory" : "At sea",
+  const spec = stats[u.kind];
+  let best: {amount:number; site:string} = {
+    amount: spec.repair.idle,
+    site: spec.type === "land" ? "Outside friendly territory" : "At sea",
   };
   for (const c of g.cities) {
     if (c.team !== u.team || !supplied(g, c)) continue;
     const distance = dist(u, g.grid.tiles[c.tile]) / dx;
-    const yard =
-      !tank &&
-      c.buildings.includes("shipyard") &&
-      distance <= shipyardRadius + 1e-6;
-    const amount = yard
-      ? 40
-      : tank
-        ? distance <= 1.06
-          ? 30
-          : distance <= 2.06
-            ? 15
-            : 0
-        : distance <= (g.op ? 2.01 : 1.06)
-          ? 25
-          : 0;
+    const yard = spec.type === "ship" && c.buildings.includes("shipyard") && distance <= shipyardRadius + 1e-6;
+    const amount = spec.type === "land"
+      ? distance <= 1.06 ? spec.repair.port : distance <= 2.06 ? spec.repair.adjacent : 0
+      : yard ? spec.repair.shipyard : distance <= (g.op ? 2.01 : 1.06) ? spec.repair.port : 0;
     if (amount > best.amount)
       best = { amount, site: c.name + (yard ? " shipyard" : "") };
   }
-  if (!tank && best.amount < 20 && logisticsAt(g, u, "supply"))
-    return { amount: 20, site: "Supply ship" };
+  if (spec.type === "ship" && best.amount < spec.repair.supply && logisticsAt(g, u, "supply"))
+    return { amount: spec.repair.supply, site: "Supply ship" };
   return best;
 }
 export function trainingYard(g: State, u: Unit) {
@@ -1175,9 +1152,9 @@ export function trainingYard(g: State, u: Unit) {
 }
 // Active ships receive only underway support. Idle repairs already include
 // supply and use the best available site, never a stack of nearby sources.
-export const underwayRepair = 5;
+export const underwayRepair = stats.destroyer.repair.underway;
 function activeRepair(g: State, u: Unit) {
-  return u.kind !== "armor" && logisticsAt(g, u, "supply") ? underwayRepair : 0;
+  return logisticsAt(g, u, "supply") ? stats[u.kind].repair.underway : 0;
 }
 export function unitRepair(g: State, u: Unit) {
   if (embarked(u) || transfer(u)) return 0;
@@ -1222,7 +1199,16 @@ function resolveLosses(g: State) {
   if (g.op)
     for (const u of g.units)
       if (u.hp <= 0) {
-        recordLoss(g, u.team, true);
+        recordLoss(g, u.team, true, u.kind);
+        if (u.drones?.length) {
+          const fatal = g.damageLog?.[u.team].find(hit =>
+            hit.destroyed && hit.target.kind === "unit" && hit.target.own && hit.target.id === u.id);
+          for (const [slot, d] of u.drones.entries()) {
+            if (d.state.mode === "lost") continue;
+            if (fatal) (fatal.lostDrones ??= []).push(slot);
+            if (d.state.mode !== "deck") recordLoss(g, u.team, false, "drone");
+          }
+        }
         if (visible(g, u)) g.op.contacts.delete(u.id);
       }
   g.units = g.units.filter((u) => u.hp > 0);
@@ -1237,10 +1223,15 @@ export const captureSeconds = 2 * 10;
 export const captureDuration = (c: City) =>
   wallHP(c) > 0 ? 30 : captureSeconds;
 export function canCapture(u: Unit) {
-  return u.kind === "destroyer" || u.kind === "frigate" || u.kind === "armor";
+  return surfaceUnits[u.kind].capture > 0;
 }
 function transferPort(g: State, c: City, t: City["team"]) {
   c.jobs = [];
+  if (c.team !== -1)
+    for (const d of c.drones ?? [])
+      if (d.state.mode !== "lost") recordLoss(g, c.team, false, "drone");
+  delete c.drones;
+  delete c.buyDrone;
   const base = cityBase(c.tile);
   g.op?.contest?.guardOnly.delete(base);
   g.op?.contest?.cityOrders.delete(base);
@@ -1331,13 +1322,14 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   const crossed = (n: number) =>
     Math.floor(before / n) !== Math.floor(g.time / n);
   if (g.op) {
-    if (!g.op.eastIntel && before % 10 === 0)
+    if (!g.op.eastIntel && !g.op.admiral && before % 10 === 0)
       runOperationComputerTurn(g, g.op, assign);
     if (g.op.contest?.survival) advancePressure(g, g.op.contest, before);
   } else if (before === 0 && !g.lanes) {
     const target = g.cities[3].tile;
     for (const u of g.units) if (u.team === 1) assign(g, u, target);
   } else if (before % 10 === 0) planClassicTurn(g, assign);
+  updateDrones(g, before);
   const moved = new Set<Unit>();
   const yielding = new Set<Unit>();
   const orderOfMove = g.units.some((v) => v.leader !== null)
@@ -1544,6 +1536,7 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
   if (boundary) {
     resolveSearch(g);
     recoverFighters(g);
+    if (g.op?.contest) recoverDrones(g);
     if (g.op?.contest) repairInfrastructure(g);
     for (const u of g.units) {
       const healing = unitRepair(g, u);

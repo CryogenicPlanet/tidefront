@@ -62,16 +62,13 @@ export function App() {
     }
   }, [screen]);
   if (screen.kind === "game") {
-    const options = experiment(
-      new URLSearchParams(location.search),
-      location.hostname,
-    );
+    const options =
+      screen.connection?.[1].view ??
+      experiment(new URLSearchParams(location.search), location.hostname);
     return (
       <GameHud
-        format={screen.connection ? "domination" : options.format}
-        trials={
-          !screen.connection && screen.mode === "domination" && options.trials
-        }
+        format={options.format ?? "domination"}
+        trials={screen.mode === "domination" && !!options.trials}
         onSheet={(controller) => {
           sheetRef.current = controller;
         }}

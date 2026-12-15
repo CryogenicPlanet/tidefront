@@ -324,9 +324,9 @@ function Briefing({ format, trials }: Ruleset) {
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
               {survival ? "Select the zone count up top to find the red diamonds. Send ships between these entry points and your capital."
                 : format === "expedition" ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
-                : format === "annihilation" ? "Expand for income and reinforcements. Keep a destroyer or landed tank available to take the last enemy port."
+                : format === "annihilation" ? "Expand for income and reinforcements. Keep a destroyer or landed mobile AA unit available to take the last enemy port."
                 : format === "crown"
-                ? "Send a destroyer, frigate or landed tank to the Crown. Leave one there to keep it."
+                ? "Send a destroyer, frigate or landed mobile AA unit to the Crown. Leave one there to keep it."
                 : trials
                 ? "Select a destroyer or frigate, then choose a neutral port. End turn to sail. Stay beside the port to capture it."
                 : "Select a destroyer, then choose a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
@@ -351,7 +351,7 @@ function Briefing({ format, trials }: Ruleset) {
               {survival ? "Count every second" : campaign ? "Watch the top bar" : <>First to <span data-vp-target>{victoryTarget(format)}</span> VP wins</>}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {survival ? "Each full turn adds 10 seconds to your score. Planning pauses the clock. More zones open as time passes." : format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
+              {survival ? "Each turn adds 10 seconds. Carriers arrive at 4:00, battleships at 6:00, multiple carrier groups at 8:00 and armadas at 10:00." : format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
             </p>
           </li>
         </ol>
@@ -455,7 +455,7 @@ function Rules({ format, trials }: Ruleset) {
                 <li>
                   {trials ? (
                     <>
-                      Bring <b>frigates, destroyers or landed tanks</b>{" "}
+                      Bring <b>frigates, destroyers or landed mobile AA units</b>{" "}
                       alongside. A fresh destroyer takes two turns for a neutral
                       port, three for a supplied enemy port or five against
                       intact walls. Reinforcements and veteran crews speed
@@ -464,7 +464,7 @@ function Rules({ format, trials }: Ruleset) {
                     </>
                   ) : (
                     <>
-                      Send a <b>destroyer or landed tank</b> to a port. Stay
+                      Send a <b>destroyer or landed mobile AA unit</b> to a port. Stay
                       uncontested for <b>two turns</b> to capture it, or three
                       with walls.
                     </>
@@ -521,7 +521,7 @@ function Rules({ format, trials }: Ruleset) {
                   per turn up to Veteran).
                 </li>
                 <li>
-                  Airfield works add a fifth combat slot, cut aircraft costs by
+                  Airfield works give 5, 6 and 8 combat slots at levels 2, 3 and 4, cut aircraft costs by
                   a third and halve build time. Idle aircraft repair 50 HP per
                   turn at level 2, 60 at level 3 and fully at level 4.
                 </li>

@@ -148,7 +148,7 @@ test("assisted crossings and sea travel agree with path and reach previews", () 
   }
 });
 
-test("only solo trials replace a starting destroyer with a frigate on both sides", () => {
+test("solo and private trials replace a starting destroyer with a frigate on both sides", () => {
   for (const opponent of ["human", "computer"] as const) {
     for (const enabled of [false, true]) {
       const g = create(
@@ -162,7 +162,7 @@ test("only solo trials replace a starting destroyer with a frigate on both sides
         "carrier",
         "cruiser",
         "destroyer",
-        enabled && opponent === "computer" ? "frigate" : "destroyer",
+        enabled ? "frigate" : "destroyer",
         "submarine",
       ];
       for (const team of [0, 1]) {

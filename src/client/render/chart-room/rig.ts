@@ -27,11 +27,22 @@ export function rig(mesh: T.Mesh, kind: string) {
     child.castShadow = child.receiveShadow = true;
     return child;
   }
+  if (kind === "armor") {
+    const optics = remove(part.start, part.end);
+    optics.name = "optics";
+    optics.position.set(0, 0.58, -0.11);
+    optics.geometry.translate(0, -0.58, 0.11);
+    mesh.add(optics);
+    return mesh;
+  }
   const hatch = kind === "cruiser";
+  // Extract from the end backwards to keep the original vertex offsets valid.
+  const starboard = part.doorEnd ? remove(part.doorMiddle, part.doorEnd) : undefined;
+  const port = part.doorEnd ? remove(part.doorStart, part.doorMiddle) : undefined;
   const guard = remove(watchStart, watchEnd);
   guard.name = "guard";
   guard.castShadow = false;
-  guard.position.set(0, hatch ? 0.216 : 0.152, hatch ? 0.5655 : -0.4728);
+  guard.position.set(0, hatch ? 0.216 : 0.152, hatch ? 0.5655 : -0.79785);
   if(part.bow)guard.position.set(0,.13,.38*.985*.88);
   if(part.rail)guard.position.set(0,.222,-.7605);
   guard.geometry.translate(0, -guard.position.y, -guard.position.z);
@@ -50,6 +61,11 @@ export function rig(mesh: T.Mesh, kind: string) {
     -child.position.z,
   );
   mesh.add(child, guard);
+  if (port && starboard) {
+    port.name = "hangarPort";
+    starboard.name = "hangarStarboard";
+    mesh.add(port, starboard);
+  }
   return mesh;
 }
 export function animateRig(
@@ -61,7 +77,15 @@ export function animateRig(
 ) {
   const child = mesh.children[0];
   if (!child) return;
-  if (child.name === "hatch") {
+  if (child.name === "optics" && aim) {
+    const t = time - aim.until + 1.2;
+    const dx = aim.x - mesh.position.x;
+    const dz = aim.z - mesh.position.z;
+    child.rotation.y =
+      angleDelta(yaw, Math.atan2(dx, dz)) *
+      smooth(t / 0.155) *
+      (1 - smooth((t - 0.72) / 0.48));
+  } else if (child.name === "hatch") {
     const t = launch === undefined ? 2 : time - launch;
     child.rotation.x =
       -1.91 * smooth(t / 0.208) * (1 - smooth((t - 0.55) / 0.37));

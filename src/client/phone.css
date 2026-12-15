@@ -462,9 +462,11 @@
   #root #unitWindow #hangar { container-type: inline-size; }
   #root #unitWindow #hangar .planeRow:has(> button:nth-of-type(3)) > div:first-child { flex-basis: 100%; }
   #root #unitWindow #hangar .planeRow:has(> button:nth-of-type(3)) > button { flex: 1 1 0; }
+  #root #unitWindow #hangar .droneRow > button:not(:only-of-type) { padding-inline: 4px; }
   @container (max-width: 359px) {
     #root #unitWindow #hangar .planeRow > div:first-child { flex-basis: 100%; }
     #root #unitWindow #hangar .planeRow > button { flex: 1 1 0; }
+    #root #unitWindow #hangar .droneRow:has(> button:nth-of-type(5)) > button { flex-basis: calc(33% - 6px); }
   }
   #root #unitWindow #hangar .planeRow meter { width: min(120px, 100%); margin-top: 6px; }
   #root #unitWindow #hangar .planeRow small { display: block; margin-top: 4px; font-size: 12px; white-space: normal; }
@@ -481,6 +483,7 @@
     color: var(--color-brass-soft);
   }
   #root #unitWindow #hangar .strikeRow { gap: 6px; margin: 8px 0; }
+  #root #unitWindow #hangar :is(.droneRow, .droneRow ~ .dest, .droneRow ~ .transferNote) + .strikeRow { margin-top: 14px; }
   #root #unitWindow #hangar .strikeRow [data-strike] { white-space: normal; text-align: left; }
   #root #unitWindow #hangar .dest {
     display: flex;

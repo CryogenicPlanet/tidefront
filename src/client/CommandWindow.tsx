@@ -191,7 +191,7 @@ const glyphs: [RegExp, LucideIcon][] = [
   [/attack|strike|rail|missile|torpedo|fire|bombard/i, Crosshair],
   [/fleet|escort|follow/i, Ship],
   [/defen|guard|shield|hold/i, Shield],
-  [/scout|patrol|radar|sonar|awacs|search/i, Radar],
+  [/ASW|drone|buoy|scout|patrol|radar|sonar|awacs|search/i, Radar],
   [/land|unload|board|embark|dock|capture/i, Anchor],
 ];
 

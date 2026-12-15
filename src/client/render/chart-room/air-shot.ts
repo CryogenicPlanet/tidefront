@@ -56,10 +56,11 @@ export function surfacePass(
   jet: Object3D,
   aim: { x: number; z: number },
   start: number,
+  height = 0.19,
 ) {
   const origin = jet.localToWorld(new Vector3(0, -0.075, 0.25));
   const forward = jet.getWorldDirection(new Vector3());
-  const end = new Vector3(aim.x, 0.19, aim.z);
+  const end = new Vector3(aim.x, height, aim.z);
   const delta = end.clone().sub(origin);
   const screenY = (v: Vector3) => 0.6 * v.y - 0.8 * v.z;
   const span = Math.hypot(delta.x, screenY(delta));
@@ -87,7 +88,7 @@ export function surfacePass(
       b2 = t * t;
     return out.set(
       origin.x * b0 + control.x * b1 + aim.x * b2,
-      origin.y * b0 + control.y * b1 + 0.19 * b2,
+      origin.y * b0 + control.y * b1 + height * b2,
       origin.z * b0 + control.z * b1 + aim.z * b2,
     );
   };

@@ -1,3 +1,7 @@
+import { logHit, seatDamage } from "../../src/game/damage-log";
+import { tick } from "../../src/game/isles";
+import { newDrone } from "../../src/game/ornithopter";
+import { defaults } from "../../src/game/archipelago-map";
 import { describe, expect, test } from "bun:test";
 import { parseOnOff, parseSkyMode } from "../../src/client/preferences";
 import {
@@ -109,4 +113,65 @@ describe("turn recap", () => {
     );
     expect(entries.some((e) => e.label === "Destroyer · Blocked")).toBe(true);
   });
+});
+
+test("a sinking and a runway delivery produce one entry each, with the right cause", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const port = g.cities.find((c) => c.team === 0)!;
+  const attacker = g.units.find((u) => u.team === 1 && u.kind === "frigate")!;
+  attacker.x = ship.x;
+  attacker.z = ship.z;
+  g.damageLog = [[], []];
+  const before = captureTurnSnapshot(g);
+  logHit(g, attacker, ship, ship, ship.hp, ship.hp, "Guns");
+  ship.hp = 0;
+  tick(g, 0.05, "turn");
+  port.drones = [newDrone()];
+  const fatal = g.damageLog[0].find(
+    (h) => h.destroyed && h.target.kind === "unit" && h.target.id === ship.id,
+  )!;
+  expect(fatal.lostDrones).toEqual([0]);
+  expect(formatParticipantName(fatal.source, unitNames)).toBe(
+    "Enemy Frigate #" + attacker.id,
+  );
+  expect(g.damageLog[1].some((h) => h.lostDrones)).toBeFalse();
+  const entries = buildTurnRecapEntries({
+    g,
+    before,
+    crown: undefined,
+    crownLabel: () => "",
+    names: unitNames,
+    pendingAlerts: new Map(),
+  });
+  expect(
+    entries.filter((e) => e.label.startsWith("ASW drone")).map((e) => e.label),
+  ).toEqual(["ASW drone 1 ready · " + port.name]);
+});
+
+test("a drone shootdown names its berth only to its owner and remaps private ship IDs", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const ship = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const attacker = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  attacker.x = ship.x;
+  attacker.z = ship.z;
+  g.damageLog = [[], []];
+  logHit(
+    g,
+    attacker,
+    { drone: ship, host: ship.id, team: 0, slot: 1 },
+    ship,
+    35,
+    30,
+    "Deck guns",
+  );
+  const [hit] = seatDamage(
+    g.damageLog[0],
+    (id) => id + 100,
+    (id) => id,
+  );
+  expect(formatParticipantName(hit.target, unitNames)).toBe(
+    "Your ASW drone 2 · Cruiser #" + (ship.id + 100),
+  );
+  expect(g.damageLog[1][0].target).toEqual({ kind: "drone", own: false });
 });

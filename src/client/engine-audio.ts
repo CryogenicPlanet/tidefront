@@ -1,5 +1,5 @@
-import type { Fighter } from "../game/air";
-import type { Kind } from "../game/isles";
+import type { PlayableKind } from "../game/unit-spec";
+import { unitAudio } from "./unit-audio";
 
 // Match the different recordings to roughly -34 dB RMS at close range.
 const trims = {
@@ -8,30 +8,16 @@ const trims = {
   "engine-sub": 0.24,
   "engine-armor": 0.09,
   "engine-flight": 0.11,
+  "engine-drone": 0.14,
   awacs: 0.19,
 };
 export type Engine = keyof typeof trims;
-type Model = Kind | Fighter["model"];
-const engines: Record<Model, [Engine, number]> = {
-  carrier: ["engine-capital", 0.94],
-  battleship: ["engine-capital", 0.79],
-  cruiser: ["engine-capital", 1.14],
-  landing: ["engine-escort", 0.83],
-  destroyer: ["engine-escort", 1],
-  supply: ["engine-escort", 0.72],
-  frigate: ["engine-escort", 1.15],
-  submarine: ["engine-sub", 1],
-  armor: ["engine-armor", 1],
-  awacs: ["awacs", 1],
-  multirole: ["engine-flight", 1],
-  interceptor: ["engine-flight", 1.16],
-  bomber: ["engine-flight", 0.76],
-};
 export type EngineListener = (
-  model: Model,
+  model: PlayableKind,
   x: number,
   y: number,
   z: number,
+  cycleTime?: number,
 ) => void;
 export type SoundView = {
   project(x: number, z: number, y?: number): { x: number; y: number };
@@ -44,6 +30,7 @@ type Candidate = {
   pan: number;
   weight: number;
   influence: number;
+  cycleTime?: number;
 };
 type Loop = {
   source: AudioBufferSourceNode;
@@ -56,12 +43,12 @@ type Loop = {
 // shouldn't phase against one another or drown out a passing aircraft.
 export function nearbyEngines(view: SoundView, width: number, height: number) {
   const best = new Map<Engine, Candidate>();
-  view.forEachEngine((model, x, y, z) => {
+  view.forEachEngine((model, x, y, z, cycleTime) => {
     const p = view.project(x, z, y);
     const pan = (2 * p.x) / width - 1;
     const r2 = pan * pan + ((2 * p.y) / height - 1) ** 2;
     if (r2 >= 1.44) return;
-    const [engine, rate] = engines[model];
+    const [engine, rate] = unitAudio[model].engine;
     const weight = (1 - r2 / 1.44) ** 2 * (engine === "awacs" ? 1.2 : 1);
     if (weight <= 0.025) return;
     const current = best.get(engine);
@@ -69,8 +56,16 @@ export function nearbyEngines(view: SoundView, width: number, height: number) {
     // stereo field as the camera passes between sister ships.
     const influence = weight ** 18;
     if (!current)
-      best.set(engine, { engine, rate, pan: pan * 0.78, weight, influence });
+      best.set(engine, {
+        engine,
+        rate,
+        pan: pan * 0.78,
+        weight,
+        influence,
+        cycleTime,
+      });
     else {
+      if (weight > current.weight) current.cycleTime = cycleTime;
       current.influence += influence;
       const share = influence / current.influence;
       current.pan += (pan * 0.78 - current.pan) * share;
@@ -81,6 +76,12 @@ export function nearbyEngines(view: SoundView, width: number, height: number) {
   return [...best.values()].sort((a, b) => b.weight - a.weight).slice(0, 3);
 }
 
+// Animation pre-roll can be negative. Web Audio requires a nonnegative offset.
+export function loopOffset(time: number, duration: number) {
+  if (!Number.isFinite(time) || !(duration > 0)) return 0;
+  const phase = time % duration;
+  return phase < 0 ? (phase + duration) % duration : phase;
+}
 export function engineAudio(
   view: SoundView,
   ctx: AudioContext,
@@ -108,7 +109,7 @@ export function engineAudio(
       Math.sqrt(near.reduce((n, c) => n + c.weight * c.weight, 0)),
     );
     filter.frequency.setTargetAtTime(750 + 6900 * distance, now, 0.14);
-    for (const { engine, rate, pan, weight: strength } of near) {
+    for (const { engine, rate, pan, cycleTime, weight: strength } of near) {
       let loop = loops.get(engine);
       if (!loop) {
         const buffer = buffers.get(engine);
@@ -134,7 +135,9 @@ export function engineAudio(
         loop.gain.gain.value = 0;
         loop.pan.pan.value = pan;
         source.connect(loop.gain).connect(loop.pan).connect(filter);
-        source.start(now, now % buffer.duration);
+        // The drone recording spans eight wing cycles. Start in phase even
+        // when the loop is first heard halfway through a patrol.
+        source.start(now, loopOffset(cycleTime ?? now, buffer.duration));
         loops.set(engine, loop);
       }
       loop.until = now + 1;

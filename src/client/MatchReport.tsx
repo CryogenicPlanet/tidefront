@@ -13,7 +13,7 @@ const allMetrics = [
   [
     "kills",
     "Units killed",
-    "Enemy ships, tanks and aircraft destroyed in combat.",
+    "Enemy ships, mobile AA units and aircraft destroyed in combat.",
   ],
   [
     "losses",
@@ -44,7 +44,7 @@ const allMetrics = [
   [
     "ships",
     "Ships",
-    "Active naval units, including submarines. Embarked tanks are excluded.",
+    "Active naval units, including submarines. Embarked mobile AA units are excluded.",
   ],
   [
     "aircraft",

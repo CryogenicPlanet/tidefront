@@ -1,8 +1,27 @@
+import { seatDrones, visibleDrones } from "./drone-replay";
+import {
+  canOrderHeli,
+  droneSpace,
+  droneCost,
+  droneHost,
+  orderHeli,
+} from "../game/ornithopter";
+import { availableGold } from "../game/production";
 import { wallHP } from "../game/capture";
 import { seatDamage } from "../game/damage-log";
-import { maxOrders } from "./protocol";
+import {
+  decodeDuel,
+  isAirSlotJob,
+  jobs,
+  maxOrders,
+  Order,
+  orderCommandsByPhase,
+  orderPairedKey,
+  orderSlotKey,
+  type Command,
+} from "./protocol";
+export { decodeDuel, jobs, Order, type Command };
 import { recordTurn, type TurnReplay } from "./turn-replay";
-import { Schema, Option } from "effect";
 import {
   blockadeRadius,
   contactRange,
@@ -16,6 +35,7 @@ import {
 import { canHit, inShallows } from "../game/matchups";
 import { defaults, type MapOptions } from "../game/archipelago-map";
 import {
+  canRush,
   rush,
   rushCost,
   create,
@@ -35,18 +55,23 @@ import {
   recoveryTurns,
   moveLimit,
   income,
-  specialties,
   type Team,
   type State,
 } from "../game/isles";
+import { queueRail, railReach } from "../game/rail";
 import {
+  aircraftHP,
   setGrounded,
+  setEscort,
+  flightFor,
   setOrbit,
   available,
+  interceptors,
   canRebase,
   rebase,
   capacity,
   slotCount,
+  supportFull,
   cityBase,
   airCoverCounts,
   portTarget,
@@ -72,104 +97,21 @@ import {
   setDive,
   setSensors,
   scout,
+  scoutHexes,
   scoutPosition,
-  scoutRange,
   passiveContact,
 } from "../game/missions";
 import { echoes, signature } from "../game/submarine-search";
 import {
+  shippingLanes,
   tradePartners,
   nearLane,
   setBlockade,
   supplied,
   tradeRoutes,
 } from "../game/supply";
-import { controlled } from "../game/domination";
+import { controlled, turnIncome } from "../game/domination";
 
-export const jobs = [
-  ...specialties,
-  "repairWalls",
-  "carrier",
-  "destroyer",
-  "submarine",
-  "cruiser",
-  "armor",
-  "awacs",
-  "fighter",
-  "upgrade",
-] as const;
-const id = Schema.Int;
-export const Order = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("link"), id, base: id }),
-  Schema.Struct({ kind: Schema.Literal("rebase"), id, base: id }),
-  Schema.Struct({
-    kind: Schema.Literals(["move", "scout", "patrol"]),
-    id,
-    tile: id,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals(["attack", "salvo", "battery", "air"]),
-    id,
-    target: id,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals([
-      "ground",
-      "orbit",
-      "cityGuard",
-      "hold",
-      "dive",
-      "sonar",
-      "emcon",
-      "guard",
-      "blockade",
-      "area",
-    ]),
-    id,
-    on: Schema.Boolean,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals(["stop", "boost", "stand", "unlink"]),
-    id,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("buy"),
-    id,
-    job: Schema.Literals(jobs),
-  }),
-  Schema.Struct({ kind: Schema.Literal("rush"), id, index: id }),
-  Schema.Struct({ kind: Schema.Literal("cancel"), id, index: id }),
-]);
-export type Command = typeof Order.Type;
-const Request = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("leave") }),
-  Schema.Struct({
-    type: Schema.Literal("resume"),
-    code: Schema.String,
-    token: Schema.String,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("host"),
-    token: Schema.optional(Schema.String),
-    map: Schema.optional(Schema.String),
-    name: Schema.optional(Schema.String),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("join"),
-    token: Schema.optional(Schema.String),
-    name: Schema.optional(Schema.String),
-    code: Schema.String,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("submit"),
-    round: id,
-    orders: Schema.Array(Order),
-  }),
-]);
-const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Request), {
-  onExcessProperty: "error",
-});
-export const decodeDuel = (raw: string) => Option.getOrUndefined(parse(raw));
 // Only sample pieces the seat could see at the start of this turn.
 // Stop a track at loss of sight so playback cannot reveal travel through fog.
 export type Track = {
@@ -234,7 +176,7 @@ type Seat = ReturnType<typeof seat>;
 function project(g: State, team: Team, s: Seat, final = false) {
   const op = g.op!,
     d = op.contest!,
-    intel = team ? op.eastIntel! : op;
+    intel = team ? (op.eastIntel ?? op.computerIntel)! : op;
   const { tiles, width, height } = g.grid;
   const chart = final ? new Set(tiles.map((t) => t.id)) : intel.chart;
   const ports = final
@@ -260,6 +202,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
     kind: u.kind,
     hp: u.hp,
     max: u.max,
+    jammedUntil: u.jammedUntil,
     area: u.blockading === "area",
     depth:
       u.kind !== "submarine"
@@ -277,6 +220,10 @@ function project(g: State, team: Team, s: Seat, final = false) {
             target: publicTarget(u.target),
             targetMode: u.targetMode,
             xp: u.xp,
+            railTarget: u.railTarget,
+            ...seatDrones(u, s.units.public),
+            resumeSonar: u.resumeSonar,
+            crossing: u.crossing && { ...u.crossing },
             station: u.station,
             screenReady: u.screenReady,
             radarReady: u.radarReady,
@@ -315,7 +262,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
             signature: u.search
               ? { ...signature(u), lastNoise: u.search.lastNoise }
               : null,
-            canBlock: nearLane(g, u),
+            canBlock: nearLane(g, u, true),
             // A path computed on the full map could disclose uncharted coastlines.
             waypoint: u.waypoint,
           }
@@ -323,15 +270,21 @@ function project(g: State, team: Team, s: Seat, final = false) {
   }));
   const cities = g.cities.flatMap((c, i) => {
     const memory = ports.get(c.tile);
-    if (!memory || !chart.has(c.tile)) return [];
+    // The final remaining port in Annihilation is announced even if its
+    // surrounding terrain has never been charted.
+    if (!memory || (!chart.has(c.tile) && d.options.format !== "annihilation"))
+      return [];
     const live = final || seen(g, tiles[c.tile], team);
     const lane = g.lanes?.get(c.tile);
     return [
       {
         tile: c.tile,
         name: c.name,
-        team: memory.team,
-        level: memory.level,
+        team: c.canal ? c.team : memory.team,
+        canal: c.canal,
+        crownVacant: live ? c.crownVacant : undefined,
+        crownHold: live ? c.crownHold : undefined,
+        level: c.team === team ? c.level : memory.level,
         live,
         infrastructure: live
           ? {
@@ -352,7 +305,9 @@ function project(g: State, team: Team, s: Seat, final = false) {
         own:
           c.team === team
             ? {
+                ...seatDrones(c, s.units.public),
                 supplied: supplied(g, c),
+                connected: d.network.connected.has(c.tile),
                 guardOnly: d.guardOnly.has(cityBase(c.tile)),
                 partners: tradePartners(g, c),
                 lane: lane
@@ -374,6 +329,8 @@ function project(g: State, team: Team, s: Seat, final = false) {
                   .filter((k) => canBuy(g, team, c, k))
                   .map((job) => ({ job, ...quote(g, c, job) })),
                 air: cityReady(g, c, "air"),
+                bomber: cityReady(g, c, "bomber"),
+                isolation: c.isolation,
                 battery: cityReady(g, c, "battery"),
                 batteryTargets: c.buildings.includes("battery")
                   ? g.units
@@ -416,6 +373,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
         team: f.team,
         model: f.model,
         grounded: f.grounded,
+        escort: own ? f.escort : undefined,
         bases: own
           ? bases
               .filter((b) => canRebase(g, f.id, b, team))
@@ -432,7 +390,13 @@ function project(g: State, team: Team, s: Seat, final = false) {
           own &&
           (f.model === "awacs"
             ? canPatrol(g, f, team)
-            : available(g, f.home).includes(f)),
+            : f.model === "interceptor"
+              ? !f.grounded && !f.transit && !f.scout
+              : available(
+                  g,
+                  f.home,
+                  f.model === "bomber" ? "bomber" : "air",
+                ).includes(f)),
         position: pos ? { x: pos.x, z: pos.z } : null,
       };
     });
@@ -440,6 +404,65 @@ function project(g: State, team: Team, s: Seat, final = false) {
     team,
     width,
     height,
+    format: d.options.format ?? "domination",
+    layout: d.options.layout,
+    trials: !!d.options.trials,
+    rail: d.options.rail ?? "standard",
+    vpRate: turnIncome(g, d, team),
+    // Trade publishes the possible corridors, including the ones that pass
+    // through fog. A seat's partial grid cannot reproduce these paths.
+    shippingLanes:
+      d.options.format === "trade"
+        ? [
+            ...shippingLanes(
+              team,
+              d.capitals[team].tile,
+              new Set(
+                g.cities
+                  .filter((c) => c !== d.capitals[team])
+                  .map((c) => c.tile),
+              ),
+              tiles,
+              g.grid.neighbors,
+            ),
+          ]
+        : undefined,
+    unitCounts:
+      d.options.format === "annihilation"
+        ? [0, 1].map((t) => g.units.filter((u) => u.team === t).length)
+        : undefined,
+    // Locations announced by the scenario never reveal ownership, level,
+    // sight or terrain. Twin Locks is the one public ownership indicator.
+    markers: g.cities.flatMap((c) => {
+      if (
+        !c.canal &&
+        d.options.format !== "annihilation" &&
+        d.options.format !== "trade" &&
+        !(
+          (d.options.format === "crown" || d.options.format === "expedition") &&
+          c.star
+        )
+      )
+        return [];
+      return [
+        {
+          tile: c.tile,
+          name: c.name,
+          star: !!c.star,
+          capital: d.capitals.includes(c),
+          homeCapital: d.capitals[team] === c,
+          lockOwner: c.canal ? c.team : undefined,
+        },
+      ];
+    }),
+    locks:
+      d.options.layout === "canal"
+        ? tiles.filter((t) => t.lock).map((t) => t.id)
+        : [],
+    crownPartners:
+      d.options.format === "crown" && d.objectives[0]?.team === team
+        ? [...d.network.crownPartners]
+        : [],
     round: d.round,
     damage: seatDamage(
       g.damageLog?.[team] ?? [],
@@ -447,6 +470,10 @@ function project(g: State, team: Team, s: Seat, final = false) {
       s.planes.public,
     ),
     time: g.time,
+    enemyDrones: visibleDrones(g, team, final),
+    buoys: g.buoys
+      ?.filter((b) => b.team === team && b.expires > g.time)
+      .map(({ tile, expires }) => ({ tile, expires })),
     routes: [...tradeRoutes(g)]
       .filter((r) => r.team === team)
       .map((r) => ({
@@ -458,7 +485,9 @@ function project(g: State, team: Team, s: Seat, final = false) {
     points: [...d.points],
     occupation: [...d.occupation],
     winner: g.winner,
-    ...(g.winner === null ? {} : { history: d.history.turns }),
+    ...(g.winner === null
+      ? {}
+      : { history: d.history.turns, reason: d.reason }),
     controlled: controlled(g, d, team),
     cash: g.cash[team],
     income: income(g, team),
@@ -500,47 +529,65 @@ export type Board = ReturnType<typeof project>;
 /** A seat's view. `reveal`, the whole final board, exists only after the match ends. */
 export type View = Board & { reveal?: Board };
 
+type PreparedStep = {
+  readonly index: number;
+  readonly command: Command;
+  readonly run: () => boolean;
+};
+
 // Validate against the frozen planning state. No probes of uncharted terrain,
 // no mutations or visibility changes until both plans have been sealed.
 function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   if (orders.length > maxOrders) return;
   const used = new Set<string>();
-  let budget = g.cash[t];
-  const actions: (() => boolean)[] = [];
-  const attacks: (() => boolean)[] = [];
+  let budget = availableGold(g, t);
+  const planned: PreparedStep[] = [];
   // City strikes reserve every remaining ready fighter in submission order.
   const departing = new Set<number>();
   const cityWings = new Set<number>();
+  const bomberWings = new Set<number>();
   const carrierStrikes = new Set<number>();
-  const hasWing = (base: number) =>
-    available(g, base).some((f) => !departing.has(f.id));
+  const hasWing = (base: number, kind: "air" | "bomber" = "air") =>
+    available(g, base, kind).some((f) => !departing.has(f.id));
   function detach(plane: { home: number; id: number }) {
-    if (
-      cityWings.has(plane.home) &&
-      available(g, plane.home).some((f) => f.id === plane.id)
-    )
-      return false;
+    for (const kind of ["air", "bomber"] as const) {
+      const reserved = kind === "air" ? cityWings : bomberWings;
+      if (
+        reserved.has(plane.home) &&
+        available(g, plane.home, kind).some((f) => f.id === plane.id)
+      )
+        return false;
+    }
     departing.add(plane.id);
     return !carrierStrikes.has(plane.home) || hasWing(plane.home);
   }
   const arrivals = new Map<number, number>();
+  const freedAirSlots = new Map<number, number>();
   const support = new Set<number>();
+  const freedSupport = new Set<number>();
   function reserve(base: number, awacs: boolean) {
     if (awacs) {
       if (support.has(base)) return false;
+      if (supportFull(g, base) && !freedSupport.has(base)) return false;
       support.add(base);
       return true;
     }
     const count = (arrivals.get(base) ?? 0) + 1;
-    if (slotCount(g, base) + count > capacity(base, g)) return false;
+    const freed = freedAirSlots.get(base) ?? 0;
+    if (slotCount(g, base) - freed + count > capacity(base, g)) return false;
     arrivals.set(base, count);
     return true;
   }
+  const incomingDrones = new Map<number, number>();
+  const hostId = (base: number) => (base < 0 ? base : s.units.internal(base));
   const joining = new Map<number, number>();
   const plannedBlockade = new Map<number, boolean>();
   const plannedMode = new Map<number, SensorMode>();
   const plannedDepth = new Map<number, boolean>();
-  for (const m of orders) {
+  for (let index = 0; index < orders.length; index++) {
+    const m = orders[index];
+    const schedule = (run: () => boolean) =>
+      planned.push({ index, command: m, run });
     const u = g.units.find(
       (v) => v.id === s.units.internal(m.id) && v.team === t,
     );
@@ -554,41 +601,41 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               visible(g, v, t),
           )
         : undefined;
-    const key =
-      (m.kind === "orbit" ||
-      m.kind === "ground" ||
-      m.kind === "rebase" ||
-      m.kind === "scout" ||
-      m.kind === "patrol"
-        ? "plane"
-        : m.kind === "attack" || m.kind === "salvo"
-          ? "target"
-          : m.kind === "move" || m.kind === "stand" || m.kind === "stop"
-            ? "course"
-            : m.kind === "link" || m.kind === "unlink"
-              ? "membership"
-              : m.kind === "rush" || m.kind === "cancel"
-                ? "buy"
-                : m.kind === "area"
-                  ? "blockade"
-                  : m.kind) +
-      ":" +
-      m.id;
+    const key = orderSlotKey(m);
     if (used.has(key) || ("tile" in m && !g.grid.tiles[m.tile])) return;
-    // Ship courses and individual targets are independent. Armor, a stop
-    // order and a salvo by a linked escort still consume both slots.
-    const paired =
-      m.kind === "stop" ||
-      m.kind === "stand" ||
-      (m.kind === "salvo" && u?.kind !== "carrier") ||
-      (m.kind === "attack" && u?.kind === "armor");
-    if (paired) {
-      const other = (key === "course:" + m.id ? "target:" : "course:") + m.id;
+    const other = orderPairedKey(m, u?.kind);
+    if (other) {
       if (used.has(other)) return;
       used.add(other);
     }
     used.add(key);
     switch (m.kind) {
+      case "heli": {
+        const from = hostId(m.id);
+        if (from === undefined) return;
+        const host = droneHost(g, from);
+        if (!host || host.team !== t) return;
+        const to = m.order.kind === "transfer" ? hostId(m.order.base) : from;
+        if (to === undefined) return;
+        const order =
+          m.order.kind === "transfer" ? { ...m.order, base: to } : m.order;
+        if (!canOrderHeli(g, host, order, t, m.slot, budget)) return;
+        if (order.kind === "buy") {
+          const purchaseKey = "buyDrone:" + from;
+          if (from >= 0 || used.has(purchaseKey) || (budget -= droneCost) < 0)
+            return;
+          used.add(purchaseKey);
+        }
+        if (order.kind === "buy" || order.kind === "transfer") {
+          const arrival = droneHost(g, to);
+          if (!arrival || arrival.team !== t) return;
+          const count = (incomingDrones.get(to) ?? 0) + 1;
+          if (!droneSpace(g, arrival, count)) return;
+          incomingDrones.set(to, count);
+        }
+        schedule(() => orderHeli(g, host, order, t, m.slot));
+        break;
+      }
       case "orbit":
       case "ground": {
         const f = g.air.fighters.find(
@@ -598,13 +645,35 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
         if (
           m.kind === "orbit"
             ? !canPatrol(g, f, t) || !!f.orbit === m.on
-            : !!f.orbit || (m.on && f.hp >= 100)
+            : !!f.orbit ||
+              !!flightFor(g, f) ||
+              (m.on && (f.hp >= aircraftHP || !detach(f)))
         )
           return;
-        actions.push(() =>
+        schedule(() =>
           m.kind === "orbit"
             ? setOrbit(g, f, m.on, t)
             : setGrounded(g, f.id, m.on, t),
+        );
+        break;
+      }
+      case "escort": {
+        const f = g.air.fighters.find(
+          (a) => a.team === t && a.id === s.planes.internal(m.id),
+        );
+        if (
+          !g.op?.contest?.options.trials ||
+          !f ||
+          f.model !== "interceptor" ||
+          f.transit ||
+          f.scout ||
+          f.grounded ||
+          flightFor(g, f) ||
+          departing.has(f.id)
+        )
+          return;
+        schedule(() =>
+          setEscort(g, f.id, m.role === "defense" ? undefined : m.role, t),
         );
         break;
       }
@@ -612,7 +681,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
         const guards = g.op?.contest?.guardOnly;
         if (!c || c.level < 2 || !guards) return;
         const base = cityBase(c.tile);
-        actions.push(() => {
+        schedule(() => {
           if (m.on) guards.add(base);
           else guards.delete(base);
           return true;
@@ -620,15 +689,9 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
         break;
       }
       case "rush":
-        if (
-          !c ||
-          !c.jobs[m.index]?.remaining ||
-          (c.jobs[m.index].kind === "repairWalls" && c.progress > 0) ||
-          !supplied(g, c) ||
-          (budget -= rushCost(c.jobs[m.index])) < 0
-        )
-          return;
-        actions.push(() => rush(g, c, m.index, t));
+        if (!c || !canRush(g, c, m.index, t, budget)) return;
+        budget -= rushCost(c.jobs[m.index]);
+        schedule(() => rush(g, c, m.index, t));
         break;
       case "rebase": {
         const f = g.air.fighters.find(
@@ -638,30 +701,38 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
         if (
           !f ||
           base === undefined ||
-          !canRebase(g, f.id, base, t) ||
+          !canRebase(g, f.id, base, t, true) ||
           !reserve(base, f.model === "awacs") ||
           !detach(f)
         )
           return;
-        actions.push(() => rebase(g, f.id, base, t));
+        schedule(() => rebase(g, f.id, base, t));
         break;
       }
       case "buy":
         if (
           !c ||
-          !canBuy(g, t, c, m.job) ||
-          ((m.job === "fighter" || m.job === "awacs") &&
+          !canBuy(g, t, c, m.job, budget, { ignoreAirSlots: true }) ||
+          ((m.job === "awacs" || isAirSlotJob(m.job)) &&
             !reserve(cityBase(c.tile), m.job === "awacs")) ||
           (budget -= quote(g, c, m.job).paid) < 0
         )
           return;
-        actions.push(() => buy(g, c.tile, m.job, t));
+        schedule(() => buy(g, c.tile, m.job, t));
         break;
-      case "cancel":
-        if (!c || !c.jobs[m.index]) return;
-        actions.push(() => cancelBuild(g, c.tile, m.index, t));
+      case "cancel": {
+        const job = c?.jobs[m.index];
+        if (!c || !job) return;
+        budget += job.paid;
+        const base = cityBase(c.tile);
+        if (job.kind === "awacs") freedSupport.add(base);
+        else if (isAirSlotJob(job.kind))
+          freedAirSlots.set(base, (freedAirSlots.get(base) ?? 0) + 1);
+        schedule(() => cancelBuild(g, c.tile, m.index, t));
         break;
+      }
       case "air":
+      case "bomber":
       case "battery": {
         if (!c) return;
         const destination =
@@ -675,13 +746,14 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               ? target.id
               : undefined;
         if (destination === undefined) return;
-        if (m.kind === "air") {
+        if (m.kind !== "battery") {
           const base = cityBase(c.tile);
-          if (!hasWing(base)) return;
-          cityWings.add(base);
+          if (!hasWing(base, m.kind)) return;
+          const reserved = m.kind === "air" ? cityWings : bomberWings;
+          reserved.add(base);
         }
         const kind = m.kind;
-        actions.push(() => orderCityStrike(g, c, kind, destination, t));
+        schedule(() => orderCityStrike(g, c, kind, destination, t));
         break;
       }
       case "scout":
@@ -694,7 +766,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           f.transit ||
           f.grounded ||
           (m.kind === "scout"
-            ? !available(g, f.home).includes(f)
+            ? !interceptors(g, f.home).includes(f)
             : !canPatrol(g, f, t))
         )
           return;
@@ -711,10 +783,10 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           (m.kind === "patrol"
             ? patrolIssue(from, base, p)
             : Math.hypot(from.x - p.x, from.z - p.z) >
-              scoutRange * Math.sqrt(3) + 1e-6)
+              scoutHexes(f) * Math.sqrt(3) + 1e-6)
         )
           return;
-        actions.push(() =>
+        schedule(() =>
           m.kind === "scout"
             ? scout(g, f.id, m.tile, t)
             : moveAwacs(g, f, m.tile, t),
@@ -733,18 +805,38 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               (joining.get(carrier.id) ?? formation(g, carrier).length) + 1;
             if (size > stations.length) return;
             joining.set(carrier.id, size);
-            actions.push(() => setLeader(g, u, carrier, t));
+            schedule(() => setLeader(g, u, carrier, t));
             break;
           }
           case "unlink":
             if (u.leader === null) return;
-            actions.push(() => setLeader(g, u, null, t));
+            schedule(() => setLeader(g, u, null, t));
             break;
           case "move":
-            actions.push(() => order(g, u.id, m.tile, t));
+            schedule(() => order(g, u.id, m.tile, t));
             break;
+          case "rail": {
+            const tile = g.grid.tiles[m.tile];
+            const origin = g.grid.nearest(u.x, u.z);
+            // Reject invalid inputs using observable information only. Hidden
+            // ridges along the path are checked by queueRail at resolution.
+            if (
+              !g.op?.contest?.options.trials ||
+              u.kind !== "battleship" ||
+              u.hp <= 0 ||
+              u.reloadAt > (Math.floor(g.time / 10) + 1) * 10 ||
+              origin === tile ||
+              Math.hypot(tile.x - origin.x, tile.z - origin.z) >
+                railReach(u) * Math.sqrt(3) + 1e-6 ||
+              !seen(g, tile, t)
+            )
+              return;
+            schedule(() => queueRail(g, u, tile));
+            break;
+          }
           case "salvo":
           case "attack":
+            if (u.kind === "armor") return;
             if (m.target < 0) {
               if (
                 m.kind !== "attack" ||
@@ -753,7 +845,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               )
                 return;
               if (u.kind === "carrier") carrierStrikes.add(u.id);
-              attacks.push(() => orderPortAttack(g, u, m.target, t));
+              schedule(() => orderPortAttack(g, u, m.target, t));
               break;
             }
             if (
@@ -769,15 +861,15 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               return;
             if (u.kind === "carrier") carrierStrikes.add(u.id);
             if (m.kind === "salvo") {
-              actions.push(
+              schedule(
                 () =>
                   fleetPreview(g, u, target, t).ships.includes(u) &&
                   queueSalvo(g, u, target),
               );
-            } else attacks.push(() => engage(g, u.id, target.id, t));
+            } else schedule(() => engage(g, u.id, target.id, t));
             break;
           case "stop":
-            actions.push(() => {
+            schedule(() => {
               u.path = [];
               u.target = null;
               u.waypoint = null;
@@ -787,7 +879,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             break;
           case "stand":
             if (!canCapture(u) || u.leader !== null) return;
-            actions.push(() => standGround(g, u));
+            schedule(() => standGround(g, u));
             break;
           case "boost":
             if (
@@ -796,14 +888,14 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               (plannedMode.get(u.id) ?? sensorMode(u)) === "quiet"
             )
               return;
-            actions.push(() => deploy(g, u));
+            schedule(() => deploy(g, u));
             break;
           case "hold":
-            actions.push(() => setStance(g, u.id, m.on ? "hold" : "auto", t));
+            schedule(() => setStance(g, u.id, m.on ? "hold" : "auto", t));
             break;
           case "guard":
             if (u.kind !== "carrier") return;
-            actions.push(() => setDefense(g, u, m.on, t));
+            schedule(() => setDefense(g, u, m.on, t));
             break;
           case "emcon":
           case "sonar": {
@@ -832,7 +924,7 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             )
               return;
             plannedMode.set(u.id, mode);
-            actions.push(() => setSensors(g, [u], mode, t));
+            schedule(() => setSensors(g, [u], mode, t));
             break;
           }
           case "dive":
@@ -844,20 +936,21 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             )
               return;
             plannedDepth.set(u.id, m.on);
-            actions.push(() => setDive(g, u.id, m.on, t));
+            schedule(() => setDive(g, u.id, m.on, t));
             break;
           case "area":
-          case "blockade":
+          case "blockade": {
+            const submerged = plannedDepth.get(u.id) ?? u.submerged;
             if (
               u.kind !== "submarine" ||
               (m.on &&
-                (u.submerged ||
-                  (m.kind === "blockade" && !nearLane(g, u)) ||
-                  plannedDepth.get(u.id)))
+                (submerged ||
+                  (m.kind === "blockade" &&
+                    !nearLane(g, u, plannedDepth.get(u.id) === false))))
             )
               return;
             plannedBlockade.set(u.id, m.on);
-            actions.push(() =>
+            schedule(() =>
               setBlockade(
                 g,
                 u.id,
@@ -867,12 +960,54 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               ),
             );
             break;
+          }
         }
     }
   }
-  // Resolve individual targets after course, depth and stance changes in either input order.
-  return actions.concat(attacks);
+  // Refunds and freed slots run first; orders precede economy and attacks,
+  // preserving original submission indices for failure reporting.
+  return orderCommandsByPhase(planned, (step) => step.command);
 }
+// Solo playback advances through the normal client ticks. Seal seat orders
+// before local edits, then apply the prepared actions without advancing time.
+export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
+  const rival = seat();
+  const contest = g.op?.contest;
+  if (!contest || !g.op?.computerIntel || g.op.eastIntel || g.remote)
+    throw new Error("Expected a local solo contest");
+  g.op.admiral = true;
+  let plannedRound = -1;
+  let actions: PreparedStep[] = [];
+  const prepareTurn = () => {
+    if (g.winner !== null || plannedRound === contest.round) return;
+    const commands = plan(project(g, 1, rival));
+    const prepared = prepare(g, 1, rival, commands);
+    if (prepared) actions = prepared;
+    else {
+      // A rejected command must not stall playback or discard unrelated orders.
+      const valid: Command[] = [];
+      actions = [];
+      for (const command of commands) {
+        const next = prepare(g, 1, rival, [...valid, command]);
+        if (next) {
+          valid.push(command);
+          actions = next;
+        }
+      }
+    }
+    plannedRound = contest.round;
+  };
+  prepareTurn();
+  return {
+    prepareTurn,
+    commit() {
+      if (g.winner !== null || plannedRound !== contest.round) return;
+      for (const action of actions) action.run();
+      actions = [];
+    },
+  };
+}
+
 export type PlanResult =
   | { readonly _tag: "Waiting" }
   | { readonly _tag: "Resolved"; readonly failed: number[][] }
@@ -884,7 +1019,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
   const replays: TurnReplay[] = [];
   if (record) g.air.outcomes = new Map();
   const seats = [seat(saved?.[0]), seat(saved?.[1])];
-  const plans: ((() => boolean)[] | undefined)[] = [];
+  const plans: (PreparedStep[] | undefined)[] = [];
   const view = (t: Team): View => {
     const live = project(g, t, seats[t]);
     if (g.winner === null) return live;
@@ -952,14 +1087,19 @@ export function match(g: State, record = false, saved?: Keys[]) {
     for (const t of [round % 2, 1 - (round % 2)]) {
       const seatPlan = plans[t];
       if (!seatPlan) continue;
-      seatPlan.forEach((act, i) => {
-        if (!act()) failed[t].push(i + 1);
-      });
+      for (const step of seatPlan) {
+        if (!step.run()) failed[t].push(step.index + 1);
+      }
     }
     plans.length = 0;
     const cameras = record
       ? ([0, 1] as const).map((team) => {
-          const camera = recordTurn(g, team, seats[team].planes.public);
+          const camera = recordTurn(
+            g,
+            team,
+            seats[team].planes.public,
+            seats[team].units.public,
+          );
           replays[team] = camera.replay;
           camera.sample(0);
           return camera;

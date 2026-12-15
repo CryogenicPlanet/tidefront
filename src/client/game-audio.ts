@@ -14,12 +14,16 @@ import { defaults, faderGain, volume } from "./volume";
 const mix = {
   sea: 0.5,
   gun: 0.34,
+  "aa-laser": 0.31,
   aa: 0.24,
   impact: 0.41,
   heavy: 0.45,
   breakup: 0.26,
   launch: 0.19,
   torpedo: 0.2,
+  "drone-release": 0.34,
+  "drone-entry": 0.29,
+  "drone-bay": 0.18,
   splash: 0.15,
   boom: 0.15,
   sink: 0.41,
@@ -31,11 +35,18 @@ const mix = {
   "mach-mix": 0.24,
 };
 type Cue = keyof typeof mix;
-export type PlaySound = (cue: Cue, x: number, z: number) => void;
+type BeamEnvelope = { readonly fade: number };
+export type PlaySound = (
+  cue: Cue,
+  x: number,
+  z: number,
+  beam?: BeamEnvelope,
+) => void;
 type Voice = {
   x: number;
   z: number;
   level: number;
+  beam?: BeamEnvelope;
   gain: GainNode;
   stereo: StereoPannerNode;
 };
@@ -201,9 +212,15 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
       music.setCombatRmsDb(rmsDb);
     }
 
-    engines?.update(zoom, engineFader * defaults.Engines);
+    engines?.update(zoom, ended ? 0 : engineFader * defaults.Engines);
     music?.update(musicFader, lastMusicContext);
-    for (const voice of spatial.values()) position(voice, now, false);
+    for (const [source, voice] of spatial) {
+      if (voice.beam && (ended || !voice.beam.fade)) {
+        voice.gain.gain.setTargetAtTime(0, now, 0.012);
+        source.stop(now + 0.06);
+        spatial.delete(source);
+      } else position(voice, now, false);
+    }
   }
 
   function position(voice: Voice, now: number, initial: boolean) {
@@ -211,14 +228,14 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
     const pan = (2 * p.x) / innerWidth - 1;
     const radius = Math.hypot(pan, (2 * p.y) / innerHeight - 1);
     const level =
-      (voice.level * Math.max(0, Math.min(1, 2 - radius))) /
+      (voice.level * (voice.beam?.fade ?? 1) * Math.max(0, Math.min(1, 2 - radius))) /
       (1 + 0.55 * radius * radius);
     const balance = Math.max(-0.92, Math.min(0.92, pan * 0.9));
     if (initial) {
       voice.gain.gain.value = level;
       voice.stereo.pan.value = balance;
     } else {
-      voice.gain.gain.setTargetAtTime(level, now, 0.06);
+      voice.gain.gain.setTargetAtTime(level, now, voice.beam ? 0.015 : 0.06);
       voice.stereo.pan.setTargetAtTime(balance, now, 0.06);
     }
   }
@@ -478,7 +495,7 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
     tone();
   };
 
-  const play: PlaySound = (cue, x, z) => {
+  const play: PlaySound = (cue, x, z, beam) => {
     const a = ctx;
     if (!enabled || document.hidden || !a || a.state !== "running") return;
     const p = view.project(x, z);
@@ -500,6 +517,7 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
       if (
         epoch !== generation ||
         !buffer ||
+        (beam && !beam.fade) ||
         !enabled ||
         document.hidden ||
         voices.size >= 14 ||
@@ -508,6 +526,13 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
         return;
       const source = a.createBufferSource();
       source.buffer = buffer;
+      if (beam) {
+        // Three pulses, crossfaded at the seam. Let the rendered beam control
+        // the release so slow motion extends the sustain without pitch drift.
+        source.loop = true;
+        source.loopStart = 0.29;
+        source.loopEnd = 0.599;
+      }
       const gain = a.createGain();
       const stereo = a.createStereoPanner();
       const voice = {
@@ -515,6 +540,7 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
         z,
         gain,
         stereo,
+        beam,
         // Gentle sqrt-like polyphony damping only when 5+ explosions stack simultaneously.
         level: mix[cue] / Math.sqrt(1 + Math.max(0, spatial.size - 3) * 0.18),
       };
@@ -523,6 +549,7 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
       source.connect(gain).connect(stereo).connect(battle);
       track(source);
       source.start();
+      if (beam) source.stop(a.currentTime + 5); // Safety if the display stops drawing.
       if (cue === "sink" || cue === "rail") music?.onDecisiveEvent();
     });
   };

@@ -1,3 +1,4 @@
+import { unitAudio } from "../../unit-audio";
 import type { PlaySound } from "../../game-audio";
 import * as T from "three";
 import { angleDelta, clamp01, smooth } from "../../../game/motion";
@@ -44,7 +45,7 @@ export function lances(
             ),
           )
         : 0;
-      if (hull?.visible) play?.("rail", tile.x, tile.z);
+      if (hull?.visible) play?.(unitAudio.battleship.action.attack, tile.x, tile.z);
       active.set(shot, {
         charge: Math.max(0.32, arc / 2.55),
         sparks: new Set(),

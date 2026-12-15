@@ -77,7 +77,7 @@ try {
     page.setDefaultTimeout(6000);
     await start(page, true);
     for (const query of [
-      '.unit.blue[data-name^="Tank"]',
+      '.unit.blue[data-name^="Mobile AA"]',
       '.unit.blue[data-name^="Destroyer"]',
       ".city.blue",
       '.unit.blue[data-name^="Carrier"]',

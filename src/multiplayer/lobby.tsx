@@ -182,6 +182,68 @@ function CheckField({
   );
 }
 
+function IslandShape({ mode }: { mode: Format }) {
+  if (mode === "expedition") return null;
+  return (
+    <SelectField
+      label="Island shape"
+      name="layout"
+      defaultValue="classic"
+      options={[
+        { value: "classic", label: "Archipelago" },
+        { value: "fjords", label: "Fjords" },
+        { value: "atolls", label: "Atolls" },
+        { value: "canal", label: "Twin Locks canal" },
+      ]}
+    />
+  );
+}
+
+function FleetSettings({ mode }: { mode: Format }) {
+  const [trials, setTrials] = useState(true);
+  return (
+    <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
+      {mode === "survival" ? (
+        <p className="text-sm text-parch">
+          Fleet trials are on. Raiders arrive from sea zones and have no
+          capital. Take neutral ports for income, then guard them against raids.
+        </p>
+      ) : mode === "expedition" ? (
+        <p className="text-sm text-parch">
+          A level 4 capital and two nearby ports fund your fleet. Protect the
+          forward port and send reinforcements to Meridian.
+        </p>
+      ) : (
+        <>
+          <CheckField
+            key={String(trials)}
+            label="Fleet trials"
+            name="trials"
+            onChange={setTrials}
+            defaultChecked={trials}
+          />
+          <p className="m-0 text-[12.5px] leading-relaxed text-slate">
+            Open with five ship classes. Level 4 ports build battleships or
+            stealth bombers.
+          </p>
+        </>
+      )}
+      {(trials || mode === "expedition" || mode === "survival") && (
+        <SelectField
+          label="Railgun effect"
+          name="rail"
+          defaultValue="standard"
+          options={[
+            { value: "standard", label: "Enemies only" },
+            { value: "friendly", label: "Friendly fire" },
+            { value: "pulse", label: "Sensor pulse" },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
 function MapSettings({
   children,
   difficulty,
@@ -223,7 +285,7 @@ function MapSettings({
       dimensions: "97 × 57",
       ports: defaults.ports,
     });
-    if (children)
+    if (onMode)
       presets.push({
         value: "grand",
         title: "Grand",
@@ -287,6 +349,12 @@ function MapSettings({
   );
   return (
     <>
+      {!onMode && (
+        <>
+          <GameModes format={format} onFormat={setFormat} privateRoom />
+          <IslandShape mode={format} />
+        </>
+      )}
       {expedition ? (
         <div className="text-sm text-brass">
           Expedition · {2 * expeditionRadius + 1} × {2 * expeditionRadius + 1} ·
@@ -319,6 +387,7 @@ function MapSettings({
           ))}
         </fieldset>
       )}
+      {!onMode && <FleetSettings mode={format} />}
       <Collapsible
         open={advanced}
         onOpenChange={setAdvanced}
@@ -453,33 +522,39 @@ function ChoiceCard({
 
 /** The default mode leads. One line below explains whichever is selected. */
 function GameModes({
+  privateRoom = false,
   format,
   onFormat,
 }: {
+  privateRoom?: boolean;
   format: Format;
   onFormat: (format: Format) => void;
 }) {
   const blurb = useId();
   return (
     <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
-      <legend className={`${ui.label} mb-2 p-0`}>Try out game modes</legend>
-      {modeOrder.map((value) => (
-        <ChoiceCard
-          key={value}
-          name="format"
-          value={value}
-          title={formats[value].title}
-          beta={value !== "domination"}
-          checked={format === value}
-          onSelect={() => onFormat(value)}
-          describedBy={blurb}
-          className={
-            value === "domination" || value === "survival"
-              ? "col-span-full"
-              : ""
-          }
-        />
-      ))}
+      <legend className={`${ui.label} mb-2 p-0`}>
+        {privateRoom ? "Game mode" : "Try out game modes"}
+      </legend>
+      {modeOrder
+        .filter((value) => !privateRoom || value !== "survival")
+        .map((value) => (
+          <ChoiceCard
+            key={value}
+            name="format"
+            value={value}
+            title={formats[value].title}
+            beta={value !== "domination"}
+            checked={format === value}
+            onSelect={() => onFormat(value)}
+            describedBy={blurb}
+            className={
+              value === "domination" || value === "survival"
+                ? "col-span-full"
+                : ""
+            }
+          />
+        ))}
       <p
         id={blurb}
         aria-live="polite"
@@ -491,12 +566,14 @@ function GameModes({
   );
 }
 
-type Difficulty = "standard" | "veteran";
+type Difficulty = "standard" | "veteran" | "admiral";
 
 function DifficultyField({
+  domination,
   difficulty,
   onDifficulty,
 }: {
+  domination: boolean;
   difficulty: Difficulty;
   onDifficulty: (difficulty: Difficulty) => void;
 }) {
@@ -519,6 +596,23 @@ function DifficultyField({
         checked={difficulty === "veteran"}
         onSelect={() => onDifficulty("veteran")}
       />
+      {domination && (
+        <ChoiceCard
+          className="col-span-full grid-cols-[1fr_auto] items-center"
+          name="ai"
+          value="admiral"
+          title="Admiral"
+          beta
+          checked={difficulty === "admiral"}
+          onSelect={() => onDifficulty("admiral")}
+        />
+      )}
+      {difficulty === "admiral" && (
+        <p className="col-span-full text-sm text-parch/75">
+          Our toughest opponent. Coordinates its fleet and races for star ports,
+          with the same resources and fog of war as you.
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -526,14 +620,19 @@ function DifficultyField({
 function LocalSetup({ onBack }: { onBack: () => void }) {
   const [mode, setMode] = useState<Format>("domination");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
-  const [trials, setTrials] = useState(true);
+
   const [seed, setSeed] = useState("");
 
   return (
     <div className="grid gap-5">
       <PanelHead title="Play solo">
         {formats[mode].title} against{" "}
-        {difficulty === "veteran" ? "a Veteran computer" : "the computer"}.
+        {difficulty === "admiral"
+          ? "Admiral"
+          : difficulty === "veteran"
+            ? "a Veteran computer"
+            : "the computer"}
+        .
       </PanelHead>
       <form
         method="get"
@@ -564,7 +663,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             params.set("guided", "1");
           params.set("layout", formText(fields, "layout"));
           params.set("format", mode);
-          if (difficulty === "veteran") params.set("ai", "veteran");
+          if (difficulty !== "standard") params.set("ai", difficulty);
           if (mode === "expedition") {
             for (const key of [
               "size",
@@ -583,28 +682,21 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
         }}
       >
         <MapSettings
-          onMode={setMode}
+          onMode={(next) => {
+            setMode(next);
+            if (next !== "domination" && difficulty === "admiral")
+              setDifficulty("standard");
+          }}
           difficulty={
             <DifficultyField
+              domination={mode === "domination"}
               difficulty={difficulty}
               onDifficulty={setDifficulty}
             />
           }
         >
           <div className="grid min-w-0 content-start gap-4">
-            {mode !== "expedition" && (
-              <SelectField
-                label="Island shape"
-                name="layout"
-                defaultValue="classic"
-                options={[
-                  { value: "classic", label: "Archipelago" },
-                  { value: "fjords", label: "Fjords" },
-                  { value: "atolls", label: "Atolls" },
-                  { value: "canal", label: "Twin Locks canal" },
-                ]}
-              />
-            )}
+            <IslandShape mode={mode} />
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="mapSeed" className={ui.label}>
@@ -638,46 +730,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
                 defaultChecked={defaults.markers}
               />
             )}
-            <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
-              {mode === "survival" ? (
-                <p className="text-sm text-parch">
-                  Fleet trials are on. Raiders arrive from sea zones and have no
-                  capital. Take neutral ports for income, then guard them
-                  against raids.
-                </p>
-              ) : mode === "expedition" ? (
-                <p className="text-sm text-parch">
-                  A level 4 capital and two nearby ports fund your fleet.
-                  Protect the forward port and send reinforcements to Meridian.
-                </p>
-              ) : (
-                <>
-                  <CheckField
-                    key={String(trials)}
-                    label="Fleet trials"
-                    name="trials"
-                    onChange={setTrials}
-                    defaultChecked={trials}
-                  />
-                  <p className="m-0 text-[12.5px] leading-relaxed text-slate">
-                    Open with five ship classes. Level 4 ports build battleships
-                    or stealth bombers.
-                  </p>
-                </>
-              )}
-              {(trials || mode === "expedition" || mode === "survival") && (
-                <SelectField
-                  label="Railgun effect"
-                  name="rail"
-                  defaultValue="standard"
-                  options={[
-                    { value: "standard", label: "Enemies only" },
-                    { value: "friendly", label: "Friendly fire" },
-                    { value: "pulse", label: "Sensor pulse" },
-                  ]}
-                />
-              )}
-            </div>
+            <FleetSettings mode={mode} />
           </div>
         </MapSettings>
         <div className="solo-actions grid items-center gap-4">
@@ -698,31 +751,32 @@ function Invite({ link }: { link: string }) {
   );
 
   async function copy() {
-    input.current?.select();
+    const copied = await copyText(link);
+    if (!copied) input.current?.select();
     setNotice(
-      (await copyText(link))
+      copied
         ? "Link copied. Waiting for your opponent."
         : "Select the link above and copy it.",
     );
   }
 
   return (
-    <div className="grid gap-3 rounded-[4px] border border-shoal/35 bg-shoal/[0.06] p-4">
+    <div className="grid min-w-0 gap-3 border-y border-shoal/25 py-4">
       <span className={ui.label}>Private invite</span>
-      <div className="flex gap-2">
-        <Input
+      <div className="grid min-w-0 gap-3">
+        <input
           ref={input}
           id="invite"
           readOnly
           aria-label="Private invite link"
           value={link}
           onClick={(e) => e.currentTarget.select()}
-          className={`${ui.field} text-ellipsis`}
+          className="invite-link w-full min-w-0 text-ellipsis border-0 border-b border-parch/20 bg-transparent pb-2 text-sm text-parch"
         />
         <Button
           variant="outline"
           onClick={copy}
-          className="cmd h-10 shrink-0 [--cmd:var(--color-shoal)]"
+          className="cmd h-10 w-full [--cmd:var(--color-shoal)]"
         >
           Copy invite
         </Button>
@@ -882,7 +936,23 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   }
 
   function connect(form: HTMLFormElement) {
-    const map = code ? undefined : mapParams(form).toString();
+    const params = mapParams(form);
+    const fields = new FormData(form);
+    const format = formText(fields, "format", "domination");
+    const trials = fields.has("trials") || format === "expedition";
+    params.set("format", format);
+    params.set(
+      "layout",
+      format === "expedition"
+        ? "atolls"
+        : formText(fields, "layout", "classic"),
+    );
+    params.set("trials", trials ? "1" : "0");
+    params.set(
+      "rail",
+      trials ? formText(fields, "rail", "standard") : "standard",
+    );
+    const map = code ? undefined : params.toString();
     if (stage.kind !== "setup") return;
     const player = name.trim();
     const token = newToken();

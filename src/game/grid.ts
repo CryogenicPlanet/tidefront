@@ -62,7 +62,10 @@ export function grid(
   return {
     tiles,
     // Derived visibility is local to the current terrain snapshot.
-    sight: { peaks: undefined as Tile[] | undefined, rays: new Map<number, Map<number, boolean>>() },
+    sight: {
+      peaks: undefined as Tile[] | undefined,
+      rays: new Map<number, Map<number, boolean>>(),
+    },
     islands: tiles.filter((t) => t.land),
     neighbors,
     id,
@@ -109,10 +112,21 @@ export function createStraits() {
 // Clip the segment against the three pairs of parallel sides of each land hex.
 const halfDx = dx / 2;
 type Point = Pick<Tile, "x" | "z">;
-export function openWater(map: Grid, a: Point, b: Point) {
-  return clearSegment(map.islands, a, b);
+export function openWater(
+  map: Grid,
+  a: Point,
+  b: Point,
+  chart?: ReadonlySet<number>,
+) {
+  return clearSegment(map.islands, a, b, false, chart);
 }
-function clearSegment(obstacles: Tile[], a: Point, b: Point, skipEnds = false) {
+function clearSegment(
+  obstacles: Tile[],
+  a: Point,
+  b: Point,
+  skipEnds = false,
+  chart?: ReadonlySet<number>,
+) {
   const ax = a.x,
     az = a.z;
   const vx = b.x - ax,
@@ -137,6 +151,7 @@ function clearSegment(obstacles: Tile[], a: Point, b: Point, skipEnds = false) {
     const tx = tile.x,
       tz = tile.z;
     if (tx < lowX || tx > highX || tz < lowZ || tz > highZ) continue;
+    if (chart && !chart.has(tile.id)) continue;
     const ox = tx - ax,
       oz = tz - az;
     let start = 0,
@@ -221,7 +236,7 @@ export function acrossRidge(map: Grid, from: Point, to: Point) {
   }
   const known = cache.get(b.id);
   if (known !== undefined) return known;
-  const peaks = map.sight.peaks ??= map.tiles.filter((t) => t.mountain);
+  const peaks = (map.sight.peaks ??= map.tiles.filter((t) => t.mountain));
   const blocked = !clearSegment(peaks, a, b, true);
   cache.set(b.id, blocked);
   return blocked;

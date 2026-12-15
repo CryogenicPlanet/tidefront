@@ -1,19 +1,12 @@
+import { surfaceUnits } from "./unit-spec";
 import type { Kind, Unit } from "./isles";
 
 export type TargetClass = "surface" | "land" | "submarine";
 type Damage = Record<TargetClass, number>;
 // Base HP lost per hit. Carrier values are per surviving multirole fighter.
-export const matchups = {
-  supply: {surface:0,land:0,submarine:0},
-  landing: {surface:6,land:4,submarine:0},
-  frigate:{surface:8,land:0,submarine:0},
-  battleship:{surface:145,land:145,submarine:20},
-  cruiser: { surface: 85, land: 32, submarine: 0 },
-  destroyer: { surface: 18, land: 6, submarine: 24 },
-  submarine: { surface: 110, land: 0, submarine: 48 },
-  carrier: { surface: 25, land: 10, submarine: 0 },
-  armor: { surface: 6, land: 12, submarine: 0 },
-} satisfies Record<Kind, Damage>;
+export const matchups = Object.fromEntries(
+  Object.entries(surfaceUnits).map(([kind, spec]) => [kind, spec.weapons]),
+) as Record<Kind, Damage>;
 export const secondaryGun = { hexes: 2, damage: 6 };
 export const closeHit: Damage = { surface: 40, land: 0, submarine: 26 };
 export const inShallows = (u: Unit) =>
@@ -29,7 +22,12 @@ export function targetClass(u: Unit): TargetClass {
 }
 export const canHit = (source: Unit, target: Unit) =>
   source.team !== target.team &&
-  !(source.kind==="battleship" && target.kind==="submarine" && Math.hypot(source.x-target.x,source.z-target.z)>3*Math.sqrt(3)+1e-6) &&
+  !(
+    source.kind === "battleship" &&
+    targetClass(target) === "submarine" &&
+    Math.hypot(source.x - target.x, source.z - target.z) >
+      3 * Math.sqrt(3) + 1e-6
+  ) &&
   (!source.submerged || target.kind === "submarine") &&
   (!target.submerged ||
     source.kind === "submarine" ||

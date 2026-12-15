@@ -11,6 +11,7 @@ import { newHistory } from "./history";
 import type { MapOptions } from "./archipelago-map";
 import type { State, Unit, Team, City } from "./isles";
 import { setBlockade, supplied, type TradeRoute } from "./supply";
+import { surfaceUnits } from "./unit-spec";
 export type CityStrike = "air" | "bomber" | "battery";
 export type CityOrders = {
   bomber?: { target: number; ids: number[] };
@@ -202,7 +203,10 @@ function patrolRoutes(
     const t = g.grid.tiles[station];
     const gap = (u: Unit) => Math.hypot(u.x - t.x, u.z - t.z);
     guard = guards
-      .filter((u) => u.kind === "destroyer")
+      .filter(
+        (u) =>
+          surfaceUnits[u.kind].activeSonar && surfaceUnits[u.kind].capture > 0,
+      )
       .sort((a, b) => gap(a) - gap(b))[0];
     if (!guard) break;
     if (gap(guard) <= 1.75) {
@@ -230,7 +234,8 @@ function patrolRoutes(
       if (chart.has(i)) crossings.set(i, (crossings.get(i) ?? 0) + 1);
   }
   const subs = independent.filter(
-    (u) => u.kind === "submarine" && !u.submerged && !u.jammedUntil,
+    (u) =>
+      surfaceUnits[u.kind].submersible && !u.submerged && !u.jammedUntil,
   );
   if (d.options.format === "expedition") {
     // Keep the current patrol, otherwise use the sub furthest into enemy waters.
@@ -330,14 +335,12 @@ export function expand(
   const independent = ships.filter((v) => v.leader === null);
   const capturers = independent.filter(
     (u) =>
-      u.kind === "destroyer" ||
-      (d.options.trials && u.kind === "frigate") ||
-      u.kind === "armor",
+      surfaceUnits[u.kind].capture > 0 &&
+      (!surfaceUnits[u.kind].trialOnly || d.options.trials),
   );
   const holding = (u: Unit, c: City) =>
     distance(u, c) < 1.85 &&
-    (u.kind === "destroyer" ||
-      u.kind === "frigate" ||
+    (surfaceUnits[u.kind].type !== "land" ||
       (!u.crossing && g.grid.nearest(u.x, u.z).land));
   const crown =
     d.options.format === "crown" || d.options.format === "expedition"
@@ -465,9 +468,7 @@ export function expand(
       ? targets
       : targets.filter((c) => c.star);
   const escorts = independent.filter((v) => !capturers.includes(v));
-  const support = escorts.filter(
-    (u) => u.kind === "landing" || u.kind === "supply",
-  );
+  const support = escorts.filter((u) => surfaceUnits[u.kind].support !== null);
   // Explore the interior with the carrier instead of parking every ship
   // at the first ordinary port discovered by the opening patrol.
   for (const [i, u] of escorts.entries()) {
@@ -505,22 +506,24 @@ export function expand(
     const gap = (p: { x: number; z: number }) =>
       Math.hypot(p.x - u.x, p.z - u.z);
     const clients = ships.filter((v) =>
-      u.kind === "landing"
-        ? v.kind === "armor"
-        : v.kind !== "armor" &&
-          v.kind !== "supply" &&
-          v.kind !== "landing" &&
+      surfaceUnits[u.kind].support === "amphibious"
+        ? surfaceUnits[v.kind].type === "land"
+        : surfaceUnits[v.kind].type === "ship" &&
+          surfaceUnits[v.kind].support === null &&
           !danger(v),
     );
     const priority = (v: Unit) => {
-      if (u.kind === "landing")
+      if (surfaceUnits[u.kind].support === "amphibious")
         return (
           (v.crossing || !nearest(v.x, v.z).land ? 50 : 0) +
           Number(v.path.length > 0) * 20
         );
       return (
         100 * (1 - v.hp / v.max) +
-        (v.kind === "carrier" || v.kind === "battleship" ? 12 : 0)
+        (surfaceUnits[v.kind].aiRole === "carrier" ||
+        surfaceUnits[v.kind].aiRole === "artillery"
+          ? 12
+          : 0)
       );
     };
     const client = clients.sort(
@@ -534,7 +537,7 @@ export function expand(
     // Repairs require an idle turn. A damaged ship can meet a nearby tender
     // without chasing each other or sailing out of coverage mid-turn.
     if (
-      u.kind === "supply" &&
+      surfaceUnits[u.kind].support === "repair" &&
       client.hp < client.max * 0.72 &&
       gap(client) <= Math.sqrt(3) * supportRadius
     ) {
@@ -574,7 +577,7 @@ export function expand(
           !t.land &&
           !keepClear.has(t.id) &&
           !taken.has(t.id) &&
-          (u.kind === "landing" || !danger(t)),
+          (surfaceUnits[u.kind].support === "amphibious" || !danger(t)),
       )
       .sort((a, b) => gap(a) - gap(b))[0];
     if (station && move(u, station.id) !== false) taken.add(station.id);

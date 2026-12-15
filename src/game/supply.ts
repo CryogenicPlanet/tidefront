@@ -218,15 +218,21 @@ export function contested(g: State, u: Unit) {
   }
   return false;
 }
-export function nearLane(g: State, u: Unit) {
-  if (g.remote && !u.team) return g.remote.canBlock.has(u.id);
-  if (u.kind !== "submarine" || u.submerged || !g.lanes) return false;
+export function nearLane(g: State, u: Unit, ignoreSubmerged = false) {
+  if (g.remote && !u.team)
+    return (!u.submerged || ignoreSubmerged) && g.remote.canBlock.has(u.id);
+  if (
+    u.kind !== "submarine" ||
+    (!ignoreSubmerged && u.submerged) ||
+    !g.lanes
+  )
+    return false;
   const tiles = g.grid.tiles;
   const ux = u.x,
     uz = u.z;
   const chart = g.op
     ? u.team
-      ? g.op.eastIntel?.chart
+      ? (g.op.admiral ? g.op.computerIntel : g.op.eastIntel)?.chart
       : g.op.chart
     : undefined;
   const checkPath = (path: number[]) => {

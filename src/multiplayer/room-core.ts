@@ -1,4 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
+import { experiment } from "../game/experiments";
 import { optionsFrom } from "../game/archipelago-map";
 import type { Team, State } from "../game/isles";
 import type { Action } from "./agent-api";
@@ -27,8 +28,18 @@ export function playerName(value: string | undefined, fallback: string) {
 }
 export function generate(map?: string) {
   const random = () => randomInt(1, 2147483647);
+  const params = new URLSearchParams(map);
+  if (params.get("format") === "survival") params.delete("format");
+  if (!params.has("trials")) params.set("trials", "1");
+  const { layout, format, trials, rail } = experiment(params);
+  // Players select rules and terrain. Only the room chooses the seed and
+  // combat dice. Last Stand requires a computer opponent.
   return world(random(), random(), "human", {
-    ...optionsFrom(new URLSearchParams(map)),
+    ...optionsFrom(params),
+    ...(layout ? { layout } : {}),
+    format,
+    trials,
+    rail,
     markers: false,
   });
 }
@@ -82,7 +93,9 @@ export type SeatClaim =
 
 export function resolveSeatClaim(
   room: SavedRoom,
-  request: { readonly type: "join"; readonly name?: string | undefined } | { readonly type: "resume" },
+  request:
+    | { readonly type: "join"; readonly name?: string | undefined }
+    | { readonly type: "resume" },
   key: string,
 ): SeatClaim {
   if (request.type === "join" && !room.game && key !== room.proofs[0])

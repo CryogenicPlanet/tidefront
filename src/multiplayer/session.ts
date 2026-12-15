@@ -1,3 +1,5 @@
+import { droneHP } from "../game/ornithopter";
+import { cityBase } from "../game/air";
 import { Data, Duration, Effect, Fiber, Option, Result } from "effect";
 import {
   connectRoom,
@@ -7,6 +9,7 @@ import {
   type Seat,
 } from "./connection";
 import { playbackFrame, type ShowEffect } from "./playback";
+import { hasReplayActivity } from "./turn-replay";
 import type { Reply } from "./duel";
 import { seatState, syncSeat } from "./seat-state";
 import { seatOrders } from "./seat-orders";
@@ -226,14 +229,7 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
     }
     switch (reply.type) {
       case "state": {
-        const clip = reply.replay;
-        if (
-          document.hidden ||
-          (!reply.tracks?.length &&
-            !clip?.flights.length &&
-            !clip?.shots.length &&
-            !clip?.effects.length)
-        )
+        if (document.hidden || !hasReplayActivity(reply.replay, reply.tracks))
           return finish(reply);
         playback = { next: reply, previous: -1, start: performance.now() };
         phase = "resolving";
@@ -293,6 +289,37 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
       const { start, next, previous } = playback;
       const tick = Math.max(0, (ms - start) / 13.5);
       const lastPlanes = state.remote?.planes;
+      for (const { at, tile, expires } of next.replay?.buoys ?? [])
+        if (previous < at && at <= tick)
+          (state.buoys ??= []).push({ tile, expires, team: 0 });
+      for (const { at, id, slot, state: drone, mission, hp } of next.replay
+        ?.drones ?? []) {
+        if (previous >= at || at > tick) continue;
+        const host =
+          id < 0
+            ? state.cities.find((c) => c.team === 0 && cityBase(c.tile) === id)
+            : state.units.find((u) => u.team === 0 && u.id === id);
+        if (host && slot >= 0 && slot <= (host.drones?.length ?? 0))
+          (host.drones ??= [])[slot] = {
+            state: { ...drone },
+            hp: droneHP({ state: drone, hp }),
+            ...(mission ? { mission } : {}),
+          };
+      }
+      for (const { at, ...effect } of next.replay?.sam ?? [])
+        if (previous < at && at <= tick)
+          (state.samEffects ??= []).push({
+            ...effect,
+            time: snapshot.view.time + at / 20,
+          });
+      for (const { at, ...beam } of next.replay?.beams ?? [])
+        if (previous < at && at <= tick)
+          (state.flashes ??= []).push({
+            ...beam,
+            time: snapshot.view.time + at / 20,
+            contacts: [],
+            cells: [],
+          });
       if (next.replay && state.remote)
         Object.assign(
           state.remote,

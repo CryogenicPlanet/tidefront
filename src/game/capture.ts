@@ -1,5 +1,6 @@
 import type { City, State, Team, Unit } from "./isles";
 import { crownRules } from "./experiments";
+import { surfaceUnits } from "./unit-spec";
 
 const turn = 10;
 const rounded = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -24,14 +25,7 @@ export function captureResistance(c: City) {
 }
 
 export function captureStrength(u: Unit) {
-  const base =
-    u.kind === "destroyer"
-      ? 100
-      : u.kind === "armor"
-        ? 125
-        : u.kind === "frigate"
-          ? 75
-          : 0;
+  const base = surfaceUnits[u.kind].capture;
   const rank = u.xp >= 200 ? 3 : u.xp >= 100 ? 2 : u.xp >= 40 ? 1 : 0;
   return rounded(
     base * (1 + rank / 10) * Math.max(0, Math.min(1, u.hp / u.max)),
@@ -61,9 +55,10 @@ function contributions(g: State, c: City) {
     const dx = u.x - px,
       dz = u.z - pz;
     if (dx * dx + dz * dz >= captureRangeSq) continue;
-    if (u.kind === "armor") {
-      if (!g.grid.nearest(u.x, u.z).land || u.crossing) continue;
-    } else if (u.kind !== "destroyer" && u.kind !== "frigate") continue;
+    const spec = surfaceUnits[u.kind];
+    if (spec.capture <= 0) continue;
+    if (spec.type === "land" && (!g.grid.nearest(u.x, u.z).land || u.crossing))
+      continue;
     groups[u.team].push(u);
   }
   return groups;

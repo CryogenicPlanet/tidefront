@@ -1,11 +1,12 @@
 import * as T from "three";
 import { aircraftHP, type Fighter } from "../../../game/air";
 import type { Unit } from "../../../game/isles";
+import { droneSpec, type PlayableKind } from "../../../game/unit-spec";
 import type { effects } from "./effects";
 
 // Model space, before the chart's hull scale, pitch, heel or bank.
 type Mount = [x: number, y: number, z: number, radius: number];
-const mounts: Record<Unit["kind"] | "transport" | Fighter["model"], Mount> = {
+const mounts: Record<PlayableKind | "transport", Mount> = {
   frigate: [0.05, 0.155, -0.29, 0.32],
   destroyer: [0.06, 0.16, -0.38, 0.36],
   cruiser: [0.095, 0.19, -0.44, 0.4],
@@ -20,6 +21,7 @@ const mounts: Record<Unit["kind"] | "transport" | Fighter["model"], Mount> = {
   interceptor: [0.112, 0.06, -0.36, 0.25],
   multirole: [0.049, 0.05, -0.37, 0.22],
   awacs: [0.43, 0.045, -0.1, 0.31],
+  drone: [0.11, 0.05, -0.1, 0.24],
 };
 
 type TrailNode = { x: number; y: number; z: number; time: number };
@@ -42,9 +44,13 @@ const glow = 0,
   flame = 5,
   smoke = 6;
 
-export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
+export function createDamage(
+  fx: Pick<ReturnType<typeof effects>, "stamp">,
+  camera?: T.Camera,
+) {
   const scars = new Map<number, Scar>();
-  const point = new T.Vector3();
+  const point = new T.Vector3(),
+    bias = new T.Vector3();
   const nodePool: TrailNode[] = [];
   let frame = 0,
     clock = 0;
@@ -113,10 +119,11 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       .multiply(mesh.scale)
       .applyQuaternion(mesh.quaternion)
       .add(mesh.position);
-    // Match armor's 0.008 clip-space bias along the camera vector (0,.8,.6).
+    // Offset toward the lens so raised armor depth never hides its own fire.
     if (mount === mounts.armor) {
-      point.y += 0.72;
-      point.z += 0.54;
+      if (camera)
+        point.add(bias.set(0, 0, 0.9).applyQuaternion(camera.quaternion));
+      else point.add(bias.set(0, 0.72, 0.54));
     }
     const phase = key * 1.37;
     const alpha = smooth(heat, 0, 0.24);
@@ -219,8 +226,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     const patrol = mount === mounts.awacs;
     const invLife = 1 / life;
     const smokeBase = Math.min(1, intensity * (air ? 0.34 : small ? 1.4 : 1));
-    const widthScale =
-      radius * (0.68 + 0.54 * intensity) * (small ? 1.38 : 1);
+    const widthScale = radius * (0.68 + 0.54 * intensity) * (small ? 1.38 : 1);
     const riseBase = air ? 0.81 : small ? 4.3 : 2.6;
     const curlScale = patrol ? 0.045 : 0.12;
     const heatGlow = heat * 0.41;
@@ -235,13 +241,12 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       // Decorrelate the shader's bright edges between adjacent puffs.
       const spin = air ? sin(time * 219 + phase) * 2.7 : 0;
       const width =
-        widthScale *
-        ((air ? 0.85 : 0.46) + 1.29 * t) *
-        (1 + curlScale * curl);
+        widthScale * ((air ? 0.85 : 0.46) + 1.29 * t) * (1 + curlScale * curl);
       const oneMinusT = 1 - t;
       fx.stamp(
         p.x + drift * (0.29 + 1.26 * t + 0.24 * sin(time * 6 + phase)),
-        p.y + drift * (air ? riseBase + (patrol ? 0.08 : 0.22) * curl : riseBase),
+        p.y +
+          drift * (air ? riseBase + (patrol ? 0.08 : 0.22) * curl : riseBase),
         p.z - 0.38 * drift,
         width,
         width * 1.19,
@@ -285,9 +290,7 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
       const lift = t * scale;
       const back = air ? lift * 2.87 : 0;
       const dx =
-        sin(a) * 0.26 * scale +
-        (air ? 0 : lift * 0.39) -
-        back * sinYaw;
+        sin(a) * 0.26 * scale + (air ? 0 : lift * 0.39) - back * sinYaw;
       const dz = cos(a) * 0.29 * scale - back * cosYaw;
       fx.stamp(
         px + dx,
@@ -347,6 +350,9 @@ export function createDamage(fx: Pick<ReturnType<typeof effects>, "stamp">) {
     },
     plane(f: Pick<Fighter, "id" | "hp" | "model">, mesh: T.Mesh) {
       paint(-1 - f.id, f.hp, aircraftHP, mesh, mounts[f.model], true, false);
+    },
+    drone(key: number, hp: number, mesh: T.Mesh) {
+      paint(-1000000 - key, hp, droneSpec.hp, mesh, mounts.drone, true, false);
     },
     clear() {
       scars.clear();

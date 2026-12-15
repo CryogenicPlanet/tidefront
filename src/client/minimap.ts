@@ -2,7 +2,8 @@ import type { board } from "./render/archipelago";
 import type { State } from "../game/isles";
 import { activeZoneCount } from "../game/survival";
 import { echoes } from "../game/submarine-search";
-import { visible } from "../game/missions";
+import { scoutPosition, seen, visible } from "../game/missions";
+import { droneHosts, heliPosition } from "../game/ornithopter";
 import type { UnitAlerts } from "./alerts";
 
 export function minimap(
@@ -132,6 +133,48 @@ export function minimap(
       ctx.fillStyle = colors[u.team];
       ctx.fill();
       ctx.strokeStyle = alerts.pending.has(u.id) ? "#ffd357" : "#041926";
+      ctx.stroke();
+    }
+    for (const b of g.buoys ?? []) {
+      if (b.team !== 0 || b.expires <= g.time) continue;
+      const p = tiles[b.tile];
+      ctx.beginPath();
+      ctx.arc(x(p.x), y(p.z), 3, 0, 2 * Math.PI);
+      ctx.fillStyle = "#6ddad8";
+      ctx.fill();
+    }
+    const drawDiamond = (px: number, py: number, fill: string) => {
+      ctx.beginPath();
+      ctx.moveTo(px, py - 4);
+      ctx.lineTo(px + 4, py);
+      ctx.lineTo(px, py + 4);
+      ctx.lineTo(px - 4, py);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = "#041926";
+      ctx.stroke();
+    };
+    for (const host of droneHosts(g, true)) {
+      for (const [slot, d] of (host.drones ?? []).entries()) {
+        if (d.state.mode === "deck" || d.state.mode === "lost") continue;
+        const p = heliPosition(g, host, slot);
+        if (!p || (host.team && !seen(g, p))) continue;
+        drawDiamond(x(p.x), y(p.z), host.team ? "#ff9e85" : "#95ffef");
+      }
+    }
+    for (const sample of g.remote?.enemyDrones ?? []) {
+      if (sample.lost) continue;
+      drawDiamond(x(sample.x), y(sample.z), "#ff9e85");
+    }
+    for (const f of g.air.fighters) {
+      if (f.team !== 0 || f.hp <= 0 || !f.orbit) continue;
+      const p = scoutPosition(g, f);
+      if (!p) continue;
+      ctx.beginPath();
+      ctx.arc(x(p.x), y(p.z), 5, 0, 2 * Math.PI);
+      ctx.strokeStyle = "#7fffe6";
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
   };

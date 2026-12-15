@@ -95,7 +95,7 @@ try {
       "Destroyer",
       "Submarine",
       "Carrier",
-      "Tank",
+      "Mobile AA",
       "Cruiser",
     ]) {
       await page.keyboard.press("Escape");

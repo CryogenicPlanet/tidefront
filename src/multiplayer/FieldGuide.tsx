@@ -2,8 +2,16 @@ import { glossary } from "./glossary";
 import type { ReactNode } from "react";
 import { payout } from "../game/domination";
 import { roles } from "../game/fleet";
-import { unlockLevel, buildQuote, startingHP } from "../game/isles";
-import { aircraftHP } from "../game/air";
+import { unlockLevel, buildQuote } from "../game/isles";
+import {
+  aircraft,
+  droneSpec,
+  surfaceUnits,
+  unitMaxHP,
+  type AirKind,
+  type PlayableKind,
+  type SurfaceKind,
+} from "../game/unit-spec";
 import { formats } from "../game/experiments";
 import { missions } from "../game/missions";
 import { shots } from "./GameArt";
@@ -25,55 +33,79 @@ const capitalTurns = 30 / turnSeconds;
 const scoring = [2, 3, 4, 5].map((stars) => ({ stars, vp: payout(stars) }));
 const topPayout = Math.max(...scoring.map((row) => row.vp));
 
-const aircraftRoles = {
-  fighter: "Scout, strike or intercept enemy aircraft",
+const unitRoleDescriptions: Record<PlayableKind, string> = {
+  ...roles,
+  multirole: "Scout, strike or intercept enemy aircraft",
   interceptor: "Defend your airspace or escort a strike wing",
   bomber: "Launch long-range strikes from city airfields",
   awacs: "Deploy on patrol to reveal distant hexes",
+  drone:
+    "Spot submarines, drop sonobuoys and launch torpedoes from ships or runways",
 };
 
-const units = (
-  [
-    ["supply", "Supply ship"],
-    ["landing", "Amphibious assault"],
-    ["frigate", "Frigate"],
-    ["destroyer", "Destroyer"],
-    ["armor", "Tank"],
-    ["cruiser", "Cruiser"],
-    ["submarine", "Submarine"],
-    ["carrier", "Carrier"],
-    ["battleship", "Battleship"],
-    ["fighter", "Multirole fighter"],
-    ["awacs", "AWACS"],
-    ["interceptor", "Interceptor"],
-    ["bomber", "Stealth bomber"],
-  ] as const
-).map(([kind, name]) => {
-  const level = unlockLevel(kind);
-  const aircraft =
-    kind === "fighter" ||
-    kind === "awacs" ||
-    kind === "interceptor" ||
-    kind === "bomber";
+const unitOrder = [
+  "supply",
+  "landing",
+  "frigate",
+  "destroyer",
+  "armor",
+  "cruiser",
+  "submarine",
+  "carrier",
+  "battleship",
+  "multirole",
+  "awacs",
+  "interceptor",
+  "bomber",
+  "drone",
+] as const satisfies readonly PlayableKind[];
+
+type AssertNever<T extends never> = T;
+export type AllGuideUnitsListed = AssertNever<
+  Exclude<PlayableKind, (typeof unitOrder)[number]>
+>;
+
+const units = unitOrder.map((kind) => {
+  if (kind === "drone") {
+    return {
+      kind,
+      name: droneSpec.label,
+      role: unitRoleDescriptions.drone,
+      level: droneSpec.unlockLevel,
+      cost: droneSpec.cost.contest,
+      hp: unitMaxHP("drone", true),
+    };
+  }
+  if (kind in surfaceUnits) {
+    const surface = kind as SurfaceKind;
+    const level = unlockLevel(surface);
+    return {
+      kind: surface,
+      name: surfaceUnits[surface].label,
+      role: unitRoleDescriptions[surface],
+      level,
+      cost: buildQuote(
+        { level, buildings: surface === "battleship" ? ["shipyard"] : [] },
+        surface,
+        true,
+      ).paid,
+      hp: unitMaxHP(surface, true),
+    };
+  }
+  const air = kind as AirKind;
+  const spec = aircraft[air];
+  const level = unlockLevel(spec.jobKind);
   return {
-    kind,
-    name,
-    role: aircraft ? aircraftRoles[kind] : roles[kind],
+    kind: spec.jobKind,
+    name: spec.label,
+    role: unitRoleDescriptions[air],
     level,
     cost: buildQuote(
-      {
-        level,
-        buildings:
-          kind === "bomber"
-            ? ["aviation"]
-            : kind === "battleship"
-              ? ["shipyard"]
-              : [],
-      },
-      kind,
+      { level, buildings: air === "bomber" ? ["aviation"] : [] },
+      spec.jobKind,
       true,
     ).paid,
-    hp: aircraft ? aircraftHP : startingHP(kind, true),
+    hp: unitMaxHP(air, true),
   };
 });
 
@@ -84,7 +116,7 @@ const steps: ReadonlyArray<{ title: string; body: ReactNode }> = [
   },
   {
     title: "Capture star cities",
-    body: "Combine destroyers, frigates and landed tanks to take a port. Damage its walls and cut its supply to weaken it first.",
+    body: "Combine destroyers, frigates and landed mobile AA units to take a port. Damage its walls and cut its supply to weaken it first.",
   },
   {
     title: "Keep the lanes open",

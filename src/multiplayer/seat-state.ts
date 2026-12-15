@@ -1,3 +1,4 @@
+import { seatDrones } from "./drone-replay";
 import { basePosition, cityBase, createAir, type Fighter } from "../game/air";
 import { defaults } from "../game/archipelago-map";
 import { createContest } from "../game/domination";
@@ -11,6 +12,7 @@ import {
 } from "../game/isles";
 import { simulationScratch } from "../game/simulation-scratch";
 import { newSearch } from "../game/submarine-search";
+import { aircraft } from "../game/unit-spec";
 import type { View } from "./duel";
 
 const noRemoteRng = (): number => {
@@ -51,7 +53,11 @@ export function seatState(v: View): State {
       contest: createContest([unknownCapital(), unknownCapital()], {
         ...defaults,
         seed: 0,
-        size: v.width === 73 ? "compact" : v.width === 121 ? "vast" : "large",
+        format: v.format ?? "domination",
+        layout: v.layout,
+        trials: v.trials ?? false,
+        rail: v.rail ?? "standard",
+        size: v.width === 73 ? "compact" : v.width >= 121 ? "vast" : "large",
       }),
     },
     air: createAir(noRemoteRng),
@@ -80,6 +86,11 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     id: u.id,
     team: side(v, u.team),
     kind: u.kind,
+    trial: v.trials,
+    jammedUntil: u.jammedUntil,
+    resumeSonar: a?.resumeSonar,
+    railTarget: a?.railTarget,
+    ...(a ? seatDrones(a, (id) => id) : {}),
     x: u.x,
     z: u.z,
     hp: u.hp,
@@ -102,7 +113,7 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     leader: a?.leader ?? null,
     station: a?.station ?? -1,
     blocked: a?.blocked ?? false,
-    crossing: null,
+    crossing: a?.crossing ? { ...a.crossing } : null,
     remaining: a?.moves ?? 0,
     path: [],
     stance: a?.hold ? "hold" : "auto",
@@ -122,6 +133,7 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
     team: side(v, f.team),
     home: f.home,
     model: f.model,
+    escort: f.escort,
     hp: f.hp,
     grounded: f.grounded,
     attacked: false,
@@ -140,7 +152,7 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
           }
         : null,
     scout:
-      position && f.model === "multirole"
+      position && aircraft[f.model].canScout && f.model !== "awacs"
         ? {
             ...position,
             start: g.time - 5,
@@ -152,12 +164,15 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
 }
 
 export function syncSeat(g: State, v: View): void {
+  delete g.flashes;
+  delete g.samEffects;
   const map = g.grid,
     op = g.op!,
     contest = op.contest!;
   if (map.width !== v.width || map.height !== v.height)
     throw Error("Match map changed");
   g.remote = {
+    enemyDrones: v.enemyDrones?.map((d) => ({ ...d })),
     airCover: new Map(
       (v.airCover ?? []).map(({ base, multirole, interceptor }) => [
         base,
@@ -171,6 +186,7 @@ export function syncSeat(g: State, v: View): void {
     echoes: v.echoes.map((e) => ({ ...e })),
   };
   g.time = v.time;
+  g.buoys = v.buoys?.map(({ tile, expires }) => ({ tile, expires, team: 0 }));
   g.cash = [v.cash, 0];
   g.winner =
     v.winner === null || v.winner === -1 ? v.winner : side(v, v.winner);
@@ -180,6 +196,7 @@ export function syncSeat(g: State, v: View): void {
   for (const t of map.tiles) {
     t.land = t.mountain = t.littoral = false;
     t.elevation = undefined;
+    t.lock = undefined;
   }
   for (const [id, height] of v.elevations ?? []) {
     map.tiles[id].elevation = height;
@@ -191,12 +208,28 @@ export function syncSeat(g: State, v: View): void {
 
   // Preserve the home-first city ordering used by the supply graph on both seats.
   const ports = v.team ? [...v.cities].reverse() : v.cities;
+  // The HUD holds references to the objective and canal between turns.
+  const previous = new Map(g.cities.map((c) => [c.tile, c]));
+  const refresh = (city: City) => {
+    const old = previous.get(city.tile);
+    if (old) {
+      delete old.drones;
+      delete old.buyDrone;
+      return Object.assign(old, city);
+    }
+    return city;
+  };
   op.ports.clear();
   g.cities = ports.map((c) => {
     const team = c.team === -1 ? -1 : side(v, c.team);
     op.ports.set(c.tile, { team, level: c.level });
-    return {
+    return refresh({
+      ...(c.own ? seatDrones(c.own, (id) => id) : {}),
       name: c.name,
+      canal: c.canal,
+      crownHold: c.crownHold,
+      crownVacant: c.crownVacant,
+      isolation: c.own?.isolation,
       tile: c.tile,
       level: c.level,
       team,
@@ -205,16 +238,43 @@ export function syncSeat(g: State, v: View): void {
       recoveryUntil: v.round + (c.own?.recovery ?? 0),
       buildings: [...(c.own?.buildings ?? c.infrastructure?.buildings ?? [])],
       wallHP: c.infrastructure?.wallHP,
-      runwayHP: c.infrastructure?.runwayHP,
+      runwayHP: c.level >= 2 ? c.infrastructure?.runwayHP : undefined,
       runwayCratered: c.infrastructure?.runwayCratered,
       jobs: c.own?.jobs.map((job) => ({ ...job })) ?? [],
-    };
+    });
   });
   g.claimants = ports.map((c) =>
     c.claimant === null ? null : side(v, c.claimant),
   );
+  // A public location is not a sighting. Keep uncharted markers out of port
+  // memory so the map shows only the scenario information through the fog.
+  const markers = v.markers ?? [];
+  for (const marker of markers) {
+    if (op.ports.has(marker.tile)) continue;
+    g.cities.push(
+      refresh({
+        ...unknownCapital(),
+        name: marker.name,
+        tile: marker.tile,
+        star: marker.star,
+        canal: marker.lockOwner !== undefined,
+        team:
+          marker.lockOwner === undefined || marker.lockOwner === -1
+            ? -1
+            : side(v, marker.lockOwner),
+      }),
+    );
+    g.claimants.push(null);
+  }
+  const gate = g.cities.find((c) => c.canal);
+  if (gate) for (const id of v.locks ?? []) map.tiles[id].lock = gate;
   const capital = (home: boolean) =>
     g.cities[ports.findIndex((c) => c.capital && c.homeCapital === home)] ??
+    g.cities.find(
+      (c) =>
+        c.tile ===
+        markers.find((m) => m.capital && m.homeCapital === home)?.tile,
+    ) ??
     unknownCapital();
   const next = createContest([capital(true), capital(false)], contest.options);
   Object.assign(contest, next, {
@@ -227,14 +287,16 @@ export function syncSeat(g: State, v: View): void {
     ),
   });
   if (g.winner !== null && v.history)
-    contest.history.turns = v.history.map(({turn, sides}) => ({
+    contest.history.turns = v.history.map(({ turn, sides }) => ({
       turn,
       sides: [sides[v.team], sides[1 - v.team]],
     }));
   if (g.winner !== null)
-    contest.reason = contest.occupation.some((n) => n >= 30)
-      ? "Capital occupied for three turns."
-      : "Domination · " + contest.points.join(" – ");
+    contest.reason =
+      v.reason ??
+      (contest.occupation.some((n) => n >= 30)
+        ? "Capital occupied for three turns."
+        : "Domination · " + contest.points.join(" – "));
 
   g.units = v.units.map((u) => piece(g, v, u));
   g.nextId = Math.max(0, ...g.units.map((u) => u.id)) + 1;
@@ -248,6 +310,7 @@ export function syncSeat(g: State, v: View): void {
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
 
   const network = contest.network;
+  network.crownPartners = new Set(v.crownPartners ?? []);
   const lanes = (g.lanes ??= new Map());
   lanes.clear();
   network.routes = v.routes.map((r) => ({
@@ -279,7 +342,9 @@ export function syncSeat(g: State, v: View): void {
   for (const u of g.units)
     if (u.waypoint !== null) u.path = route(u, u.waypoint, g);
   for (const c of owned) {
-    const { lane, partners } = c.own;
+    const { lane, partners, connected } = c.own;
+    if (connected) network.connected.add(c.tile);
+    else if (connected === false) network.connected.delete(c.tile);
     network.partners.set(c.tile, partners);
     if (!lane) continue;
     const direct = network.routes.find(

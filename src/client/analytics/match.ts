@@ -101,7 +101,13 @@ export function matchContext(
     match_id: matchId,
     mode: options ? (options.format ?? "domination") : mode,
     difficulty:
-      seat !== "solo" ? "human" : g.op?.policy ? "veteran" : "standard",
+      seat !== "solo"
+        ? "human"
+        : g.op?.admiral
+          ? "admiral"
+          : g.op?.policy
+            ? "veteran"
+            : "standard",
     seat,
     map_size: options ? (options.grand ? "grand" : options.size) : "fixed",
     fleet_trials: !!options?.trials,

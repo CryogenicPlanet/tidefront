@@ -1,3 +1,4 @@
+import { droneHP, newDrone } from "../game/ornithopter";
 import { nextRoll } from "../game/air";
 import { grid } from "../game/grid";
 import { match, type Command } from "./duel";
@@ -65,7 +66,19 @@ export function restore(data: Checkpoint): SavedRoom {
       air: { ...state.air, roll: () => nextRoll(world) },
     };
     if (world.dice === undefined) throw Error("Missing random state");
-    if (world.op?.contest) world.op.contest.rules ??= crownRules;
+    if (world.op?.contest) {
+      world.op.contest.rules ??= crownRules;
+      // A room saved before the ASW update has no deck data.
+      for (const u of units)
+        if (u.kind === "destroyer" || u.kind === "cruiser") {
+          u.drones ??= [newDrone()];
+          if (u.kind === "destroyer" && u.drones.length > 1)
+            u.drones.length = 1;
+        }
+      // Pre-damage checkpoints have active and lost slots with no health field.
+      for (const host of [...units, ...world.cities])
+        for (const d of host.drones ?? []) d.hp = droneHP(d);
+    }
     room.game = match(world, true, keys);
     const p = room.pending;
     if (p && room.game.submitPlan(p.team, p.round, p.orders)._tag !== "Waiting")

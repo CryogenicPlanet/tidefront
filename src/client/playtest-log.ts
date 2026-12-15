@@ -1,8 +1,18 @@
 import { turnIncome } from "../game/domination";
 import type { State } from "../game/isles";
+import { droneHP, type Drone } from "../game/ornithopter";
 
 type Phase = "start" | "orders" | "opening" | "resolved";
 const round = (n: number) => Math.round(n * 100) / 100;
+const droneSummary = (drones?: Drone[]) =>
+  drones?.length
+    ? drones.map((d) => ({
+        mode: d.state.mode,
+        hp: round(droneHP(d)),
+        ...("tile" in d.state ? { tile: d.state.tile } : {}),
+        ...(d.mission ? { mission: d.mission } : {}),
+      }))
+    : undefined;
 
 // Explicit fields only. Never capture the page URL, browser preferences,
 // player names, or room/session data. Team 0 is the player, team 1 the AI.
@@ -13,7 +23,13 @@ export function playtestSnapshot(g: State, phase: Phase) {
   return {
     phase,
     difficulty:
-      phase === "start" ? (g.op.policy ? "veteran" : "standard") : undefined,
+      phase === "start"
+        ? g.op.admiral
+          ? "admiral"
+          : g.op.policy
+            ? "veteran"
+            : "standard"
+        : undefined,
     turn: decision ? d.round + 1 : Math.ceil(g.time / 10),
     options: phase === "start" ? d.options : undefined,
     crown:
@@ -45,6 +61,8 @@ export function playtestSnapshot(g: State, phase: Phase) {
         ? c.jobs.map((j) => [j.kind, round(j.remaining)])
         : undefined,
       built: c.buildings.length ? c.buildings : undefined,
+      drones: droneSummary(c.drones),
+      buyDrone: c.buyDrone,
     })),
     fleet: g.units.map((u) => ({
       id: u.id,
@@ -62,7 +80,15 @@ export function playtestSnapshot(g: State, phase: Phase) {
       blockade: u.blockading || undefined,
       deep: u.submerged || undefined,
       blocked: u.blocked || undefined,
+      drones: droneSummary(u.drones),
     })),
+    buoys: g.buoys?.length
+      ? g.buoys.map((b) => ({
+          team: b.team,
+          tile: b.tile,
+          expires: round(b.expires),
+        }))
+      : undefined,
     planes: g.air.fighters.map((f) => ({
       id: f.id,
       team: f.team,

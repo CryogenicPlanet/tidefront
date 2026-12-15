@@ -3,8 +3,16 @@ import { glossaryText } from "./glossary";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Data, Effect, Result, Schema } from "effect";
 import { brief, rules } from "./agent-brief";
-import { jobs, Order, type Command, type Reply } from "./duel";
-import { RoomCode, maxMessageBytes, maxOrders } from "./protocol";
+import type { Reply } from "./duel";
+import {
+  commandActionDocs,
+  jobs,
+  maxMessageBytes,
+  maxOrders,
+  Order,
+  RoomCode,
+  type Command,
+} from "./protocol";
 
 export type Action =
   | { type: "join"; name: string }
@@ -49,34 +57,7 @@ URL or chat or send it to another origin. Reuse the same token across retries an
    closed room. Failed indices refer to execution of your previous plan.
 `;
 
-const actions = {
-  move: "unit id, tile",
-  stop: "unit id",
-  stand: "destroyer or armor id",
-  attack: "unit id, target enemy unit id or negative site id",
-  salvo: "unit id, target enemy unit id (in range, no pursuit)",
-  hold: "unit id, on boolean (hold fire)",
-  link: "escort id, base carrier id",
-  unlink: "escort id",
-  boost: "unit id",
-  guard: "carrier id, on boolean",
-  emcon: "unit id, on boolean",
-  sonar: "unit id, on boolean",
-  dive: "submarine id, on boolean",
-  blockade: "submarine id, on boolean",
-  area: "submarine id, on boolean",
-  scout: "fighter id, tile",
-  patrol: "AWACS id, tile",
-  rebase: "plane id, base signed id from bases",
-  orbit: "AWACS id, on boolean",
-  ground: "plane id, on boolean (repair)",
-  air: "city tile as id, target enemy unit id or negative site id",
-  battery: "city tile as id, target enemy unit id or negative site id",
-  cityGuard: "city tile as id, on boolean (defend only)",
-  buy: "city tile as id, job from offers",
-  rush: "city tile as id, index in jobs (zero-based)",
-  cancel: "city tile as id, index in jobs (zero-based)",
-} as const satisfies Record<Command["kind"], string>;
+const actions = commandActionDocs;
 
 const orderDocument = Schema.toJsonSchemaDocument(Order, {
   onExcessProperty: "error",

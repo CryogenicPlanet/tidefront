@@ -455,3 +455,21 @@ test("only specialist interceptors contest a high bomber pass", () => {
   expect(carrier.max - carrier.hp).toBe(55);
   expect(g.air.impacts[0]?.heavy).toBeTrue();
 });
+
+test("stronger ship AA cannot displace a weaker mobile laser against bombers",()=>{
+ const {g,base,home}=trial();
+ const target=g.units.find(u=>u.team===1&&u.kind==="battleship")!;
+ const p=g.grid.tiles[home.tile];
+ target.x=p.x+3;
+ target.z=p.z;
+ const aa={...target,id:g.nextId++,kind:"armor" as const,x:p.x,z:p.z,jammedUntil:10,path:[]};
+ g.units.push(aa);
+ commission(g,0,base,"bomber");
+ const bomber=g.air.fighters.at(-1)!;
+ expect(orderCityStrike(g,home,"bomber",target.id)).toBeTrue();
+ autoCities(g);
+ g.time=5.2;
+ advanceAir(g);
+ expect(bomber.hp).toBe(aircraftHP-22);
+ expect(g.samEffects?.some(e=>e.source===aa.id)).toBeTrue();
+});

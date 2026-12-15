@@ -40,10 +40,30 @@ test("offscreen and removed units leave no engine candidates", () => {
 });
 
 test("two equally close sister ships share one centered sound", () => {
-  const voices = mix(add => {
+  const voices = mix((add) => {
     add("destroyer", 300, 0, 300);
     add("destroyer", 700, 0, 300);
   });
   expect(voices).toHaveLength(1);
   expect(voices[0].pan).toBeCloseTo(0);
+});
+
+test("drone wingbeats stay independent of jets and follow the closest drone", () => {
+  const voices = mix((add) => {
+    add("multirole", 500, 1, 300);
+    add("drone", 800, 1, 300, 2);
+    add("drone", 500, 1, 300, 4);
+  });
+  expect(voices).toHaveLength(2);
+  const drone = voices.find((v) => v.engine === "engine-drone");
+  expect(drone?.cycleTime).toBe(4);
+  expect(drone?.rate).toBe(1);
+});
+
+import {loopOffset} from "../../src/client/engine-audio";
+test("engine loops keep phase through negative drone pre-roll",()=>{
+ expect(loopOffset(-.25, 2)).toBe(1.75);
+ expect(loopOffset(-10.25, 2)).toBe(1.75);
+ expect(loopOffset(2.5, 2)).toBe(.5);
+ expect(loopOffset(2, 0)).toBe(0);
 });

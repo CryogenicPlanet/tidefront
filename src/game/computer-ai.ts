@@ -40,6 +40,7 @@ import { wallHP } from "./capture";
 import { patrol, seen, visible, type Operation } from "./missions";
 import { embarked } from "./pathfinding";
 import {
+  availableGold,
   buildLock,
   buildSlots,
   cancelBuild,
@@ -51,6 +52,18 @@ import {
   reservedBuilding,
 } from "./production";
 import { supplied, tradePartners } from "./supply";
+import {
+  droneCapacity,
+  droneCost,
+  droneHost,
+  orderHeli,
+} from "./ornithopter";
+import {
+  airKinds,
+  aircraft,
+  surfaceKinds,
+  surfaceUnits,
+} from "./unit-spec";
 
 type Point = Pick<Tile, "x" | "z">;
 
@@ -272,7 +285,7 @@ function trialProduction(
     .filter(
       (c) =>
         (c.buildings.includes("aviation") || c.level < 4 || canSpecialize(c)) &&
-        slotCount(g, cityBase(c.tile)) < airfieldCapacity &&
+        slotCount(g, cityBase(c.tile)) < airfieldCapacity(c.level) &&
         inReach(c),
     )
     .sort((a, b) => b.level - a.level)[0];
@@ -304,7 +317,9 @@ function formComputerFleets(
   contest: Contest,
   fleet: Unit[],
 ) {
-  const light = (u: Unit) => u.kind === "destroyer" || u.kind === "frigate";
+  const light = (u: Unit) =>
+    surfaceUnits[u.kind].capture > 0 && surfaceUnits[u.kind].type === "ship";
+  const heavy = (u: Unit) => surfaceUnits[u.kind].aiRole === "artillery";
   const freeShips = () =>
     fleet.filter((v) => light(v) && v.leader === null).length;
   const crown =
@@ -337,9 +352,9 @@ function formComputerFleets(
     const candidates = fleet
       .filter((v) => canJoin(v, carrier))
       .sort((a, b) => dist(a, carrier) - dist(b, carrier));
-    if (!members.some((v) => v.kind === "cruiser")) {
-      const cruiser = candidates.find((v) => v.kind === "cruiser");
-      if (cruiser) setLeader(g, cruiser, carrier, 1);
+    if (!members.some(heavy)) {
+      const artillery = candidates.find(heavy);
+      if (artillery) setLeader(g, artillery, carrier, 1);
     }
     if (members.some(light) || freeShips() <= (op.policy ? 5 : 2)) continue;
     const escort = candidates.find((v) => light(v) && !committed(v));
@@ -385,7 +400,13 @@ function apportionFire(g: State, fleet: Unit[]) {
   const contacts = g.units.filter((e) => e.team === 0 && visible(g, e, 1));
   const remaining = new Map(contacts.map((e) => [e.id, e.hp]));
   for (const u of fleet) {
-    if (u.kind !== "cruiser" || u.leader !== null || u.reloadAt > g.time + 2)
+    const spec = surfaceUnits[u.kind];
+    if (
+      spec.aiRole !== "artillery" ||
+      u.kind === "battleship" ||
+      u.leader !== null ||
+      u.reloadAt > g.time + 2
+    )
       continue;
     clearPursuit(u);
     let best = 0;
@@ -394,10 +415,11 @@ function apportionFire(g: State, fleet: Unit[]) {
       const hp = remaining.get(e.id) ?? 0;
       if (hp <= 0 || !canHit(u, e) || dist(u, e) > attackRange(g, u, e))
         continue;
-      const hit = matchups.cruiser[targetClass(e)];
+      const hit = matchups[u.kind][targetClass(e)];
+      const enemyRole = surfaceUnits[e.kind].aiRole;
       const value =
         (hp <= hit ? 3 : 0) +
-        (e.kind === "carrier" || e.kind === "cruiser" ? 2 : 0) +
+        (enemyRole === "carrier" || enemyRole === "artillery" ? 2 : 0) +
         hit / e.max;
       if (value > best) {
         best = value;
@@ -409,7 +431,7 @@ function apportionFire(g: State, fleet: Unit[]) {
       u.targetMode = "formation";
       remaining.set(
         choice.id,
-        (remaining.get(choice.id) ?? 0) - matchups.cruiser[targetClass(choice)],
+        (remaining.get(choice.id) ?? 0) - matchups[u.kind][targetClass(choice)],
       );
     }
   }
@@ -529,6 +551,106 @@ function reinforceFleet(
   return orders > 0;
 }
 
+// Capability-driven fallback over unit-spec.ts so Standard and Veteran AI
+// automatically consider every registered surface, air, and drone unit—including
+// Mobile AA, AWACS, port ASW drones, and any future playable kinds.
+function considerSpecUnits(
+  g: State,
+  op: Operation,
+  contest: Contest,
+  fleet: Unit[],
+  front: City[],
+) {
+  if (!front.length) return;
+  const veteran = !!op.policy;
+  const memory = op.computerIntel;
+  const contacts = [...(memory?.contacts.values() ?? [])];
+  const enemyAirThreat =
+    contacts.some((c) => surfaceUnits[c.kind].aiRole === "carrier") ||
+    [...(memory?.ports.values() ?? [])].some(
+      (p) => p.team === 0 && p.level >= 2,
+    );
+  const subThreat =
+    contacts.some((c) => surfaceUnits[c.kind].submersible) ||
+    contest.network.routes.some((r) => r.team === 1 && r.blockedAt !== null);
+  const jobs = g.cities.filter((c) => c.team === 1).flatMap((c) => c.jobs);
+  const pending = (kind: JobKind) => jobs.filter((j) => j.kind === kind).length;
+  const surfaceCount = (kind: Kind) =>
+    fleet.filter((u) => u.kind === kind).length + pending(kind);
+  const airCount = (model: keyof typeof aircraft) =>
+    g.air.fighters.filter((f) => f.team === 1 && f.model === model).length +
+    pending(aircraft[model].jobKind);
+
+  // Port ASW drones from level 2+ open runways when facing subs or holding surplus gold.
+  if (
+    (subThreat || (veteran && front.length >= 2)) &&
+    availableGold(g, 1) >= droneCost + 16
+  ) {
+    for (const c of front) {
+      if (c.level < 2 || runwayClosed(c) || c.buyDrone !== undefined) continue;
+      const host = droneHost(g, cityBase(c.tile));
+      if (!host) continue;
+      const drones = host.drones ?? [];
+      const living = drones.filter((d) => d.state.mode !== "lost").length;
+      if (living >= (subThreat ? 2 : 1) || living >= droneCapacity(host))
+        continue;
+      const lost = drones.findIndex((d) => d.state.mode === "lost");
+      const slot = lost >= 0 ? lost : drones.length;
+      if (orderHeli(g, host, { kind: "buy" }, 1, slot)) break;
+    }
+  }
+
+  // Evaluate every registered surface unit by its spec role.
+  const escorts = fleet.filter((u) => surfaceUnits[u.kind].capture > 0).length;
+  if (escorts < 2) return;
+  for (const kind of surfaceKinds) {
+    const spec = surfaceUnits[kind];
+    if (spec.trialOnly && !contest.options.trials) continue;
+    const owned = surfaceCount(kind);
+    if (spec.aiRole === "airDefense") {
+      const target = enemyAirThreat ? (veteran ? 2 : 1) : 0;
+      if (
+        owned < target &&
+        availableGold(g, 1) >= spec.cost.contest + 14 &&
+        front.some((c) => purchase(g, 1, c, kind))
+      )
+        return;
+      continue;
+    }
+    if (spec.aiRole === "support") continue; // Handled by trialProduction with logistics context.
+    if (
+      owned === 0 &&
+      front.length >= 3 &&
+      availableGold(g, 1) >= spec.cost.contest + 20 &&
+      front.some((c) => purchase(g, 1, c, kind))
+    )
+      return;
+  }
+
+  // Evaluate every registered aircraft model by its spec role.
+  for (const model of airKinds) {
+    const spec = aircraft[model];
+    if (spec.trialOnly && !contest.options.trials) continue;
+    const owned = airCount(model);
+    if (spec.aiRole === "recon") {
+      if (
+        owned === 0 &&
+        front.length >= 2 &&
+        availableGold(g, 1) >= spec.cost.contest + 20 &&
+        front.some((c) => purchase(g, 1, c, spec.jobKind))
+      )
+        return;
+    } else if (
+      owned === 0 &&
+      front.length >= 3 &&
+      availableGold(g, 1) >= spec.cost.contest + 24 &&
+      front.some((c) => purchase(g, 1, c, spec.jobKind))
+    ) {
+      return;
+    }
+  }
+}
+
 export function runOperationComputerTurn(
   g: State,
   op: Operation,
@@ -542,7 +664,9 @@ export function runOperationComputerTurn(
     const contest = op.contest;
     if (contest.survival) {
       directRaiders(g, contest);
-      if (op.policy) apportionFire(g, fleet);
+      coordinateComputerFleets(g, contest, fleet);
+      if (op.policy || g.time >= 120) apportionFire(g, fleet);
+      if (g.time >= 120) planPortPressure(g, fleet);
       return;
     }
     const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
@@ -586,7 +710,9 @@ export function runOperationComputerTurn(
       );
     }
     const escorts = fleet.filter(
-      (u) => u.kind === "destroyer" || u.kind === "frigate",
+      (u) =>
+        surfaceUnits[u.kind].capture > 0 &&
+        surfaceUnits[u.kind].type === "ship",
     ).length;
     const destroyers = fleet.filter((u) => u.kind === "destroyer").length;
     const pending = (kind: JobKind) =>
@@ -632,6 +758,9 @@ export function runOperationComputerTurn(
         if (!heavy || !buildHeavy())
           front.some((c) => purchase(g, 1, c, "cruiser"));
       }
+    }
+    if (!saving) {
+      considerSpecUnits(g, op, contest, fleet, front);
     }
   } else if (base) {
     if (base.team === 1 && canSpecialize(base) && fleet.length >= 5)

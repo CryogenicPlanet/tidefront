@@ -1,27 +1,43 @@
 // Only annotate circles actually drawn by the overlay, including temporary
 // targeting modes. Keep the key stable while the camera moves.
-function label(d: DOMStringMap) {
-  if (d.fleetRadius !== undefined) return "Fleet cover";
-  if (d.cover !== undefined) return "Escort cover";
-  if (d.emissions !== undefined) return "Enemy detects you";
-  if (d.sight !== undefined || d.cityVision !== undefined) return "Vision";
-  if (d.blockade !== undefined) return "Blockade";
+export const rangeRingLabels = {
+  fleetRadius: "Fleet cover",
+  cover: "Escort cover",
+  emissions: "Enemy detects you",
+  sight: "Vision",
+  cityVision: "Vision",
+  portSonar: "Port sonar",
+  blockade: "Blockade",
+  samCover: "Laser air cover",
+  interceptorRange: "Air defense",
+  coastal: "Coastal guns",
+  patrolLimit: "From home",
+  patrolPreview: "AWACS vision",
+  awacsVision: "AWACS vision",
+  scout: "Flight range",
+  railRange: "Railgun",
+  logistics: "Ship support",
+  repairZone: "Repair",
+  yard: "Repair",
+  buoyFix: "Buoy fix",
+  buoy: "Sonobuoy",
+  droneRange: "ASW drone",
+  droneLimit: "Drone tether",
+} as const satisfies Record<string, string>;
+
+export type RangeRingKey = keyof typeof rangeRingLabels;
+
+export function rangeRingLabel(d: DOMStringMap): string | undefined {
   if (d.sonar) return d.sonar === "active" ? "Active sonar" : "Passive sonar";
-  if (d.interceptorRange !== undefined) return "Air defense";
-  if (d.coastal !== undefined) return "Coastal guns";
-  if (d.patrolLimit !== undefined) return "From home";
-  if (d.patrolPreview !== undefined || d.awacsVision !== undefined)
-    return "AWACS vision";
-  if (d.scout !== undefined) return "Flight range";
-  if (d.railRange !== undefined) return "Railgun";
-  if (d.logistics !== undefined) return "Ship support";
-  if (d.repairZone !== undefined || d.yard !== undefined) return "Repair";
   if (d.cityRange)
     return d.cityRange === "battery"
       ? "City missile"
       : d.cityRange === "bomber"
         ? "Bomber"
         : "Air strike";
+  for (const key of Object.keys(rangeRingLabels) as RangeRingKey[]) {
+    if (d[key] !== undefined) return rangeRingLabels[key];
+  }
   return d.reach;
 }
 
@@ -50,7 +66,7 @@ export function rangeKey(panel: HTMLElement, routes: HTMLElement) {
       for (const ring of routes.querySelectorAll<SVGEllipseElement>(
         "ellipse[data-key-ring], ellipse[stroke]",
       )) {
-        const name = label(ring.dataset);
+        const name = rangeRingLabel(ring.dataset);
         if (!name) continue;
         const value =
           Math.round(

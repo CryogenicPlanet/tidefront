@@ -335,3 +335,52 @@ test("runtime code never imports zod or touches browser storage outside storage.
   }
   expect(violations).toEqual([]);
 });
+
+test("aircraft and drone UI/validation avoid hardcoded 100 HP literals and client tables bind to PlayableKind", () => {
+  const violations: string[] = [];
+  for (const rel of [
+    "src/client/unit-audio.ts",
+    "src/client/render/unit-presentation.ts",
+    "src/client/render/chart-room/damage.ts",
+    "src/multiplayer/FieldGuide.tsx",
+  ]) {
+    const source = readFileSync(join(root, rel), "utf8");
+    if (!source.includes("PlayableKind")) {
+      violations.push(`${rel} must bind its table to PlayableKind`);
+    }
+  }
+  for (const rel of [
+    "src/multiplayer/duel.ts",
+    "src/multiplayer/seat-orders.ts",
+    "src/multiplayer/admiral/orders.ts",
+    "src/multiplayer/agent-api.ts",
+  ]) {
+    const source = readFileSync(join(root, rel), "utf8");
+    if (!/from\s+["'](?:\.|\.\.)\/protocol["']/.test(source)) {
+      violations.push(
+        `${rel} must consume shared schemas/rules from protocol.ts`,
+      );
+    }
+  }
+  const sessionSource = readFileSync(
+    join(root, "src/multiplayer/session.ts"),
+    "utf8",
+  );
+  if (!sessionSource.includes("hasReplayActivity")) {
+    violations.push(
+      "src/multiplayer/session.ts must use hasReplayActivity from turn-replay.ts",
+    );
+  }
+  for (const rel of ["src/client/hangar.ts", "src/multiplayer/duel.ts"]) {
+    const source = readFileSync(join(root, rel), "utf8");
+    const matches = [
+      ...source.matchAll(/\b(?:f\.)?hp\s*(?:>=|<)\s*100\b|\b100\s*-\s*hp\b/g),
+    ];
+    for (const m of matches) {
+      violations.push(
+        `${rel}:${lineOf(source, m.index)} hardcoded 100 HP literal; use aircraftHP or droneSpec.hp`,
+      );
+    }
+  }
+  expect(violations).toEqual([]);
+});

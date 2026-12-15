@@ -1,5 +1,12 @@
+import { droneWear, sampleEnemyDrones, seatDroneState } from "./drone-replay";
+import {
+  droneHosts,
+  type Heli,
+  type Drone,
+  type Buoy,
+} from "../game/ornithopter";
 import { combatTime } from "../game/air";
-import { seen } from "../game/missions";
+import { seen, visible } from "../game/missions";
 import type { State, Team } from "../game/isles";
 import {
   flightHistory,
@@ -32,7 +39,38 @@ type Flight = {
     ...([] | [x: number, z: number, left: number]),
   ][];
 };
+type DroneTrack = {
+  at: number;
+  wear?: [index: number, percent: number][];
+  lost?: true;
+  path: [x: number, z: number, lift: number][];
+};
 export type TurnReplay = {
+  enemyDrones?: DroneTrack[];
+  buoys?: { at: number; tile: number; expires: number }[];
+  beams?: {
+    at: number;
+    source: number;
+    from: number;
+    to: number;
+    pulse: boolean;
+  }[];
+  drones?: {
+    at: number;
+    id: number;
+    slot: number;
+    state: Heli;
+    hp: number;
+    mission?: Drone["mission"];
+  }[];
+  sam?: {
+    gun?: true;
+    at: number;
+    source?: number;
+    plane?: number;
+    from: { x: number; z: number };
+    to: { x: number; z: number };
+  }[];
   ticks: number;
   losses: { at: number; id: number }[];
   shots: Shot[];
@@ -44,12 +82,41 @@ export type TurnReplay = {
     kind: "hit" | "air" | "heavy";
   }[];
 };
+
+// Exhaustive check over every TurnReplay channel so adding a new replay stream
+// cannot be silently skipped by the client playback gate.
+const replayChannelKeys = {
+  enemyDrones: true,
+  buoys: true,
+  beams: true,
+  drones: true,
+  sam: true,
+  losses: true,
+  shots: true,
+  flights: true,
+  effects: true,
+} as const satisfies Record<keyof Omit<TurnReplay, "ticks">, true>;
+
+export function hasReplayActivity(
+  replay: TurnReplay | undefined,
+  tracks: readonly unknown[] | undefined,
+): boolean {
+  if (tracks?.length) return true;
+  if (!replay) return false;
+  for (const key of Object.keys(replayChannelKeys) as Array<
+    keyof typeof replayChannelKeys
+  >) {
+    if (replay[key]?.length) return true;
+  }
+  return false;
+}
 const round = (n: number) => Math.round(1000 * n) / 1000;
 
 export function recordTurn(
   g: State,
   team: Team,
   planeId: (id: number) => number,
+  unitId?: (id: number) => number,
 ) {
   const replay: TurnReplay = {
     ticks: 200,
@@ -65,12 +132,94 @@ export function recordTurn(
   const releasing = new Set<number>();
   const ids = new Map<object, number>();
   const shots = new Map<number, Shot>();
+  const tracks = new WeakMap<Drone, DroneTrack>();
+  const activeTracks = new Map<Drone, DroneTrack>();
+  const buoys = new WeakSet<Buoy>();
+  const droneStates = new WeakMap<Heli, number>();
+  const recordedBeams = new WeakSet<object>();
   function id(round: object) {
     if (!ids.has(round)) ids.set(round, ids.size + 1);
     return ids.get(round)!;
   }
   function sample(at: number) {
     const now = combatTime(g);
+    const seenEnemy = new Set<Drone>();
+    sampleEnemyDrones(g, team, (drone, x, z, lift) => {
+      seenEnemy.add(drone);
+      let track = tracks.get(drone);
+      if (!track || track.at + track.path.length !== at) {
+        track = { at, path: [] };
+        tracks.set(drone, track);
+        (replay.enemyDrones ??= []).push(track);
+      }
+      activeTracks.set(drone, track);
+      const wear = droneWear(drone);
+      if ((track.wear?.at(-1)?.[1] ?? 0) !== wear)
+        (track.wear ??= []).push([track.path.length, wear]);
+      track.path.push([round(x), round(z), round(lift)]);
+    });
+    for (const [drone, track] of activeTracks) {
+      if (seenEnemy.has(drone)) continue;
+      if (
+        at > 0 &&
+        track.at + track.path.length === at &&
+        drone.state.mode === "lost" &&
+        !drone.state.transferred
+      )
+        track.lost = true;
+      activeTracks.delete(drone);
+    }
+    for (const buoy of g.buoys ?? []) {
+      if (buoy.team !== team || buoys.has(buoy)) continue;
+      buoys.add(buoy);
+      if (at)
+        (replay.buoys ??= []).push({
+          at,
+          tile: buoy.tile,
+          expires: buoy.expires,
+        });
+    }
+    // Only own transitions are private replay data. A rival's destination and
+    // slot count must never be sent, even if their destroyer is visible.
+    if (unitId)
+      for (const u of droneHosts(g, true)) {
+        if (u.team !== team || !u.drones) continue;
+        for (const [slot, { state, mission, hp }] of u.drones.entries()) {
+          // Damage and repairs can change HP without changing the flight phase.
+          if (droneStates.get(state) === hp) continue;
+          droneStates.set(state, hp);
+          if (at)
+            (replay.drones ??= []).push({
+              at,
+              id: u.id < 0 ? u.id : unitId(u.id),
+              slot,
+              state: seatDroneState(state, unitId),
+              hp,
+              ...(mission ? { mission } : {}),
+            });
+        }
+      }
+    // Emit once at release. Never serialize world IDs, hidden hits or terrain cells.
+    if (unitId && at > 0)
+      for (const flash of g.flashes ?? []) {
+        if (flash.time !== g.time || recordedBeams.has(flash)) continue;
+        recordedBeams.add(flash);
+        const source = g.units.find((u) => u.id === flash.source);
+        if (
+          !source ||
+          (source.team !== team &&
+            (!visible(g, source, team) ||
+              !seen(g, g.grid.tiles[flash.to], team)))
+        )
+          continue;
+        (replay.beams ??= []).push({
+          at,
+          source: unitId(source.id),
+          from: flash.from,
+          to: flash.to,
+          pulse: flash.pulse,
+        });
+      }
     if (at % 2 === 0) {
       for (const p of sampleFlights(
         g,
@@ -110,6 +259,36 @@ export function recordTurn(
         } else f.path.push(pose);
         replay.ticks = Math.max(replay.ticks, at + 2);
       }
+    }
+    for (const effect of g.samEffects ?? []) {
+      if (
+        !at ||
+        effect.time !== now ||
+        !seen(g, effect.from, team) ||
+        !seen(g, effect.to, team)
+      )
+        continue;
+      const source = g.units.find((u) => u.id === effect.source);
+      if (!source || !visible(g, source, team)) continue;
+      // A plane could have disappeared into fog since the last pass. Only
+      // attach handles already visible in this frame's sampled track.
+      const handle =
+        effect.plane === undefined ? undefined : shown.get(effect.plane);
+      const flight = handle === undefined ? undefined : flights.get(handle);
+      replay.ticks = Math.max(replay.ticks, at + 18);
+      (replay.sam ??= []).push({
+        at,
+        ...(effect.gun ? { gun: true as const } : {}),
+        from: effect.from,
+        to: effect.to,
+        ...(unitId ? { source: unitId(source.id) } : {}),
+        ...(flight &&
+        (at < flight.at + 2 * flight.path.length ||
+          (at === flight.at + 2 * flight.path.length &&
+            g.air.losses.some((f) => f.id === effect.plane)))
+          ? { plane: flight.id }
+          : {}),
+      });
     }
     for (const p of sampleProjectiles(g, team, now, id)) {
       let s = shots.get(p.id);

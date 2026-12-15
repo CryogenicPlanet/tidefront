@@ -45,6 +45,7 @@ function loft(
   d: number,
   dz: number,
   transverse = false,
+  hangar = false,
 ) {
   const vertices: number[] = [];
   const top = points.map(([x, z]) => new T.Vector2(x * w, z * d + dz));
@@ -52,6 +53,23 @@ function loft(
   const add = (p: T.Vector2, Y: number) => vertices.push(p.x, Y, p.y);
   for (let i = 0; i < points.length; i++) {
     const j = (i + 1) % points.length;
+    if (hangar && j === 0) {
+      // Split the sloping aft face into jambs and a lintel around an open bay.
+      const portal = (x: number, height: number) =>
+        vertices.push(x, height, -26 + (height - 15) * 1.25);
+      for (const side of [-1, 1]) {
+        const left = side < 0;
+        portal(left ? -16 : 5.2, 15);
+        portal(left ? -8.16 : 5.2, 28);
+        portal(left ? -5.2 : 16, 15);
+        portal(left ? -5.2 : 16, 15);
+        portal(left ? -8.16 : 5.2, 28);
+        portal(left ? -5.2 : 8.16, 28);
+      }
+      portal(-5.2, 23.25); portal(-5.2, 28); portal(5.2, 23.25);
+      portal(5.2, 23.25); portal(-5.2, 28); portal(5.2, 28);
+      continue;
+    }
     add(base[i], y);
     add(top[i], y + h);
     add(base[j], y);
@@ -86,6 +104,7 @@ export function buildVesselGeometry(
   const k = new SculptKit();
   const vertexCount = () =>
     k.parts.reduce((n, geo) => n + geo.attributes.position.count, 0);
+  let doorStart = 0, doorMiddle = 0, doorEnd = 0;
   let start = 0,
     end = 0,
     watchStart = 0,
@@ -767,7 +786,16 @@ export function buildVesselGeometry(
       k.add(shoulder,skin);
       k.add(forecastle,flightDeck);
       // The broad aft deck stays clear. A pale facet catches the sun behind the bridge.
-      layer(skin,0,15,0,profile([[16,-26],[20,-19],[19,4],[10,23],[0,27]]),13,.51,.49,3);
+      const island = profile([[16,-26],[20,-19],[19,4],[10,23],[0,27]]);
+      k.add(loft(island, 15, 13, .51, .49, 3, false, true), skin);
+      // Recessed passage. The outer shell shelters the sliding door pockets.
+      block(ink, 0, 19.5, 1, 11, 9, .4);
+      block(shadow, 0, 23.44, -7.1, 11, .32, 16.7);
+      for (const side of sides) {
+        block(shadow, side * 5.46, 19.3, -7, .48, 8.6, 16);
+        block(light, side * 4.95, 22.8, -7, .32, .3, 14);
+        block(alloy, side * 3.7, 15.365, -24, .19, .066, 47);
+      }
       // Chamfered transom wings, divided into dark inset access bays.
       for(const side of sides){
         block(shadow,side*23,9.1,-83.25,8.1,7.3,.82);
@@ -869,9 +897,19 @@ export function buildVesselGeometry(
       block(shadow,0,22,65,1.3,1.4,11,0,-.085);
       watchEnd = vertexCount();
       for (const side of sides) disc(ink, side * 3, 18.86, 71, .95, .45);
+      // Each leaf rides just behind the skin, parallel to its 5:4 slope.
+      const slope = Math.atan(1.25);
+      doorStart = vertexCount();
+      for (const side of sides) {
+        if (side > 0) doorMiddle = vertexCount();
+        block("#d2c6a8", side * 2.66, 19.18, -20.25, 5.3, 13.55, .33, 0, slope);
+        block(shadow, side * .13, 19.18, -20.46, .24, 13.55, .24, 0, slope);
+        block(ink, side * 2.66, 21.7, -17.4, 1.8, 1.05, .2, 0, slope);
+      }
+      doorEnd = vertexCount();
     } else {
       // Sweep the stem forward from the keel and carry the sheer through both railings.
-      const chine = profile([[8,-71],[12,-68],[15,-57],[17,-31],[17,16],[15,39],[12,55],[8,69],[4,79],[.42,87]]);
+      const chine = profile([[10,-93],[14,-90],[15,-83],[15,-57],[17,-31],[17,16],[15,39],[12,55],[8,69],[4,79],[.42,87]]);
       const sheer = (z:number) => Math.max(0,z-38)**1.6*.0127;
       const line = (color:string,a:[number,number,number],b:[number,number,number],r=.16) =>
         rod(color,new T.Vector3(...a),new T.Vector3(...b),r);
@@ -966,7 +1004,7 @@ export function buildVesselGeometry(
           block(roof,s*13,18.3,z,4,.54,3.55);
           block(shadow,s*14.85,16,z,.38,3.7,.51);
         }
-        for(const z of [47,54,-61]){
+        for(const z of [47,54,-88]){
           const x=s*(z<0?9:8);
           disc(shadow,x,14.25+sheer(z),z,1.1,2);
           disc(roof,x,15.35+sheer(z),z,1.35,.47);
@@ -1033,15 +1071,34 @@ export function buildVesselGeometry(
       start=vertexCount();
       foreTurret(18.5,34);
       end=vertexCount();
-      smallMount(13.3,-48,-1);
-      // Narrow elevated quarterdeck and fine aft signal rig.
-      cabin(plate,0,13,-57,19,1.4,15,.87);
+      smallMount(13.3,-81,-1);
+      // Flush drone apron carried by the same shell and rails as the bow.
+      const apron = team ? "#594d49" : "#425d65";
+      const stripe = "#ded5b9";
+      layer(apron,0,13.33,-57,chamfer(26,21),.08);
       for(const s of sides){
-        line(ink,[s*8,14,-63],[s*8,21,-62],.18);
-        line(ink,[s*8,21,-62],[s*11,32,-36],.105);
+        for(const z of [-65,-61,-57,-53,-49]){
+          block(shadow,s*12.2,13.46,z,1.1,.1,3.75);
+          block(plate,s*12.2,13.54,z,.75,.08,3.2);
+          block(z===-65?"#ff9553":"#bdebd9",s*12.2,13.65,z,.5,.15,.59);
+        }
+        for(const z of [-66,-63,-60,-57,-54,-51,-48]){
+          for(const x of [4,9])disc(shadow,s*x,13.45,z,.27,.08,.16);
+        }
+        block(stripe,s*10.7,13.47,-57,.23,.07,19);
+        block(stripe,s*2.05,13.49,-57,.89,.08,4.75);
+        block(shadow,s*10,13.9,-73,4,1.4,3);
+        block(roof,s*10,14.7,-73,3.7,.22,2.7);
         line(shadow,[s*7,40,-21],[s*11,26,-26],.14);
         line(shadow,[s*7,34,-35],[s*11,26,-26],.14);
       }
+      block(stripe,0,13.49,-57,3.3,.08,.52);
+      for(let j=0;j<48;j++){
+        const a=Math.PI*j/24;
+        if(j%12===0) continue;
+        block("#dfbc73",8.42*Math.sin(a),13.49,-57+5.57*Math.cos(a),Math.hypot(8.42*Math.cos(a),5.57*Math.sin(a))*.132,.08,.27,Math.atan2(5.57*Math.sin(a),8.42*Math.cos(a)));
+      }
+      for(const z of [-65.4,-48.6])block(stripe,0,13.5,z,.45,.08,1.82);
       block(shadow,0,23,84,.45,9,.45);
       line(ink,[0,27,84],[0,17,62]);
       for(const s of sides){
@@ -1132,121 +1189,123 @@ export function buildVesselGeometry(
     for (let i = -3; i <= 3; i++)
       block(i % 2 ? ink : gold, i * 4.7, 18, 53, 4.7, 1, 6, 0.24);
   } else if (kind === "armor") {
-    // Broad warm planes over cool undercuts. Reserve saturated paint for
-    // the two recognition bands that stay legible at chart distance.
-    const body = team ? "#816457" : "#536564",
-      sun = team ? "#c2a281" : "#b7aa8a",
-      rim = team ? "#9f826a" : "#898d79",
-      dark = "#293539",
-      tread = "#423b37",
-      rust = "#995e41",
-      seam = "#162126";
+    // A low, bevelled eight-wheel silhouette with glass recessed in the glacis.
+    const shell = team ? "#465455" : "#344e54",
+      facet = team ? "#68736c" : "#536d70",
+      rim = team ? "#90968b" : "#839491",
+      deep = "#1e3037", seam = "#101b23", amber = "#ff8b37";
     const axle = (c: string, x: number, y: number, z: number, r: number, w: number) =>
       k.add(disk, c, x, y, z, r, w, r, 0, 0, Math.PI / 2);
-    const face = (c: string, x: number, y: number, z: number, r: number, w: number) =>
-      k.add(disk, c, x, y, z, r, w, r, 0, Math.PI / 2);
-    layer(dark, 0, 4, 0, chamfer(46, 100, 6), 11, 1.18, 1.15, 1);
-    layer(body, 0, 15, 0, chamfer(71, 119, 7), 6, 0.98, 0.98);
-    layer(sun, 0, 21, 0, chamfer(69, 117, 6), 5, 0.91, 0.81, -5);
-    block(seam, 0, 15, 57, 42, 1.2, 2);
-    block(rim, 0, 22, 53, 24, 1, 8, 0, 0.44);
+    const cable = (c: string, a: [number,number,number], b: [number,number,number], r: number) =>
+       rod(c, new T.Vector3(...a), new T.Vector3(...b), r);
+    layer(seam, 0, 8, -2, chamfer(40, 122, 7), 9, 1.26, 1.04);
+    layer(deep, 0, 14, 1, chamfer(49, 130, 9), 12, 1.31, 1.10, 3);
+    layer(seam, 0, 26, 3, chamfer(66, 145, 8), 1.8, 1.01);
+    layer(shell, 0, 27.8, 3, chamfer(65, 145, 8), 13.2, 0.87, 0.78, -14);
+    layer(facet, 0, 41, -11, chamfer(57, 114, 7), 1.45, 0.95, 0.99);
+    // Two recessed pairs of wheels with stepped hubs, lugs and broken tread.
     for (const s of sides) {
-      const x = 30 * s;
-      // Continuous lower run, rising at each end around the outer wheels.
-      block(tread, x, 1, -2, 14, 2, 89);
-      for (const sign of sides) {
-        for (let j = 0; j < 5; j++) {
-          const y = 2 + j * 3.2,
-            z = -2 + sign * (46 + j * 3.25);
-          block(rust, x, y, z, 14, 1.9, 4.32, 0, -sign * 0.78);
-          block(dark, x, y - 0.85, z + sign * 0.85, 10, 1.05, 3.5, 0, -sign * 0.78);
+      for (const z of [-53, -27, 23, 49]) {
+        axle("#171d23", s * 26.5, 12.2, z, 11.8, 12.5);
+        axle("#232a2c", s * 32.4, 12.2, z, 10.3, 1.6);
+        axle(seam, s * 33, 12.2, z, 7.5, 1.4);
+        axle(facet, s * 33.5, 12.2, z, 6.3, 1.2);
+        axle(deep, s * 34, 12.2, z, 5.6, 1.2);
+        axle(shell, s * 34.6, 12.2, z, 3.1, 1.2);
+        axle(seam, s * 35.2, 12.2, z, 1.9, 0.55);
+        for (let j = 0; j < 18; j++) {
+          const a = (j * Math.PI) / 9;
+          block(j%2?"#242a2d":"#282e31", s * 26.5, 12.2 + 11.65 * Math.cos(a), z + 11.65 * Math.sin(a), 13.25, 1.12, 2.72, 0, a, (j%2?1:-1)*.052);
+          if(j%3===0)block(rim,s*34.7,12.2+4.2*Math.cos(a),z+4.2*Math.sin(a),.7,.92,.92,0,a);
         }
-        axle(dark, s * 30, 13, sign * 52 - 2, 6.8, 10);
-        axle(rim, s * 35, 13, sign * 52 - 2, 4.8, 1);
+        block(deep,s*31,25.5,z,6,1,23);
+        block(facet,s*34.1,25.8,z,.5,1.14,23);
       }
-      for (let j = 0; j < 6; j++) {
-        const z = -39.5 + j * 15;
-        axle(seam, x, 8.6, z, 7.45, 11);
-        axle(rim, s * 35.6, 8.6, z, 6, 1);
-        axle(body, s * 36.3, 8.6, z, 4.8, 1);
-        axle(dark, s * 37, 8.6, z, 2, 1);
+      for(const z of [-65,62])block(seam,s*26,17,z,13,15,1.2,0,.09);
+      block(deep, s * 28, 17, -2, 8, 18, 22);
+      block(shell, s * 32.3, 17, -2, 1, 15, 20);
+      block(seam, s * 33, 21, -2, 0.6, 1, 6);
+      for(const z of [-10,6])block(rim,s*33,10,z,.8,1,2);
+      for (const [z,size] of [[-50,21],[-28,22],[-9,15],[9,20],[29,18],[46,14]]) {
+        block(seam, s * 30.9, 35, z, 1.1, 11.9, size, 0, 0, s * 0.31);
+        block(z===-28? "#3b5459":shell, s * 31.5, 35, z, 1.1, 11, size-.65, 0, 0, s * 0.31);
+        for(const h of [30.5,39])block(rim,s*(32.15+(35-h)*.31),h,z-size*.5+1.8,.52,.68,.68);
+        block(deep,s*30.5,40.1,z,1,1.3,4.4);
       }
-      for (let j = 0; j < 19; j++) block(rust, s * 36.8, 1, -44 + j * 4.65, 1.2, 1.6, 3.5);
-      block(seam, s * 34, 20, -3, 9, 10, 109);
-      for (let j = 0; j < 6; j++) {
-        const z = -47 + j * 17.6;
-        block(j % 3 === 1 ? dark : "#323f41", s * 36, 12.9, z, 4, 9, 17.24, 0, 0, -s * 0.31);
-        block(body, s * 37, 20, z, 4.7, 10.6, 17.26, 0, 0, s * 0.12);
-        block(rim, x, 25.2, z, 15, 1.4, 17.28);
-        block(seam, s * 39.4, 18, z + 4, 1, 2.4, 2);
-        block(sun, s * 36, 26.2, z - 5, 2, 0.8, 2);
+      for (const z of [-9, 9]) {
+        block(seam,s*32.2,35,z,1,7,12,0,0,s*.31);
+        for(let i=0;i<4;i++)block(facet,s*(33.35-i*.48),32.8+i*1.52,z,.9,.55,11,0,0,s*.3);
       }
-      block(body, x, 21, 53, 17, 4, 15, 0, 0.5);
-      block(dark, x, 24, 47, 6, 3, 4);
-      face("#ea762f", x, 26, 49, 1.66, 1.7);
-      face(seam, 18 * s, 21, 55, 3.7, 3);
-      face(ivory, 18 * s, 21, 56.6, 2.75, 1);
-      block(paint, x, 26, 6, 14, 0.55, 9);
-      block(ivory, x, 26, 12, 14, 0.56, 1.5);
-      block(seam, 12 * s, 26, -44, 21, 1, 16);
-      for (let j = 0; j < 5; j++) block(body, 12 * s, 26.7, -50 + j * 3, 20, 0.9, 1.34);
-      block(dark, x, 19, -59, 14, 6, 3);
-      block("#b1442f", x, 20, -61, 7, 2, 1);
+      for(const z of [-60,-25,19,50]){
+        block(seam,s*33.3,26.6,z,1.9,2,3);
+        block(amber,s*34.3,26.6,z,.66,1.28,1.86);
+      }
+      // Three small light wells, deep windscreens with armoured brows and mirrors.
+      const pitch=.415;
+      for(const x of [6,18]){
+        block(seam, s*x, 37.3,55.5,11.9,1.2,17,0,pitch);
+        block("#143042",s*x,38,55.8,10.4,.58,14.7,0,pitch);
+        block("#406073",s*x,40.2,51.1,10.1,.56,3.8,0,pitch);
+        block(rim,s*x,40.99,49.72,10.3,.43,.62,0,pitch);
+        block(deep,s*x,42.5,47,12.1,.9,4.3,0,.16);
+      }
+      cable(deep,[s*27,30,61],[s*32,39,64],.54);
+      block(seam,s*32,40,64,1.5,5.4,3,0,.22);
+      block(rim,s*32.8,40,64,.42,4.1,2.2,0,.22);
+      block(deep,s*15,31.4,69,24,.8,8,0,pitch);
+      block(facet,s*15,31.84,69.2,23,.42,7.2,0,pitch);
+      for(const x of [5,24])block(seam,s*x,32.2,69,.8,.6,.8);
+      block(seam, s * 22, 26, 75.25, 8, 3.2, 1.6);
+      block(amber, s * 24, 26, 76.2, 2.8, 1.8, 0.8);
+      block(light, s * 20, 26, 76.2, 3.1, 1.8, 0.8);
+      block(seam,s*16,21.6,73,8,6.3,2.1,0,.32);
+      k.add(dome,light,s*16,21.6,74.3,1.92,1.92,.83);
+      for(const x of [12.5,19.5])block(facet,s*x,21.5,74,1,6,2,0,.32);
+      block(deep,s*7,15,68,3,5,4);
+      block(rim,s*7,14,70,1.2,2.5,1);
+      block(seam, s * 21, 33, -68.8, 10, 5, 1.4);
+      block("#f86532", s * 21, 33, -69.7, 8, 2, 0.7);
+      block(paint, s * 22, 42.8, -31, 7, .85, 24);
+      block(bright, s * 22, 43.3, -26, 7, 0.5, 3);
+      block(ivory, s * 22, 43.3, -30, 7, 0.5, 1.3);
+      block(seam, s * 12, 42.7, -54, 19, 1.3, 15);
+      for (let j = 0; j < 6; j++) block(shell, s * 12, 43.5, -60 + 2.4 * j, 17, 1, 1.2);
+      disc(seam,s*23,43.8,-56,1.5,3);
+      cable(deep,[s*23,44,-56],[s*24,75+5*s,-61],.22);
+      cabin(deep, s * 15, 42.6, 32, 17, 2, 16);
+      cabin(facet, s * 15, 44.6, 32, 15, 1, 14);
+      cabin(shell,s*15,45.6,32,11,1,10);
+      block(deep,s*15,45,40,10,2,1.1);
+      block("#72aabb",s*15,45.1,40.7,8,1,.55);
     }
-    disc(seam, 0, 27, -4, 21, 3.5);
-    const crown = profile([
-      [21, -29],
-      [27, -22],
-      [28, 7],
-      [24, 20],
-      [12, 29],
-    ]);
-    layer(dark, 0, 28, -4, crown, 6, 1.12, 1.05);
-    layer(body, 0, 34, -4, crown, 9, 0.84, 0.87, -1);
-    const roofPlate = crown.map(([x, z]): Point => [x * 0.85, z * 0.88]);
-    layer(sun, 0, 42.9, -5, roofPlate, 0.7, 0.97, 0.98);
-    cabin(dark, 0, 26, 32, 18, 0.9, 12);
-    cabin(rim, 0, 26.9, 32, 17, 0.6, 11);
-    block(glass, 0, 28, 36, 12, 1.4, 2);
-    block(body, 0, 28.8, 36, 14, 0.8, 3);
+    disc(seam, 0, 43.25, -11, 14.2, 1.5);
+    disc(facet, 0, 44.6, -11, 13.2, 1.8);
+    disc(seam, 0, 46, -11, 12.1, 1.1);
+    cabin(deep, 0, 46.5, -11, 16, 7, 16, .72);
+    disc(shell, 0, 52.3, -11, 8, 2.4);
+    // Independent head pivot keeps the base flush even when the optics tilt.
+    start = vertexCount();
+    cabin(deep, 0, 53, -11, 24, 3, 17);
     for (const s of sides) {
-      layer(sun, s * 15, 34, 15, chamfer(19, 19, 4), 9, 0.78, 0.88, -3);
-      block(body, s * 24, 37, -6, 5, 9, 22, 0, 0, s * 0.18);
-      block(paint, s * 25, 37, -8, 5, 9, 6, 0, 0, s * 0.18);
-      block(ivory, s * 25, 37, -3.8, 5, 9, 1.35, 0, 0, s * 0.18);
-      for (let j = 0; j < 3; j++) face(dark, 26 * s, 35 + j * 3, 4, 1.65, 6);
-      disc(dark, s * 10, 44, -11, 7.5, 1.8);
-      disc(sun, s * 10, 45.3, -11, 6.5, 1.4);
-      block(body, 11 * s, 45, 5, 10, 5, 7);
-      block(glass, 11 * s, 45.4, 8.65, 8, 3, 0.6);
-      block(rim, 11 * s, 48, 5, 11, 1, 8);
-      block(dark, s * 19, 43, -21, 3, 5, 3);
-      block(rim, s * 12, 43.5, 14, 11, 0.9, 5);
-      block(body, s * 20, 26.2, 32, 1, 0.5, 18);
-      for (const z of [26, 38, 44])
-        disc(dark, s * 17, 26.2, z, 0.68, 0.65);
-      for (let i = 0; i < 4; i++)
-        block(dark, s * 8, 43.8, -20 - i * 1.7, 11, 0.5, 0.8);
-      rod(seam, new T.Vector3(s * 19, 44, -21), new T.Vector3(s * 22, 67 + s * 3, -25), 0.31);
-      for (let j = 0; j < 3; j++) block(dark, s * 22, 33 + 4 * j, -33, 1.1, 1, 14);
+      const x = s * 9.2;
+      layer(seam,x,54,-10,chamfer(13.6,43,2),8.2);
+      layer(shell,x,55,-10,chamfer(14,42,2),7,.92,.98);
+      layer(facet,x,62,-10,chamfer(12.5,40.5,2),.88);
+      block(deep,x,62.94,-13,8,.6,24);
+      block(shell,x,63.28,-13,7,.35,22);
+      for(const z of [-26,-4,5]){
+        block(rim,x+s*6.88,59,z,.7,1,1);
+        block(seam,x+s*6.94,56,z,.75,1.16,1);
+      }
+      block(seam,x+s*7,58,-15,.6,3,14);
+      for(let j=0;j<6;j++)block(facet,x+s*7.35,58,-20+j*2,.3,2.6,.65);
+      block(paint,x,63.2,-27,10,.72,4.1);
+      block(ivory,x,63.2,-23.6,10,.55,.85);
+      k.add(dome,deep,x,58,11,6,5,7);
+      for(const [z,r,c] of [[15,4,seam],[16.7,3.4,facet],[17.5,2.62,seam],[17.95,1.95,"#ed5626"],[18.3,.97,"#fff0bb"]] as const)
+        k.add(disk,c,x,58,z,r,.85,r,0,Math.PI/2);
     }
-    for (let j = 0; j < 3; j++) block(dark, 0, 33 + 4 * j, -40, 45, 1, 1);
-    for (let j = -2; j <= 2; j++) block(dark, j * 10, 37, -40, 1, 10, 1);
-    block(body, 0, 35, -34, 41, 6, 8);
-    cabin(dark, 0, 32, 22, 16, 9, 13, 0.87);
-    face(body, 0, 37, 31, 5.4, 15);
-    face("#39494a", 0, 37, 60, 3.35, 47);
-    for (const z of [38, 42, 58, 74, 83]) face(seam, 0, 37, z, 3.76, 1.26);
-    face(rim, 0, 37, 39, 4.34, 2);
-    face(dark, 0, 37, 84, 3.55, 2);
-    face("#090f13", 0, 37, 85.1, 2.7, 0.4);
-    cabin(body, -11, 46, -11, 8, 6, 7, 0.85);
-    block(seam, -11, 50, -7.4, 6, 3, 1);
-    block(sun, -11, 52, -11, 8, 1.2, 8);
-    disc(dark, 10, 47, -11, 3, 3);
-    block(body, 10, 50, -10, 6, 4, 10);
-    block(sun, 13, 50, -11, 3, 5, 7);
-    face(seam, 10, 51, 3, 0.8, 18);
+    end = vertexCount();
   } else {
     const eye = kind === "awacs";
     const body = (
@@ -1525,7 +1584,7 @@ export function buildVesselGeometry(
     let offset = 0;
     for (const part of k.parts) {
       const count = part.attributes.position.count;
-      if ((offset < start || offset >= end) && (offset < watchStart || offset >= watchEnd))
+      if ((offset < start || offset >= end) && (offset < watchStart || offset >= watchEnd) && (offset < doorStart || offset >= doorEnd))
         hullParts.push(count);
       offset += count;
     }
@@ -1534,6 +1593,6 @@ export function buildVesselGeometry(
   if (hullParts.length) g.userData.hullParts = hullParts;
   if(variant==="frigate")g.scale(1.32,1,.88);
   if (end > start||variant==="frigate")
-    g.userData.articulation = { start, end, watchStart, watchEnd, bow:variant==="frigate",rail:variant==="battleship" };
+    g.userData.articulation = { start, end, watchStart, watchEnd, doorStart, doorMiddle, doorEnd, bow:variant==="frigate",rail:variant==="battleship" };
   return g;
 }

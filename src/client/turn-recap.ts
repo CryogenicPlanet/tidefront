@@ -2,6 +2,7 @@ import { basePosition, cityBase } from "../game/air";
 import { crownContested } from "../game/capture";
 import type { Participant } from "../game/damage-log";
 import type { City, JobKind, State, Unit } from "../game/isles";
+import { droneHosts, droneHP } from "../game/ornithopter";
 import { supplied } from "../game/supply";
 
 export type RecapPick =
@@ -10,6 +11,7 @@ export type RecapPick =
   | { readonly tag: "city"; readonly id: number };
 
 export type TurnSnapshot = {
+  readonly bounty: number;
   readonly launches: { tile: number; message: string }[];
   readonly ports: ReadonlyArray<{
     readonly owned: boolean;
@@ -27,6 +29,12 @@ export type TurnSnapshot = {
     readonly destination: number | undefined;
     readonly home: { readonly x: number; readonly z: number } | undefined;
   }>;
+  readonly drones?: ReadonlyArray<{
+    readonly host: number;
+    readonly slot: number;
+    readonly hp: number;
+    readonly point: { readonly x: number; readonly z: number };
+  }>;
 };
 
 export type RecapEntry = {
@@ -38,6 +46,7 @@ export type RecapEntry = {
 
 export function captureTurnSnapshot(g: State): TurnSnapshot {
   return {
+    bounty: g.op?.contest?.survival?.bounty ?? 0,
     launches: [],
     ports: g.cities.map((c) => ({
       owned: c.team === 0,
@@ -56,6 +65,22 @@ export function captureTurnSnapshot(g: State): TurnSnapshot {
         destination: f.transit?.to,
         home: basePosition(g, f.home),
       })),
+    drones: droneHosts(g, true)
+      .filter((h) => h.team === 0)
+      .flatMap((h) =>
+        (h.drones ?? []).flatMap((d, slot) =>
+          d.state.mode === "lost"
+            ? []
+            : [
+                {
+                  host: h.id,
+                  slot,
+                  hp: droneHP(d),
+                  point: { x: h.x, z: h.z },
+                },
+              ],
+        ),
+      ),
   };
 }
 
@@ -66,6 +91,12 @@ export function formatParticipantName(
   if (!p) return "Unknown attacker";
   const side = p.own ? "Your " : "Enemy ";
   if (p.kind === "defense") return side + "fleet defense";
+  if (p.kind === "drone") {
+    const ref = p.ref;
+    if (!ref) return side + "ASW drone";
+    const base = ref.host < 0 ? ref.base : ref.base + " #" + ref.host;
+    return side + "ASW drone " + (ref.slot + 1) + " · " + base;
+  }
   if (p.kind === "port") return p.name;
   const model: JobKind = p.model === "multirole" ? "fighter" : p.model;
   return side + names[model] + (p.id === undefined ? "" : " #" + p.id);
@@ -96,6 +127,9 @@ export function buildTurnRecapEntries(params: {
     });
   };
 
+  const bounty = (g.op?.contest?.survival?.bounty ?? 0) - before.bounty;
+  if (bounty > 0)
+    push("Kill rewards · +" + bounty + " gold", tiles[g.cities[0].tile]);
   g.cities.forEach((c, i) => {
     const old = before.ports[i];
     const point = tiles[c.tile];
@@ -188,6 +222,76 @@ export function buildTurnRecapEntries(params: {
         (f.model === "awacs" ? "AWACS " : "Fighter ") + f.id + " lost · Base",
         f.home,
       );
+    }
+  }
+  if (before.drones) {
+    const currentHosts = new Map(
+      droneHosts(g, true)
+        .filter((h) => h.team === 0)
+        .map((h) => [h.id, h]),
+    );
+    const prevKeys = new Set<string>();
+    const lost = new Set<string>();
+    for (const { target, destroyed, lostDrones } of hits) {
+      if (!destroyed || !target.own) continue;
+      if (target.kind === "drone" && target.ref)
+        lost.add(target.ref.host + ":" + target.ref.slot);
+      if (target.kind === "unit")
+        for (const slot of lostDrones ?? []) lost.add(target.id + ":" + slot);
+    }
+    function baseName(id: number) {
+      if (id < 0)
+        return g.cities.find((c) => c.tile === -id - 1)?.name ?? "Runway";
+      const ship = before.fleet.get(id)?.u;
+      return (ship ? names[ship.kind] : "Ship") + " #" + id;
+    }
+    for (const prev of before.drones) {
+      prevKeys.add(prev.host + ":" + prev.slot);
+      const host = currentHosts.get(prev.host);
+      const current = host?.drones?.[prev.slot];
+      const pick: RecapPick =
+        prev.host < 0
+          ? { tag: "city", id: -prev.host - 1 }
+          : { tag: "unit", id: prev.host };
+      if (!host || !current || current.state.mode === "lost") {
+        if (current?.state.mode === "lost" && current.state.transferred)
+          continue;
+        if (lost.has(prev.host + ":" + prev.slot)) continue;
+        const cause = !host
+          ? prev.host < 0
+            ? "port lost"
+            : "ship sunk"
+          : "cause unknown";
+        push(
+          `ASW drone ${prev.slot + 1} lost · ${baseName(prev.host)} · ${cause}`,
+          prev.point,
+        );
+        continue;
+      }
+      const hp = droneHP(current);
+      if (hp > prev.hp) {
+        push(
+          "ASW drone repaired +" + Math.round(hp - prev.hp) + " HP",
+          { x: host.x, z: host.z },
+          pick,
+        );
+      }
+    }
+    for (const host of currentHosts.values()) {
+      const pick: RecapPick =
+        host.id < 0
+          ? { tag: "city", id: -host.id - 1 }
+          : { tag: "unit", id: host.id };
+      for (const [slot, d] of (host.drones ?? []).entries()) {
+        if (d.state.mode === "lost" || prevKeys.has(host.id + ":" + slot))
+          continue;
+        if (host.id < 0)
+          push(
+            `ASW drone ${slot + 1} ready · ${baseName(host.id)}`,
+            { x: host.x, z: host.z },
+            pick,
+          );
+      }
     }
   }
   for (const u of g.units) {

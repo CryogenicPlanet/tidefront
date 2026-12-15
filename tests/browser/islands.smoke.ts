@@ -16,7 +16,7 @@ try {
   };
   const port = (name: string) => ui(".city").filter({ hasText: name });
   assert.equal(await ui(".city strong").count(), 5);
-  const tank = ui(".blue.unit").filter({ hasText: "Tank" }).first();
+  const tank = ui(".blue.unit").filter({ hasText: "Mobile AA" }).first();
   await tank.click();
   await port("Crown Bay").click();
   await p.waitForSelector(".unit.blue:has-text('Queued')");
@@ -61,7 +61,7 @@ try {
   await ui("#actions button").first().click();
   await ui("#actions button").filter({ hasText: "Cancel" }).click();
   await ui("#actions button").first().click();
-  await ui(".blue.unit").filter({ hasText: "Tank" }).first().click();
+  await ui(".blue.unit").filter({ hasText: "Mobile AA" }).first().click();
   await ui("#go").click();
   await p.waitForTimeout(3900);
   await snap("boat");

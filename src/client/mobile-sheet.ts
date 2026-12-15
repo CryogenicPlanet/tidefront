@@ -45,6 +45,7 @@ export type SheetTransition = {
 export type SheetController = {
   readonly state: () => SheetState;
   readonly select: () => void;
+  readonly openPlanes: () => void;
   readonly setWatchingBattle: (watching: boolean) => void;
   readonly dispose: () => void;
 };
@@ -537,6 +538,7 @@ export function createSheetController(sheet: HTMLElement): SheetController {
 
   return {
     state: () => current,
+    openPlanes: () => apply({ _tag: "OpenPlanes", available: hangarAvailable() }),
     select: () => apply({ _tag: "SelectionChanged" }),
     setWatchingBattle: (watching: boolean) => {
       if (watching === watchingBattle) return;

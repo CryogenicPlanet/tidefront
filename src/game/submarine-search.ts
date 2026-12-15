@@ -1,4 +1,6 @@
 import type { State, Team, Unit } from "./isles";
+import { buoyRadius, buoySignalRadius } from "./ornithopter";
+import { targetClass } from "./matchups";
 import { visible } from "./missions";
 
 // These are fictional board-game points. Keep the result of a search stable
@@ -7,6 +9,7 @@ export type Echo = {
   tile: number;
   strength: "faint" | "strong";
   radius: number;
+  buoy?: true;
 };
 export type SearchState = {
   distance: number;
@@ -60,7 +63,8 @@ export function resolveSearch(g: State) {
     if (u.blockading === "area") continue;
     const near = g.units.filter(
       (v) =>
-        !v.jammedUntil && v.team !== u.team &&
+        !v.jammedUntil &&
+        v.team !== u.team &&
         v.hp > 0 &&
         (v.kind === "submarine" || (!u.submerged && v.kind === "destroyer")) &&
         Math.hypot(v.x - u.x, v.z - u.z) <= hex * 7 + 1e-6,
@@ -98,13 +102,56 @@ export function resolveSearch(g: State) {
     }
   }
 }
+// Quantize the bearing into sectors. An echo never carries a contact ID,
+// exact distance or unit type, and querying it consumes no combat dice.
+function buoyEcho(g: State, u: Unit, team: Team): Echo | undefined {
+  if (!g.buoys?.length || targetClass(u) === "land") return;
+  const ping = u.sonar && !u.jammedUntil;
+  const loud =
+    !!u.search && Math.max(u.search.lastNoise, signature(u).noise) >= 4;
+  const range = ping ? buoySignalRadius : loud ? 6 : buoyRadius;
+  let best = range * hex + 1e-6;
+  let sensor;
+  for (const b of g.buoys) {
+    if (b.team !== team || b.expires <= g.time) continue;
+    const p = g.grid.tiles[b.tile],
+      d = Math.hypot(p.x - u.x, p.z - u.z);
+    if (d <= best) {
+      best = d;
+      sensor = p;
+    }
+  }
+  if (!sensor) return;
+  const step = Math.PI / 6;
+  const bearing =
+    step * Math.round(Math.atan2(u.z - sensor.z, u.x - sensor.x) / step);
+  const far = best > buoyRadius * hex + 1e-6;
+  const distance = (far ? 5.5 : 2.75) * hex;
+  const center = g.grid.nearest(
+    sensor.x + Math.cos(bearing) * distance,
+    sensor.z + Math.sin(bearing) * distance,
+  );
+  return {
+    buoy: true,
+    tile: center.id,
+    radius: far ? 4 : 3,
+    strength: ping || loud ? "strong" : "faint",
+  };
+}
 export function echoes(g: State, team: Team): Echo[] {
   if (g.remote && !team) return g.remote.echoes;
   const out: Echo[] = [];
   for (const u of g.units) {
+    if (u.team === team || u.hp <= 0) continue;
     const r = u.search?.result;
-    if (u.team !== team && r?.kind === "echo" && !visible(g, u, team))
-      out.push(r.echo);
+    if (!g.buoys?.length && r?.kind !== "echo") continue;
+    const area = buoyEcho(g, u, team);
+    if ((!area && r?.kind !== "echo") || visible(g, u, team)) continue;
+    if (area) {
+      const existing = out.find((e) => e.buoy && e.tile === area.tile);
+      if (!existing) out.push(area);
+      else if (area.strength === "strong") existing.strength = "strong";
+    } else if (r?.kind === "echo") out.push(r.echo);
   }
   return out;
 }

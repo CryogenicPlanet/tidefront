@@ -191,7 +191,7 @@ test("Friendly city cover applies the strongest local defense and one intercepto
   for (let i = 0; i < 36; i++) tick(g, 0.05);
   expect(g.air.events[0].blocked).toBe(1);
   expect(stationed(g, base)[0].hp).toBe(92);
-  expect(stationed(g, enemy.id).map((f) => f.hp)).toEqual([68, 84]);
+  expect(stationed(g, enemy.id).map((f) => f.hp)).toEqual([39, 55]);
   expect(tank.hp).toBe(90);
 });
 for (const kind of ["armor", "destroyer", "carrier"] as const)
@@ -212,8 +212,8 @@ for (const kind of ["armor", "destroyer", "carrier"] as const)
     ).toBeFalse();
     for (let i = 0; i < 36; i++) tick(g, 0.05);
     expect(stationed(g, ship.id).map((f) => f.hp)).toEqual([
-      100 - airDefense[kind],
-      100 - airDefense[kind],
+      100 - (kind === "armor" ? 45 : airDefense[kind]),
+      100 - (kind === "armor" ? 45 : airDefense[kind]),
     ]);
   });
 test("City-to-city transfers require a friendly airfield and survive losing the departure city", () => {

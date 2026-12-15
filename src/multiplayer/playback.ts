@@ -1,3 +1,4 @@
+import type { DroneSample } from "../game/remote";
 import { aircraftHP } from "../game/air";
 import type { TurnReplay } from "./turn-replay";
 import type { PlaneSample } from "./flight-replay";
@@ -93,5 +94,44 @@ export function playbackFrame(
   });
   for (const e of replay.effects)
     if (e.at > previous && e.at <= tick) show(e.x, e.z, e.kind);
-  return { planes, projectiles };
+  const enemyDrones: DroneSample[] = [];
+  replay.enemyDrones?.forEach(({ at, path, wear, lost }, index) => {
+    const t = tick - at;
+    if (t < 0) return;
+    if (t >= path.length) {
+      if (lost && previous < at + path.length) {
+        const last = path[path.length - 1];
+        const prev = path[path.length - 2] ?? last;
+        enemyDrones.push({
+          id: index + 1,
+          x: last[0],
+          z: last[1],
+          lift: last[2],
+          yaw: Math.atan2(last[0] - prev[0], last[1] - prev[1]),
+          lost: true,
+        });
+      }
+      return;
+    }
+    const i = Math.floor(t),
+      a = path[i],
+      b = path[i + 1] ?? a;
+    const mix = (k: 0 | 1 | 2) => a[k] + (b[k] - a[k]) * (t - i);
+    const prev = path[i - 1] ?? a;
+    let damage = 0;
+    if (wear)
+      for (const [step, amount] of wear) {
+        if (step > i) break;
+        damage = amount;
+      }
+    enemyDrones.push({
+      id: index + 1,
+      x: mix(0),
+      z: mix(1),
+      lift: mix(2),
+      yaw: Math.atan2(b[0] - prev[0], b[1] - prev[1]),
+      ...(damage > 0 ? { wear: damage } : {}),
+    });
+  });
+  return { planes, projectiles, enemyDrones };
 }

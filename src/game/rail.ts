@@ -7,7 +7,8 @@ import { damageWalls, wallHP } from "./capture";
 import { matchups, targetClass } from "./matchups";
 
 export type RailRule = "standard" | "friendly" | "pulse";
-export const railBaseRange=16;
+import { railBaseRange } from "./unit-spec";
+export { railBaseRange };
 export const railReach=(u:Unit)=>railBaseRange+(u.xp>=100?2:0);
 export const railDamage=(rule?:RailRule)=>rule==="pulse"?{direct:105,splash:45,path:30}:{direct:matchups.battleship.surface,splash:60,path:45};
 export const railCooldown = (u: Unit) => (u.xp >= 200 ? 10 : 12);
@@ -114,7 +115,7 @@ export function release(
   u.reloadAt = g.time + railCooldown(u);
   u.acted = true;
   if (u.jammedUntil && g.air.roll()>=.5){u.disruptedAt=g.time;return;}
-  if (!u.team || (visible(g, u) && seen(g, center)))
+  if (g.op?.eastIntel || !u.team || (visible(g, u) && seen(g, center)))
     (g.flashes ??= []).push({ ...f,source:u.id, contacts:hits.filter(h=>h.ship.team===0||visible(g,h.ship)).map(h=>({x:h.ship.x,z:h.ship.z})), time: g.time, pulse });
   pending.push(() => {
     let earned = 0;
@@ -134,6 +135,7 @@ export function release(
         damageWalls(c, c.tile === id ? 60 : 20),
         hp,
         "Railgun",
+        "walls",
       );
     }
     for (const v of affected) {

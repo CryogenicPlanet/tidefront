@@ -209,7 +209,7 @@ test("spotted shallow submarines take surface damage and regain protection outsi
   expect(engage(g, c.id, sub.id)).toBeFalse();
   sub.revealedUntil = 50;
   for (const u of g.units.filter((u) => u.team === 0))
-    expect(canHit(u, sub)).toBeTrue();
+    expect(canHit(u, sub)).toBe(u.kind !== "armor");
   g.air.roll = () => 0.99;
   launchSurface(g, c, sub);
   g.time = 10;

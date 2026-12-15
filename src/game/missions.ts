@@ -1,4 +1,6 @@
+import { aircraft, droneSpec, surfaceUnits } from "./unit-spec";
 import { maneuver, type Policy } from "./tactics";
+import { buoyFixRadius, heliPosition } from "./ornithopter";
 import {
   canSetSensors,
   modeForShip,
@@ -10,7 +12,7 @@ import {
 } from "./emissions";
 import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
-import { canHit, adjacentDestroyer, inShallows } from "./matchups";
+import { canHit, adjacentDestroyer, inShallows, targetClass } from "./matchups";
 import type { City, State, Team, Tile, Unit, Kind } from "./isles";
 import { supplied, nearLane, updateSupply } from "./supply";
 import {
@@ -45,7 +47,7 @@ export const missions = {
   invasion: {
     title: "Island Invasion",
     goal: "Supply Meridian for 30s",
-    hint: "Take Meridian with a destroyer or landed tank. Keep its supply route open.",
+    hint: "Take Meridian with a destroyer or landed mobile AA unit. Keep its supply route open.",
   },
   blockade: {
     title: "Blockade",
@@ -57,6 +59,8 @@ export type Mission = keyof typeof missions;
 type Point = { x: number; z: number };
 export type Operation = {
   policy?: Policy | "rules";
+  /** Seat-projected solo planner owns the rival orders. */
+  admiral?: true;
   // Present only when a second human replaces patrol and production AI.
   eastIntel?: Intelligence;
   computerIntel?: Intelligence;
@@ -93,7 +97,7 @@ export function liftFog(g: State): boolean {
 }
 export { sight } from "./emissions";
 const hex = Math.sqrt(3);
-export const scoutRange = 14;
+export const scoutRange = aircraft.multirole.moves;
 export const scoutHexes = (f?: Fighter) =>
   f?.model === "interceptor" ? interceptorRange : scoutRange;
 export function scoutPosition(g: State, f: Fighter) {
@@ -143,6 +147,7 @@ export function scout(g: State, id: number, tile: number, team: Team = 0) {
   return true;
 }
 export const towerBonus = 4;
+export const droneSight = droneSpec.sight;
 export function portSonar(c: City) {
   if (c.buildings.includes("tower")) return 4;
   if (c.buildings.includes("shipyard")) return 2;
@@ -162,10 +167,20 @@ export function sources(g: State, team: Team) {
   const list: Source[] = [];
   const contest = !!g.op?.contest;
   const tiles = g.grid.tiles;
+  function addDrones(host: Pick<Unit, "x" | "z" | "drones">) {
+    if (!host.drones) return;
+    for (let slot = 0; slot < host.drones.length; slot++) {
+      const p = heliPosition(g, host, slot);
+      if (p)
+        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * droneSight });
+    }
+  }
   for (let i = 0; i < g.cities.length; i++) {
     const c = g.cities[i];
     if (c.team === team) {
       const t = tiles[c.tile];
+      if (c.drones?.length && c.level >= 2)
+        addDrones({ x: t.x, z: t.z, drones: c.drones });
       list.push({
         x: t.x,
         z: t.z,
@@ -176,13 +191,14 @@ export function sources(g: State, team: Team) {
   }
   for (let i = 0; i < g.units.length; i++) {
     const u = g.units[i];
-    if (u.team === team)
-      list.push({
-        x: u.x,
-        z: u.z,
-        radius: hex * unitVision(u),
-        ship: !u.jammedUntil && u.kind !== "armor",
-      });
+    if (u.team !== team) continue;
+    list.push({
+      x: u.x,
+      z: u.z,
+      radius: hex * unitVision(u),
+      ship: !u.jammedUntil && u.kind !== "armor",
+    });
+    if (u.hp > 0 && u.drones) addDrones(u);
   }
   const fighters = g.air.fighters;
   for (let i = 0; i < fighters.length; i++) {
@@ -198,7 +214,7 @@ export function sources(g: State, team: Team) {
           x: p.x,
           z: p.z,
           airborne: true,
-          radius: hex * (f.orbit ? awacsSight : 5),
+          radius: hex * (f.orbit ? awacsSight : aircraft[f.model].sight),
         });
     }
   }
@@ -207,11 +223,12 @@ export function sources(g: State, team: Team) {
     for (const [key, flight] of g.air.flights) {
       for (let slot = 0; slot < flight.ids.length; slot++) {
         const id = flight.ids[slot];
-        if (!fighters.some((f) => f.id === id && f.team === team && f.hp > 0))
+        const fighter = fighters.find((f) => f.id === id && f.team === team && f.hp > 0);
+        if (!fighter)
           continue;
         const p = flightPosition(g, key, flight, slot, tCombat);
         if (!p) continue;
-        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * 3 });
+        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * aircraft[fighter.model].flightSight });
       }
     }
   }
@@ -412,6 +429,11 @@ export function visible(
     (u.search?.result.kind === "found" && g.time < u.search.result.until)
   )
     return true;
+  // A close acoustic fix exposes the contact alone, never the surrounding terrain.
+  if (g.buoys?.length && u.hp > 0 && targetClass(u) !== "land" &&
+    g.buoys.some(b => b.team === team && b.expires > g.time &&
+      inRange(g.grid.tiles[b.tile], u, buoyFixRadius) &&
+      openWater(g.grid, g.grid.tiles[b.tile], u))) return true;
   if (g.op.contest && hasRadar(u)) {
     const range = contactRange(g, u) * hex;
     const rangeSq = range * range + 1e-6;
@@ -428,8 +450,19 @@ export function visible(
     return false;
   }
   if (u.kind === "submarine" && g.op.contest) {
+    const nearbyDrone = (host: City | Unit) =>
+      host.drones?.some(
+        (d) =>
+          d.state.mode === "patrol" &&
+          d.state.transfer === undefined &&
+          (d.state.from === d.state.tile || g.time - d.state.start >= 3) &&
+          inRange(g.grid.tiles[d.state.tile], u, droneSight),
+      );
+    if (g.units.some((ship) => ship.team === team && ship.hp > 0 && nearbyDrone(ship)))
+      return true;
     for (const c of g.cities) {
       if (c.team !== team) continue;
+      if (c.level >= 2 && nearbyDrone(c)) return true;
       const radius = portSonar(c);
       if (radius && inRange(g.grid.tiles[c.tile], u, radius)) return true;
     }
@@ -733,12 +766,16 @@ export function patrol(
     op.contest?.network.routes ?? [...(g.lanes?.values() ?? [])]
   ).some((l) => l.team === 1 && l.blockedAt !== null);
   for (const ship of red)
-    if (!ship.jammedUntil && ship.kind === "destroyer")
+    if (
+      !ship.jammedUntil &&
+      surfaceUnits[ship.kind].activeSonar &&
+      !surfaceUnits[ship.kind].submersible
+    )
       ship.sonar = !ship.radarOff && (alarm || (phase + ship.id) % 3 === 0);
   for (const ship of red) {
     if (
       ship.jammedUntil ||
-      ship.kind !== "submarine" ||
+      !surfaceUnits[ship.kind].submersible ||
       ship.sonarUntil > g.time
     )
       continue;

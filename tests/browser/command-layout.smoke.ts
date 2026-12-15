@@ -25,7 +25,7 @@ try {
       "Carrier",
       "Destroyer",
       "Cruiser",
-      "Tank",
+      "Mobile AA",
     ]) {
       await page
         .locator(".unit.blue")

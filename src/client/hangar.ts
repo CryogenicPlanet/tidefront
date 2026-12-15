@@ -1,6 +1,7 @@
 import type { CityStrike } from "../game/domination";
 import { supplied } from "../game/supply";
 import {
+  aircraftHP,
   airDefense,
   cityAA,
   runwayHP,
@@ -33,7 +34,20 @@ import {
   stationed,
   type Base,
 } from "../game/air";
-import type { State } from "../game/isles";
+import {
+  droneHost,
+  droneHosts,
+  droneCapacity,
+  droneHP,
+  droneRange,
+  droneTorpedoRange,
+  canOrderHeli,
+  cancelDronePurchase,
+  droneCost,
+  orderHeli,
+} from "../game/ornithopter";
+import { droneSpec } from "../game/unit-spec";
+import type { State, Unit } from "../game/isles";
 
 export function hangar(
   g: State,
@@ -41,22 +55,34 @@ export function hangar(
   confirm: (message: string) => void,
   chooseScout: (id: number) => void,
   aim: (kind: CityStrike) => void,
+  aimDrone: (slot: number, kind: "patrol" | "buoy" | "attack") => void,
 ) {
   let transferId: number | null = null;
+  let movingDrone: number | null = null;
   let previous = "";
   let lastBase: Base | null = null;
   const name = (base: Base) =>
     base < 0
       ? (g.cities.find((c) => cityBase(c.tile) === base)?.name ?? "Airfield")
       : "Carrier " + base;
+  const hostName = (base: Base) =>
+    base < 0
+      ? name(base)
+      : (g.units.find((u) => u.id === base)?.kind === "cruiser"
+          ? "Cruiser "
+          : "Destroyer ") + base;
+  const droneCount = (host: Pick<Unit, "drones">) =>
+    host.drones?.filter((d) => d.state.mode !== "lost").length ?? 0;
   function update(
     base: Base | null,
     locked: boolean,
     targets?: Record<CityStrike, { id: number }[]>,
     mode: "turn" | "live" = "turn",
+    focusedDrone: number | null = null,
   ) {
     if (base !== lastBase) {
       transferId = null;
+      movingDrone = null;
       lastBase = base;
     }
     panel.hidden = base === null;
@@ -90,8 +116,30 @@ export function hangar(
       d && base < 0
         ? g.cities.find((c) => cityBase(c.tile) === base)
         : undefined;
+    const host = droneHost(g, base);
+    const shipDeck = host && base >= 0;
+    const showDrones =
+      host && (shipDeck || host.drones?.length || host.buyDrone !== undefined);
+    const destinations =
+      movingDrone !== null && host
+        ? droneHosts(g).filter((v) =>
+            canOrderHeli(
+              g,
+              host,
+              { kind: "transfer", base: v.id },
+              0,
+              movingDrone!,
+            ),
+          )
+        : [];
     const orders = d?.cityOrders.get(base);
     const key = JSON.stringify([
+      host?.drones,
+      host?.buyDrone,
+      host && droneCapacity(host),
+      focusedDrone,
+      movingDrone,
+      destinations.map((v) => [v.id, droneCount(v)]),
       orders,
       mode,
       targets?.air.length,
@@ -161,13 +209,198 @@ export function hangar(
       parent.append(b);
       return b;
     }
+    // Every aircraft opens with the same label: name, hull, hull bar.
+    function planeLabel(
+      row: HTMLElement,
+      text: string,
+      hp: number,
+      max: number = aircraftHP,
+    ) {
+      const label = document.createElement("div");
+      label.textContent = text + "   " + hp + " HP";
+      const bar = document.createElement("meter");
+      bar.min = 0;
+      bar.max = max;
+      bar.low = Math.round(max * 0.35);
+      bar.high = Math.round(max * 0.65);
+      bar.optimum = max;
+      bar.value = hp;
+      label.append(bar);
+      row.append(label);
+      return label;
+    }
+    function planeStatus(label: HTMLElement, text: string) {
+      const status = document.createElement("small");
+      status.textContent = text;
+      label.append(status);
+    }
+    function repairStatus(
+      hp: number,
+      grounded: boolean,
+      flew: boolean,
+      max: number = aircraftHP,
+    ) {
+      const state = grounded ? "Grounded" : "Ready";
+      if (flew) return state + " · No repair · Flew";
+      if (!rate) return state + " · No repair · Cut off";
+      return `${state} · +${Math.min(max - hp, rate)} ${grounded ? "HP this turn" : "HP if idle"}`;
+    }
+    function droneRows() {
+      if (!host?.drones) return;
+      const drones = host.drones;
+      const count = droneCount(host);
+      line(
+        "baseStats",
+        `${count} / ${droneCapacity(host)} ASW drones${host.buyDrone !== undefined ? " · 1 queued" : ""}`,
+      );
+      for (const [slot, drone] of drones.entries()) {
+        const { state, order } = drone;
+        if (
+          state.mode === "lost" ||
+          (focusedDrone !== null && slot !== focusedDrone)
+        )
+          continue;
+        const hp = droneHP(drone);
+        const row = line("planeRow droneRow", "");
+        row.dataset.slot = String(slot);
+        const title = "Drone " + String(slot + 1).padStart(2, "0");
+        const label = planeLabel(row, title, hp, droneSpec.hp);
+        const closed = !!port && runwayClosed(port);
+        if (order) {
+          planeStatus(
+            label,
+            order.kind === "transfer"
+              ? "Transfer → " + hostName(order.base)
+              : "Queued · " +
+                  {
+                    patrol: "Patrol",
+                    buoy: "Buoy",
+                    attack: "Attack",
+                    return: "Recall",
+                    buy: "Purchase",
+                  }[order.kind],
+          );
+          button(row, "Cancel order", () => {
+            delete drone.order;
+            confirm(title + " order cancelled");
+          });
+          continue;
+        }
+        if (state.mode === "return") {
+          button(row, "Returning", () => {}, true);
+          continue;
+        }
+        if (state.mode === "patrol" && state.transfer !== undefined) {
+          planeStatus(label, "→ " + hostName(state.transfer));
+          button(row, "Transferring", () => {}, true);
+          continue;
+        }
+        if (state.mode === "patrol")
+          planeStatus(
+            label,
+            hp < droneSpec.hp ? "On station · Recall to repair" : "On station",
+          );
+        else if (hp < droneSpec.hp)
+          planeStatus(
+            label,
+            repairStatus(hp, closed, !!drone.flew, droneSpec.hp),
+          );
+        if (closed && state.mode === "deck") {
+          button(row, "Runway closed", () => {}, true);
+          continue;
+        }
+        const aimAt = (kind: "patrol" | "buoy" | "attack", text: string) => {
+          const b = button(row, text, () => {
+            movingDrone = null;
+            aimDrone(slot, kind);
+          });
+          b.title =
+            kind === "attack"
+              ? `Torpedo · ${droneTorpedoRange} hexes`
+              : `${droneRange} hexes`;
+          return b;
+        };
+        aimAt("patrol", "Patrol").className = "scout";
+        aimAt("buoy", "Buoy");
+        aimAt("attack", "Attack");
+        if (state.mode === "patrol")
+          button(
+            row,
+            "Recall",
+            () => {
+              if (orderHeli(g, host, { kind: "return" }, 0, slot))
+                confirm(title + " · Return queued");
+            },
+            closed,
+          );
+        const moving = movingDrone === slot;
+        const transfer = button(row, moving ? "Cancel" : "Transfer", () => {
+          transferId = null;
+          movingDrone = moving ? null : slot;
+          update(base, locked, targets, mode, focusedDrone);
+        });
+        transfer.className = "transfer";
+        transfer.setAttribute("aria-expanded", String(moving));
+        if (!moving) continue;
+        line(
+          "baseNote transferNote",
+          destinations.length
+            ? "Choose a destination · " + transferTime
+            : `No free berth within ${droneRange} hexes.`,
+        );
+        for (const dest of destinations)
+          button(
+            panel,
+            `${hostName(dest.id)}   ${droneCount(dest)}/${droneCapacity(dest)}`,
+            () => {
+              if (
+                !orderHeli(
+                  g,
+                  host,
+                  { kind: "transfer", base: dest.id },
+                  0,
+                  slot,
+                )
+              )
+                return confirm("That transfer is no longer available.");
+              movingDrone = null;
+              confirm(
+                `${title} → ${hostName(dest.id)} · ${transferTime} flight`,
+              );
+            },
+          ).className = "dest";
+      }
+      if (host.buyDrone !== undefined && focusedDrone === null) {
+        const row = line("planeRow droneRow", "");
+        const title = "Drone " + String(host.buyDrone + 1).padStart(2, "0");
+        const label = planeLabel(row, title, droneSpec.hp, droneSpec.hp);
+        planeStatus(label, "Queued · Purchase · Ready next turn");
+        button(row, "Cancel purchase", () => {
+          if (!cancelDronePurchase(g, host)) return;
+          confirm(`Drone cancelled · +${droneCost} gold`);
+          update(base, locked, targets, mode, focusedDrone);
+        });
+      }
+      if (count)
+        note(
+          `Drones · Flight ${droneRange} hexes · Torpedo ${droneTorpedoRange} hexes`,
+        );
+      if (count && !wing.length)
+        note(
+          rate
+            ? `Idle drones heal ${rate} HP per turn.`
+            : "Repairs paused until supply returns.",
+        );
+      if (shipDeck && count < droneCapacity(host))
+        note("Transfer drones from a friendly runway.");
+    }
     function render(base: Base) {
       // The base's name is its own span so the phone sheet, whose title
       // already names the carrier or port, can show just "Flight deck".
       const heading = line("baseHeading", "");
       const baseName = document.createElement("span");
       baseName.className = "baseName";
-      baseName.textContent = name(base) + " · ";
+      baseName.textContent = (shipDeck ? hostName(base) : name(base)) + " · ";
       heading.append(
         baseName,
         port && port.level < 2
@@ -176,6 +409,8 @@ export function hangar(
             ? "Airfield"
             : "Flight deck",
       );
+      if (showDrones) droneRows();
+      if (shipDeck || focusedDrone !== null) return;
       if (port) {
         if (port.level >= 2 && runwayHP(port) < 100)
           line(
@@ -294,8 +529,8 @@ export function hangar(
         const flight = flightFor(g, f);
         const active = !!flight;
         const row = line("planeRow", "");
-        const label = document.createElement("div");
-        label.textContent =
+        const label = planeLabel(
+          row,
           (f.model === "bomber"
             ? "Bomber "
             : f.model === "interceptor"
@@ -304,20 +539,9 @@ export function hangar(
                 ? "AWACS "
                 : trials
                   ? "Fighter "
-                  : "✈ ") +
-          String(f.id).padStart(2, "0") +
-          "   " +
-          f.hp +
-          " HP";
-        const bar = document.createElement("meter");
-        bar.min = 0;
-        bar.max = 100;
-        bar.low = 35;
-        bar.high = 65;
-        bar.optimum = 100;
-        bar.value = f.hp;
-        label.append(bar);
-        row.append(label);
+                  : "✈ ") + String(f.id).padStart(2, "0"),
+          f.hp,
+        );
         if (
           !active &&
           f.model === "interceptor" &&
@@ -376,12 +600,11 @@ export function hangar(
           continue;
         }
         if (f.model === "awacs") {
-          const status = document.createElement("small");
-          status.textContent = f.orbit
-            ? awacsSight + " hex sight"
-            : "Stowed · No sight";
           row.classList.add("supportRow");
-          label.append(status);
+          planeStatus(
+            label,
+            f.orbit ? awacsSight + " hex sight" : "Stowed · No sight",
+          );
           button(
             row,
             f.orbit ? "Recall" : "Launch",
@@ -420,18 +643,8 @@ export function hangar(
             transferId = null;
             chooseScout(f.id);
           }).className = "scout";
-        if (!active && f.hp < 100) {
-          const status = document.createElement("small");
-          status.textContent =
-            (f.grounded ? "Grounded" : "Ready") +
-            (f.flew
-              ? " · No repair · Flew"
-              : rate
-                ? " · +" +
-                  Math.min(100 - f.hp, rate) +
-                  (f.grounded ? " HP this turn" : " HP if idle")
-                : " · No repair · Cut off");
-          label.append(status);
+        if (!active && f.hp < aircraftHP) {
+          planeStatus(label, repairStatus(f.hp, f.grounded, f.flew, aircraftHP));
           button(
             row,
             f.grounded ? "Resume" : "Repair",
@@ -462,6 +675,7 @@ export function hangar(
               ? "Cancel"
               : "Transfer",
           () => {
+            movingDrone = null;
             transferId = transferId === f.id ? null : f.id;
             update(base, locked, targets, mode);
           },

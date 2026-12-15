@@ -46,7 +46,7 @@ const matchFields = {
     "navy",
     "classic",
   ]),
-  difficulty: Schema.Literals(["standard", "veteran", "human"]),
+  difficulty: Schema.Literals(["standard", "veteran", "admiral", "human"]),
   seat: Schema.Literals(["solo", "host", "guest"]),
   map_size: Schema.Literals(["compact", "large", "vast", "grand", "fixed"]),
   fleet_trials: Schema.Boolean,

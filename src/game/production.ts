@@ -1,5 +1,13 @@
+import { aircraft, surfaceUnits, type SurfaceKind } from "./unit-spec";
 import { wallHP } from "./capture";
-import { capacity, cityBase, commission, slotCount, supportFull } from "./air";
+import {
+  capacity,
+  cityBase,
+  commission,
+  runwayClosed,
+  slotCount,
+  supportFull,
+} from "./air";
 import { gateClosed } from "./grid";
 import {
   isSpecialty,
@@ -26,20 +34,25 @@ const dist = (a: Point, b: Point) => {
   return Math.sqrt(x * x + z * z);
 };
 
+function unitJobField(
+  pick: (
+    spec:
+      | (typeof surfaceUnits)[SurfaceKind]
+      | (typeof aircraft)[keyof typeof aircraft],
+  ) => number,
+) {
+  return {
+    ...Object.fromEntries(
+      Object.entries(surfaceUnits).map(([k, spec]) => [k, pick(spec)]),
+    ),
+    ...Object.fromEntries(
+      Object.values(aircraft).map((spec) => [spec.jobKind, pick(spec)]),
+    ),
+  } as Record<Kind | "fighter" | "interceptor" | "bomber" | "awacs", number>;
+}
+
 export const costs: Record<JobKind, number> = {
-  frigate: 16,
-  battleship: 155,
-  submarine: 11,
-  supply: 30,
-  landing: 40,
-  cruiser: 16,
-  interceptor: 25,
-  bomber: 75,
-  fighter: 8,
-  awacs: 60,
-  armor: 6,
-  destroyer: 9,
-  carrier: 15,
+  ...unitJobField((spec) => spec.cost.classic),
   upgrade: 8,
   shipyard: 8,
   aviation: 8,
@@ -53,19 +66,7 @@ export const costs: Record<JobKind, number> = {
 };
 
 export const buildTime: Record<JobKind, number> = {
-  supply: 20,
-  landing: 20,
-  frigate: 10,
-  battleship: 40,
-  submarine: 20,
-  cruiser: 30,
-  interceptor: 20,
-  bomber: 30,
-  fighter: 10,
-  awacs: 20,
-  armor: 10,
-  destroyer: 20,
-  carrier: 30,
+  ...unitJobField((spec) => spec.buildTime),
   upgrade: 10,
   shipyard: 10,
   aviation: 10,
@@ -80,12 +81,7 @@ export const buildTime: Record<JobKind, number> = {
 
 export const contestPrices: Record<JobKind, number> = {
   ...costs,
-  carrier: 100,
-  destroyer: 24,
-  armor: 14,
-  submarine: 32,
-  cruiser: 46,
-  fighter: 15,
+  ...unitJobField((spec) => spec.cost.contest),
   shipyard: 16,
   factory: 16,
   market: 16,
@@ -108,42 +104,28 @@ export function recoveryTurns(g: State, city: City) {
 export const unitOrder = (kind: JobKind) =>
   kind !== "upgrade" && kind !== "repairWalls" && !isSpecialty(kind);
 
+function jobAirSpec(kind: JobKind) {
+  return Object.values(aircraft).find((spec) => spec.jobKind === kind);
+}
+
 export function unitBranch(kind: JobKind) {
   if (!unitOrder(kind)) return null;
-  if (kind === "armor") return "land";
-  if (
-    kind === "fighter" ||
-    kind === "awacs" ||
-    kind === "interceptor" ||
-    kind === "bomber"
-  )
-    return "air";
+  if (kind in surfaceUnits)
+    return surfaceUnits[kind as SurfaceKind].type === "land" ? "land" : "naval";
+  if (jobAirSpec(kind)) return "air";
   return "naval";
 }
 
 export const unitDiscount = (level: number) =>
   level >= 4 ? 10 : level === 3 ? 5 : 0;
 
-export const unlockLevel = (kind: JobKind) =>
-  kind === "bomber"
-    ? 4
-    : kind === "interceptor"
-      ? 3
-      : kind === "battleship"
-        ? 4
-        : kind === "carrier"
-          ? 3
-          : [
-                "supply",
-                "landing",
-                "submarine",
-                "cruiser",
-                "fighter",
-                "awacs",
-                "aviation",
-              ].includes(kind)
-            ? 2
-            : 1;
+export const unlockLevel = (kind: JobKind) => {
+  if (kind in surfaceUnits)
+    return surfaceUnits[kind as SurfaceKind].unlockLevel;
+  const air = jobAirSpec(kind);
+  if (air) return air.unlockLevel;
+  return kind === "aviation" ? 2 : 1;
+};
 
 export function buildLock(
   city: Pick<City, "level" | "buildings">,
@@ -216,19 +198,51 @@ export const canSpecialize = (c: City) =>
 export const reservedBuilding = (c: City, k: Specialty) =>
   c.buildings.includes(k) || c.jobs.some((j) => j.kind === k);
 
-export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
-  if (
-    [
-      "supply",
-      "landing",
-      "frigate",
-      "battleship",
-      "interceptor",
-      "bomber",
-    ].includes(kind) &&
-    (!g.op?.contest?.options.trials || g.op.eastIntel || g.remote)
-  )
+// Every purchase, including a queued drone, debits this balance immediately.
+export function availableGold(g: State, team: Team) {
+  return g.cash[team];
+}
+
+export function debitGold(g: State, team: Team, amount: number) {
+  g.cash[team] -= amount;
+}
+
+export function refundGold(g: State, team: Team, amount: number) {
+  g.cash[team] += amount;
+}
+
+// Shared port operational gate used across production, rushing and runway buys
+// so new port actions cannot bypass ownership, supply or runway closure rules.
+export function canOperatePort(
+  g: State,
+  city: City,
+  team: Team,
+  options: {
+    readonly requireSupplied?: boolean;
+    readonly requireRunway?: boolean;
+  } = {},
+) {
+  const { requireSupplied = true, requireRunway = false } = options;
+  if (g.winner !== null || city.team !== team || !g.cities.includes(city))
     return false;
+  if (requireSupplied && !supplied(g, city)) return false;
+  if (requireRunway && (city.level < 2 || runwayClosed(city))) return false;
+  return true;
+}
+
+export function canBuy(
+  g: State,
+  t: Team,
+  city: City,
+  kind: JobKind,
+  budget = availableGold(g, t),
+  options?: { readonly ignoreAirSlots?: boolean },
+) {
+  const jobTrialOnly =
+    kind in surfaceUnits
+      ? surfaceUnits[kind as SurfaceKind].trialOnly
+      : (jobAirSpec(kind)?.trialOnly ?? false);
+  if (jobTrialOnly && !g.op?.contest?.options.trials) return false;
   if (
     kind === "repairWalls" &&
     (!g.op?.contest ||
@@ -246,26 +260,26 @@ export function canBuy(g: State, t: Team, city: City, kind: JobKind) {
     (kind === "tower" || kind === "battery" || kind === "walls")
   )
     return false;
+  const ignoreAirSlots = !!options?.ignoreAirSlots;
   if (
+    !canOperatePort(g, city, t) ||
     (isSpecialty(kind) &&
       (!g.op ||
         !canSpecialize(city) ||
         reservedBuilding(city, kind) ||
         (kind === "aviation" && city.level < 2))) ||
-    city.team !== t ||
     (!g.op && (kind === "submarine" || kind === "cruiser")) ||
-    !supplied(g, city) ||
-    g.winner !== null ||
     city.jobs.length >= buildSlots(city) ||
-    g.cash[t] < paid ||
+    budget < paid ||
     (kind === "awacs" &&
       (!g.op?.contest ||
         city.level < 2 ||
-        supportFull(g, cityBase(city.tile)))) ||
+        (!ignoreAirSlots && supportFull(g, cityBase(city.tile))))) ||
     ((kind === "fighter" || kind === "interceptor" || kind === "bomber") &&
       (city.level < 2 ||
-        slotCount(g, cityBase(city.tile)) >=
-          capacity(cityBase(city.tile), g))) ||
+        (!ignoreAirSlots &&
+          slotCount(g, cityBase(city.tile)) >=
+            capacity(cityBase(city.tile), g)))) ||
     (kind === "upgrade" &&
       (city.level >= (g.op ? 4 : 3) ||
         city.jobs.some((j) => j.kind === "upgrade")))
@@ -278,7 +292,7 @@ export function purchase(g: State, t: Team, city: City, kind: JobKind) {
   if (!canBuy(g, t, city, kind)) return false;
   const { paid, duration } = quote(g, city, kind);
   city.jobs.push({ kind, remaining: duration, duration, paid });
-  g.cash[t] -= paid;
+  debitGold(g, t, paid);
   return true;
 }
 
@@ -290,7 +304,7 @@ export function cancelBuild(
 ) {
   const c = g.cities.find((v) => v.tile === cityTile);
   if (g.winner !== null || !c?.jobs[index] || c.team !== team) return false;
-  g.cash[team] += c.jobs[index].paid;
+  refundGold(g, team, c.jobs[index].paid);
   c.jobs.splice(index, 1);
   return true;
 }
@@ -330,6 +344,42 @@ function launchTile(g: State, city: City, kind: Kind, team: Team) {
   }
 }
 
+function completeJob(
+  g: State,
+  city: City,
+  team: Team,
+  job: City["jobs"][number],
+): boolean {
+  const { kind } = job;
+  if (kind === "repairWalls")
+    city.wallHP = Math.min(100, wallHP(city) + job.paid * wallHPPerCredit);
+  else if (isSpecialty(kind)) city.buildings.push(kind);
+  else if (kind === "upgrade") city.level++;
+  else if (kind === "awacs") commission(g, team, cityBase(city.tile), "awacs");
+  else if (kind === "fighter") commission(g, team, cityBase(city.tile));
+  else if (kind === "bomber" || kind === "interceptor")
+    commission(g, team, cityBase(city.tile), kind);
+  else {
+    const free = launchTile(g, city, kind, team);
+    if (free === undefined) return false;
+    spawn(g, team, kind, free);
+    const ship = g.units.at(-1);
+    if (
+      ship &&
+      g.op?.contest &&
+      kind !== "armor" &&
+      city.level >= 3 &&
+      city.buildings.includes("shipyard")
+    ) {
+      ship.xp = 40;
+      ship.remaining = moveLimit(ship);
+    }
+    if (ship && kind === "carrier" && g.op?.contest)
+      for (let i = 0; i < 2; i++) commission(g, team, ship.id);
+  }
+  return true;
+}
+
 export function produce(g: State, city: City, dt: number) {
   if (city.team === -1 || !city.jobs.length) return;
   const team = city.team;
@@ -338,35 +388,7 @@ export function produce(g: State, city: City, dt: number) {
       return true;
     job.remaining = Math.max(0, Math.round((job.remaining - dt) * 1e6) / 1e6);
     if (job.remaining > 0) return true;
-    const { kind } = job;
-    if (kind === "repairWalls")
-      city.wallHP = Math.min(100, wallHP(city) + job.paid * wallHPPerCredit);
-    else if (isSpecialty(kind)) city.buildings.push(kind);
-    else if (kind === "upgrade") city.level++;
-    else if (kind === "awacs")
-      commission(g, team, cityBase(city.tile), "awacs");
-    else if (kind === "fighter") commission(g, team, cityBase(city.tile));
-    else if (kind === "bomber" || kind === "interceptor")
-      commission(g, team, cityBase(city.tile), kind);
-    else {
-      const free = launchTile(g, city, kind, team);
-      if (free === undefined) return true;
-      spawn(g, team, kind, free);
-      const ship = g.units.at(-1);
-      if (
-        ship &&
-        g.op?.contest &&
-        kind !== "armor" &&
-        city.level >= 3 &&
-        city.buildings.includes("shipyard")
-      ) {
-        ship.xp = 40;
-        ship.remaining = moveLimit(ship);
-      }
-      if (ship && kind === "carrier" && g.op?.contest)
-        for (let i = 0; i < 2; i++) commission(g, team, ship.id);
-    }
-    return false;
+    return !completeJob(g, city, team, job);
   });
 }
 
@@ -374,7 +396,13 @@ export function rushCost(job: City["jobs"][number]) {
   return Math.max(5, Math.ceil((job.paid * job.remaining) / job.duration));
 }
 
-export function rush(g: State, c: City, index: number, team: Team = 0) {
+export function canRush(
+  g: State,
+  c: City,
+  index: number,
+  team: Team = 0,
+  budget = availableGold(g, team),
+) {
   const d = g.op?.contest;
   const job = c.jobs[index];
   if (
@@ -382,27 +410,25 @@ export function rush(g: State, c: City, index: number, team: Team = 0) {
     !job?.remaining ||
     (job.kind === "repairWalls" && c.progress > 0) ||
     (unitOrder(job.kind) && recoveryTurns(g, c) > 0) ||
-    g.winner !== null ||
-    c.team !== team ||
-    !g.cities.includes(c) ||
-    !supplied(g, c) ||
+    !canOperatePort(g, c, team) ||
     d.rushed.has(c.tile)
   )
     return false;
+  return budget >= rushCost(job);
+}
+
+export function rush(g: State, c: City, index: number, team: Team = 0) {
+  const d = g.op?.contest;
+  if (!d || !canRush(g, c, index, team)) return false;
+  const job = c.jobs[index];
   const price = rushCost(job);
-  const remaining = job.remaining;
-  if (g.cash[team] < price) return false;
-  job.remaining = 0;
-  produce(g, c, 0);
+  if (!completeJob(g, c, team, job)) return false;
+  c.jobs.splice(index, 1);
   if (job.kind === "upgrade" || job.kind === "supply")
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  if (c.jobs.includes(job)) {
-    job.remaining = remaining;
-    return false;
-  }
   intel(g);
   d.rushed.add(c.tile);
-  g.cash[team] -= price;
+  debitGold(g, team, price);
   return true;
 }
 

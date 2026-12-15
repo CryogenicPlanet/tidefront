@@ -1,7 +1,9 @@
 import { createSinkings } from "../../src/client/render/chart-room/sinking";
 import { createDamage } from "../../src/client/render/chart-room/damage";
 import { expect, test } from "bun:test";
-import { Mesh, Scene, Vector3 } from "three";
+import { rig } from "../../src/client/render/chart-room/rig";
+import { buildVesselGeometry } from "../../src/client/render/chart-room/vessels";
+import { Mesh, MeshStandardMaterial, Scene, Vector3 } from "three";
 import { casualties } from "../../src/client/render/chart-room/casualties";
 import { world } from "../../src/multiplayer/duel";
 import { recordTurn } from "../../src/multiplayer/turn-replay";
@@ -159,4 +161,71 @@ test("only moving submerged wrecks rise, then both disappear without fire", () =
     expect(scene.children).toHaveLength(0);
     expect(modes.has(5)).toBe(false);
   }
+});
+
+test("Mobile AA optics dissolve with the chassis and release wreck materials once", () => {
+  const scene = new Scene();
+  const paint = new MeshStandardMaterial();
+  const source = rig(new Mesh(buildVesselGeometry("armor", 0), paint), "armor");
+  const sink = createSinkings(scene, { stamp() {} });
+  for (const clear of [false, true]) {
+    sink.start(source, "armor", new Vector3(), false, true);
+    const wreck = scene.children[0] as Mesh;
+    const optics = wreck.getObjectByName("optics") as Mesh;
+    expect(optics.material).toBe(wreck.material);
+    expect(optics.material).not.toBe(paint);
+    expect(optics.customDepthMaterial).toBeDefined();
+    expect(optics.customDepthMaterial).toBe(wreck.customDepthMaterial);
+    expect((source.getObjectByName("optics") as Mesh).material).toBe(paint);
+    const disposed: string[] = [];
+    const color = wreck.material as MeshStandardMaterial;
+    color.addEventListener("dispose", () => disposed.push("color"));
+    wreck.customDepthMaterial!.addEventListener("dispose", () =>
+      disposed.push("depth"),
+    );
+    if (clear) sink.clear();
+    else sink.draw(10);
+    sink.clear();
+    expect(scene.children).toHaveLength(0);
+    expect(disposed).toEqual(["color", "depth"]);
+  }
+});
+
+test("Mobile AA collapses on land with two distinct roof flashes and a grounded scorch", () => {
+  const scene = new Scene();
+  const source = rig(
+    new Mesh(buildVesselGeometry("armor", 0), new MeshStandardMaterial()),
+    "armor",
+  );
+  source.position.set(5, 1, 4);
+  source.scale.setScalar(0.64);
+  source.rotation.y = Math.PI / 2;
+  const head = source.getObjectByName("optics")!;
+  head.rotation.set(-0.45, 0.6, 0, "YXZ");
+  const stamps: number[][] = [];
+  const sink = createSinkings(scene, {
+    stamp(...args) {
+      stamps.push(args);
+    },
+  });
+  sink.start(source, "armor", new Vector3(), false, true);
+  const wreck = scene.children[0];
+  const optics = wreck.getObjectByName("optics")!;
+  const flash = () => stamps.find((a) => a[6] === 0 && a[10] > 0.5)!;
+  sink.draw(0.02);
+  expect(flash()[0]).toBeCloseTo(5 - 0.11 * 0.64);
+  expect(flash()[1]).toBeCloseTo(1 + head.position.y * 0.64);
+  stamps.length = 0;
+  sink.draw(0.58);
+  expect(flash()[0]).toBeLessThan(4.8);
+  expect(stamps.some((a) => a[6] === 2)).toBe(true);
+  expect(stamps.some((a) => a[6] === 6)).toBe(true);
+  const ash = stamps.filter((a) => a[6] === 7);
+  expect(ash.length).toBeGreaterThan(0);
+  for (const a of ash) expect(a[1]).toBeCloseTo(1.014);
+  expect(wreck.scale.y).toBeLessThan(source.scale.y);
+  expect(optics.position.y).toBeLessThan(head.position.y);
+  expect(optics.rotation.x).toBeGreaterThan(0);
+  expect(head.rotation.x).toBe(-0.45);
+  sink.clear();
 });
