@@ -75,9 +75,10 @@ import {
 import { availableGold, canBuy } from "./production";
 import { queueRail, railReach } from "./rail";
 import { nearLane, setBlockade } from "./supply";
-import { surfaceUnits } from "./unit-spec";
+import { isSupportAir, surfaceUnits } from "./unit-spec";
 import {
   isAirSlotJob,
+  isSupportAirJob,
   maxOrders,
   orderCommandsByPhase,
   orderPairedKey,
@@ -491,7 +492,7 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
     if (f) {
       if (
         !canRebase(g, f.id, base, t, true) ||
-        !ledger.reserveAir(base, f.model === "awacs") ||
+        !ledger.reserveAir(base, isSupportAir(f.model)) ||
         !ledger.detach(f)
       )
         return;
@@ -523,10 +524,10 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
       return;
     const paid = quote(g, c, cmd.job).paid;
     if (ledger.budget < paid) return;
-    const isAwacs = cmd.job === "awacs";
-    const needsAir = isAwacs || isAirSlotJob(cmd.job);
-    if (needsAir && !ledger.canReserveAir(cityBase(c.tile), isAwacs)) return;
-    if (needsAir) ledger.reserveAir(cityBase(c.tile), isAwacs);
+    const isSupport = isSupportAirJob(cmd.job);
+    const needsAir = isSupport || isAirSlotJob(cmd.job);
+    if (needsAir && !ledger.canReserveAir(cityBase(c.tile), isSupport)) return;
+    if (needsAir) ledger.reserveAir(cityBase(c.tile), isSupport);
     ledger.budget -= paid;
     return () => buy(g, c.tile, cmd.job, t);
   },
@@ -537,7 +538,7 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
     if (!c || !job) return;
     ledger.budget += job.paid;
     const base = cityBase(c.tile);
-    if (job.kind === "awacs") ledger.freedSupport.add(base);
+    if (isSupportAirJob(job.kind)) ledger.freedSupport.add(base);
     else if (isAirSlotJob(job.kind))
       ledger.freedAirSlots.set(base, (ledger.freedAirSlots.get(base) ?? 0) + 1);
     return () => cancelBuild(g, c.tile, cmd.index, t);

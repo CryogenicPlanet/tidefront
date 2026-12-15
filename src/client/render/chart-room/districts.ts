@@ -1,3 +1,4 @@
+import { cityBase, cityTileOfBase } from "../../../game/air";
 import type { Drone } from "../../../game/ornithopter";
 import { airfield } from "./airfield";
 import type { State, Tile, City } from "../../../game/isles";
@@ -44,7 +45,7 @@ export function droneStrips(g: State, active = new Set<number>()) {
         state.transfer !== undefined &&
         state.transfer < 0
       )
-        active.add(-1 - state.transfer);
+        active.add(cityTileOfBase(state.transfer));
     }
   }
   for (const c of g.cities)
@@ -93,7 +94,8 @@ export function districtLayout(
           !f.team &&
           f.hp > 0 &&
           !f.grounded &&
-          (f.home === -city.tile - 1 || f.transit?.to === -city.tile - 1),
+          (f.home === cityBase(city.tile) ||
+            f.transit?.to === cityBase(city.tile)),
       ));
   if (runway)
     uses.push(city.buildings.includes("aviation") ? "airfield" : "strip");

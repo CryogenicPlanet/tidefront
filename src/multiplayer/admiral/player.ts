@@ -1,4 +1,9 @@
-import { cityBase, patrolLimit, patrolRange } from "../../game/air";
+import {
+  cityBase,
+  cityTileOfBase,
+  patrolLimit,
+  patrolRange,
+} from "../../game/air";
 import { portTargetId } from "../../game/port-combat";
 import { rushCost, unitOrder } from "../../game/production";
 import { surfaceThreatPower, surfaceUnits } from "../../game/unit-spec";
@@ -168,7 +173,7 @@ export function createAdmiral(
     const ownStars = ownCities.filter((c) => c.star);
 
     const basePos = (base: number): Pt | null => {
-      if (base < 0) return grid.tilePos(-1 - base);
+      if (base < 0) return grid.tilePos(cityTileOfBase(base));
       const u = unitById.get(base);
       return u ? { x: u.x, z: u.z } : null;
     };
@@ -194,7 +199,7 @@ export function createAdmiral(
     for (const ac of view.airCover) {
       const pos =
         ac.base < 0
-          ? grid.tilePos(-1 - ac.base)
+          ? grid.tilePos(cityTileOfBase(ac.base))
           : foes.find((f) => f.id === ac.base);
       if (!pos) continue;
       seenEnemyAirBase.add(ac.base);

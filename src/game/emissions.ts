@@ -1,4 +1,4 @@
-import { surfaceUnits, surfaceValues } from "./unit-spec";
+import { rankOf, surfaceUnits, surfaceValues } from "./unit-spec";
 import type { State, Unit } from "./isles";
 import { screening, protects, escortRadius } from "./fleet";
 import { inShallows } from "./matchups";
@@ -60,7 +60,8 @@ export const unitVision = (u: Unit) => {
   if (posture._tag === "Jammed") return 2;
   return u.radarOff
     ? signalPoints.base
-    : sight[u.kind] + (u.xp >= 100 ? surfaceUnits[u.kind].veteranSight : 0);
+    : sight[u.kind] +
+        (rankOf(u.xp) >= 2 ? surfaceUnits[u.kind].veteranSight : 0);
 };
 
 // Board-game signal points. An emitting piece can be visible outside charted terrain.
@@ -92,8 +93,7 @@ export function sensorMode(u: Unit): SensorMode {
 export function modesFor(g: State, ships: readonly Unit[]): SensorMode[] {
   const modes: SensorMode[] = ["quiet"];
   if (g.op?.contest && ships.every(hasRadar)) modes.push("radar");
-  if (ships.some((u) => surfaceUnits[u.kind].activeSonar))
-    modes.push("active");
+  if (ships.some((u) => surfaceUnits[u.kind].activeSonar)) modes.push("active");
   return modes;
 }
 

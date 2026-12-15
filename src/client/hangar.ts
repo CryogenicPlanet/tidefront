@@ -4,7 +4,9 @@ import {
   aircraftHP,
   airDefense,
   airfieldCapacity,
+  carrierCapacity,
   cityAA,
+  cityTileOfBase,
   runwayHP,
   runwayClosed,
   portTarget,
@@ -48,10 +50,10 @@ import {
   droneCost,
   orderDrone,
 } from "../game/ornithopter";
-import { droneSpec } from "../game/unit-spec";
+import { aircraft, droneSpec, isSupportAir } from "../game/unit-spec";
 import type { State, Unit } from "../game/isles";
 import type { View } from "../multiplayer/duel";
-import { isAirSlotJob } from "../schema";
+import { isAirSlotJob, isSupportAirJob } from "../schema";
 
 export type PreviewGuard = {
   readonly unit: (id: number) => boolean;
@@ -118,7 +120,7 @@ export function createPreviewGuard(
     const view = getView();
     if (!view) return capacity(base, g);
     if (base < 0) {
-      const c = view.cities.find((port) => port.tile === -1 - base);
+      const c = view.cities.find((port) => port.tile === cityTileOfBase(base));
       if (!c?.own || c.level < 2) return 0;
       return c.own.buildings.includes("aviation")
         ? airfieldCapacity(c.level)
@@ -128,13 +130,7 @@ export function createPreviewGuard(
       (v) => v.id === base && v.own && v.kind === "carrier",
     );
     if (!carrier?.own) return 0;
-    return !view.trials
-      ? 3
-      : carrier.own.xp >= 200
-        ? 4
-        : carrier.own.xp >= 40
-          ? 3
-          : 2;
+    return carrierCapacity(!!view.trials, carrier.own.xp);
   };
   const airOccupied = (base: Base, g: State, awacs: boolean) => {
     const view = getView();
@@ -149,14 +145,14 @@ export function createPreviewGuard(
       (p) =>
         p.team === view.team &&
         (p.destination ?? p.home) === base &&
-        (p.model === "awacs") === awacs,
+        isSupportAir(p.model) === awacs,
     );
     const startIds = new Set(startPlanes.map((p) => p.id));
     const newArrivals = g.air.fighters.filter(
       (f) =>
         f.team === 0 &&
         f.transit?.to === base &&
-        (f.model === "awacs") === awacs &&
+        isSupportAir(f.model) === awacs &&
         !startIds.has(f.id),
     ).length;
     const rushedHere = g.air.fighters.filter(
@@ -164,15 +160,15 @@ export function createPreviewGuard(
         f.team === 0 &&
         !f.transit &&
         f.home === base &&
-        (f.model === "awacs") === awacs &&
+        isSupportAir(f.model) === awacs &&
         !viewPlaneIds.has(f.id),
     ).length;
     const queued =
       base < 0
         ? (g.cities
-            .find((c) => c.tile === -1 - base)
+            .find((c) => c.tile === cityTileOfBase(base))
             ?.jobs.filter((j) =>
-              awacs ? j.kind === "awacs" : isAirSlotJob(j.kind),
+              awacs ? isSupportAirJob(j.kind) : isAirSlotJob(j.kind),
             ).length ?? 0)
         : 0;
     return startPlanes.length + newArrivals + rushedHere + queued;
@@ -185,12 +181,17 @@ export function createPreviewGuard(
     planeGroundChanged,
     airfield,
     battery,
-    base: (id) => (id < 0 ? airfield(-1 - id) : unit(id)),
+    base: (id) => (id < 0 ? airfield(cityTileOfBase(id)) : unit(id)),
     airCapacity,
     airOccupied,
     canAcceptPlane,
   };
 }
+
+type HangarPicker =
+  | { readonly kind: "none" }
+  | { readonly kind: "plane"; readonly id: number }
+  | { readonly kind: "drone"; readonly slot: number };
 
 export function hangar(
   g: State,
@@ -201,8 +202,7 @@ export function hangar(
   aimDrone: (slot: number, kind: "patrol" | "buoy" | "torpedo") => void,
   guard: PreviewGuard = allowAllPreview,
 ) {
-  let transferId: number | null = null;
-  let movingDrone: number | null = null;
+  let picker: HangarPicker = { kind: "none" };
   let previous = "";
   let lastBase: Base | null = null;
   const name = (base: Base) =>
@@ -225,8 +225,7 @@ export function hangar(
     focusedDrone: number | null = null,
   ) {
     if (base !== lastBase) {
-      transferId = null;
-      movingDrone = null;
+      picker = { kind: "none" };
       lastBase = base;
     }
     panel.hidden = base === null;
@@ -254,7 +253,10 @@ export function hangar(
       (f) =>
         f.team === 0 && f.transit && (f.transit.to === base || f.home === base),
     );
-    if (!wing.some((f) => f.id === transferId)) transferId = null;
+    if (picker.kind === "plane") {
+      const planeId = picker.id;
+      if (!wing.some((f) => f.id === planeId)) picker = { kind: "none" };
+    }
     const d = g.op?.contest;
     const port =
       d && base < 0
@@ -264,8 +266,9 @@ export function hangar(
     const shipDeck = host && base >= 0;
     const showDrones =
       host && (shipDeck || host.drones?.length || host.buyDrone !== undefined);
+    const droneSlot = picker.kind === "drone" ? picker.slot : null;
     const destinations =
-      movingDrone !== null && host
+      droneSlot !== null && host
         ? droneHosts(g).filter(
             (v) =>
               guard.base(v.id) &&
@@ -274,7 +277,7 @@ export function hangar(
                 host,
                 { kind: "rebase", base: v.id },
                 0,
-                movingDrone!,
+                droneSlot,
               ),
           )
         : [];
@@ -284,7 +287,7 @@ export function hangar(
       host?.buyDrone,
       host && droneCapacity(host),
       focusedDrone,
-      movingDrone,
+      picker,
       destinations.map((v) => [v.id, droneCount(v)]),
       bases.map((to) => [
         to,
@@ -308,7 +311,6 @@ export function hangar(
       defenseOnly(g, base),
       base,
       locked,
-      transferId,
       wing,
       wing.map((f) =>
         f.scout
@@ -464,7 +466,7 @@ export function hangar(
         }
         const aimAt = (kind: "patrol" | "buoy" | "torpedo", text: string) => {
           const b = button(row, text, () => {
-            movingDrone = null;
+            picker = { kind: "none" };
             aimDrone(slot, kind);
           });
           b.title =
@@ -481,15 +483,15 @@ export function hangar(
             row,
             "Recall",
             () => {
+              picker = { kind: "none" };
               if (orderDrone(g, host, { kind: "return" }, 0, slot))
                 confirm(title + " · Return queued");
             },
             closed,
           );
-        const moving = movingDrone === slot;
+        const moving = picker.kind === "drone" && picker.slot === slot;
         const transfer = button(row, moving ? "Cancel" : "Transfer", () => {
-          transferId = null;
-          movingDrone = moving ? null : slot;
+          picker = moving ? { kind: "none" } : { kind: "drone", slot };
           update(base, locked, targets, mode, focusedDrone);
         });
         transfer.className = "transfer";
@@ -510,7 +512,7 @@ export function hangar(
                 !orderDrone(g, host, { kind: "rebase", base: dest.id }, 0, slot)
               )
                 return confirm("That transfer is no longer available.");
-              movingDrone = null;
+              picker = { kind: "none" };
               confirm(
                 `${title} → ${hostName(dest.id)} · ${transferTime} flight`,
               );
@@ -653,7 +655,7 @@ export function hangar(
       }
       line(
         "baseStats",
-        wing.filter((f) => f.model !== "awacs").length +
+        wing.filter((f) => !isSupportAir(f.model)).length +
           " / " +
           capacity(base, g) +
           (d?.options.trials
@@ -711,7 +713,7 @@ export function hangar(
         }
         if (
           !active &&
-          f.model === "interceptor" &&
+          aircraft[f.model].canEscort &&
           !f.scout &&
           !f.grounded &&
           !f.attacked &&
@@ -740,7 +742,7 @@ export function hangar(
               assignment.value = f.escort ?? "";
               return confirm("This interceptor is no longer available.");
             }
-            transferId = null;
+            picker = { kind: "none" };
             confirm(
               "Interceptor " +
                 f.id +
@@ -766,7 +768,7 @@ export function hangar(
           );
           continue;
         }
-        if (f.model === "awacs") {
+        if (isSupportAir(f.model)) {
           row.classList.add("supportRow");
           planeStatus(
             label,
@@ -778,7 +780,7 @@ export function hangar(
             () => {
               if (!setOrbit(g, f, !f.orbit))
                 return confirm("Check airfield supply and repair status.");
-              transferId = null;
+              picker = { kind: "none" };
               confirm(
                 f.orbit
                   ? "AWACS orbit · Only fighters can intercept it."
@@ -792,7 +794,7 @@ export function hangar(
             row,
             f.orbit ? "Move" : "Patrol",
             () => {
-              transferId = null;
+              picker = { kind: "none" };
               chooseScout(f.id);
             },
             !canPatrol(g, f, 0),
@@ -800,14 +802,14 @@ export function hangar(
           if (f.orbit) continue;
         } else if (
           g.op &&
-          (f.model === "multirole" || f.model === "interceptor") &&
+          aircraft[f.model].canScout &&
           !active &&
           !f.grounded &&
           !f.attacked &&
           !(port && runwayClosed(port))
         )
           button(row, "Scout", () => {
-            transferId = null;
+            picker = { kind: "none" };
             chooseScout(f.id);
           }).className = "scout";
         if (!active && f.hp < aircraftHP) {
@@ -820,7 +822,7 @@ export function hangar(
             f.grounded ? "Resume" : "Repair",
             () => {
               if (!setGrounded(g, f.id, !f.grounded)) return;
-              transferId = null;
+              picker = { kind: "none" };
               confirm(
                 f.grounded
                   ? "Grounded until full HP · Resume anytime"
@@ -832,31 +834,33 @@ export function hangar(
           ).className = "repair";
         }
         const flightLocked = active || guard.planeGroundChanged(f);
+        const movingPlane = picker.kind === "plane" && picker.id === f.id;
         const transfer = button(
           row,
           active
             ? flight?.role === "strike"
-              ? f.model === "interceptor"
+              ? aircraft[f.model].canEscort
                 ? "Escorting"
                 : "On strike"
               : flight?.role === "returning"
                 ? "Returning"
                 : "Intercepting"
-            : transferId === f.id
+            : movingPlane
               ? "Cancel"
               : "Transfer",
           () => {
-            movingDrone = null;
-            transferId = transferId === f.id ? null : f.id;
+            picker = movingPlane
+              ? { kind: "none" }
+              : { kind: "plane", id: f.id };
             update(base, locked, targets, mode);
           },
           flightLocked,
         );
         if (!flightLocked) {
           transfer.classList.add("transfer");
-          transfer.setAttribute("aria-expanded", String(transferId === f.id));
+          transfer.setAttribute("aria-expanded", String(movingPlane));
         }
-        if (transferId === f.id && !flightLocked) destinations(f.id);
+        if (movingPlane && !flightLocked) destinations(f.id);
       }
       if (wing.length)
         note(
@@ -877,7 +881,7 @@ export function hangar(
             : "No other friendly airfield or carrier.",
         );
         const model = wing.find((f) => f.id === id)?.model;
-        const support = model === "awacs";
+        const support = !!model && isSupportAir(model);
         for (const to of bases) {
           const cap = guard.airCapacity(to, g);
           const used = guard.airOccupied(to, g, support);
@@ -887,7 +891,7 @@ export function hangar(
             name(to) +
               "   " +
               (support ? "AWACS berth" : used + "/" + cap) +
-              (model === "bomber" && to >= 0
+              (model && !aircraft[model].carrierCapable && to >= 0
                 ? " · City only"
                 : full
                   ? " · Full"
@@ -895,7 +899,7 @@ export function hangar(
             () => {
               if (!rebase(g, id, to))
                 return confirm("That transfer is no longer available.");
-              transferId = null;
+              picker = { kind: "none" };
               confirm(
                 (support ? "AWACS " : "Fighter ") +
                   id +

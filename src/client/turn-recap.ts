@@ -1,4 +1,4 @@
-import { basePosition, cityBase } from "../game/air";
+import { basePosition, cityBase, cityTileOfBase } from "../game/air";
 import { crownContested } from "../game/capture";
 import type { Participant } from "../game/damage-log";
 import type { City, JobKind, State, Unit } from "../game/isles";
@@ -241,7 +241,9 @@ export function buildTurnRecapEntries(params: {
     }
     function baseName(id: number) {
       if (id < 0)
-        return g.cities.find((c) => c.tile === -id - 1)?.name ?? "Runway";
+        return (
+          g.cities.find((c) => c.tile === cityTileOfBase(id))?.name ?? "Runway"
+        );
       const ship = before.fleet.get(id)?.u;
       return (ship ? names[ship.kind] : "Ship") + " #" + id;
     }
@@ -251,7 +253,7 @@ export function buildTurnRecapEntries(params: {
       const current = host?.drones?.[prev.slot];
       const pick: RecapPick =
         prev.host < 0
-          ? { tag: "city", id: -prev.host - 1 }
+          ? { tag: "city", id: cityTileOfBase(prev.host) }
           : { tag: "unit", id: prev.host };
       if (!host || !current || current.state.mode === "lost") {
         if (current?.state.mode === "lost" && current.state.transferred)
@@ -280,7 +282,7 @@ export function buildTurnRecapEntries(params: {
     for (const host of currentHosts.values()) {
       const pick: RecapPick =
         host.id < 0
-          ? { tag: "city", id: -host.id - 1 }
+          ? { tag: "city", id: cityTileOfBase(host.id) }
           : { tag: "unit", id: host.id };
       for (const [slot, d] of (host.drones ?? []).entries()) {
         if (d.state.mode === "lost" || prevKeys.has(host.id + ":" + slot))

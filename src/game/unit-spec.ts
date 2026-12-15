@@ -39,12 +39,7 @@ export type SamSpec = {
 };
 
 export type SurfaceAiRole =
-  | "capture"
-  | "artillery"
-  | "raider"
-  | "carrier"
-  | "support"
-  | "airDefense";
+  "capture" | "artillery" | "raider" | "carrier" | "support" | "airDefense";
 
 export type AirAiRole = "strike" | "intercept" | "bomber" | "recon";
 
@@ -395,6 +390,7 @@ const plane = {
 type AirSpec = {
   readonly label: string;
   readonly jobKind: "fighter" | "interceptor" | "bomber" | "awacs";
+  readonly slot: "combat" | "support";
   readonly type: "aircraft";
   readonly countsAs: "aircraft";
   readonly trialOnly: boolean;
@@ -423,6 +419,7 @@ export const aircraft = {
     ...plane,
     label: "Interceptor",
     jobKind: "interceptor",
+    slot: "combat",
     trialOnly: true,
     cost: { classic: 25, contest: 25 },
     buildTime: 20,
@@ -444,6 +441,7 @@ export const aircraft = {
     ...plane,
     label: "Stealth bomber",
     jobKind: "bomber",
+    slot: "combat",
     trialOnly: true,
     cost: { classic: 75, contest: 75 },
     buildTime: 30,
@@ -465,6 +463,7 @@ export const aircraft = {
     ...plane,
     label: "AWACS",
     jobKind: "awacs",
+    slot: "support",
     trialOnly: false,
     cost: { classic: 60, contest: 60 },
     buildTime: 20,
@@ -486,6 +485,7 @@ export const aircraft = {
     ...plane,
     label: "Multirole fighter",
     jobKind: "fighter",
+    slot: "combat",
     trialOnly: false,
     cost: { classic: 8, contest: 15 },
     buildTime: 10,
@@ -579,10 +579,24 @@ export function unitMaxHP(kind: PlayableKind, trials = false): number {
   return unitSpecs[kind].hp;
 }
 
+export const rankThresholds = [40, 100, 200] as const;
+
+export function rankOf(xp: number, trials = true): 0 | 1 | 2 | 3 {
+  if (trials && xp >= 200) return 3;
+  if (xp >= 100) return 2;
+  if (xp >= 40) return 1;
+  return 0;
+}
+
+export function isSupportAir(model: AirKind): boolean {
+  return aircraft[model].slot === "support";
+}
+
 export function surfaceDroneSlots(kind: SurfaceKind, xp: number): number {
   const slots = surfaceUnits[kind].droneSlots;
   if (!slots) return 0;
-  return xp >= 200 ? slots[2] : xp >= 100 ? slots[1] : slots[0];
+  const r = rankOf(xp);
+  return r >= 3 ? slots[2] : r >= 2 ? slots[1] : slots[0];
 }
 
 export function isTrialOnly(kind: PlayableKind): boolean {

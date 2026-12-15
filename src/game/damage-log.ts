@@ -1,5 +1,5 @@
 import { surfaceUnits } from "./unit-spec";
-import type { Fighter } from "./air";
+import { cityTileOfBase, type Fighter } from "./air";
 import type { City, State, Team, Unit } from "./isles";
 import { seen, visible } from "./missions";
 
@@ -48,7 +48,8 @@ function identify(
     const ship = host >= 0 && g.units.find((u) => u.id === host);
     const base =
       host < 0
-        ? (g.cities.find((c) => c.tile === -host - 1)?.name ?? "Runway")
+        ? (g.cities.find((c) => c.tile === cityTileOfBase(host))?.name ??
+          "Runway")
         : ship
           ? surfaceUnits[ship.kind].label
           : "Ship";

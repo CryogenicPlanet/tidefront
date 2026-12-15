@@ -1,5 +1,10 @@
 import { formats, victoryTarget } from "../game/experiments";
-import { cityBase, bomberRange, portTargetId } from "../game/air";
+import {
+  cityBase,
+  cityTileOfBase,
+  bomberRange,
+  portTargetId,
+} from "../game/air";
 import type { Participant } from "../game/damage-log";
 import { jobs, type View } from "./duel";
 import { buildQuote } from "../game/isles";
@@ -272,7 +277,7 @@ export function brief(v: View, previous?: View) {
     ),
     ...v.planes.map(
       (f) =>
-        `p${f.id} ${f.model}${f.escort ? " escort " + f.escort : ""} hp${f.hp}${f.grounded ? " grounded" : ""} ${f.home < 0 ? "city" + (-1 - f.home) : "u" + f.home} ${f.ready ? "ready" : "busy"} ${f.destination != null ? "transferring to " + f.destination : f.position ? xy(loc(f.position)) : "aboard"} bases [${f.bases.join(",")}]`,
+        `p${f.id} ${f.model}${f.escort ? " escort " + f.escort : ""} hp${f.hp}${f.grounded ? " grounded" : ""} ${f.home < 0 ? "city" + cityTileOfBase(f.home) : "u" + f.home} ${f.ready ? "ready" : "busy"} ${f.destination != null ? "transferring to " + f.destination : f.position ? xy(loc(f.position)) : "aboard"} bases [${f.bases.join(",")}]`,
     ),
   ].join("\n");
 }

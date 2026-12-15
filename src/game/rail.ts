@@ -8,14 +8,15 @@ import { matchups, targetClass } from "./matchups";
 
 import type { MatchConfig } from "../schema";
 export type RailRule = NonNullable<MatchConfig["rail"]>;
-import { railBaseRange } from "./unit-spec";
+import { railBaseRange, rankOf } from "./unit-spec";
 export { railBaseRange };
-export const railReach = (u: Unit) => railBaseRange + (u.xp >= 100 ? 2 : 0);
+export const railReach = (u: Unit) =>
+  railBaseRange + (rankOf(u.xp) >= 2 ? 2 : 0);
 export const railDamage = (rule?: RailRule) =>
   rule === "pulse"
     ? { direct: 105, splash: 45, path: 30 }
     : { direct: matchups.battleship.surface, splash: 60, path: 45 };
-export const railCooldown = (u: Unit) => (u.xp >= 200 ? 10 : 12);
+export const railCooldown = (u: Unit) => (rankOf(u.xp) >= 3 ? 10 : 12);
 export type Flash = {
   source: number;
   contacts: { x: number; z: number }[];

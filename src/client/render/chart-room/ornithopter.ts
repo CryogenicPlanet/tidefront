@@ -5,6 +5,7 @@ import type { EngineListener } from "../../engine-audio";
 import type { PlaySound } from "../../game-audio";
 import { droneDrops } from "./drone-drop";
 import { fogOrder } from "./fog";
+import { cityTileOfBase } from "../../../game/air";
 import { seen } from "../../../game/missions";
 import { portAngle } from "./districts";
 import { portScale } from "./settlement";
@@ -437,7 +438,7 @@ export function droneDisplay(
         pad.rotation.set(0, strip.yaw, 0);
         pad.position.set(strip.x, 0.337, strip.z);
       } else {
-        const tile = -host.id - 1;
+        const tile = cityTileOfBase(host.id);
         const size = portScale(
           g.cities.find((c) => c.tile === tile)?.level ?? 1,
         );
@@ -569,7 +570,7 @@ export function droneDisplay(
           create(
             u.team,
             u.kind === "port" ? undefined : u,
-            u.kind === "port" ? -u.id - 1 : undefined,
+            u.kind === "port" ? cityTileOfBase(u.id) : undefined,
           );
         decks.set(u.id, deck);
         seenDecks.add(u.id);

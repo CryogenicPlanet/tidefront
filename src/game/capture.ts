@@ -1,6 +1,6 @@
 import type { City, State, Team, Unit } from "./isles";
 import { crownRules } from "./experiments";
-import { surfaceUnits } from "./unit-spec";
+import { rankOf, surfaceUnits } from "./unit-spec";
 
 const turn = 10;
 const rounded = (v: number) => Math.round(v * 1e6) / 1e6;
@@ -26,7 +26,7 @@ export function captureResistance(c: City) {
 
 export function captureStrength(u: Unit) {
   const base = surfaceUnits[u.kind].capture;
-  const rank = u.xp >= 200 ? 3 : u.xp >= 100 ? 2 : u.xp >= 40 ? 1 : 0;
+  const rank = rankOf(u.xp);
   return rounded(
     base * (1 + rank / 10) * Math.max(0, Math.min(1, u.hp / u.max)),
   );

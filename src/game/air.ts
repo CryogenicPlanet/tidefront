@@ -1,9 +1,16 @@
-import type { Command } from "../schema";
+import { isAirSlotJob, type Command } from "../schema";
 type EscortTarget = Exclude<
   Extract<Command, { kind: "escort" }>["role"],
   "defense"
 >;
-import { aircraft, aircraftHP, surfaceUnits, surfaceValues } from "./unit-spec";
+import {
+  aircraft,
+  aircraftHP,
+  isSupportAir,
+  rankOf,
+  surfaceUnits,
+  surfaceValues,
+} from "./unit-spec";
 import {
   cityAA,
   portTarget,
@@ -70,6 +77,11 @@ export const cityBase = (tile: number): Base => -tile - 1;
 export const cityTileOfBase = (base: Base): number => -base - 1;
 export const airfieldCapacity = (level: number) =>
   level >= 4 ? 8 : level === 3 ? 6 : 5;
+export const carrierCapacity = (trials: boolean, xp: number) => {
+  if (!trials) return 3;
+  const r = rankOf(xp);
+  return r >= 3 ? 4 : r >= 1 ? 3 : 2;
+};
 export function capacity(base: Base, g?: State) {
   if (base < 0) {
     const city = g && cityAt(g, base);
@@ -77,9 +89,10 @@ export function capacity(base: Base, g?: State) {
       ? airfieldCapacity(city.level)
       : 4;
   }
-  if (!g?.op?.contest?.options.trials) return 3;
-  const xp = shipAt(g, base)?.xp ?? 0;
-  return xp >= 200 ? 4 : xp >= 40 ? 3 : 2;
+  return carrierCapacity(
+    !!g?.op?.contest?.options.trials,
+    (g && shipAt(g, base)?.xp) ?? 0,
+  );
 }
 export const airDefense = { ...surfaceValues("airDefense"), city: 16 };
 export const samRadius = (u: Unit) => {
@@ -284,7 +297,7 @@ export function canPatrol(g: State, f: Fighter, team: Team) {
     !!g.op?.contest &&
     g.winner === null &&
     f.team === team &&
-    f.model === "awacs" &&
+    isSupportAir(f.model) &&
     g.air.fighters.includes(f) &&
     f.hp > 0 &&
     !f.transit &&
@@ -314,7 +327,7 @@ export function supportFull(g: State, base: Base) {
   return (
     g.air.fighters.some(
       (f) =>
-        f.model === "awacs" &&
+        isSupportAir(f.model) &&
         (f.transit?.to ?? f.home) === base &&
         f.hp > 0 &&
         f.team === owner(g, base),
@@ -326,15 +339,12 @@ export function slotCount(g: State, base: Base) {
   return (
     g.air.fighters.filter(
       (f) =>
-        f.model !== "awacs" && (f.transit?.to ?? f.home) === base && f.hp > 0,
+        !isSupportAir(f.model) &&
+        (f.transit?.to ?? f.home) === base &&
+        f.hp > 0,
     ).length +
     (base < 0
-      ? (cityAt(g, base)?.jobs.filter(
-          (j) =>
-            j.kind === "fighter" ||
-            j.kind === "interceptor" ||
-            j.kind === "bomber",
-        ).length ?? 0)
+      ? (cityAt(g, base)?.jobs.filter((j) => isAirSlotJob(j.kind)).length ?? 0)
       : 0)
   );
 }
@@ -371,11 +381,11 @@ function eligible(g: State, f: Fighter, to: Base, ignoreCapacity = false) {
     f.home !== to &&
     runwayAvailable(g, f.home) &&
     runwayAvailable(g, to) &&
-    (f.model !== "bomber" || to < 0) &&
+    (aircraft[f.model].carrierCapable || to < 0) &&
     owner(g, f.home) === f.team &&
     owner(g, to) === f.team &&
     !flightFor(g, f) &&
-    (f.model === "awacs"
+    (isSupportAir(f.model)
       ? (ignoreCapacity || !supportFull(g, to)) &&
         (to >= 0 || (cityAt(g, to)?.level ?? 0) >= 2)
       : ignoreCapacity || slotCount(g, to) < capacity(to, g))
@@ -433,11 +443,11 @@ function divert(g: State, f: Fighter, from: Point) {
     if (
       !runwayAvailable(g, base) ||
       owner(g, base) !== f.team ||
-      (f.model === "bomber" && base >= 0)
+      (!aircraft[f.model].carrierCapable && base >= 0)
     )
       continue;
     if (
-      f.model === "awacs"
+      isSupportAir(f.model)
         ? supportFull(g, base)
         : slotCount(g, base) >= capacity(base, g)
     )
@@ -457,7 +467,7 @@ function divert(g: State, f: Fighter, from: Point) {
     };
     f.scout = null;
     f.orbit = null;
-  } else if (f.model !== "awacs" || (!f.orbit && !f.transit)) {
+  } else if (!isSupportAir(f.model) || (!f.orbit && !f.transit)) {
     // No compatible runway or deck. Only airborne support can hold.
     f.hp = 0;
   } else if (!f.orbit) {
@@ -473,7 +483,7 @@ export function refreshBases(g: State) {
     if (f.transit) {
       const journey = f.transit;
       if (owner(g, journey.to) !== f.team) {
-        if (journey.to < 0 || f.model === "awacs") {
+        if (journey.to < 0 || isSupportAir(f.model)) {
           const dest = basePosition(g, journey.to) ?? journey.from;
           const t = Math.min(
             1,
@@ -504,7 +514,7 @@ export function refreshBases(g: State) {
       // An abandoned city has lost its owner, but its runway still has coordinates.
       const home =
         basePosition(g, f.home) ??
-        (f.home < 0 ? g.grid.tiles[-1 - f.home] : undefined);
+        (f.home < 0 ? g.grid.tiles[cityTileOfBase(f.home)] : undefined);
       if (f.home < 0 && home && f.hp > 0) {
         const flight = flightFor(g, f);
         const slot = flight?.ids.indexOf(f.id) ?? -1;
@@ -1572,15 +1582,12 @@ export function advanceAir(g: State) {
       return resolve("hit");
     }
     const target = g.units.find((v) => v.id === s.to);
+    const tc = target && targetClass(target);
     if (
       !target ||
+      !tc ||
       (target.submerged && s.source !== "submarine" && !s.deepContact) ||
-      (targetClass(target) === "submarine" &&
-        s.source !== "submarine" &&
-        s.source !== "battleship" &&
-        s.source !== "destroyer") ||
-      (s.source === "walls" && targetClass(target) !== "surface") ||
-      (s.source === "submarine" && targetClass(target) === "land") ||
+      (s.source === "walls" ? tc !== "surface" : matchups[s.source][tc] <= 0) ||
       (target.kind === "submarine" && !visible(g, target, s.team)) ||
       (s.missile && !visible(g, target, s.team))
     )

@@ -57,3 +57,7 @@ export const isDuelJob = Schema.is(Schema.Literals(jobs));
 export function isAirSlotJob(kind: JobKind): boolean {
   return kind === "fighter" || kind === "interceptor" || kind === "bomber";
 }
+
+export function isSupportAirJob(kind: JobKind): boolean {
+  return kind === "awacs";
+}

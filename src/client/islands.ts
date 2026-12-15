@@ -186,6 +186,7 @@ import {
   guarding,
   setDefense,
   cityBase,
+  cityTileOfBase,
   airDefense,
   slotCount,
   supportFull,
@@ -2226,7 +2227,9 @@ export function mountGame(
         if (!host || host.team || host.drones?.[slot]?.state.mode !== "patrol")
           return;
         choose(
-          id < 0 ? { tag: "city", id: -id - 1 } : { tag: "unit", id },
+          id < 0
+            ? { tag: "city", id: cityTileOfBase(id) }
+            : { tag: "unit", id },
           null,
           slot,
         );
@@ -2241,7 +2244,7 @@ export function mountGame(
         if (!plane?.orbit || owner(g, plane.home) !== 0) return;
         choose(
           plane.home < 0
-            ? { tag: "city", id: -plane.home - 1 }
+            ? { tag: "city", id: cityTileOfBase(plane.home) }
             : { tag: "unit", id: plane.home },
         );
 
@@ -5327,7 +5330,7 @@ export function mountGame(
             svg += `<g data-warning=""><circle cx="${p.x}" cy="${p.y}" r="26" fill="#fc432930" stroke="#ff8068" stroke-width="3"/><text x="${p.x}" y="${p.y - 35}" text-anchor="middle" fill="#ffab86" stroke="#122835" stroke-width="4" paint-order="stroke" font-size="18" font-family="B">${r.torpedo ? "TORPEDO" : "MISSILE"} ↓</text></g>`;
           }
           if (threatened && r.source === "walls") {
-            const start = tiles[-1 - r.from],
+            const start = tiles[cityTileOfBase(r.from)],
               end = view.position(threatened);
             const t = clamp01(
               1 - (r.arrival - renderTime) / coastalGuns.duration,

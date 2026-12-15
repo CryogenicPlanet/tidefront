@@ -22,6 +22,7 @@ import {
   portTime,
 } from "./settlement";
 import { createPelagicOcean } from "./water";
+import { cityBase } from "../../../game/air";
 import { runwayClosed } from "../../../game/port-combat";
 import { liveChart, seen } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
@@ -445,7 +446,7 @@ export function chartBoard(
           (d) => d.use === "airfield" || d.use === "strip",
         );
         if (field)
-          airfields.set(-id - 1, {
+          airfields.set(cityBase(id), {
             x: field.tile.x + stripAxis * Math.cos(field.angle),
             z: field.tile.z - stripAxis * Math.sin(field.angle),
             yaw: field.angle,

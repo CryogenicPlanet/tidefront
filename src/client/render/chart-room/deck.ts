@@ -12,7 +12,7 @@ import {
   angleDelta,
   flyThroughWeight,
 } from "../../../game/motion";
-import { flightFor, type Fighter } from "../../../game/air";
+import { cityTileOfBase, flightFor, type Fighter } from "../../../game/air";
 import type { State } from "../../../game/isles";
 type Pose = { x: number; z: number; yaw: number };
 type Sample = { x: number; y: number; z: number; size: number; lift: number };
@@ -21,7 +21,7 @@ export const parking = (slot: number) => [-0.575, 0.202, 0.596][slot] ?? -0.335;
 export const apron = (slot: number) => [0.112, 0.131, 0.099][slot] ?? -0.107;
 export const parkedSize = 0.245;
 function fieldEdge(g: State, id: number, leaving: boolean) {
-  const city = g.cities.find((c) => c.tile === -1 - id);
+  const city = g.cities.find((c) => c.tile === cityTileOfBase(id));
   return (
     (leaving ? 1 : -1) *
     runwayEnd(city?.buildings.includes("aviation") ?? false)

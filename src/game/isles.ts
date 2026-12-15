@@ -5,7 +5,7 @@ import {
   type Kind,
   type Specialty,
 } from "../schema";
-import { surfaceUnits } from "./unit-spec";
+import { rankOf, surfaceUnits } from "./unit-spec";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
 import {
@@ -382,8 +382,7 @@ export function cityIncome(g: State, c: City) {
     ? Math.ceil(base * productionRate(c))
     : base;
 }
-export const rank = (u: Unit) =>
-  u.trial && u.xp >= 200 ? 3 : u.xp >= 100 ? 2 : u.xp >= 40 ? 1 : 0;
+export const rank = (u: Unit) => rankOf(u.xp, !!u.trial);
 export function baseMoves(grid: Grid, kind: Kind) {
   return stats[kind].moves + (grid.classic ? 0 : 1);
 }

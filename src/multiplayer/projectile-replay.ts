@@ -1,4 +1,10 @@
-import { coastalGuns, portTarget, missileTime, surfaceTime } from "../game/air";
+import {
+  cityTileOfBase,
+  coastalGuns,
+  portTarget,
+  missileTime,
+  surfaceTime,
+} from "../game/air";
 import type { State, Team } from "../game/isles";
 import { inSight, sources, visible } from "../game/missions";
 import { clamp01, smooth, type Point } from "../game/motion";
@@ -38,7 +44,7 @@ export function sampleProjectiles(
     const start =
       r.torpedo?.from ??
       r.missile ??
-      (r.from < 0 ? g.grid.tiles[-1 - r.from] : ship);
+      (r.from < 0 ? g.grid.tiles[cityTileOfBase(r.from)] : ship);
     if (!start) continue;
     const end = r.torpedo?.end ?? target;
     const duration =

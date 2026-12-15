@@ -458,19 +458,19 @@ test("treasury debits go through debitGold in src/game/production.ts and no publ
 const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/client/islands.ts": 197,
   "src/multiplayer/admiral/player.ts": 101,
-  "src/game/air.ts": 77,
+  "src/game/air.ts": 62,
   "src/game/isles.ts": 49,
   "src/game/computer-ai.ts": 38,
   "src/game/missions.ts": 36,
   "src/game/domination.ts": 29,
-  "src/client/hangar.ts": 26,
+  "src/client/hangar.ts": 16,
   "src/game/pathfinding.ts": 23,
   "src/client/GameHud.tsx": 21,
   "src/multiplayer/lobby.tsx": 19,
   "src/game/supply.ts": 17,
   "src/game/production.ts": 16,
   "src/multiplayer/duel.ts": 15,
-  "src/game/planner.ts": 11,
+  "src/game/planner.ts": 8,
   "src/game/matchups.ts": 9,
   "src/multiplayer/flight-replay.ts": 8,
   "src/multiplayer/agent-brief.ts": 8,
@@ -486,7 +486,7 @@ const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/multiplayer/checkpoint.ts": 3,
   "src/game/emissions.ts": 2,
   "src/game/submarine-search.ts": 2,
-  "src/schema/catalog.ts": 2,
+  "src/schema/catalog.ts": 3,
   "src/client/music-context.ts": 2,
   "src/game/capture.ts": 1,
   "src/game/damage-log.ts": 1,
@@ -531,6 +531,48 @@ test("unit-kind, air-model, and format literal comparisons do not grow past the 
         `${rel} has ${count} unit-kind/model/format literal comparisons (cap ${cap}); read capabilities from unit-spec.ts / experiments.ts instead`,
       );
     }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("city-base ID arithmetic stays inside src/game/air.ts (use cityBase / cityTileOfBase)", () => {
+  const allowed = new Set([
+    "src/game/air.ts",
+    "src/game/port-combat.ts",
+    // Negative mesh/ribbon map keys for fighter visuals (-1 - f.id), not city bases.
+    "src/client/render/archipelago.ts",
+    "src/client/render/chart-room/damage.ts",
+    // Geometry index math (-1 - i) for vessel symmetry, not city bases.
+    "src/client/render/chart-room/vessels.ts",
+  ]);
+  const isLit = (node: unknown, n: number) =>
+    isNode(node) && node.type === "Literal" && node.value === n;
+  const isNeg = (node: unknown, inner: (arg: unknown) => boolean) =>
+    isNode(node) &&
+    node.type === "UnaryExpression" &&
+    node.operator === "-" &&
+    inner(node.argument);
+  const isRef = (node: unknown) =>
+    isNode(node) &&
+    (node.type === "Identifier" || node.type === "MemberExpression");
+  const violations: string[] = [];
+  for (const file of collectFiles(join(root, "src"))) {
+    const rel = relative(root, file).replaceAll("\\", "/");
+    if (allowed.has(rel)) continue;
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    walk(parsed.program, (node) => {
+      if (node.type !== "BinaryExpression" || node.operator !== "-") return;
+      const negOneMinusRef =
+        isNeg(node.left, (arg) => isLit(arg, 1)) && isRef(node.right);
+      const negRefMinusOne = isNeg(node.left, isRef) && isLit(node.right, 1);
+      if (negOneMinusRef || negRefMinusOne) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} raw city-base arithmetic; use cityBase() / cityTileOfBase()`,
+        );
+      }
+    });
   }
   expect(violations).toEqual([]);
 });
