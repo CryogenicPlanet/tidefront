@@ -101,12 +101,9 @@ export function seatOrders(
       }
     }
 
-    function droneOrders(
-      id: number,
-      old: Pick<City, "drones">,
-      u: Pick<City, "drones">,
-    ) {
-      for (const [slot, { order }] of (u.drones ?? []).entries()) {
+    function droneOrders(old: Pick<City, "drones">, u: Pick<City, "drones">) {
+      for (const [slot, drone] of (u.drones ?? []).entries()) {
+        const order = drone.order;
         if (!order) continue;
         const prev = old.drones?.[slot]?.order;
         if (
@@ -115,7 +112,7 @@ export function seatOrders(
           ("base" in order && "base" in prev && order.base !== prev.base) ||
           ("tile" in order && "tile" in prev && order.tile !== prev.tile)
         )
-          commands.push({ kind: "heli", id, slot, order: { ...order } });
+          commands.push({ ...order, id: drone.id });
       }
     }
     for (const { id, own } of view.units) {
@@ -123,7 +120,7 @@ export function seatOrders(
       const old = before.units.find((u) => u.id === id);
       const u = after.units.find((u) => u.id === id);
       if (!old || !u) continue;
-      droneOrders(id, old, u);
+      droneOrders(old, u);
       if (old.sonar !== u.sonar && !u.radarOff)
         commands.push({ kind: "sonar", id, on: u.sonar });
       else if (old.radarOff !== u.radarOff)
@@ -205,13 +202,8 @@ export function seatOrders(
       if (change) commands.push(change);
       const base = cityBase(id);
       if (c.buyDrone !== undefined && c.buyDrone !== old.buyDrone)
-        commands.push({
-          kind: "heli",
-          id: base,
-          slot: c.buyDrone,
-          order: { kind: "buy" },
-        });
-      droneOrders(base, old, c);
+        commands.push({ kind: "buyDrone", id });
+      droneOrders(old, c);
       if (
         contest.guardOnly.has(base) !== before.op?.contest?.guardOnly.has(base)
       )

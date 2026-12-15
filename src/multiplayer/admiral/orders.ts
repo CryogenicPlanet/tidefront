@@ -60,6 +60,7 @@ export class LegalBook {
   private readonly unitById = new Map<number, UnitView>();
   private readonly unitKindById = new Map<number, UnitView["kind"]>();
   private readonly planeById = new Map<number, PlaneView>();
+  private readonly droneIds = new Set<number>();
   private readonly viewTime: number;
   private readonly trials: boolean;
   budget: number;
@@ -68,15 +69,17 @@ export class LegalBook {
     this.viewTime = view.time;
     this.trials = trials;
     this.budget = view.cash;
-    const countIncoming = (
+    const registerDrones = (
       drones?: readonly {
+        id: number;
         order?: { kind: string; base?: number };
         state: { mode: string; transfer?: number };
       }[],
     ) => {
       for (const d of drones ?? []) {
+        if (d.state.mode !== "lost") this.droneIds.add(d.id);
         const dest =
-          d.order?.kind === "transfer"
+          d.order?.kind === "rebase"
             ? d.order.base
             : d.state.mode === "patrol"
               ? d.state.transfer
@@ -110,7 +113,7 @@ export class LegalBook {
         base,
         (this.droneUsedByHost.get(base) ?? 0) + living,
       );
-      countIncoming(c.own.drones);
+      registerDrones(c.own.drones);
     }
     for (const u of view.units) {
       this.unitKindById.set(u.id, u.kind);
@@ -125,7 +128,7 @@ export class LegalBook {
           u.id,
           (this.droneUsedByHost.get(u.id) ?? 0) + living,
         );
-        countIncoming(u.own.drones);
+        registerDrones(u.own.drones);
       }
       if (u.kind === "carrier") {
         this.capacityByBase.set(
@@ -273,19 +276,29 @@ export class LegalBook {
 
     let price = cost ?? 0;
     switch (cmd.kind) {
-      case "heli": {
-        if (cmd.order.kind === "buy") {
-          const buyKey = `buyDrone:${cmd.id}`;
-          if (
-            cmd.id >= 0 ||
-            this.used.has(buyKey) ||
-            droneCost > this.budget ||
-            !this.canReserveDrone(cmd.id)
-          )
-            return false;
-        } else if (cmd.order.kind === "transfer") {
-          if (!this.canReserveDrone(cmd.order.base)) return false;
-        }
+      case "buyDrone": {
+        const c = this.cityByTile.get(cmd.id);
+        if (
+          !c?.own ||
+          c.level < 2 ||
+          !c.own.supplied ||
+          c.own.buyDrone !== undefined ||
+          droneCost > this.budget ||
+          !this.canReserveDrone(cityBase(cmd.id))
+        )
+          return false;
+        price = droneCost;
+        break;
+      }
+      case "buoy":
+      case "torpedo":
+      case "return": {
+        if (!this.droneIds.has(cmd.id)) return false;
+        break;
+      }
+      case "patrol": {
+        if (!this.planeById.has(cmd.id) && !this.droneIds.has(cmd.id))
+          return false;
         break;
       }
       case "buy": {
@@ -374,9 +387,13 @@ export class LegalBook {
       }
       case "rebase": {
         const p = this.planeById.get(cmd.id);
-        if (!p) return false;
-        if (!this.canReserveAir(cmd.base, p.model === "awacs")) return false;
-        if (!this.canDetach(p)) return false;
+        if (p) {
+          if (!this.canReserveAir(cmd.base, p.model === "awacs")) return false;
+          if (!this.canDetach(p)) return false;
+          break;
+        }
+        if (!this.droneIds.has(cmd.id) || !this.canReserveDrone(cmd.base))
+          return false;
         break;
       }
       case "scout": {
@@ -465,18 +482,10 @@ export class LegalBook {
     // Commit state mutations
     this.used.add(key);
     if (otherKey) this.used.add(otherKey);
-    if (cmd.kind === "heli" && cmd.order.kind === "buy") {
-      this.used.add(`buyDrone:${cmd.id}`);
+    if (cmd.kind === "buyDrone") {
       this.budget -= droneCost;
-      this.incomingDrones.set(
-        cmd.id,
-        (this.incomingDrones.get(cmd.id) ?? 0) + 1,
-      );
-    } else if (cmd.kind === "heli" && cmd.order.kind === "transfer") {
-      this.incomingDrones.set(
-        cmd.order.base,
-        (this.incomingDrones.get(cmd.order.base) ?? 0) + 1,
-      );
+      const base = cityBase(cmd.id);
+      this.incomingDrones.set(base, (this.incomingDrones.get(base) ?? 0) + 1);
     } else if (cmd.kind === "buy") {
       this.budget -= price;
       const air = Object.values(aircraft).find((s) => s.jobKind === cmd.job);
@@ -503,12 +512,19 @@ export class LegalBook {
     } else if (cmd.kind === "ground") {
       if (cmd.on) this.departing.add(cmd.id);
     } else if (cmd.kind === "rebase") {
-      const p = this.planeById.get(cmd.id)!;
-      this.departing.add(p.id);
-      if (p.model === "awacs") {
-        this.supportArrivals.add(cmd.base);
+      const p = this.planeById.get(cmd.id);
+      if (p) {
+        this.departing.add(p.id);
+        if (p.model === "awacs") {
+          this.supportArrivals.add(cmd.base);
+        } else {
+          this.arrivals.set(cmd.base, (this.arrivals.get(cmd.base) ?? 0) + 1);
+        }
       } else {
-        this.arrivals.set(cmd.base, (this.arrivals.get(cmd.base) ?? 0) + 1);
+        this.incomingDrones.set(
+          cmd.base,
+          (this.incomingDrones.get(cmd.base) ?? 0) + 1,
+        );
       }
     } else if (cmd.kind === "scout") {
       this.departing.add(cmd.id);

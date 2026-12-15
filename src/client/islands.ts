@@ -3,7 +3,9 @@ import {
   buoyRadius,
   buoyFixRadius,
   buoySignalRadius,
-  canOrderHeli,
+  buyDrone,
+  canBuyDrone,
+  canOrderDrone,
   cancelDronePurchase,
   droneCapacity,
   droneDropTile,
@@ -17,7 +19,7 @@ import {
   droneSpace,
   droneTorpedoRange,
   heliPosition,
-  orderHeli,
+  orderDrone,
   threatened,
 } from "../game/ornithopter";
 import { availableGold, wallHPPerCredit } from "../game/production";
@@ -908,7 +910,7 @@ export function mountGame(
       expires = performance.now() + 2700;
       tone(error ? 180 : 620, 0.16, 0.06, error ? 90 : 900);
     }
-    let scouting: number | "patrol" | "buoy" | "attack" | null = null;
+    let scouting: number | "patrol" | "buoy" | "torpedo" | null = null;
     let droneSlot = 0;
     let focusedDrone: number | null = null;
     const selectedHost = () =>
@@ -1262,12 +1264,6 @@ export function mountGame(
         const droneHostForCity = contest
           ? droneHost(g, cityBase(c.tile))
           : undefined;
-        const hostDrones = droneHostForCity?.drones ?? [];
-        const droneLostIndex = hostDrones.findIndex(
-          (d) => d.state.mode === "lost",
-        );
-        const droneSlotForCity =
-          droneLostIndex >= 0 ? droneLostIndex : hostDrones.length;
         const levelPreviewOnly = c.level >= 2 && !previewGuard.airfield(c.tile);
         if (
           !skipped.has("city" + c.tile) &&
@@ -1277,13 +1273,7 @@ export function mountGame(
             )) ||
             (droneHostForCity &&
               !levelPreviewOnly &&
-              canOrderHeli(
-                g,
-                droneHostForCity,
-                { kind: "buy" },
-                0,
-                droneSlotForCity,
-              )))
+              canBuyDrone(g, droneHostForCity, 0)))
         )
           list.push({ tag: "city", id: c.tile });
       }
@@ -1915,10 +1905,10 @@ export function mountGame(
         const ship = selectedHost();
         if (!ship) return;
         const order = { kind: scouting, tile };
-        if (!canOrderHeli(g, ship, order, 0, droneSlot)) {
+        if (!canOrderDrone(g, ship, order, 0, droneSlot)) {
           const destination = tiles[tile];
           if (
-            scouting !== "attack" &&
+            scouting !== "torpedo" &&
             Math.hypot(ship.x - destination.x, ship.z - destination.z) >
               droneLimit * Math.sqrt(3) + 1e-6
           )
@@ -1927,16 +1917,16 @@ export function mountGame(
               true,
             );
           const target =
-            scouting === "attack"
+            scouting === "torpedo"
               ? "a visible ship or submarine with a reachable drop point"
               : "water";
           return notify(
-            `Choose ${target} within ${scouting === "attack" ? droneTorpedoRange : droneRange} hexes of the drone.`,
+            `Choose ${target} within ${scouting === "torpedo" ? droneTorpedoRange : droneRange} hexes of the drone.`,
             true,
           );
         }
         const drop =
-          scouting === "attack"
+          scouting === "torpedo"
             ? droneDropTile(g, ship, droneSlot, tile, g.op?.chart)
             : undefined;
         if (threatened(g, tiles[drop ?? tile]) && riskTile !== tile) {
@@ -1946,7 +1936,7 @@ export function mountGame(
             true,
           );
         }
-        if (!orderHeli(g, ship, order, 0, droneSlot)) return;
+        if (!orderDrone(g, ship, order, 0, droneSlot)) return;
         choose(selected, null, focusedDrone);
         notify("ASW drone " + (droneSlot + 1) + " · Order queued");
         return;
@@ -2329,7 +2319,7 @@ export function mountGame(
       if (focusedDrone !== null && u.team === 1) {
         if (!droneDamage(u))
           return notify("Choose a ship or submarine in the water.", true);
-        scouting = "attack";
+        scouting = "torpedo";
         droneSlot = focusedDrone;
         riskTile = null;
         refresh();
@@ -2995,8 +2985,6 @@ export function mountGame(
             const levelPreviewOnly =
               c.level >= 2 && !previewGuard.airfield(c.tile);
             const drones = host?.drones ?? [];
-            const lost = drones.findIndex((d) => d.state.mode === "lost");
-            const slot = lost < 0 ? drones.length : lost;
             const queued = c.buyDrone !== undefined;
             const spaces = host ? droneCapacity(host) : 4;
             const item = command(
@@ -3005,8 +2993,7 @@ export function mountGame(
                 if (!host) return;
                 if (queued) {
                   if (!cancelDronePurchase(g, host)) return;
-                } else if (!orderHeli(g, host, { kind: "buy" }, 0, slot))
-                  return;
+                } else if (!buyDrone(g, host, 0)) return;
                 notify(
                   queued
                     ? `Drone cancelled · +${droneCost} gold`
@@ -3015,9 +3002,7 @@ export function mountGame(
                 refresh();
               },
               !queued &&
-                (levelPreviewOnly ||
-                  !host ||
-                  !canOrderHeli(g, host, { kind: "buy" }, 0, slot)),
+                (levelPreviewOnly || !host || !canBuyDrone(g, host, 0)),
             );
             item.detail = queued
               ? `Refund ◆ ${droneCost}`
@@ -3546,7 +3531,7 @@ export function mountGame(
       if (performance.now() < expires) return note;
       if (locked()) return "Both sides are moving · Orders reopen next turn.";
       if (typeof scouting === "string") {
-        if (scouting === "attack")
+        if (scouting === "torpedo")
           return `Choose a visible ship or submarine within ${droneTorpedoRange} hexes · Flies over land to drop`;
         const prompt =
           scouting === "buoy"
@@ -5545,18 +5530,18 @@ export function mountGame(
               const preview =
                 host?.id === base.id &&
                 droneSlot === slot &&
-                scouting === "attack" &&
+                scouting === "torpedo" &&
                 hover &&
-                canOrderHeli(
+                canOrderDrone(
                   g,
                   base,
-                  { kind: "attack", tile: hover.id },
+                  { kind: "torpedo", tile: hover.id },
                   0,
                   slot,
                 );
               const tile = preview
                 ? hover?.id
-                : drone.order?.kind === "attack"
+                : drone.order?.kind === "torpedo"
                   ? drone.order.tile
                   : undefined;
               if (tile === undefined) continue;
@@ -5631,7 +5616,7 @@ export function mountGame(
                 droneSight * Math.sqrt(3),
                 `${rangeRingAttr("droneSight")} fill="none" stroke="#6ddad8" stroke-dasharray="4 5"`,
               );
-            if (d.order && d.order.kind !== "attack" && "tile" in d.order)
+            if (d.order && d.order.kind !== "torpedo" && "tile" in d.order)
               svg += ellipse(
                 tiles[d.order.tile],
                 1,
@@ -5641,7 +5626,7 @@ export function mountGame(
           if (typeof scouting === "string") {
             const origin = heliPosition(g, host, droneSlot) ?? host;
             const tether = droneLimit * Math.sqrt(3);
-            if (scouting === "attack")
+            if (scouting === "torpedo")
               svg += ellipse(
                 origin,
                 droneTorpedoRange * Math.sqrt(3),
@@ -5663,9 +5648,9 @@ export function mountGame(
                   `${rangeRingAttr("droneRange")} clip-path="url(#droneArea)" fill="#ffe0600a" stroke="#ffdb6b" stroke-width="2" stroke-dasharray="6 4"`,
                 );
             if (
-              scouting !== "attack" &&
+              scouting !== "torpedo" &&
               hover &&
-              canOrderHeli(
+              canOrderDrone(
                 g,
                 host,
                 { kind: scouting, tile: hover.id },

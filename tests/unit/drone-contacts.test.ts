@@ -3,8 +3,8 @@ import { defaults } from "../../src/game/archipelago-map";
 import { create, spawn, type Team } from "../../src/game/isles";
 import { visible } from "../../src/game/missions";
 import {
-  canOrderHeli,
-  orderHeli,
+  canOrderDrone,
+  orderDrone,
   updateDrones,
 } from "../../src/game/ornithopter";
 import { echoes } from "../../src/game/submarine-search";
@@ -52,7 +52,7 @@ for (const team of [0, 1] as const) {
       d.state = { mode: "patrol", tile: t.id, start: 0 };
       expect(visible(g, sub, team)).toBeTrue();
       expect(
-        orderHeli(g, ship, { kind: "attack", tile: t.id + 2 }, team),
+        orderDrone(g, ship, { kind: "torpedo", tile: t.id + 2 }, team),
       ).toBeTrue();
       g.time = 10.05;
       updateDrones(g, 10);
@@ -79,11 +79,11 @@ for (const team of [0, 1] as const) {
       sub.blockading = "area";
       d.state = { mode: "patrol", tile: t.id, start: 0 };
       const chart = team ? g.op!.eastIntel!.chart : g.op!.chart;
-      const order = { kind: "attack", tile: t.id + 2 } as const;
+      const order = { kind: "torpedo", tile: t.id + 2 } as const;
       chart.delete(t.id + 1);
-      expect(canOrderHeli(g, ship, order, team)).toBeTrue();
+      expect(canOrderDrone(g, ship, order, team)).toBeTrue();
       chart.add(t.id + 1);
-      expect(orderHeli(g, ship, order, team)).toBeTrue();
+      expect(orderDrone(g, ship, order, team)).toBeTrue();
       g.time = 10.05;
       updateDrones(g, 10);
       expect(d.state).toMatchObject({
@@ -144,7 +144,7 @@ for (const team of [0, 1] as const) {
       const before = carrier.hp;
       const subHP = sub.hp;
       expect(
-        orderHeli(g, ship, { kind: "attack", tile: t.id + 1 }, team),
+        orderDrone(g, ship, { kind: "torpedo", tile: t.id + 1 }, team),
       ).toBeTrue();
       g.time = 13;
       updateDrones(g, 10);
@@ -158,7 +158,7 @@ for (const team of [0, 1] as const) {
     d.state = { mode: "patrol", tile: t.id, start: 0 };
     spawn(g, enemy, "armor", t.id + 1);
     expect(
-      canOrderHeli(g, ship, { kind: "attack", tile: t.id + 1 }, team),
+      canOrderDrone(g, ship, { kind: "torpedo", tile: t.id + 1 }, team),
     ).toBeFalse();
   });
 }

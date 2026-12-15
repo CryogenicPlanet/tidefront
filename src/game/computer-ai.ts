@@ -52,18 +52,8 @@ import {
   reservedBuilding,
 } from "./production";
 import { supplied, tradePartners } from "./supply";
-import {
-  droneCapacity,
-  droneCost,
-  droneHost,
-  orderHeli,
-} from "./ornithopter";
-import {
-  airKinds,
-  aircraft,
-  surfaceKinds,
-  surfaceUnits,
-} from "./unit-spec";
+import { buyDrone, droneCapacity, droneCost, droneHost } from "./ornithopter";
+import { airKinds, aircraft, surfaceKinds, surfaceUnits } from "./unit-spec";
 
 type Point = Pick<Tile, "x" | "z">;
 
@@ -590,13 +580,12 @@ function considerSpecUnits(
       if (c.level < 2 || runwayClosed(c) || c.buyDrone !== undefined) continue;
       const host = droneHost(g, cityBase(c.tile));
       if (!host) continue;
-      const drones = host.drones ?? [];
-      const living = drones.filter((d) => d.state.mode !== "lost").length;
+      const living = (host.drones ?? []).filter(
+        (d) => d.state.mode !== "lost",
+      ).length;
       if (living >= (subThreat ? 2 : 1) || living >= droneCapacity(host))
         continue;
-      const lost = drones.findIndex((d) => d.state.mode === "lost");
-      const slot = lost >= 0 ? lost : drones.length;
-      if (orderHeli(g, host, { kind: "buy" }, 1, slot)) break;
+      if (buyDrone(g, host, 1)) break;
     }
   }
 

@@ -324,7 +324,11 @@ export function syncSeat(g: State, v: View): void {
   }
   g.air = createAir(noRemoteRng);
   g.air.fighters = v.planes.map((f) => plane(g, v, f));
-  g.air.nextId = Math.max(0, ...v.planes.map((f) => f.id)) + 1;
+  const droneIds = [
+    ...g.units.flatMap((u) => (u.drones ?? []).map((d) => d.id)),
+    ...g.cities.flatMap((c) => (c.drones ?? []).map((d) => d.id)),
+  ];
+  g.air.nextId = Math.max(0, ...v.planes.map((f) => f.id), ...droneIds) + 1;
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
 
   const network = contest.network;

@@ -1,10 +1,13 @@
 import { seatDrones, visibleDrones } from "./drone-replay";
 import {
-  canOrderHeli,
-  droneSpace,
+  buyDrone,
+  canBuyDrone,
+  canOrderDrone,
   droneCost,
   droneHost,
-  orderHeli,
+  droneSpace,
+  findDrone,
+  orderDrone,
 } from "../game/ornithopter";
 import { availableGold } from "../game/production";
 import { wallHP } from "../game/capture";
@@ -194,6 +197,9 @@ function project(g: State, team: Team, s: Seat, final = false) {
       ? id
       : null;
   };
+  // Assign fighter handles before drone handles so opening plane IDs stay stable.
+  for (const f of g.air.fighters)
+    if (final || f.team === team) s.planes.public(f.id);
   const units = contacts.map((u) => ({
     id: s.units.public(u.id),
     team: u.team,
@@ -221,7 +227,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
             targetMode: u.targetMode,
             xp: u.xp,
             railTarget: u.railTarget,
-            ...seatDrones(u, s.units.public),
+            ...seatDrones(u, s.units.public, s.planes.public),
             resumeSonar: u.resumeSonar,
             crossing: u.crossing && { ...u.crossing },
             station: u.station,
@@ -305,7 +311,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
         own:
           c.team === team
             ? {
-                ...seatDrones(c, s.units.public),
+                ...seatDrones(c, s.units.public, s.planes.public),
                 supplied: supplied(g, c),
                 connected: d.network.connected.has(c.tile),
                 guardOnly: d.guardOnly.has(cityBase(c.tile)),
@@ -611,30 +617,29 @@ function prepare(
     }
     used.add(key);
     switch (m.kind) {
-      case "heli": {
-        const from = hostId(m.id);
-        if (from === undefined) return;
-        const host = droneHost(g, from);
-        if (!host || host.team !== t) return;
-        const to = m.order.kind === "transfer" ? hostId(m.order.base) : from;
-        if (to === undefined) return;
+      case "buyDrone": {
+        if (!c) return;
+        const base = cityBase(c.tile);
+        const host = droneHost(g, base);
+        if (!host || !canBuyDrone(g, host, t, budget)) return;
+        if ((budget -= droneCost) < 0) return;
+        const count = (incomingDrones.get(base) ?? 0) + 1;
+        if (!droneSpace(g, host, count)) return;
+        incomingDrones.set(base, count);
+        schedule(() => buyDrone(g, host, t));
+        break;
+      }
+      case "buoy":
+      case "torpedo":
+      case "return": {
+        const found = findDrone(g, s.planes.internal(m.id));
+        if (!found || found.host.team !== t) return;
         const order =
-          m.order.kind === "transfer" ? { ...m.order, base: to } : m.order;
-        if (!canOrderHeli(g, host, order, t, m.slot, budget)) return;
-        if (order.kind === "buy") {
-          const purchaseKey = "buyDrone:" + from;
-          if (from >= 0 || used.has(purchaseKey) || (budget -= droneCost) < 0)
-            return;
-          used.add(purchaseKey);
-        }
-        if (order.kind === "buy" || order.kind === "transfer") {
-          const arrival = droneHost(g, to);
-          if (!arrival || arrival.team !== t) return;
-          const count = (incomingDrones.get(to) ?? 0) + 1;
-          if (!droneSpace(g, arrival, count)) return;
-          incomingDrones.set(to, count);
-        }
-        schedule(() => orderHeli(g, host, order, t, m.slot));
+          m.kind === "return"
+            ? ({ kind: "return" } as const)
+            : ({ kind: m.kind, tile: "tile" in m ? m.tile : -1 } as const);
+        if (!canOrderDrone(g, found.host, order, t, found.slot)) return;
+        schedule(() => orderDrone(g, found.host, order, t, found.slot));
         break;
       }
       case "orbit":
@@ -696,19 +701,36 @@ function prepare(
         schedule(() => rush(g, c, m.index, t));
         break;
       case "rebase": {
-        const f = g.air.fighters.find(
-          (a) => a.team === t && a.id === s.planes.internal(m.id),
-        );
-        const base = m.base < 0 ? m.base : s.units.internal(m.base);
+        const internal = s.planes.internal(m.id);
+        const base = hostId(m.base);
+        if (base === undefined) return;
+        const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
+        if (f) {
+          if (
+            !canRebase(g, f.id, base, t, true) ||
+            !reserve(base, f.model === "awacs") ||
+            !detach(f)
+          )
+            return;
+          schedule(() => rebase(g, f.id, base, t));
+          break;
+        }
+        const found = findDrone(g, internal);
+        const arrival = droneHost(g, base);
         if (
-          !f ||
-          base === undefined ||
-          !canRebase(g, f.id, base, t, true) ||
-          !reserve(base, f.model === "awacs") ||
-          !detach(f)
+          !found ||
+          found.host.team !== t ||
+          !arrival ||
+          arrival.team !== t ||
+          !canOrderDrone(g, found.host, { kind: "rebase", base }, t, found.slot)
         )
           return;
-        schedule(() => rebase(g, f.id, base, t));
+        const count = (incomingDrones.get(base) ?? 0) + 1;
+        if (!droneSpace(g, arrival, count)) return;
+        incomingDrones.set(base, count);
+        schedule(() =>
+          orderDrone(g, found.host, { kind: "rebase", base }, t, found.slot),
+        );
         break;
       }
       case "buy":
@@ -758,9 +780,33 @@ function prepare(
       }
       case "scout":
       case "patrol": {
-        const f = g.air.fighters.find(
-          (a) => a.team === t && a.id === s.planes.internal(m.id),
-        );
+        const internal = s.planes.internal(m.id);
+        const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
+        if (!f && m.kind === "patrol") {
+          const found = findDrone(g, internal);
+          if (
+            !found ||
+            found.host.team !== t ||
+            !canOrderDrone(
+              g,
+              found.host,
+              { kind: "patrol", tile: m.tile },
+              t,
+              found.slot,
+            )
+          )
+            return;
+          schedule(() =>
+            orderDrone(
+              g,
+              found.host,
+              { kind: "patrol", tile: m.tile },
+              t,
+              found.slot,
+            ),
+          );
+          break;
+        }
         if (
           !f ||
           f.transit ||

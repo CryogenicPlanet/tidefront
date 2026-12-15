@@ -32,22 +32,26 @@ export function seatDroneState(
 export function seatDrones(
   host: { drones?: Drone[]; buyDrone?: number | undefined },
   handle: (id: number) => number,
+  droneHandle: (id: number) => number = (id) => id,
 ) {
   if (!host.drones && host.buyDrone === undefined) return {};
   return {
-    drones: (host.drones ?? []).map(({ state, order, mission, hp }): Drone => ({
-      hp: droneHP({ state, hp }),
-      ...(mission ? { mission } : {}),
-      state: seatDroneState(state, handle),
-      ...(order
-        ? {
-            order:
-              order.kind === "transfer" && order.base >= 0
-                ? { ...order, base: handle(order.base) }
-                : { ...order },
-          }
-        : {}),
-    })),
+    drones: (host.drones ?? []).map(
+      ({ id, state, order, mission, hp }): Drone => ({
+        id: droneHandle(id),
+        hp: droneHP({ state, hp }),
+        ...(mission ? { mission } : {}),
+        state: seatDroneState(state, handle),
+        ...(order
+          ? {
+              order:
+                order.kind === "rebase" && order.base >= 0
+                  ? { ...order, base: handle(order.base) }
+                  : { ...order },
+            }
+          : {}),
+      }),
+    ),
     buyDrone: host.buyDrone,
   };
 }

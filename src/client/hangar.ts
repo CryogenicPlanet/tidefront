@@ -42,10 +42,10 @@ import {
   droneHP,
   droneRange,
   droneTorpedoRange,
-  canOrderHeli,
+  canOrderDrone,
   cancelDronePurchase,
   droneCost,
-  orderHeli,
+  orderDrone,
 } from "../game/ornithopter";
 import { droneSpec } from "../game/unit-spec";
 import type { State, Unit } from "../game/isles";
@@ -188,7 +188,7 @@ export function hangar(
   confirm: (message: string) => void,
   chooseScout: (id: number) => void,
   aim: (kind: CityStrike) => void,
-  aimDrone: (slot: number, kind: "patrol" | "buoy" | "attack") => void,
+  aimDrone: (slot: number, kind: "patrol" | "buoy" | "torpedo") => void,
   guard: PreviewGuard = allowAllPreview,
 ) {
   let transferId: number | null = null;
@@ -259,10 +259,10 @@ export function hangar(
         ? droneHosts(g).filter(
             (v) =>
               guard.base(v.id) &&
-              canOrderHeli(
+              canOrderDrone(
                 g,
                 host,
-                { kind: "transfer", base: v.id },
+                { kind: "rebase", base: v.id },
                 0,
                 movingDrone!,
               ),
@@ -413,15 +413,14 @@ export function hangar(
         if (order) {
           planeStatus(
             label,
-            order.kind === "transfer"
+            order.kind === "rebase"
               ? "Transfer → " + hostName(order.base)
               : "Queued · " +
                   {
                     patrol: "Patrol",
                     buoy: "Buoy",
-                    attack: "Attack",
+                    torpedo: "Attack",
                     return: "Recall",
-                    buy: "Purchase",
                   }[order.kind],
           );
           button(row, "Cancel order", () => {
@@ -453,26 +452,26 @@ export function hangar(
           button(row, "Runway closed", () => {}, true);
           continue;
         }
-        const aimAt = (kind: "patrol" | "buoy" | "attack", text: string) => {
+        const aimAt = (kind: "patrol" | "buoy" | "torpedo", text: string) => {
           const b = button(row, text, () => {
             movingDrone = null;
             aimDrone(slot, kind);
           });
           b.title =
-            kind === "attack"
+            kind === "torpedo"
               ? `Torpedo · ${droneTorpedoRange} hexes`
               : `${droneRange} hexes`;
           return b;
         };
         aimAt("patrol", "Patrol").className = "scout";
         aimAt("buoy", "Buoy");
-        aimAt("attack", "Attack");
+        aimAt("torpedo", "Attack");
         if (state.mode === "patrol")
           button(
             row,
             "Recall",
             () => {
-              if (orderHeli(g, host, { kind: "return" }, 0, slot))
+              if (orderDrone(g, host, { kind: "return" }, 0, slot))
                 confirm(title + " · Return queued");
             },
             closed,
@@ -498,13 +497,7 @@ export function hangar(
             `${hostName(dest.id)}   ${droneCount(dest)}/${droneCapacity(dest)}`,
             () => {
               if (
-                !orderHeli(
-                  g,
-                  host,
-                  { kind: "transfer", base: dest.id },
-                  0,
-                  slot,
-                )
+                !orderDrone(g, host, { kind: "rebase", base: dest.id }, 0, slot)
               )
                 return confirm("That transfer is no longer available.");
               movingDrone = null;

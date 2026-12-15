@@ -731,11 +731,15 @@ export function droneDisplay(
             if (elevation && distance > 1 && leg > depart && leg < arrive) {
               const position = body.position;
               const progress = (leg - depart) / (arrive - depart);
-              const blend = smooth(progress, 0, 0.22) * (1 - smooth(progress, 0.78, 1));
+              const blend =
+                smooth(progress, 0, 0.22) * (1 - smooth(progress, 0.78, 1));
               let clearance = 0;
               for (let i = -4; i <= 4; i++) {
-                const offset = i * 0.35 / distance;
-                const h = elevation(position.x + dx * offset, position.z + dz * offset);
+                const offset = (i * 0.35) / distance;
+                const h = elevation(
+                  position.x + dx * offset,
+                  position.z + dz * offset,
+                );
                 clearance = Math.max(clearance, h * (1 - (i / 5) ** 2));
               }
               position.y += blend * Math.max(0, clearance + 0.42 - position.y);
@@ -786,7 +790,7 @@ export function droneDisplay(
               body.translateZ(0.041 * recovery);
             }
             if (drone.mission && !returning && !u.team) {
-              const attack = drone.mission === "attack";
+              const attack = drone.mission === "torpedo";
               path(attack ? droneReleaseTime : 2.12, release);
               release.y -= 0.14 * flying;
               drops.draw(

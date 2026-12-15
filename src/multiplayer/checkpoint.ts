@@ -71,13 +71,16 @@ export function restore(data: Checkpoint): SavedRoom {
       // A room saved before the ASW update has no deck data.
       for (const u of units)
         if (u.kind === "destroyer" || u.kind === "cruiser") {
-          u.drones ??= [newDrone()];
+          u.drones ??= [newDrone(world)];
           if (u.kind === "destroyer" && u.drones.length > 1)
             u.drones.length = 1;
         }
-      // Pre-damage checkpoints have active and lost slots with no health field.
+      // Pre-damage checkpoints have active and lost slots with no health or id field.
       for (const host of [...units, ...world.cities])
-        for (const d of host.drones ?? []) d.hp = droneHP(d);
+        for (const d of host.drones ?? []) {
+          d.hp = droneHP(d);
+          if (d.id === undefined) d.id = world.air.nextId++;
+        }
     }
     room.game = match(world, true, keys);
     const p = room.pending;

@@ -32,10 +32,10 @@ import {
 import { canHit, inShallows } from "../../src/game/matchups";
 import { intel, scout, setDive } from "../../src/game/missions";
 import {
-  canOrderHeli,
+  buyDrone,
+  canBuyDrone,
   droneCost,
   droneHost,
-  orderHeli,
   updateDrones,
 } from "../../src/game/ornithopter";
 import { availableGold, purchase } from "../../src/game/production";
@@ -124,29 +124,20 @@ for (const team of [0, 1] as const) {
     const v = m.view(team);
     const book = new LegalBook(v);
     expect(book.add({ kind: "cancel", id: home.tile, index: 0 })).toBeTrue();
-    expect(
-      book.add({
-        kind: "heli",
-        id: cityBase(other.tile),
-        slot: 0,
-        order: { kind: "buy" },
-      }),
-    ).toBeTrue();
+    expect(book.add({ kind: "buyDrone", id: other.tile })).toBeTrue();
 
     const before = seatState(v);
     const after = seatState(v);
     expect(cancelBuild(after, home.tile, 0)).toBeTrue();
     const otherHost = droneHost(after, cityBase(other.tile))!;
-    expect(orderHeli(after, otherHost, { kind: "buy" }, 0, 0)).toBeTrue();
+    expect(buyDrone(after, otherHost, 0)).toBeTrue();
     expect(availableGold(after, 0)).toBe(armorQuote.paid - droneCost);
 
     const plan = Result.getOrThrow(seatOrders(before, after, v));
     expect(plan[0]).toEqual({ kind: "cancel", id: home.tile, index: 0 });
     expect(plan).toContainEqual({
-      kind: "heli",
-      id: cityBase(other.tile),
-      slot: 0,
-      order: { kind: "buy" },
+      kind: "buyDrone",
+      id: other.tile,
     });
 
     expect(m.submitPlan(team, 0, plan)).toEqual({ _tag: "Waiting" });
@@ -256,22 +247,15 @@ test("cut-off port cannot buy an ASW drone and refunds if cut off before deliver
   // Cut off the port (isolation >= 2 turns = 20s in trials)
   port.isolation = 20;
   expect(supplied(g, port)).toBeFalse();
-  expect(canOrderHeli(g, host, { kind: "buy" }, 0, 0)).toBeFalse();
+  expect(canBuyDrone(g, host, 0)).toBeFalse();
   const m = match(g);
-  expect(
-    m.submitPlan(0, 0, [
-      {
-        kind: "heli",
-        id: cityBase(port.tile),
-        slot: 0,
-        order: { kind: "buy" },
-      },
-    ])._tag,
-  ).toBe("Rejected");
+  expect(m.submitPlan(0, 0, [{ kind: "buyDrone", id: port.tile }])._tag).toBe(
+    "Rejected",
+  );
 
   // Reconnect supply, buy drone, then cut off before delivery -> refunds once
   port.isolation = 0;
-  expect(orderHeli(g, host, { kind: "buy" }, 0, 0)).toBeTrue();
+  expect(buyDrone(g, host, 0)).toBeTrue();
   expect(g.cash[0]).toBe(0);
   port.isolation = 20;
   updateDrones(g, 0);
@@ -640,25 +624,14 @@ test("hasReplayActivity, rangeRingLabel, and agent-brief cover drone, buoy, SAM,
   expect(text).toContain("drone 1");
   expect(text).toContain("lost drones 1");
   expect(rules).toContain(`for ${droneCost}`);
-  expect(
-    commandPhase({ kind: "heli", id: -1, slot: 0, order: { kind: "buy" } }),
-  ).toBe("economy");
-  expect(
-    commandPhase({
-      kind: "heli",
-      id: -1,
-      slot: 0,
-      order: { kind: "attack", tile: 0 },
-    }),
-  ).toBe("attack");
-  expect(
-    commandPhase({ kind: "heli", id: -1, slot: 0, order: { kind: "return" } }),
-  ).toBe("order");
+  expect(commandPhase({ kind: "buyDrone", id: 0 })).toBe("economy");
+  expect(commandPhase({ kind: "torpedo", id: 1, tile: 0 })).toBe("attack");
+  expect(commandPhase({ kind: "return", id: 1 })).toBe("order");
 });
 
 for (const team of [0, 1] as const) {
-  test(`seat ${team}: raw submitPlan validates in phase order for cancel+buy and cancel+heli:buy permutations`, () => {
-    for (const purchaseKind of ["buy", "heli"] as const) {
+  test(`seat ${team}: raw submitPlan validates in phase order for cancel+buy and cancel+buyDrone permutations`, () => {
+    for (const purchaseKind of ["buy", "buyDrone"] as const) {
       for (const reversed of [false, true]) {
         const g = world(178, 37, "human", { ...defaults, trials: true });
         const home = g.cities.find((c) => c.team === team)!;
@@ -675,13 +648,8 @@ for (const team of [0, 1] as const) {
         const m = match(g);
         const cancelCmd = { kind: "cancel", id: home.tile, index: 0 } as const;
         const spendCmd =
-          purchaseKind === "heli"
-            ? ({
-                kind: "heli",
-                id: cityBase(other.tile),
-                slot: 0,
-                order: { kind: "buy" },
-              } as const)
+          purchaseKind === "buyDrone"
+            ? ({ kind: "buyDrone", id: other.tile } as const)
             : ({ kind: "buy", id: other.tile, job: "armor" } as const);
         const plan = reversed ? [spendCmd, cancelCmd] : [cancelCmd, spendCmd];
 
@@ -694,7 +662,7 @@ for (const team of [0, 1] as const) {
           failed: [[], []],
         });
         expect(home.jobs).toHaveLength(0);
-        if (purchaseKind === "heli") {
+        if (purchaseKind === "buyDrone") {
           expect(other.drones?.[0].state.mode).toBe("deck");
         } else {
           expect(

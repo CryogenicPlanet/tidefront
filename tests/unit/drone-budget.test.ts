@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { cityBase } from "../../src/game/air";
 import { defaults } from "../../src/game/archipelago-map";
 import {
+  buyDrone,
   cancelDronePurchase,
   droneCost,
   droneHost,
-  orderHeli,
   updateDrones,
 } from "../../src/game/ornithopter";
 import {
@@ -25,7 +25,7 @@ test("Drone purchases immediately spend gold across ports and refund once on can
   const base = droneHost(g, cityBase(other.tile))!;
   g.cash[0] = 16;
   expect(canBuy(g, 0, home, "frigate")).toBeTrue();
-  expect(orderHeli(g, base, { kind: "buy" })).toBeTrue();
+  expect(buyDrone(g, base)).toBeTrue();
   expect(availableGold(g, 0)).toBe(8);
   expect(availableGold(g, 1)).toBe(g.cash[1]);
   expect(canBuy(g, 0, home, "frigate")).toBeFalse();
@@ -38,9 +38,9 @@ test("Drone purchases immediately spend gold across ports and refund once on can
   expect(cancelDronePurchase(g, base)).toBeFalse();
   expect(g.cash[0]).toBe(16);
   expect(purchase(g, 0, home, "frigate")).toBeTrue();
-  expect(orderHeli(g, base, { kind: "buy" })).toBeFalse();
+  expect(buyDrone(g, base)).toBeFalse();
   g.cash[0] = 16;
-  expect(orderHeli(g, base, { kind: "buy" })).toBeTrue();
+  expect(buyDrone(g, base)).toBeTrue();
   expect(rush(g, home, 0)).toBeFalse();
   expect(home.jobs[0].remaining).toBe(10);
   g.cash[0] += droneCost;
@@ -58,7 +58,7 @@ test("A runway closed before delivery refunds a paid drone once", () => {
   const home = g.cities.find((c) => c.team === 0)!;
   const base = droneHost(g, cityBase(home.tile))!;
   g.cash[0] = droneCost;
-  expect(orderHeli(g, base, { kind: "buy" })).toBeTrue();
+  expect(buyDrone(g, base)).toBeTrue();
   expect(g.cash[0]).toBe(0);
   home.runwayHP = 0;
   updateDrones(g, 0);
@@ -82,10 +82,8 @@ for (const kind of ["buy", "rush"] as const)
       const initial = frigates();
       const m = match(g);
       const drone = {
-        kind: "heli",
-        id: cityBase(home.tile),
-        slot: 0,
-        order: { kind: "buy" },
+        kind: "buyDrone",
+        id: home.tile,
       } as const;
       const job =
         kind === "buy"

@@ -93,9 +93,7 @@ test("every PlayableKind defines complete gameplay, economy, AI, audio, presenta
     },
   });
 
-  expect(playableKinds.length).toBe(
-    surfaceKinds.length + airKinds.length + 1,
-  );
+  expect(playableKinds.length).toBe(surfaceKinds.length + airKinds.length + 1);
   expect(Object.keys(unitAudio).sort()).toEqual([...playableKinds].sort());
   expect(Object.keys(unitPresentation).sort()).toEqual(
     [...playableKinds].sort(),
@@ -202,7 +200,7 @@ test("every surface, air and drone unit repairs when idle and records losses + b
   }
 
   // 3. Drones repair when idle on deck, emit impact VFX under hostile air cover without SAM/ship AA, and record combat + host losses.
-  home.drones = [newDrone()];
+  home.drones = [newDrone(g)];
   const drone = home.drones[0];
   drone.hp = 40;
   recoverDrones(g);
@@ -265,7 +263,9 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
   expect(seatDrones(home, (id) => id).buyDrone).toBe(0);
 
   // Checkpoint round-trip preserves queued buyDrone and drone HP.
-  const destroyer = g.units.find((u) => u.team === 0 && u.kind === "destroyer")!;
+  const destroyer = g.units.find(
+    (u) => u.team === 0 && u.kind === "destroyer",
+  )!;
   destroyer.drones![0].hp = 65;
   const saved = checkpoint({
     code: "0".repeat(32),
@@ -286,7 +286,9 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
 
   // Turn recap reports drone repairs and host/base losses.
   const recapGame = world(178, 37, "computer", { ...defaults, trials: true });
-  const dd = recapGame.units.find((u) => u.team === 0 && u.kind === "destroyer")!;
+  const dd = recapGame.units.find(
+    (u) => u.team === 0 && u.kind === "destroyer",
+  )!;
   dd.drones![0].hp = 50;
   const before = captureTurnSnapshot(recapGame);
   dd.drones![0].hp = 70;
@@ -301,12 +303,14 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
     names,
     pendingAlerts: new Map(),
   });
-  expect(entries.some((e) => e.label.includes("ASW drone repaired +20 HP"))).toBe(
-    true,
-  );
+  expect(
+    entries.some((e) => e.label.includes("ASW drone repaired +20 HP")),
+  ).toBe(true);
 
   // Playtest snapshot includes drones and buoys.
-  recapGame.buoys = [{ team: 0, tile: dd.grid.nearest(dd.x, dd.z).id, expires: 30 }];
+  recapGame.buoys = [
+    { team: 0, tile: dd.grid.nearest(dd.x, dd.z).id, expires: 30 },
+  ];
   const snap = playtestSnapshot(recapGame, "orders")!;
   expect(snap.fleet.some((u) => u.drones?.length)).toBe(true);
   expect(snap.buoys?.length).toBe(1);
@@ -352,7 +356,7 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
   const water = g.grid.neighbors[redPort.tile]
     .map((id) => g.grid.tiles[id])
     .find((t) => !t.land)!;
-  redPort.drones = [newDrone()];
+  redPort.drones = [newDrone(g)];
   redPort.drones[0].hp = 45;
   redPort.drones[0].state = { mode: "patrol", tile: water.id, start: 0 };
   g.time = 10.05;
@@ -387,40 +391,46 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
     .flatMap((c) => c.jobs.map((j) => j.kind));
   expect(queuedJobs.length).toBeGreaterThan(0);
 
-  // 3. Admiral LegalBook enforces multi-slot heli keys, drone buy budget, and weaponless-unit attacks.
-  const m = match(world(178, 37, "human", { ...defaults, trials: true }));
+  // 3. Admiral LegalBook enforces per-drone IDs, drone buy budget, and weaponless-unit attacks.
+  const duelWorld = world(178, 37, "human", { ...defaults, trials: true });
+  const rawCruiser = duelWorld.units.find(
+    (u) => u.team === 0 && u.kind === "cruiser",
+  );
+  if (rawCruiser)
+    rawCruiser.drones = [newDrone(duelWorld), newDrone(duelWorld)];
+  const m = match(duelWorld);
   const view = m.view(0);
   const book = new LegalBook(view, true);
   const port = view.cities.find((c) => c.own && c.level >= 2)!;
-  const baseId = cityBase(port.tile);
   book.budget = droneCost;
-  expect(
-    book.add({ kind: "heli", id: baseId, slot: 0, order: { kind: "buy" } }),
-  ).toBe(true);
+  expect(book.add({ kind: "buyDrone", id: port.tile })).toBe(true);
   expect(book.budget).toBe(0);
   // Second buy on same port or over budget is rejected.
-  expect(
-    book.add({ kind: "heli", id: baseId, slot: 1, order: { kind: "buy" } }),
-  ).toBe(false);
-  // Multi-slot patrol orders on same host do not collide.
+  expect(book.add({ kind: "buyDrone", id: port.tile })).toBe(false);
+  // Independent drone IDs on the same host do not collide.
   const cruiser = view.units.find((u) => u.own && u.kind === "cruiser");
-  if (cruiser) {
+  if (cruiser?.own?.drones && cruiser.own.drones.length >= 2) {
     expect(
       book.add({
-        kind: "heli",
-        id: cruiser.id,
-        slot: 0,
-        order: { kind: "patrol", tile: port.tile },
+        kind: "patrol",
+        id: cruiser.own.drones[0].id,
+        tile: port.tile,
       }),
     ).toBe(true);
     expect(
       book.add({
-        kind: "heli",
-        id: cruiser.id,
-        slot: 1,
-        order: { kind: "patrol", tile: port.tile },
+        kind: "patrol",
+        id: cruiser.own.drones[1].id,
+        tile: port.tile,
       }),
     ).toBe(true);
+    expect(
+      book.add({
+        kind: "patrol",
+        id: cruiser.own.drones[0].id,
+        tile: port.tile,
+      }),
+    ).toBe(false);
   }
   // Weaponless unit (armor) cannot issue attack orders.
   const armor = view.units.find((u) => u.own && u.kind === "armor");

@@ -3,26 +3,12 @@ import { jobs, type Kind } from "./catalog";
 
 // Wire order schema and exhaustive command metadata shared across server
 // validation (duel.ts), browser encoding (seat-orders.ts), Admiral (LegalBook),
-// and /api/agent docs. Sub-payloads (heli orders, escort roles, city strike
-// kinds) live as children of Order/Command rather than separate top-level types.
+// and /api/agent docs. Every command is a uniform top-level member of Order
+// with its slot, phase, and doc declared once in commandRules.
 
 const id = Schema.Int;
 
 export const Order = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("heli"),
-    slot: id,
-    id,
-    order: Schema.Union([
-      Schema.Struct({
-        kind: Schema.Literals(["patrol", "buoy", "attack"]),
-        tile: id,
-      }),
-      Schema.Struct({ kind: Schema.Literal("return") }),
-      Schema.Struct({ kind: Schema.Literal("buy") }),
-      Schema.Struct({ kind: Schema.Literal("transfer"), base: id }),
-    ]),
-  }),
   Schema.Struct({ kind: Schema.Literal("link"), id, base: id }),
   Schema.Struct({ kind: Schema.Literal("rebase"), id, base: id }),
   Schema.Struct({
@@ -31,7 +17,14 @@ export const Order = Schema.Union([
     role: Schema.Literals(["air", "bomber", "defense"]),
   }),
   Schema.Struct({
-    kind: Schema.Literals(["move", "scout", "patrol", "rail"]),
+    kind: Schema.Literals([
+      "move",
+      "scout",
+      "patrol",
+      "rail",
+      "buoy",
+      "torpedo",
+    ]),
     id,
     tile: id,
   }),
@@ -57,7 +50,14 @@ export const Order = Schema.Union([
     on: Schema.Boolean,
   }),
   Schema.Struct({
-    kind: Schema.Literals(["stop", "boost", "stand", "unlink"]),
+    kind: Schema.Literals([
+      "stop",
+      "boost",
+      "stand",
+      "unlink",
+      "return",
+      "buyDrone",
+    ]),
     id,
   }),
   Schema.Struct({
@@ -136,16 +136,30 @@ export const commandRules = {
   },
   area: { slot: "blockade", phase: "order", doc: "submarine id, on boolean" },
   scout: { slot: "plane", phase: "order", doc: "fighter id, tile" },
-  patrol: { slot: "plane", phase: "order", doc: "AWACS id, tile" },
-  heli: {
-    slot: "heli",
+  patrol: {
+    slot: "plane",
     phase: "order",
-    doc: 'destroyer, cruiser or signed port base id, zero-based ASW drone slot, order {kind:"patrol"|"buoy"|"attack",tile}, {kind:"transfer",base}, {kind:"return"} or {kind:"buy"} (port runway only). One order per slot, independent of course and target.',
+    doc: "AWACS or ASW drone id, tile",
+  },
+  buoy: {
+    slot: "plane",
+    phase: "order",
+    doc: "ASW drone id, tile (drop sonobuoy)",
+  },
+  torpedo: {
+    slot: "plane",
+    phase: "attack",
+    doc: "ASW drone id, tile (torpedo attack on visible ship or sub)",
+  },
+  return: {
+    slot: "plane",
+    phase: "order",
+    doc: "ASW drone id (recall to deck)",
   },
   rebase: {
     slot: "plane",
     phase: "order",
-    doc: "plane id, base signed id from bases",
+    doc: "plane or ASW drone id, base signed id from bases",
   },
   orbit: { slot: "plane", phase: "order", doc: "AWACS id, on boolean" },
   ground: {
@@ -173,6 +187,11 @@ export const commandRules = {
     phase: "economy",
     doc: "city tile as id, job from offers",
   },
+  buyDrone: {
+    slot: "buyDrone",
+    phase: "economy",
+    doc: "city tile as id (buy one ASW drone on a working Lv 2+ runway)",
+  },
   rush: {
     slot: "buy",
     phase: "economy",
@@ -197,19 +216,6 @@ const phaseOrder: Record<CommandPhase, number> = {
 };
 
 export function commandPhase(cmd: Command): CommandPhase {
-  if (cmd.kind === "heli") {
-    switch (cmd.order.kind) {
-      case "buy":
-        return "economy";
-      case "attack":
-        return "attack";
-      case "patrol":
-      case "buoy":
-      case "return":
-      case "transfer":
-        return "order";
-    }
-  }
   return commandRules[cmd.kind].phase;
 }
 
@@ -228,7 +234,6 @@ export function orderCommandsByPhase<T>(
 }
 
 export function orderSlotKey(cmd: Command): string {
-  if (cmd.kind === "heli") return `heli:${cmd.slot}:${cmd.id}`;
   return `${commandRules[cmd.kind].slot}:${cmd.id}`;
 }
 

@@ -127,7 +127,7 @@ test("a sinking and a runway delivery produce one entry each, with the right cau
   logHit(g, attacker, ship, ship, ship.hp, ship.hp, "Guns");
   ship.hp = 0;
   tick(g, 0.05, "turn");
-  port.drones = [newDrone()];
+  port.drones = [newDrone(g)];
   const fatal = g.damageLog[0].find(
     (h) => h.destroyed && h.target.kind === "unit" && h.target.id === ship.id,
   )!;

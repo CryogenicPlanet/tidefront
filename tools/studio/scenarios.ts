@@ -11,7 +11,7 @@ import {
   type Team,
 } from "../../src/game/isles";
 import { intel, scout } from "../../src/game/missions";
-import { droneHost, orderHeli } from "../../src/game/ornithopter";
+import { droneHost, newDrone, orderDrone } from "../../src/game/ornithopter";
 import { queueRail } from "../../src/game/rail";
 import {
   airKinds,
@@ -154,7 +154,10 @@ export function buildStudioWorld(
     const host = droneHost(g, base);
     if (host && water[0]) {
       host.drones = [
-        { hp: 100, state: { mode: "patrol", tile: water[0].id, start: 0 } },
+        {
+          ...newDrone(g),
+          state: { mode: "patrol", tile: water[0].id, start: 0 },
+        },
       ];
     }
     revealAll(g);
@@ -203,7 +206,7 @@ export function buildStudioWorld(
     carrier.target = enemyDd.id;
     const host = droneHost(g, cruiser.id);
     if (host)
-      orderHeli(g, host, { kind: "patrol", tile: enemyTile.id }, team, 0);
+      orderDrone(g, host, { kind: "patrol", tile: enemyTile.id }, team, 0);
 
     return {
       id: scenarioId,
@@ -229,7 +232,10 @@ export function buildStudioWorld(
       const host = droneHost(g, dd.id);
       if (host) {
         host.drones = [
-          { hp: 100, state: { mode: "patrol", tile: patrolTile.id, start: 0 } },
+          {
+            ...newDrone(g),
+            state: { mode: "patrol", tile: patrolTile.id, start: 0 },
+          },
         ];
       }
       revealAll(g);

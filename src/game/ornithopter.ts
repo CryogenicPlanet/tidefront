@@ -1,6 +1,13 @@
 import { droneSpec, surfaceDroneSlots } from "./unit-spec";
 import type { Command } from "../schema";
-export type HeliOrder = Extract<Command, { kind: "heli" }>["order"];
+type AssertTrue<T extends true> = T;
+export type DroneOrder =
+  | { readonly kind: "patrol" | "buoy" | "torpedo"; readonly tile: number }
+  | { readonly kind: "return" }
+  | { readonly kind: "rebase"; readonly base: number };
+export type DroneOrderMatchesCommand = AssertTrue<
+  DroneOrder & { readonly id: number } extends Command ? true : false
+>;
 import { targetClass } from "./matchups";
 import { openWater } from "./grid";
 import { airspaceAt, cityBase, repairRate, samRadius } from "./air";
@@ -27,17 +34,18 @@ export type Heli =
       transfer?: number;
     };
 export type Drone = {
+  id: number;
   hp: number;
   flew?: boolean;
   state: Heli;
-  order?: HeliOrder;
-  mission?: "attack" | "buoy";
+  order?: DroneOrder;
+  mission?: "torpedo" | "buoy";
 };
 // Before damage was tracked, living drones in saved games had no HP field.
 export const droneHP = (d: { state: Heli; hp?: number | undefined }) =>
   d.state.mode === "lost" ? 0 : (d.hp ?? droneSpec.hp);
-export function newDrone(): Drone {
-  return { state: { mode: "deck" }, hp: droneSpec.hp };
+export function newDrone(g: Pick<State, "air">): Drone {
+  return { id: g.air.nextId++, state: { mode: "deck" }, hp: droneSpec.hp };
 }
 export function recoverDrones(g: State) {
   for (const host of droneHosts(g, true)) {
@@ -117,6 +125,28 @@ export function droneHosts(g: State, activeOnly = false): DroneHost[] {
   }
   return hosts;
 }
+export function findDrone(
+  g: State,
+  id: number | undefined,
+): { host: DroneHost; slot: number; drone: Drone } | undefined {
+  if (id === undefined) return;
+  for (const host of droneHosts(g, true)) {
+    const drones = host.drones;
+    if (!drones) continue;
+    for (let slot = 0; slot < drones.length; slot++) {
+      const drone = drones[slot];
+      if (drone.id === id && drone.state.mode !== "lost")
+        return { host, slot, drone };
+    }
+  }
+  return;
+}
+export function nextDroneSlot(host: DroneHost): number | undefined {
+  const drones = host.drones ?? [];
+  const lost = drones.findIndex((d) => d.state.mode === "lost");
+  const slot = lost >= 0 ? lost : drones.length;
+  return slot < droneCapacity(host) ? slot : undefined;
+}
 function openDeck(g: State, u: DroneHost, requireSupplied = false) {
   if (u.kind !== "port") return true;
   const city = g.cities.find((c) => cityBase(c.tile) === u.id);
@@ -135,7 +165,7 @@ export function droneSpace(g: State, host: DroneHost, count = 1) {
     if (u.team !== host.team) continue;
     for (const d of u.drones ?? []) {
       if (
-        (d.order?.kind === "transfer" && d.order.base === host.id) ||
+        (d.order?.kind === "rebase" && d.order.base === host.id) ||
         (d.state.mode === "patrol" && d.state.transfer === host.id)
       )
         used++;
@@ -143,7 +173,7 @@ export function droneSpace(g: State, host: DroneHost, count = 1) {
   }
   return used + count <= droneCapacity(host);
 }
-function dock(host: DroneHost, slot?: number, incoming?: Drone) {
+function dock(g: State, host: DroneHost, slot?: number, incoming?: Drone) {
   const drones = host.drones ?? [];
   const lost = drones.findIndex((d) => d.state.mode === "lost");
   const index = slot ?? (lost >= 0 ? lost : drones.length);
@@ -152,10 +182,14 @@ function dock(host: DroneHost, slot?: number, incoming?: Drone) {
     (index !== drones.length && drones[index]?.state.mode !== "lost")
   )
     return false;
-  drones[index] = {
-    ...newDrone(),
-    ...(incoming ? { hp: droneHP(incoming), flew: true } : {}),
-  };
+  drones[index] = incoming
+    ? {
+        id: incoming.id,
+        state: { mode: "deck" },
+        hp: droneHP(incoming),
+        flew: true,
+      }
+    : newDrone(g);
   host.drones = drones;
   return true;
 }
@@ -215,13 +249,37 @@ export function droneDamage(target: Unit) {
     target.kind === "submarine" ? "submarine" : targetClass(target)
   ];
 }
-export function canOrderHeli(
+export function canBuyDrone(
   g: State,
   u: DroneHost,
-  order: HeliOrder,
+  team: Team = 0,
+  budget = availableGold(g, team),
+) {
+  return (
+    g.winner === null &&
+    u.team === team &&
+    u.kind === "port" &&
+    openDeck(g, u, true) &&
+    u.buyDrone === undefined &&
+    budget >= droneCost &&
+    nextDroneSlot(u) !== undefined &&
+    droneSpace(g, u)
+  );
+}
+export function buyDrone(g: State, u: DroneHost, team: Team = 0) {
+  if (!canBuyDrone(g, u, team)) return false;
+  const slot = nextDroneSlot(u);
+  if (slot === undefined) return false;
+  debitGold(g, team, droneCost);
+  u.buyDrone = slot;
+  return true;
+}
+export function canOrderDrone(
+  g: State,
+  u: DroneHost,
+  order: DroneOrder,
   team: Team = 0,
   slot = 0,
-  budget = availableGold(g, team),
 ) {
   if (
     g.winner !== null ||
@@ -234,15 +292,6 @@ export function canOrderHeli(
   )
     return false;
   const state = u.drones[slot]?.state;
-  if (order.kind === "buy")
-    return (
-      u.kind === "port" &&
-      openDeck(g, u, true) &&
-      u.buyDrone === undefined &&
-      budget >= droneCost &&
-      (state?.mode === "lost" || slot === u.drones.length) &&
-      droneSpace(g, u)
-    );
   if (order.kind === "return")
     return (
       state?.mode === "patrol" && state.transfer === undefined && openDeck(g, u)
@@ -253,7 +302,7 @@ export function canOrderHeli(
     (state?.mode !== "patrol" || g.time - state.start < seconds)
   )
     return false;
-  if (order.kind === "transfer") {
+  if (order.kind === "rebase") {
     const dest = droneHost(g, order.base);
     return (
       !!dest &&
@@ -270,7 +319,7 @@ export function canOrderHeli(
   const known = team
     ? (g.op?.eastIntel ?? g.op?.computerIntel)?.chart
     : g.op?.chart;
-  if (order.kind === "attack") {
+  if (order.kind === "torpedo") {
     return (
       near(origin, tile, droneTorpedoRange) &&
       g.units.some(
@@ -288,18 +337,15 @@ export function canOrderHeli(
     return false;
   return !tile.land || !known?.has(tile.id);
 }
-export function orderHeli(
+export function orderDrone(
   g: State,
   u: DroneHost,
-  order: HeliOrder,
+  order: DroneOrder,
   team: Team = 0,
   slot = 0,
 ) {
-  if (!canOrderHeli(g, u, order, team, slot) || !u.drones) return false;
-  if (order.kind === "buy") {
-    debitGold(g, team, droneCost);
-    u.buyDrone = slot;
-  } else u.drones[slot].order = order;
+  if (!canOrderDrone(g, u, order, team, slot) || !u.drones) return false;
+  u.drones[slot].order = order;
   return true;
 }
 
@@ -337,7 +383,7 @@ function computerOrder(g: State, u: DroneHost) {
       drone.state.mode === "patrol" &&
       (hp < droneSpec.hp * 0.75 || threatened(g, station, 1))
     ) {
-      if (orderHeli(g, u, { kind: "return" }, 1, slot)) continue;
+      if (orderDrone(g, u, { kind: "return" }, 1, slot)) continue;
     }
     // Wait on deck while repairing if heavily damaged.
     if (drone.state.mode === "deck" && hp < droneSpec.hp * 0.6) continue;
@@ -359,10 +405,10 @@ function computerOrder(g: State, u: DroneHost) {
       contacts.length &&
       !threatened(g, station, 1) &&
       contacts.some((target) =>
-        orderHeli(
+        orderDrone(
           g,
           u,
-          { kind: "attack", tile: g.grid.nearest(target.x, target.z).id },
+          { kind: "torpedo", tile: g.grid.nearest(target.x, target.z).id },
           1,
           slot,
         ),
@@ -376,7 +422,7 @@ function computerOrder(g: State, u: DroneHost) {
       passiveContact(g, u) &&
       !threatened(g, u, 1) &&
       !hasBuoyNear(u) &&
-      orderHeli(g, u, { kind: "buoy", tile: hostTile.id }, 1, slot)
+      orderDrone(g, u, { kind: "buoy", tile: hostTile.id }, 1, slot)
     )
       continue;
     // Drop a buoy near a cut friendly shipping lane within range.
@@ -394,7 +440,7 @@ function computerOrder(g: State, u: DroneHost) {
       });
       if (
         targetTile !== undefined &&
-        orderHeli(g, u, { kind: "buoy", tile: targetTile }, 1, slot)
+        orderDrone(g, u, { kind: "buoy", tile: targetTile }, 1, slot)
       ) {
         buoyOrdered = true;
         break;
@@ -421,7 +467,7 @@ function computerOrder(g: State, u: DroneHost) {
           continue;
         if (
           !memory.chart.has(probe.id) &&
-          orderHeli(g, u, { kind: "patrol", tile: probe.id }, 1, slot)
+          orderDrone(g, u, { kind: "patrol", tile: probe.id }, 1, slot)
         )
           break;
       }
@@ -494,7 +540,7 @@ export function updateDrones(g: State, before: number) {
       const buy = u.buyDrone;
       if (buy !== undefined) {
         // The slot is paid for. No funds check or second charge on delivery.
-        if (u.kind === "port" && openDeck(g, u, true) && dock(u, buy))
+        if (u.kind === "port" && openDeck(g, u, true) && dock(g, u, buy))
           u.buyDrone = undefined;
         else cancelDronePurchase(g, u, u.team);
       }
@@ -505,7 +551,7 @@ export function updateDrones(g: State, before: number) {
         delete d.order;
         if (d.state.mode === "deck" && !openDeck(g, u)) continue;
         if (
-          order.kind === "transfer" &&
+          order.kind === "rebase" &&
           (d.state.mode === "deck" || d.state.mode === "patrol")
         ) {
           const dest = droneHost(g, order.base);
@@ -528,14 +574,14 @@ export function updateDrones(g: State, before: number) {
           const origin =
             d.state.mode === "patrol" ? { from: d.state.tile } : {};
           const tile =
-            order.kind === "attack"
+            order.kind === "torpedo"
               ? droneDropTile(g, u, slot, order.tile)
               : order.tile;
           if (tile === undefined) continue;
           d.state = {
             mode: "patrol",
             tile,
-            ...(order.kind === "attack" ? { aim: order.tile } : {}),
+            ...(order.kind === "torpedo" ? { aim: order.tile } : {}),
             start: before,
             ...origin,
           };
@@ -608,7 +654,7 @@ export function updateDrones(g: State, before: number) {
           dest &&
           dest.team === u.team &&
           openDeck(g, dest) &&
-          dock(dest, undefined, d)
+          dock(g, dest, undefined, d)
             ? { mode: "lost", transferred: true }
             : { mode: "return", tile: state.tile, start: g.time };
         if (d.state.mode === "lost") d.hp = 0;
@@ -625,7 +671,7 @@ export function updateDrones(g: State, before: number) {
           tile: state.tile,
           expires: g.time + 30,
         });
-      } else if (d.mission === "attack") {
+      } else if (d.mission === "torpedo") {
         // A second contact can be in the same search radius. Favor the
         // ordered tile, never whichever ship happens to be listed first.
         const aim = g.grid.tiles[state.aim ?? state.tile];

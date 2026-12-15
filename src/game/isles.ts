@@ -412,7 +412,7 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
   const trial = g.op?.contest?.options.trials;
   g.units.push({
     ...(surfaceUnits[kind].droneSlots && g.op?.contest
-      ? { drones: [newDrone()] }
+      ? { drones: [newDrone(g)] }
       : {}),
     ...(trial !== undefined ? { trial } : {}),
     radarOff: false,

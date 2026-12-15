@@ -108,7 +108,7 @@ test("a drone-only port renders the runway before landing and after takeoff", ()
     districtsFor(g, city, city.level).find((d) => d.use === "strip");
   expect(strip()).toBeUndefined();
   const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
-  const drone = newDrone();
+  const drone = newDrone(g);
   ship.drones = [drone];
   drone.state = {
     mode: "patrol",
@@ -119,7 +119,7 @@ test("a drone-only port renders the runway before landing and after takeoff", ()
   const incoming = strip();
   expect(incoming).toBeDefined();
   drone.state = { mode: "lost", transferred: true };
-  city.drones = [newDrone()];
+  city.drones = [newDrone(g)];
   expect(strip()).toEqual(incoming);
   city.drones[0].state = { mode: "patrol", tile: city.tile, start: 10 };
   expect(strip()).toEqual(incoming);

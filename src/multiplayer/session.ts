@@ -299,12 +299,15 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
           id < 0
             ? state.cities.find((c) => c.team === 0 && cityBase(c.tile) === id)
             : state.units.find((u) => u.team === 0 && u.id === id);
-        if (host && slot >= 0 && slot <= (host.drones?.length ?? 0))
+        if (host && slot >= 0 && slot <= (host.drones?.length ?? 0)) {
+          const id = host.drones?.[slot]?.id ?? 0;
           (host.drones ??= [])[slot] = {
+            id,
             state: { ...drone },
             hp: droneHP({ state: drone, hp }),
             ...(mission ? { mission } : {}),
           };
+        }
       }
       for (const { at, ...effect } of next.replay?.sam ?? [])
         if (previous < at && at <= tick)

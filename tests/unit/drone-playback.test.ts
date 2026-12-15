@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { defaults } from "../../src/game/archipelago-map";
 import { spawn } from "../../src/game/isles";
 import {
+  buyDrone,
   droneCapacity,
   droneHP,
   heliPosition,
   droneCost,
   droneHost,
-  orderHeli,
+  orderDrone,
   updateDrones,
 } from "../../src/game/ornithopter";
 import { match, world } from "../../src/multiplayer/duel";
@@ -27,10 +28,9 @@ for (const team of [0, 1] as const)
         .view(team)
         .units.find((u) => u.own && u.kind === "destroyer")!;
       const tile = g.grid.nearest(u.x, u.z).id;
+      const droneId = u.own!.drones![0].id;
       expect(
-        m.submitPlan(team, 0, [
-          { kind: "heli", id: u.id, slot: 0, order: { kind: "buoy", tile } },
-        ])._tag,
+        m.submitPlan(team, 0, [{ kind: "buoy", id: droneId, tile }])._tag,
       ).toBe("Waiting");
       expect(m.submitPlan(team === 0 ? 1 : 0, 0, [])._tag).toBe("Resolved");
       expect(m.replays[team].drones).toEqual([
@@ -111,7 +111,7 @@ test("ASW strike prioritizes the clicked contact over a nearby one", () => {
   const target = g.units.at(-1)!;
   first.blockading = target.blockading = "area";
   const before = target.hp;
-  expect(orderHeli(g, u, { kind: "attack", tile: tile.id })).toBeTrue();
+  expect(orderDrone(g, u, { kind: "torpedo", tile: tile.id })).toBeTrue();
   g.time = 3;
   updateDrones(g, 0);
   expect(first.hp).toBe(before);
@@ -131,14 +131,14 @@ test("One drone budget cannot be booked twice across runways", () => {
     c.level = 2;
   }
   g.cash[0] = droneCost;
-  expect(orderHeli(g, droneHost(g, -1 - a.tile)!, { kind: "buy" })).toBeTrue();
-  expect(orderHeli(g, droneHost(g, -1 - b.tile)!, { kind: "buy" })).toBeFalse();
+  expect(buyDrone(g, droneHost(g, -1 - a.tile)!)).toBeTrue();
+  expect(buyDrone(g, droneHost(g, -1 - b.tile)!)).toBeFalse();
 });
 test("Missing legacy decks are restored without refilling lost drones", () => {
   const g = setup();
   for (const ship of g.units.filter((u) => u.kind === "destroyer")) {
     if (ship.team === 0) delete ship.drones;
-    else ship.drones = [{ hp: 0, state: { mode: "lost" } }];
+    else ship.drones = [{ id: g.air.nextId++, hp: 0, state: { mode: "lost" } }];
   }
   const saved = checkpoint({
     game: match(g),
@@ -175,7 +175,7 @@ for (const side of [0, 1] as const)
       g.time = 4;
       const d = host.drones![0];
       d.state = { mode: "patrol", tile: lit.id, start: 0 };
-      d.mission = "attack";
+      d.mission = "torpedo";
       const view = m.view(side);
       expect(
         view.units.some((u) => u.team === owner && u.kind === "destroyer"),
@@ -187,7 +187,7 @@ for (const side of [0, 1] as const)
       const own = seatState(m.view(owner)).units.find(
         (u) => !u.team && u.kind === "destroyer",
       )!;
-      expect(own.drones?.[0].mission).toBe("attack");
+      expect(own.drones?.[0].mission).toBe("torpedo");
       const camera = recordTurn(
         g,
         side,
@@ -230,7 +230,7 @@ test("Destroyers stay at one drone while cruisers expand and neither can buy", (
       expect(droneCapacity(u)).toBe(kind === "destroyer" ? 1 : slots);
     }
     g.cash[0] = 8;
-    expect(orderHeli(g, u, { kind: "buy" }, 0, 1)).toBeFalse();
+    expect(buyDrone(g, u, 0)).toBeFalse();
     g.time = 0.05;
     updateDrones(g, 0);
     expect(g.cash[0]).toBe(8);
@@ -253,8 +253,8 @@ test("Buoy expires while its drone holds station, retasks from there, then recal
   u.x = a.x;
   u.z = a.z;
   const tile = (n: number) => g.grid.nearest(a.x + n * Math.sqrt(3), a.z).id;
-  expect(orderHeli(g, u, { kind: "patrol", tile: tile(12) })).toBeFalse();
-  expect(orderHeli(g, u, { kind: "buoy", tile: tile(6) })).toBeTrue();
+  expect(orderDrone(g, u, { kind: "patrol", tile: tile(12) })).toBeFalse();
+  expect(orderDrone(g, u, { kind: "buoy", tile: tile(6) })).toBeTrue();
   g.time = 3;
   updateDrones(g, 0);
   expect(g.buoys).toHaveLength(1);
@@ -262,14 +262,14 @@ test("Buoy expires while its drone holds station, retasks from there, then recal
   updateDrones(g, 39.95);
   expect(g.buoys).toHaveLength(0);
   expect(u.drones![0].state.mode).toBe("patrol");
-  expect(orderHeli(g, u, { kind: "patrol", tile: tile(12) })).toBeTrue();
+  expect(orderDrone(g, u, { kind: "patrol", tile: tile(12) })).toBeTrue();
   g.time = 41.5;
   updateDrones(g, 40);
   expect(heliPosition(g, u)?.x).toBeCloseTo(a.x + 9 * Math.sqrt(3));
   g.time = 50;
   updateDrones(g, 49.95);
-  expect(orderHeli(g, u, { kind: "patrol", tile: tile(15) })).toBeFalse();
-  expect(orderHeli(g, u, { kind: "return" })).toBeTrue();
+  expect(orderDrone(g, u, { kind: "patrol", tile: tile(15) })).toBeFalse();
+  expect(orderDrone(g, u, { kind: "return" })).toBeTrue();
   g.time = 53;
   updateDrones(g, 50);
   expect(u.drones![0].state.mode).toBe("deck");
@@ -324,10 +324,10 @@ test("Drone torpedoes reach eight hexes from station without moving the drone", 
   spawn(g, 1, "submarine", p.id + 9);
   const sub = g.units.at(-1)!;
   sub.blockading = "area";
-  expect(orderHeli(g, u, { kind: "attack", tile: p.id + 9 })).toBeFalse();
+  expect(orderDrone(g, u, { kind: "torpedo", tile: p.id + 9 })).toBeFalse();
   sub.x = g.grid.tiles[p.id + 8].x;
-  expect(orderHeli(g, u, { kind: "patrol", tile: p.id + 8 })).toBeFalse();
-  expect(orderHeli(g, u, { kind: "attack", tile: p.id + 8 })).toBeTrue();
+  expect(orderDrone(g, u, { kind: "patrol", tile: p.id + 8 })).toBeFalse();
+  expect(orderDrone(g, u, { kind: "torpedo", tile: p.id + 8 })).toBeTrue();
   const hp = sub.hp;
   g.time = 13;
   updateDrones(g, 10);

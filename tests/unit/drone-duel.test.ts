@@ -3,10 +3,11 @@ import { Result } from "effect";
 import { defaults } from "../../src/game/archipelago-map";
 import { cityBase } from "../../src/game/air";
 import {
+  buyDrone,
   newDrone,
   droneCost,
   droneHost,
-  orderHeli,
+  orderDrone,
 } from "../../src/game/ornithopter";
 import { decodeDuel, match, world } from "../../src/multiplayer/duel";
 import { checkpoint, restore } from "../../src/multiplayer/checkpoint";
@@ -20,9 +21,9 @@ test("Legacy room restore normalizes health for ship and runway slots", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const port = g.cities.find((c) => c.team === 0)!;
   port.drones = [
-    newDrone(),
-    { state: { mode: "lost" }, hp: 0 },
-    { ...newDrone(), hp: 43 },
+    newDrone(g),
+    { id: g.air.nextId++, state: { mode: "lost" }, hp: 0 },
+    { ...newDrone(g), hp: 43 },
   ];
   const ship = g.units.find((u) => u.team === 0 && u.kind === "destroyer")!;
   const saved = structuredClone(
@@ -56,9 +57,7 @@ for (const team of [0, 1] as const) {
       const g = world(178, 37, "human", { ...defaults, trials: true });
       const port = g.cities.find((c) => c.team === team)!;
       const base = cityBase(port.tile);
-      expect(
-        orderHeli(g, droneHost(g, base)!, { kind: "buy" }, team),
-      ).toBeTrue();
+      expect(buyDrone(g, droneHost(g, base)!, team)).toBeTrue();
       expect(port.drones).toBeUndefined();
       const m = match(g);
       const view = m.view(team);
@@ -82,20 +81,18 @@ for (const team of [0, 1] as const) {
       const cruiser = g.units.find(
         (u) => u.team === team && u.kind === "cruiser",
       )!;
-      cruiser.drones = [newDrone(), newDrone()];
+      cruiser.drones = [newDrone(g), newDrone(g)];
       const m = match(g),
         view = m.view(team);
       const book = new LegalBook(view, true);
-      const id = view.units.find((u) => u.own && u.kind === "cruiser")!.id;
+      const cruiserView = view.units.find(
+        (u) => u.own && u.kind === "cruiser",
+      )!;
+      const [d0, d1] = cruiserView.own!.drones!;
       const tile = g.grid.nearest(cruiser.x, cruiser.z).id;
-      const order = {
-        kind: "heli",
-        slot: 0,
-        id,
-        order: { kind: "buoy", tile },
-      } as const;
+      const order = { kind: "buoy", id: d0.id, tile } as const;
       expect(book.add(order)).toBeTrue();
-      expect(book.add({ ...order, slot: 1 })).toBeTrue();
+      expect(book.add({ kind: "buoy", id: d1.id, tile })).toBeTrue();
       expect(book.add(order)).toBeFalse();
       expect(m.submitPlan(team, 0, book.orders)._tag).toBe("Waiting");
     },
@@ -107,27 +104,20 @@ for (const team of [0, 1] as const) {
       const g = world(178, 37, "human", { ...defaults, trials: true });
       const port = g.cities.find((c) => c.team === team)!;
       const base = cityBase(port.tile);
-      port.drones = [newDrone(), newDrone()];
-      expect(
-        orderHeli(g, droneHost(g, base)!, { kind: "buy" }, team, 2),
-      ).toBeTrue();
+      port.drones = [newDrone(g), newDrone(g)];
+      expect(buyDrone(g, droneHost(g, base)!, team)).toBeTrue();
       const cruiser = g.units.find(
         (u) => u.team === team && u.kind === "cruiser",
       )!;
-      cruiser.drones = [newDrone(), newDrone()];
+      cruiser.drones = [newDrone(g), newDrone(g)];
       const m = match(g),
         view = m.view(team);
-      const id = view.units.find((u) => u.own && u.kind === "cruiser")!.id;
-      const move = {
-        kind: "heli",
-        slot: 0,
-        id,
-        order: { kind: "transfer", base },
-      } as const;
-      expect(m.submitPlan(team, 0, [move, { ...move, slot: 1 }])._tag).toBe(
-        "Rejected",
-      );
-      expect(m.submitPlan(team, 0, [move])._tag).toBe("Waiting");
+      const [d0, d1] = view.units.find((u) => u.own && u.kind === "cruiser")!
+        .own!.drones!;
+      const move0 = { kind: "rebase", id: d0.id, base } as const;
+      const move1 = { kind: "rebase", id: d1.id, base } as const;
+      expect(m.submitPlan(team, 0, [move0, move1])._tag).toBe("Rejected");
+      expect(m.submitPlan(team, 0, [move0])._tag).toBe("Waiting");
     },
   );
   test(
@@ -141,19 +131,19 @@ for (const team of [0, 1] as const) {
       )!;
       const drone = ship.drones![0];
       drone.hp = 13;
-      port.drones = [{ state: { mode: "deck" }, hp: 17 }];
+      port.drones = [{ ...newDrone(g), hp: 17 }];
       const m = match(g);
       const view = m.view(team);
       const seat = seatState(view);
-      expect(
-        seat.cities.find((c) => c.tile === port.tile)?.drones?.[0]?.hp,
-      ).toBe(17);
-      expect(
-        seat.units.find((u) => u.team === 0 && u.kind === "destroyer")
-          ?.drones?.[0]?.hp,
-      ).toBe(13);
-      expect(brief(view)).toContain("drone0:deck hp17");
-      expect(brief(view)).toContain("drone0:deck hp13");
+      const portDrone = seat.cities.find((c) => c.tile === port.tile)!
+        .drones![0];
+      const shipDrone = seat.units.find(
+        (u) => u.team === 0 && u.kind === "destroyer",
+      )!.drones![0];
+      expect(portDrone.hp).toBe(17);
+      expect(shipDrone.hp).toBe(13);
+      expect(brief(view)).toContain(`drone#${portDrone.id}:deck hp17`);
+      expect(brief(view)).toContain(`drone#${shipDrone.id}:deck hp13`);
       const camera = recordTurn(
         g,
         team,
@@ -214,34 +204,29 @@ for (const team of [0, 1] as const) {
       )!;
       expect(ship.drones?.[0]?.state.mode).toBe("deck");
       const tile = after.grid.nearest(ship.x, ship.z).id;
+      const droneId = ship.drones![0].id;
       ship.drones![0].order = { kind: "patrol", tile };
       const port = after.cities.find((c) => c.team === 0 && c.level >= 2)!;
       const id = cityBase(port.tile);
-      expect(
-        orderHeli(after, droneHost(after, id)!, { kind: "buy" }),
-      ).toBeTrue();
+      expect(buyDrone(after, droneHost(after, id)!)).toBeTrue();
       ship.waypoint = tile;
       const orders = Result.getOrThrow(seatOrders(before, after, view));
       expect(orders).toContainEqual({
-        kind: "heli",
-        slot: 0,
-        id: ship.id,
-        order: { kind: "patrol", tile },
+        kind: "patrol",
+        id: droneId,
+        tile,
       });
       expect(orders).toContainEqual({
-        kind: "heli",
-        slot: 0,
-        id,
-        order: { kind: "buy" },
+        kind: "buyDrone",
+        id: port.tile,
       });
       expect(orders).toContainEqual({ kind: "move", id: ship.id, tile });
       const message = { type: "submit", round: 0, orders } as const;
       expect(decodeDuel(JSON.stringify(message))).toEqual(message);
       const invalid = {
-        kind: "heli",
-        slot: 0,
-        id: ship.id,
-        order: { kind: "patrol", tile: -1 },
+        kind: "patrol",
+        id: droneId,
+        tile: -1,
       } as const;
       expect(m.submitPlan(team, 0, [invalid])._tag).toBe("Rejected");
       expect(
@@ -260,18 +245,13 @@ for (const team of [0, 1] as const) {
       const unit = g.units.find(
         (u) => u.team === team && u.kind === "destroyer",
       )!;
-      unit.drones = [{ state: { mode: "lost" }, hp: 0 }];
+      unit.drones = [{ id: g.air.nextId++, state: { mode: "lost" }, hp: 0 }];
       const home = g.grid.tiles[g.cities.find((c) => c.team === team)!.tile];
       const id = cityBase(home.id);
       unit.x = home.x;
       unit.z = home.z;
-      const buy = {
-        kind: "heli",
-        slot: 0,
-        id,
-        order: { kind: "buy" },
-      } as const;
-      expect(m.submitPlan(team, 0, [{ ...buy, id: ship }])._tag).toBe(
+      const buy = { kind: "buyDrone", id: home.id } as const;
+      expect(m.submitPlan(team, 0, [{ kind: "buyDrone", id: ship }])._tag).toBe(
         "Rejected",
       );
       g.cash[team] = droneCost - 1;
@@ -285,7 +265,7 @@ for (const team of [0, 1] as const) {
       expect(m.submitPlan(other, 0, [])._tag).toBe("Resolved");
       expect(
         m.view(team).cities.find((c) => c.tile === home.id)?.own?.drones,
-      ).toEqual([newDrone()]);
+      ).toMatchObject([{ state: { mode: "deck" }, hp: 100 }]);
       expect(m.replays[team].drones).toContainEqual({
         at: 1,
         id,
@@ -304,23 +284,14 @@ for (const team of [0, 1] as const) {
     () => {
       const g = world(178, 37, "human", { ...defaults, trials: true });
       const port = g.cities.find((c) => c.team === team)!;
-      port.drones = Array.from({ length: 3 }, () => newDrone());
+      port.drones = Array.from({ length: 3 }, () => newDrone(g));
       const m = match(g),
         view = m.view(team);
       const base = cityBase(port.tile);
-      const id = view.units.find((u) => u.own && u.kind === "cruiser")!.id;
-      const buy = {
-        kind: "heli",
-        id: base,
-        slot: 3,
-        order: { kind: "buy" },
-      } as const;
-      const transfer = {
-        kind: "heli",
-        id,
-        slot: 0,
-        order: { kind: "transfer", base },
-      } as const;
+      const droneId = view.units.find((u) => u.own && u.kind === "cruiser")!
+        .own!.drones![0].id;
+      const buy = { kind: "buyDrone", id: port.tile } as const;
+      const transfer = { kind: "rebase", id: droneId, base } as const;
       expect(m.submitPlan(team, 0, [buy, transfer])._tag).toBe("Rejected");
       expect(m.submitPlan(team, 0, [transfer, buy])._tag).toBe("Rejected");
       expect(port.buyDrone).toBeUndefined();
@@ -333,35 +304,31 @@ for (const team of [0, 1] as const) {
     () => {
       const g = world(178, 37, "human", { ...defaults, trials: true });
       const port = g.cities.find((c) => c.team === team)!;
-      port.drones = [{ ...newDrone(), hp: 47 }, newDrone()];
+      port.drones = [{ ...newDrone(g), hp: 47 }, newDrone(g)];
       const m = match(g, true),
         view = m.view(team);
       const rival = team === 0 ? 1 : 0;
       const id = cityBase(port.tile);
+      const [d0, d1] = view.cities.find((c) => c.tile === port.tile)!.own!
+        .drones!;
       const base = view.units.find((u) => u.own && u.kind === "cruiser")!.id;
       const before = seatState(view),
         after = seatState(view);
       expect(
-        orderHeli(after, droneHost(after, id)!, { kind: "transfer", base }),
+        orderDrone(after, droneHost(after, id)!, { kind: "rebase", base }),
       ).toBeTrue();
       const orders = Result.getOrThrow(seatOrders(before, after, view));
-      const move = {
-        kind: "heli",
-        id,
-        slot: 0,
-        order: { kind: "transfer", base },
-      } as const;
+      const move = { kind: "rebase", id: d0.id, base } as const;
       expect(orders).toEqual([move]);
       expect(
         decodeDuel(JSON.stringify({ type: "submit", round: 0, orders })),
       ).toEqual({ type: "submit", round: 0, orders });
-      expect(m.submitPlan(team, 0, [move, { ...move, slot: 1 }])._tag).toBe(
-        "Rejected",
-      );
       expect(
-        m.submitPlan(team, 0, [
-          { ...move, order: { kind: "transfer", base: 99999 } },
-        ])._tag,
+        m.submitPlan(team, 0, [move, { kind: "rebase", id: d1.id, base }])._tag,
+      ).toBe("Rejected");
+      expect(
+        m.submitPlan(team, 0, [{ kind: "rebase", id: d0.id, base: 99999 }])
+          ._tag,
       ).toBe("Rejected");
       expect(port.drones[0]?.order).toBeUndefined();
       expect(m.submitPlan(team, 0, orders)._tag).toBe("Waiting");
@@ -390,25 +357,21 @@ for (const team of [0, 1] as const) {
       });
       expect(m.replays[rival].drones).toBeUndefined();
       const next = m.view(team);
-      expect(next.units.find((u) => u.id === base)?.own?.drones).toHaveLength(
-        2,
-      );
+      const cruiserDrones = next.units.find((u) => u.id === base)?.own?.drones;
+      expect(cruiserDrones).toHaveLength(2);
+      expect(cruiserDrones?.[1]?.id).toBe(d0.id);
       expect(
         next.cities.find((c) => c.tile === port.tile)?.own?.drones?.[0]?.state
           .mode,
       ).toBe("lost");
-      const reverse = {
-        kind: "heli",
-        id: base,
-        slot: 1,
-        order: { kind: "transfer", base: id },
-      } as const;
+      const reverse = { kind: "rebase", id: d0.id, base: id } as const;
       expect(m.submitPlan(team, 1, [reverse])._tag).toBe("Waiting");
       expect(m.submitPlan(rival, 1, [])._tag).toBe("Resolved");
-      expect(
-        m.view(team).cities.find((c) => c.tile === port.tile)?.own?.drones?.[0]
-          ?.state.mode,
-      ).toBe("deck");
+      const finalPortDrone = m
+        .view(team)
+        .cities.find((c) => c.tile === port.tile)?.own?.drones?.[0];
+      expect(finalPortDrone?.state.mode).toBe("deck");
+      expect(finalPortDrone?.id).toBe(d0.id);
     },
   );
 }
