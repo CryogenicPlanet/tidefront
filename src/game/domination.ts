@@ -12,7 +12,8 @@ import type { MapOptions } from "./archipelago-map";
 import type { State, Unit, Team, City } from "./isles";
 import { setBlockade, supplied, type TradeRoute } from "./supply";
 import { surfaceUnits } from "./unit-spec";
-export type CityStrike = "air" | "bomber" | "battery";
+import type { Command } from "../schema";
+export type CityStrike = Extract<Command["kind"], "air" | "bomber" | "battery">;
 export type CityOrders = {
   bomber?: { target: number; ids: number[] };
   air?: { target: number; ids: number[] };
@@ -37,7 +38,10 @@ export function createContest(cities: City[], options: MapOptions) {
     },
     objectives: cities.filter((c) => c.star),
     survival: undefined as Survival | undefined,
-    capitals: [cities[0], options.format === "survival" ? cities[0] : cities.at(-1)!] as const,
+    capitals: [
+      cities[0],
+      options.format === "survival" ? cities[0] : cities.at(-1)!,
+    ] as const,
     points: [0, 0],
     occupation: [0, 0],
     round: 0,
@@ -92,7 +96,8 @@ export function resolveDomination(g: State, d: Contest, dt: number) {
     d.round = turn;
     if (d.capitals[0].team !== 0) {
       g.winner = 1;
-      d.reason = d.capitals[0].name + " held for " + survivalClock(g.time) + ".";
+      d.reason =
+        d.capitals[0].name + " held for " + survivalClock(g.time) + ".";
     }
     return;
   }
@@ -234,8 +239,7 @@ function patrolRoutes(
       if (chart.has(i)) crossings.set(i, (crossings.get(i) ?? 0) + 1);
   }
   const subs = independent.filter(
-    (u) =>
-      surfaceUnits[u.kind].submersible && !u.submerged && !u.jammedUntil,
+    (u) => surfaceUnits[u.kind].submersible && !u.submerged && !u.jammedUntil,
   );
   if (d.options.format === "expedition") {
     // Keep the current patrol, otherwise use the sub furthest into enemy waters.

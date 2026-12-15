@@ -1,31 +1,55 @@
+import {
+  isSpecialty,
+  specialties,
+  type JobKind,
+  type Kind,
+  type Specialty,
+} from "../schema";
 import { surfaceUnits, type SurfaceKind } from "./unit-spec";
+type AssertNever<T extends never> = T;
+export type SurfaceKindMatchesSchema = [
+  AssertNever<Exclude<SurfaceKind, Kind>>,
+  AssertNever<Exclude<Kind, SurfaceKind>>,
+];
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
-import { wallHP, crownCapture, isCrown, productionRate, trialCapture, updateIsolation } from "./capture";
 import {
-  railReach,
-  release,
-  updatePulse,
-  type Flash,
-} from "./rail";
+  wallHP,
+  crownCapture,
+  isCrown,
+  productionRate,
+  trialCapture,
+  updateIsolation,
+} from "./capture";
+import { railReach, release, updatePulse, type Flash } from "./rail";
 import { logisticsAt } from "./logistics";
 import { acrossRidge, gateClosed } from "./grid";
-import { newSearch, resolveSearch, type Echo, type SearchState } from "./submarine-search";
+import {
+  newSearch,
+  resolveSearch,
+  type Echo,
+  type SearchState,
+} from "./submarine-search";
 import type { Damage } from "./damage-log";
 import type { DroneSample, PlaneSample, ProjectileSample } from "./remote";
 import { simulationScratch } from "./simulation-scratch";
+import { canJoin, stations, stationAt, inStation, formation } from "./fleet";
 import {
-  canJoin,
-  stations,
-  stationAt,
-  inStation,
-  formation,
-} from "./fleet";
-import { prepareDefense, startDefense, advancePressure, defenderIncomeMultiplier } from "./survival";
+  prepareDefense,
+  startDefense,
+  advancePressure,
+  defenderIncomeMultiplier,
+} from "./survival";
 import { generateMap, defaults } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
-import { canHit, closeAttack, inShallows, secondaryGun, targetClass } from "./matchups";
+import {
+  canHit,
+  closeAttack,
+  inShallows,
+  secondaryGun,
+  targetClass,
+} from "./matchups";
 import {
   type Mission,
   type Operation,
@@ -166,24 +190,14 @@ export type City = {
   buildings: Specialty[];
   jobs: { kind: JobKind; remaining: number; duration: number; paid: number }[];
 };
-export const specialties = [
-  "shipyard",
-  "aviation",
-  "factory",
-  "depot",
-  "market",
-  "tower",
-  "walls",
-  "battery",
-] as const;
-export type Specialty = (typeof specialties)[number];
-export function isSpecialty(kind: JobKind): kind is Specialty {
-  return specialties.some((s) => s === kind);
-}
-export type JobKind =
-  Specialty | Kind | "repairWalls" | "upgrade" | "fighter" | "awacs" | "interceptor" | "bomber";
-export type Kind = SurfaceKind;
-import { newDrone, recoverDrones, updateDrones, type Drone, type Buoy } from "./ornithopter";
+export { specialties, isSpecialty, type Specialty, type JobKind, type Kind };
+import {
+  newDrone,
+  recoverDrones,
+  updateDrones,
+  type Drone,
+  type Buoy,
+} from "./ornithopter";
 export type Unit = {
   drones?: Drone[];
   buyDrone?: number | undefined;
@@ -233,10 +247,17 @@ export type State = {
   scratch: ReturnType<typeof simulationScratch>;
   damageLog?: [Damage[], Damage[]];
   flashes?: Flash[];
-  samEffects?: {gun?:true;source?:number;plane?:number;from:{x:number;z:number};to:{x:number;z:number};time:number}[];
+  samEffects?: {
+    gun?: true;
+    source?: number;
+    plane?: number;
+    from: { x: number; z: number };
+    to: { x: number; z: number };
+    time: number;
+  }[];
   dice?: number;
   remote?: {
-    airCover?: Map<number,{multirole:number;interceptor:number}>;
+    airCover?: Map<number, { multirole: number; interceptor: number }>;
     playbackTime?: number;
     planes?: PlaneSample[];
     enemyDrones?: DroneSample[];
@@ -437,7 +458,14 @@ export function create(
   const survival = mode === "domination" && options.format === "survival";
   if (survival) options = { ...options, trials: true, markers: false };
   const expedition = mode === "domination" && options.format === "expedition";
-  if (expedition) options = { ...options, trials: true, ports: 13, layout: "atolls", grand: false };
+  if (expedition)
+    options = {
+      ...options,
+      trials: true,
+      ports: 13,
+      layout: "atolls",
+      grand: false,
+    };
   const classic = createClassicGrid();
   const id = classic.id;
   const g: State = {
@@ -570,33 +598,43 @@ export function create(
     g.op = op;
     g.lanes = new Map();
     if (survival && op.contest) startDefense(g, op.contest);
-    else for (const t of [0, 1] as const) {
-      const fleet = (kind: Kind, col: number, row: number) =>
-        spawn(g, t, kind, pos(col, row));
-      const deck = g.nextId;
-      g.op.flagships[t] = deck;
-      if (generated) {
-        const trials = options.trials;
-        for (const [kind, col, row] of generated.deployment(t))
-          fleet(kind === "frigate" && !trials && !expedition ? "destroyer" : kind, col, row);
+    else
+      for (const t of [0, 1] as const) {
+        const fleet = (kind: Kind, col: number, row: number) =>
+          spawn(g, t, kind, pos(col, row));
+        const deck = g.nextId;
+        g.op.flagships[t] = deck;
+        if (generated) {
+          const trials = options.trials;
+          for (const [kind, col, row] of generated.deployment(t))
+            fleet(
+              kind === "frigate" && !trials && !expedition ? "destroyer" : kind,
+              col,
+              row,
+            );
+          for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
+          // Keep plane IDs stable for old seeds and replays.
+          if (expedition) commission(g, t, deck, "awacs");
+          commission(
+            g,
+            t,
+            cityBase(g.cities[t ? g.cities.length - 1 : 0].tile),
+          );
+          if (!expedition) commission(g, t, deck, "awacs");
+          continue;
+        }
+        const x = t ? 50 : 13,
+          y = t ? approach : 19;
+        fleet("carrier", x, y);
         for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-        // Keep plane IDs stable for old seeds and replays.
-        if (expedition) commission(g, t, deck, "awacs");
         commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
-        if (!expedition) commission(g, t, deck, "awacs");
-        continue;
+        fleet("destroyer", x + (t ? -3 : 2), y - 4);
+        fleet("destroyer", x + (t ? -3 : 2), y + 4);
+        if (!t && mode === "blockade") fleet("submarine", 53, 20);
+        else fleet("submarine", t ? 40 : 19, t ? 23 : 17);
+        fleet("cruiser", t ? 52 : 9, t ? 17 : 23);
+        if (mode === "invasion" && !t) fleet("armor", 4, 20);
       }
-      const x = t ? 50 : 13, y = t ? approach : 19;
-      fleet("carrier", x, y);
-      for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-      commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
-      fleet("destroyer", x + (t ? -3 : 2), y - 4);
-      fleet("destroyer", x + (t ? -3 : 2), y + 4);
-      if (!t && mode === "blockade") fleet("submarine", 53, 20);
-      else fleet("submarine", t ? 40 : 19, t ? 23 : 17);
-      fleet("cruiser", t ? 52 : 9, t ? 17 : 23);
-      if (mode === "invasion" && !t) fleet("armor", 4, 20);
-    }
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
     intel(g);
     if (g.op.contest) recordTurnStats(g, g.op.contest, income);
@@ -991,9 +1029,12 @@ export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   )
     return false;
   if (u.kind === "carrier" && !available(g, u.id).length) return false;
-  if (u.leader !== null || (u.kind === "carrier" && formation(g, u).length) ||
-      u.blockading === "area" ||
-      (u.kind !== "armor" && u.waypoint !== null && u.path.length > 0)) {
+  if (
+    u.leader !== null ||
+    (u.kind === "carrier" && formation(g, u).length) ||
+    u.blockading === "area" ||
+    (u.kind !== "armor" && u.waypoint !== null && u.path.length > 0)
+  ) {
     clearPursuit(u);
     if (u.kind === "carrier") g.air.defense.delete(u.id);
     u.stance = "auto";
@@ -1053,9 +1094,15 @@ function secondaryTarget(g: State, u: Unit) {
   let nearest = secondaryGun.hexes * dx + 1e-6;
   let target: Unit | undefined;
   for (const other of g.units) {
-    if (other.team === u.team || other.hp <= 0 || other.kind === "submarine") continue;
+    if (other.team === u.team || other.hp <= 0 || other.kind === "submarine")
+      continue;
     const distance = dist(u, other);
-    if (distance > nearest || targetClass(other) !== "surface" || !visible(g, other, u.team)) continue;
+    if (
+      distance > nearest ||
+      targetClass(other) !== "surface" ||
+      !visible(g, other, u.team)
+    )
+      continue;
     nearest = distance;
     target = other;
   }
@@ -1080,10 +1127,10 @@ function fire(g: State, airReady: boolean) {
       delete u.railTarget;
       continue;
     }
-    if(u.target!==null && u.target<0) {
+    if (u.target !== null && u.target < 0) {
       // One deliberate infrastructure sortie per order, even on a fast reload.
-      if(u.kind==="carrier"&&!airReady)continue;
-      launchPortAttack(g,u,u.target);
+      if (u.kind === "carrier" && !airReady) continue;
+      launchPortAttack(g, u, u.target);
       clearPursuit(u);
       continue;
     }
@@ -1117,21 +1164,37 @@ function fire(g: State, airReady: boolean) {
 export const shipyardRadius = 3;
 export function repairSite(g: State, u: Unit) {
   const spec = stats[u.kind];
-  let best: {amount:number; site:string} = {
+  let best: { amount: number; site: string } = {
     amount: spec.repair.idle,
     site: spec.type === "land" ? "Outside friendly territory" : "At sea",
   };
   for (const c of g.cities) {
     if (c.team !== u.team || !supplied(g, c)) continue;
     const distance = dist(u, g.grid.tiles[c.tile]) / dx;
-    const yard = spec.type === "ship" && c.buildings.includes("shipyard") && distance <= shipyardRadius + 1e-6;
-    const amount = spec.type === "land"
-      ? distance <= 1.06 ? spec.repair.port : distance <= 2.06 ? spec.repair.adjacent : 0
-      : yard ? spec.repair.shipyard : distance <= (g.op ? 2.01 : 1.06) ? spec.repair.port : 0;
+    const yard =
+      spec.type === "ship" &&
+      c.buildings.includes("shipyard") &&
+      distance <= shipyardRadius + 1e-6;
+    const amount =
+      spec.type === "land"
+        ? distance <= 1.06
+          ? spec.repair.port
+          : distance <= 2.06
+            ? spec.repair.adjacent
+            : 0
+        : yard
+          ? spec.repair.shipyard
+          : distance <= (g.op ? 2.01 : 1.06)
+            ? spec.repair.port
+            : 0;
     if (amount > best.amount)
       best = { amount, site: c.name + (yard ? " shipyard" : "") };
   }
-  if (spec.type === "ship" && best.amount < spec.repair.supply && logisticsAt(g, u, "supply"))
+  if (
+    spec.type === "ship" &&
+    best.amount < spec.repair.supply &&
+    logisticsAt(g, u, "supply")
+  )
     return { amount: spec.repair.supply, site: "Supply ship" };
   return best;
 }
@@ -1179,8 +1242,15 @@ export function repairForecast(g: State, u: Unit) {
             ? "Attack ordered"
             : u.path.length
               ? "Moving"
-              : g.air.flights.has(u.id) || (u.kind === "carrier" && g.op?.contest?.options.trials &&
-                (flightsAt(g, u.id).length || g.air.fighters.some(f => f.home === u.id && flightFor(g,f)?.escorts?.includes(f.id))))
+              : g.air.flights.has(u.id) ||
+                  (u.kind === "carrier" &&
+                    g.op?.contest?.options.trials &&
+                    (flightsAt(g, u.id).length ||
+                      g.air.fighters.some(
+                        (f) =>
+                          f.home === u.id &&
+                          flightFor(g, f)?.escorts?.includes(f.id),
+                      )))
                 ? "Wing active"
                 : null;
   if (reason) return active(reason);
@@ -1201,8 +1271,13 @@ function resolveLosses(g: State) {
       if (u.hp <= 0) {
         recordLoss(g, u.team, true, u.kind);
         if (u.drones?.length) {
-          const fatal = g.damageLog?.[u.team].find(hit =>
-            hit.destroyed && hit.target.kind === "unit" && hit.target.own && hit.target.id === u.id);
+          const fatal = g.damageLog?.[u.team].find(
+            (hit) =>
+              hit.destroyed &&
+              hit.target.kind === "unit" &&
+              hit.target.own &&
+              hit.target.id === u.id,
+          );
           for (const [slot, d] of u.drones.entries()) {
             if (d.state.mode === "lost") continue;
             if (fatal) (fatal.lostDrones ??= []).push(slot);
@@ -1216,7 +1291,11 @@ function resolveLosses(g: State) {
     if (u.leader !== null && !g.units.some((v) => v.id === u.leader))
       setLeader(g, u, null, u.team);
   for (const u of g.units)
-    if (u.target !== null && u.target >= 0 && !g.units.some((v) => v.id === u.target))
+    if (
+      u.target !== null &&
+      u.target >= 0 &&
+      !g.units.some((v) => v.id === u.target)
+    )
       clearPursuit(u);
 }
 export const captureSeconds = 2 * 10;
@@ -1384,7 +1463,12 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       }
     }
     const goal = tiles[u.crossing?.to ?? u.path[0]];
-    if (goal && (gateClosed(goal, u.team) || (u.kind === "armor" && (isPeak(goal) || steepEdge(nearest(u.x,u.z),goal))))) {
+    if (
+      goal &&
+      (gateClosed(goal, u.team) ||
+        (u.kind === "armor" &&
+          (isPeak(goal) || steepEdge(nearest(u.x, u.z), goal))))
+    ) {
       // A queued route can predate a lock change or the mountain rule.
       u.crossing = null;
       u.path = route(u, u.waypoint ?? destination(u), g);
@@ -1515,7 +1599,11 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
     const rate = g.op?.contest?.options.trials
       ? productionRate(c)
       : Number(supplied(g, c));
-    if (g.op?.contest?.options.trials && updateIsolation(g, c, dt) && !isCrown(g, c)) {
+    if (
+      g.op?.contest?.options.trials &&
+      updateIsolation(g, c, dt) &&
+      !isCrown(g, c)
+    ) {
       transferPort(g, c, -1);
       newHub = true;
       continue;
@@ -1541,7 +1629,13 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
     for (const u of g.units) {
       const healing = unitRepair(g, u);
       u.hp = Math.min(u.max, u.hp + healing);
-      if (g.op?.contest && healing > 0 && !u.acted && !u.blockading && trainingYard(g, u))
+      if (
+        g.op?.contest &&
+        healing > 0 &&
+        !u.acted &&
+        !u.blockading &&
+        trainingYard(g, u)
+      )
         u.xp = Math.min(40, u.xp + 20);
       if (!u.crossing) u.remaining = moveLimit(u);
       u.acted = false;

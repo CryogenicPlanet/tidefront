@@ -1,3 +1,8 @@
+import type { Command } from "../schema";
+type EscortTarget = Exclude<
+  Extract<Command, { kind: "escort" }>["role"],
+  "defense"
+>;
 import { aircraft, aircraftHP, surfaceUnits, surfaceValues } from "./unit-spec";
 import {
   cityAA,
@@ -88,7 +93,7 @@ export function samPower(u: Unit) {
   return radius === sam.stationary ? sam.stationaryPower : sam.movingPower;
 }
 export type Fighter = {
-  escort?: "air" | "bomber";
+  escort?: EscortTarget;
   model: keyof typeof aircraft;
   orbit: {
     start: number;

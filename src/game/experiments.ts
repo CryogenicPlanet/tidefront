@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect";
+import type { Format } from "../schema";
 import defaults from "../../social/assets/crown.json";
 import { formatSurvivalRules, survivalRules } from "./survival";
+export type { Format };
 
 const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const nonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -75,8 +77,7 @@ export const formats = {
     goal: "Control the shipping lanes",
     rule: "Each port linked to home earns 1 VP per turn. Your capital scores 0. Cut the last route and scoring stops immediately, even with reserves.",
   },
-};
-export type Format = keyof typeof formats;
+} satisfies Record<Format, { title: string; goal: string; rule: string }>;
 export function localModes(host: string) {
   return (
     host === "localhost" ||

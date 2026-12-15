@@ -6,15 +6,19 @@ import { acrossRidge } from "./grid";
 import { damageWalls, wallHP } from "./capture";
 import { matchups, targetClass } from "./matchups";
 
-export type RailRule = "standard" | "friendly" | "pulse";
+import type { MatchConfig } from "../schema";
+export type RailRule = NonNullable<MatchConfig["rail"]>;
 import { railBaseRange } from "./unit-spec";
 export { railBaseRange };
-export const railReach=(u:Unit)=>railBaseRange+(u.xp>=100?2:0);
-export const railDamage=(rule?:RailRule)=>rule==="pulse"?{direct:105,splash:45,path:30}:{direct:matchups.battleship.surface,splash:60,path:45};
+export const railReach = (u: Unit) => railBaseRange + (u.xp >= 100 ? 2 : 0);
+export const railDamage = (rule?: RailRule) =>
+  rule === "pulse"
+    ? { direct: 105, splash: 45, path: 30 }
+    : { direct: matchups.battleship.surface, splash: 60, path: 45 };
 export const railCooldown = (u: Unit) => (u.xp >= 200 ? 10 : 12);
 export type Flash = {
-  source:number;
-  contacts:{x:number;z:number}[];
+  source: number;
+  contacts: { x: number; z: number }[];
   from: number;
   to: number;
   time: number;
@@ -79,7 +83,7 @@ export function release(
   const friendly = rule === "friendly",
     pulse = rule === "pulse";
   const tileOf = (v: Unit) => g.grid.nearest(v.x, v.z).id;
-  const values=railDamage(rule);
+  const values = railDamage(rule);
   const hits: { ship: Unit; damage: number; credit: boolean }[] = [];
   const affected: Unit[] = [];
   const center = g.grid.tiles[id];
@@ -97,7 +101,12 @@ export function release(
     const cell = tileOf(v);
     if (!f.cells.includes(cell)) continue;
     if (auto && u.team === v.team) return;
-    const damage = cell === id ? values.direct : f.splash.includes(cell) ? values.splash : values.path;
+    const damage =
+      cell === id
+        ? values.direct
+        : f.splash.includes(cell)
+          ? values.splash
+          : values.path;
     hits.push({
       ship: v,
       damage,
@@ -114,9 +123,20 @@ export function release(
   if (auto && walls.some((c) => c.team === u.team)) return;
   u.reloadAt = g.time + railCooldown(u);
   u.acted = true;
-  if (u.jammedUntil && g.air.roll()>=.5){u.disruptedAt=g.time;return;}
+  if (u.jammedUntil && g.air.roll() >= 0.5) {
+    u.disruptedAt = g.time;
+    return;
+  }
   if (g.op?.eastIntel || !u.team || (visible(g, u) && seen(g, center)))
-    (g.flashes ??= []).push({ ...f,source:u.id, contacts:hits.filter(h=>h.ship.team===0||visible(g,h.ship)).map(h=>({x:h.ship.x,z:h.ship.z})), time: g.time, pulse });
+    (g.flashes ??= []).push({
+      ...f,
+      source: u.id,
+      contacts: hits
+        .filter((h) => h.ship.team === 0 || visible(g, h.ship))
+        .map((h) => ({ x: h.ship.x, z: h.ship.z })),
+      time: g.time,
+      pulse,
+    });
   pending.push(() => {
     let earned = 0;
     for (const { ship, damage, credit } of hits) {

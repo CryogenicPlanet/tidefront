@@ -1,15 +1,14 @@
+import type { Format, Layout, MatchConfig } from "../schema";
 import { uplift, assignElevations } from "./relief";
 import { grid, type Grid } from "./grid";
 import type { City } from "./isles";
-import type { RailRule } from "./rail";
-import type { Format } from "./experiments";
 
 export type MapOptions = {
   variedStarts?: boolean | undefined;
-  layout?: "fjords" | "atolls" | "canal" | undefined;
+  layout?: Layout | undefined;
   grand?: boolean | undefined;
   trials?: boolean | undefined;
-  rail?: RailRule | undefined;
+  rail?: MatchConfig["rail"] | undefined;
   format?: Format | undefined;
   seed: number;
   size: "compact" | "large" | "vast";

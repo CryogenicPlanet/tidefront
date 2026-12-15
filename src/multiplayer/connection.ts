@@ -1,6 +1,12 @@
 import { Data, Effect, Option, Schema } from "effect";
 import { readStorage, removeStorage, writeStorage } from "../client/storage";
-import { RoomCode, roomCodePattern, seatTokenPattern } from "./protocol";
+import {
+  airModelValues,
+  MatchConfig,
+  RoomCode,
+  roomCodePattern,
+  seatTokenPattern,
+} from "../schema";
 import type { Reply } from "./duel";
 
 export class ConnectionError extends Data.TaggedError("ConnectionError")<{
@@ -36,19 +42,7 @@ const ReplyEnvelope = Schema.Union([
       team: Schema.Literals([0, 1]),
       round: Schema.Int,
       time: Schema.Finite,
-      format: Schema.optional(
-        Schema.Literals([
-          "domination",
-          "trade",
-          "annihilation",
-          "crown",
-          "expedition",
-          "survival",
-        ]),
-      ),
-      layout: Schema.optional(Schema.Literals(["atolls", "fjords", "canal"])),
-      trials: Schema.optional(Schema.Boolean),
-      rail: Schema.optional(Schema.Literals(["standard", "pulse", "friendly"])),
+      ...MatchConfig.fields,
       vpRate: Schema.optional(Schema.Int),
       shippingLanes: Schema.optional(
         Schema.Array(Schema.Tuple([Schema.Int, Schema.Array(Schema.Int)])),
@@ -138,12 +132,7 @@ const ReplyEnvelope = Schema.Union([
         Schema.Struct({
           id: Schema.Int,
           team: Schema.Literals([0, 1]),
-          model: Schema.Literals([
-            "multirole",
-            "interceptor",
-            "bomber",
-            "awacs",
-          ]),
+          model: Schema.Literals(airModelValues),
           grounded: Schema.Boolean,
           hp: Schema.Finite,
           home: Schema.Int,

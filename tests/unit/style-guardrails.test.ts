@@ -154,6 +154,7 @@ function findModuleMutableInit(node: AstNode | null): string | undefined {
 }
 
 const auditedFiles = [
+  ...collectFiles(join(root, "src/schema")),
   ...collectFiles(join(root, "src/game")),
   ...collectFiles(join(root, "src/multiplayer")),
   ...collectFiles(join(root, "worker")),
@@ -231,6 +232,35 @@ test("audited modules contain no raw try/catch statements", () => {
     walk(parsed.program, (node) => {
       if (node.type === "TryStatement") {
         violations.push(`${rel}:${lineOf(source, node.start)} raw try/catch`);
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+});
+
+test("src/schema is a pure leaf and never imports from game, multiplayer, client, or worker", () => {
+  const violations: string[] = [];
+  const forbidden = /(?:^|\/)(?:game|multiplayer|client|worker)(?:\/|$)/;
+  for (const file of collectFiles(join(root, "src/schema"))) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    walk(parsed.program, (node) => {
+      if (
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration" ||
+          node.type === "ImportExpression" ||
+          node.type === "TSImportType") &&
+        isNode(node.source) &&
+        node.source.type === "Literal" &&
+        typeof node.source.value === "string" &&
+        forbidden.test(node.source.value)
+      ) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} forbidden import "${node.source.value}"`,
+        );
       }
     });
   }

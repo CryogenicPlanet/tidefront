@@ -1,12 +1,9 @@
 import { droneSpec, surfaceDroneSlots } from "./unit-spec";
+import type { Command } from "../schema";
+export type HeliOrder = Extract<Command, { kind: "heli" }>["order"];
 import { targetClass } from "./matchups";
 import { openWater } from "./grid";
-import {
-  airspaceAt,
-  cityBase,
-  repairRate,
-  samRadius,
-} from "./air";
+import { airspaceAt, cityBase, repairRate, samRadius } from "./air";
 import {
   availableGold,
   canOperatePort,
@@ -29,11 +26,6 @@ export type Heli =
       aim?: number;
       transfer?: number;
     };
-export type HeliOrder =
-  | { kind: "patrol" | "attack" | "buoy"; tile: number }
-  | { kind: "return" }
-  | { kind: "transfer"; base: number }
-  | { kind: "buy" };
 export type Drone = {
   hp: number;
   flew?: boolean;
