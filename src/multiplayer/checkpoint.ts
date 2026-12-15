@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect";
 import { droneHP, newDrone } from "../game/ornithopter";
 import { nextRoll } from "../game/air";
 import { grid } from "../game/grid";
@@ -5,6 +6,14 @@ import { match, type Command } from "./duel";
 import { simulationScratch } from "../game/simulation-scratch";
 import { crownRules } from "../game/experiments";
 import type { State, Team } from "../game/isles";
+import { Order } from "../schema";
+
+const decodeStoredOrders = Schema.decodeUnknownOption(Schema.Array(Order));
+
+export const pendingDroppedNotice = {
+  type: "error",
+  message: "Game updated · Please submit your orders again",
+} as const;
 
 export type SavedRoom = {
   code: string;
@@ -45,11 +54,20 @@ export function checkpoint(room: SavedRoom) {
   };
 }
 
-export type Checkpoint = ReturnType<typeof checkpoint>;
+export type Checkpoint = Omit<ReturnType<typeof checkpoint>, "pending"> & {
+  pending?:
+    { team: Team; round: number; orders: readonly unknown[] } | undefined;
+};
 
-export function restore(data: Checkpoint): SavedRoom {
-  const { state, keys, ...meta } = data;
-  const room: SavedRoom = meta;
+export type RestoredCheckpoint = {
+  readonly room: SavedRoom;
+  readonly droppedPendingTeam?: Team | undefined;
+};
+
+export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
+  const { state, keys, pending, ...meta } = data;
+  const room: SavedRoom = { ...meta };
+  let droppedPendingTeam: Team | undefined;
   if (state) {
     const { width, height, tiles } = state.grid;
     const board = grid(width, height, () => false);
@@ -83,14 +101,31 @@ export function restore(data: Checkpoint): SavedRoom {
         }
     }
     room.game = match(world, true, keys);
-    const p = room.pending;
-    if (
-      p &&
-      room.game.submitPlan(p.team, p.round, p.orders)._tag !== "Waiting"
-    ) {
-      // Drop stale or rule-incompatible pending plans so rooms recover instead of wedging.
-      room.pending = undefined;
+    if (pending) {
+      const decoded = decodeStoredOrders(pending.orders);
+      if (
+        Option.isSome(decoded) &&
+        (pending.team === 0 || pending.team === 1) &&
+        Number.isInteger(pending.round) &&
+        room.game.submitPlan(pending.team, pending.round, decoded.value)
+          ._tag === "Waiting"
+      ) {
+        room.pending = {
+          team: pending.team,
+          round: pending.round,
+          orders: decoded.value,
+        };
+      } else {
+        // Drop stale or schema-incompatible pending plans so rooms recover instead of wedging.
+        room.pending = undefined;
+        if (pending.team === 0 || pending.team === 1)
+          droppedPendingTeam = pending.team;
+      }
     }
   }
-  return room;
+  return { room, droppedPendingTeam };
+}
+
+export function restore(data: Checkpoint): SavedRoom {
+  return restoreCheckpoint(data).room;
 }

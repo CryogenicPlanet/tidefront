@@ -162,6 +162,7 @@ const auditedFiles = [
   join(root, "src/client/alerts.ts"),
   join(root, "src/client/auto-cinema.ts"),
   join(root, "src/client/combat-camera.ts"),
+  join(root, "src/client/drone-order.ts"),
   join(root, "src/client/final-board.ts"),
   join(root, "src/client/game-audio.ts"),
   join(root, "src/client/hangar.ts"),

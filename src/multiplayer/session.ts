@@ -18,6 +18,7 @@ type Snapshot = Extract<Reply, { type: "state" }>;
 
 type Presence =
   | { readonly _tag: "Away" }
+  | { readonly _tag: "Returned" }
   | { readonly _tag: "Here"; readonly ready: boolean };
 
 type ReplayClock = {
@@ -95,7 +96,7 @@ function awaitResume(
     next.onmessage = (event) => {
       const reply = readReply(event.data);
       if (!reply) return fail(new HandshakeLost({ reason: "invalid" }));
-      if (reply.type === "closed")
+      if (reply.type === "closed" || reply.type === "error")
         return fail(new ResumeRejected({ message: reply.message }));
       if (reply.type !== "state" || !sameMatch(reply))
         return fail(new HandshakeLost({ reason: "unexpected" }));
@@ -161,10 +162,10 @@ export function createSession(
     const notice = next.failed.length
       ? "Orders unable to execute · " + next.failed.join(", ")
       : "";
-    if (peer._tag === "Here") {
+    if (peer._tag !== "Away") {
       peer = {
         _tag: "Here",
-        ready: peer.ready || Boolean(next.peerReady),
+        ready: (peer._tag === "Here" && peer.ready) || Boolean(next.peerReady),
       };
     }
     if (next.view.winner !== null) {
@@ -210,7 +211,7 @@ export function createSession(
 
     const loop = Effect.gen(function* () {
       let attempt = 0;
-      while (session._tag === "Reconnecting") {
+      while (true) {
         const delayMs = Math.min(maxBackoffMs, baseBackoffMs * 2 ** attempt++);
         yield* Effect.sleep(Duration.millis(delayMs));
         if (session._tag !== "Reconnecting") return;
@@ -287,7 +288,7 @@ export function createSession(
     }
     switch (reply.type) {
       case "state": {
-        if (peer._tag === "Here") {
+        if (peer._tag !== "Away") {
           peer = { _tag: "Here", ready: Boolean(reply.peerReady) };
         }
         const hidden = typeof document !== "undefined" && document.hidden;
@@ -306,6 +307,7 @@ export function createSession(
       case "closed":
         return close(reply.message);
       case "error":
+        if (session._tag !== "Waiting" && session._tag !== "Planning") return;
         session = {
           _tag: "Planning",
           snapshot: session.snapshot,
@@ -313,14 +315,7 @@ export function createSession(
         };
         break;
       case "returned":
-        peer = { _tag: "Here", ready: false };
-        if (session._tag === "Planning") {
-          session = {
-            _tag: "Planning",
-            snapshot: session.snapshot,
-            notice: "Opponent reconnected",
-          };
-        }
+        peer = { _tag: "Returned" };
         break;
       case "away":
         peer = { _tag: "Away" };
@@ -474,6 +469,7 @@ export function createSession(
           if (session.notice) return session.notice;
           if (peer._tag === "Away")
             return "Opponent disconnected · Waiting for return";
+          if (peer._tag === "Returned") return "Opponent reconnected";
           return peer.ready ? "Opponent ready" : "";
       }
     },

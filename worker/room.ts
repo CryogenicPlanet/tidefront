@@ -3,7 +3,8 @@ import { Effect, Option } from "effect";
 import { randomBytes } from "node:crypto";
 import {
   checkpoint,
-  restore,
+  pendingDroppedNotice,
+  restoreCheckpoint,
   type Checkpoint,
   type SavedRoom,
 } from "../src/multiplayer/checkpoint";
@@ -50,7 +51,16 @@ function send(ws: WebSocket, reply: Reply) {
 export class TidefrontRoom extends DurableObject<Env> {
   private load() {
     const data = this.ctx.storage.kv.get<Checkpoint>("room.v1");
-    if (data && Date.now() - data.active < ttl) return restore(data);
+    if (!data || Date.now() - data.active >= ttl) return;
+    const { room, droppedPendingTeam } = restoreCheckpoint(data);
+    if (droppedPendingTeam !== undefined) {
+      this.save(room);
+      for (const ws of this.seated()) {
+        if (state(ws).team === droppedPendingTeam)
+          send(ws, pendingDroppedNotice);
+      }
+    }
+    return room;
   }
 
   private save(room: SavedRoom) {

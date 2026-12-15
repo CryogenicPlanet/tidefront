@@ -19,7 +19,6 @@ import {
   droneSpace,
   droneTorpedoRange,
   heliPosition,
-  orderDrone,
   threatened,
 } from "../game/ornithopter";
 import { availableGold, wallHPPerCredit } from "../game/production";
@@ -154,6 +153,11 @@ import {
 } from "../game/supply";
 import { rangeKey, rangeRingAttr } from "./rangeKey";
 import { createPreviewGuard, hangar } from "./hangar";
+import {
+  executeDroneOrder,
+  type DroneOrderKind,
+  type DroneRisk,
+} from "./drone-order";
 import {
   owner,
   airspaceAt,
@@ -916,7 +920,7 @@ export function mountGame(
     let focusedDrone: number | null = null;
     const selectedHost = () =>
       selected.tag === "city" ? droneHost(g, cityBase(selected.id)) : unit();
-    let riskTile: number | null = null;
+    let pendingDroneRisk: DroneRisk | null = null;
     let aiming: CityStrike | null = null;
     // Keep this cursor after targeting so the same city's production still gets a stop.
     let strikeVisit: CityStrike | null = null;
@@ -956,7 +960,7 @@ export function mountGame(
       },
       (slot, kind) => {
         droneSlot = slot;
-        riskTile = null;
+        pendingDroneRisk = null;
         scouting = kind;
         hover = null;
         expires = 0;
@@ -1045,6 +1049,7 @@ export function mountGame(
       aiming = strike;
       production = "units";
       scouting = null;
+      pendingDroneRisk = null;
       intent = "move";
       const reason = !locked() && p.tag === "unit" && alerts.pending.get(p.id);
       if (p.tag === "unit" && reason) alerts.pending.delete(p.id);
@@ -1900,48 +1905,37 @@ export function mountGame(
       b.style.top = y + "px";
       return "";
     }
+    function sendDrone(kind: DroneOrderKind, slot: number, tile: number) {
+      if (locked()) return notify("Orders open at the end of this turn.", true);
+      const ship = selectedHost();
+      if (!ship) return;
+      const result = executeDroneOrder(
+        g,
+        ship,
+        kind,
+        slot,
+        tile,
+        pendingDroneRisk,
+      );
+      switch (result._tag) {
+        case "Invalid":
+          return notify(result.message, true);
+        case "ConfirmRisk":
+          pendingDroneRisk = result.risk;
+          return notify(result.message, true);
+        case "Queued":
+          pendingDroneRisk = null;
+          choose(selected, null, focusedDrone);
+          notify("ASW drone " + (slot + 1) + " · Order queued");
+          return;
+        case "Rejected":
+          return;
+      }
+    }
     function sendScout(tile: number) {
       if (scouting === null || locked()) return;
-      if (typeof scouting === "string") {
-        const ship = selectedHost();
-        if (!ship) return;
-        const order = { kind: scouting, tile };
-        if (!canOrderDrone(g, ship, order, 0, droneSlot)) {
-          const destination = tiles[tile];
-          if (
-            scouting !== "torpedo" &&
-            Math.hypot(ship.x - destination.x, ship.z - destination.z) >
-              droneLimit * Math.sqrt(3) + 1e-6
-          )
-            return notify(
-              `Stay within ${droneLimit} hexes of the home base.`,
-              true,
-            );
-          const target =
-            scouting === "torpedo"
-              ? "a visible ship or submarine with a reachable drop point"
-              : "water";
-          return notify(
-            `Choose ${target} within ${scouting === "torpedo" ? droneTorpedoRange : droneRange} hexes of the drone.`,
-            true,
-          );
-        }
-        const drop =
-          scouting === "torpedo"
-            ? droneDropTile(g, ship, droneSlot, tile, g.op?.chart)
-            : undefined;
-        if (threatened(g, tiles[drop ?? tile]) && riskTile !== tile) {
-          riskTile = tile;
-          return notify(
-            "Enemy ships or air cover threaten this drone. Tap again to confirm.",
-            true,
-          );
-        }
-        if (!orderDrone(g, ship, order, 0, droneSlot)) return;
-        choose(selected, null, focusedDrone);
-        notify("ASW drone " + (droneSlot + 1) + " · Order queued");
-        return;
-      }
+      if (typeof scouting === "string")
+        return sendDrone(scouting, droneSlot, tile);
       const plane = g.air.fighters.find((f) => f.id === scouting);
       if (plane?.model === "awacs") {
         const home = basePosition(g, plane.home);
@@ -1988,22 +1982,7 @@ export function mountGame(
       if (aiming)
         return notify("Choose a highlighted enemy unit or press Esc.", true);
       if (scouting !== null) return sendScout(tile);
-      if (focusedDrone !== null) {
-        if (locked())
-          return notify("Orders open at the end of this turn.", true);
-        const ship = selectedHost();
-        if (!ship) return;
-        const prevScouting = scouting;
-        droneSlot = focusedDrone;
-        riskTile = null;
-        scouting = "patrol";
-        sendScout(tile);
-        if (scouting === "patrol") {
-          scouting = prevScouting;
-          refresh();
-        }
-        return;
-      }
+      if (focusedDrone !== null) return sendDrone("patrol", focusedDrone, tile);
       const u = unit();
       if (locked()) return notify("Orders open at the end of this turn.", true);
       if (!u) {
@@ -2333,16 +2312,7 @@ export function mountGame(
           return notify("Orders open at the end of this turn.", true);
         if (!droneDamage(u))
           return notify("Choose a ship or submarine in the water.", true);
-        const prevScouting = scouting;
-        scouting = "torpedo";
-        droneSlot = focusedDrone;
-        riskTile = null;
-        sendScout(nearest(u.x, u.z).id);
-        if (scouting === "torpedo") {
-          scouting = prevScouting;
-          refresh();
-        }
-        return;
+        return sendDrone("torpedo", focusedDrone, nearest(u.x, u.z).id);
       }
       if (u.team === 0) choose({ tag: "unit", id: u.id });
       else {
@@ -6456,6 +6426,7 @@ export function mountGame(
       selected = { tag: "none" };
       aiming = strikeVisit = null;
       scouting = null;
+      pendingDroneRisk = null;
       intent = "move";
       hover = null;
       revealing = true;
