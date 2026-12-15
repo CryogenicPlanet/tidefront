@@ -202,6 +202,19 @@ describe("Admiral offline self-play harness", () => {
       expect(afterGen2.generation).toBe(2);
       expect(afterGen2.history.length).toBe(2);
       expect(afterGen2.totalMatches).toBeGreaterThan(afterGen1.totalMatches);
+      const uninterrupted = await runEvolution(cfg, {
+        runDir: join(dir, "uninterrupted"),
+        workers: 1,
+        generations: 2,
+        maxMatches: 400,
+        maxSeconds: 60,
+        resume: false,
+        quiet: true,
+      });
+      expect(afterGen2.population).toEqual(uninterrupted.population);
+      expect(afterGen2.rngState).toEqual(uninterrupted.rngState);
+      expect(afterGen2.champion.genome).toEqual(uninterrupted.champion.genome);
+      expect(afterGen2.totalMatches).toEqual(uninterrupted.totalMatches);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

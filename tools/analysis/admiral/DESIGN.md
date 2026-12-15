@@ -18,7 +18,7 @@ Admiral is an experimental, maximum-strength offline AI research harness for Tid
    - Both plans for round `r` are computed from the frozen start-of-round `View`s before either plan executes; `match.submitPlan` seals both plans before ticking the world.
 3. **Zero invalid orders**:
    - The policy tracks all `duel.ts` legality constraints locally (slot exclusivity, paired course/target commands, aircraft departures vs carrier/city strike wings, hangar capacity, budget, sensor locks, submarine depth/shallows/lane rules, max 64 orders).
-   - The environment runs in strict legality mode: any `Rejected` plan is counted and fails tests immediately (no trial-and-error order stripping against the engine).
+   - Outside practice mode, training uses strict legality checks. Any `Rejected` plan is counted and fails tests immediately (no trial-and-error order stripping against the engine).
 4. **Initial map preset**: Starts on Archipelago Domination `compact` (`size: "compact", ports: 13`, 73×41 grid, 5 star ports, 100 VP target or 3-turn enemy capital occupation) for high local CPU throughput (~1.1s/game single-core; ~8–10 games/s across parallel workers). Presets for `large` and `vast` are supported by the same environment and policy.
 
 ## 3. Policy Representation (`AdmiralGenome`)
@@ -48,7 +48,7 @@ Why population-based self-play evolution rather than from-scratch neural RL or s
   - Multi-scale Gaussian mutation with adaptive step-size (`sigma`), mixing targeted few-parameter mutations (local refinement) and broad whole-genome perturbations (strategic exploration)
 - **Strength-only fitness**:
   - Per-game outcome score: `win = 1.0`, `draw = 0.5`, `loss = 0.0`.
-  - Small bounded tie-breaker ONLY for separating equal win rates: `+ 0.08 * clamp((ownVP - oppVP) / 100, -1, 1)` plus `-0.25 * rejectedOrders` penalty (should always be `0`).
+  - Small bounded tie-breaker ONLY for separating equal win rates: `+ 0.02 * clamp(pairedVpDiff / 200, -1, 1)` plus `-0.25 * rejectedOrders` penalty (should always be `0`).
   - Fun metrics (lead changes, close-turn share, average turns) are logged separately and never included in fitness.
 
 ## 5. Fixed Seed Splits, Pairing, Draws & Promotion Criterion
@@ -82,17 +82,32 @@ At the end of each generation, the highest-scoring non-champion challenger plays
 Promote challenger -> new `champion` iff ALL hold:
 1. Paired validation win-rate score against current `champion` is `>= promoteThreshold` (default `0.55`, requiring a clear net win margin over `2 * valPairs` games; e.g., at least `9.0 / 16` or `+2` net wins on 8 paired seeds).
 2. Zero invalid orders (`invalidOrders === 0`) and zero engine timeouts (`timeouts === 0`).
-3. Non-regression: paired validation score against frozen `initial` is `>= 0.50` (and strictly `>=` current champion's floor if checked).
+3. Non-regression: paired validation score against frozen `initial` is `>= 0.52` once the incumbent differs from the initial policy.
 
 Promoted champions are archived to `snapshots/gen-XXXX.json` and added to the Hall-of-Fame league pool (up to 6 historical snapshots including `initial`).
 
 ## 6. Compute Bounds & Reproducibility
 
-Every run enforces explicit hard caps via CLI flags:
+Every run enforces bounds via CLI flags:
 - `--workers` (default `min(8, cpuCount)`)
 - `--generations` (hard cap on generations)
-- `--max-matches` (hard cap on total simulated games)
-- `--max-seconds` (hard wall-clock cap; saves checkpoint cleanly on stop)
+- `--max-matches` (total match budget checked between generations)
+- `--max-seconds` (time budget checked between generations)
 - `--max-rounds` (hard turn cap per match, default `55`)
 - `--seed` (master PRNG seed for deterministic population initialization and mutations)
-- `--resume` (reload checkpoint from `--run-dir` and continue seamlessly)
+- `--resume` (reload checkpoint for the same run name and continue seamlessly)
+
+## 7. Constrained learning experiment
+
+Run from the repository root with a new run name. For intermediate snapshots, run 50 generations at a time, copy checkpoint.json after each batch, and use --resume true for subsequent batches. The checkpoint holds the random state including any spare Gaussian draw.
+
+```sh
+bun tools/analysis/admiral/train.ts train --run-name admiral-eight \
+  --practice-maps 8 --train-pairs 4 --pop 10 --elites 3 \
+  --promote-threshold 0.625 --generations 300 --workers 12 \
+  --max-seconds 7200 --max-matches 50000
+```
+
+Practice mode rotates the training window by one seed each generation. All eight practice maps also decide promotions, overriding --val-pairs. The engine retries rejected plans with legal orders only. Each rejection costs 0.25 in paired fitness and a challenger with rejections in the promotion matches cannot advance. Orders that the engine accepts but cannot execute at resolution are counted separately in trainingFailed.
+
+Compare the incumbent every 50 generations to the frozen initial and pilot generation 19 policies using identical current code. Practice scores measure learning on familiar maps. Only after generation 300, compare the 250 and 300 incumbents against both references and one another on 48 fresh seeds (900011 + 7919 × i, starting at i = 0). Resample whole seat-swapped pairs for uncertainty. A score above 55% against the pilot with zero rejected orders and timeouts is promising. Report Veteran separately since it requires the second seat and varied starts. Keep all these evaluation maps out of subsequent tuning.
