@@ -1,11 +1,8 @@
 import type { State, Team } from "./isles";
 import type { Contest } from "./domination";
 import { supplied } from "./supply";
-import {
-  surfaceUnits,
-  unitBountyPrice,
-  type PlayableKind,
-} from "./unit-spec";
+import { surfaceUnits, unitBountyPrice, type PlayableKind } from "./unit-spec";
+import { bountyRatePercent } from "./survival";
 
 export type Totals = {
   points: number;
@@ -69,7 +66,7 @@ export function recordLoss(
   history.kills[1 - team]++;
   const defense = g.op?.contest?.survival;
   if (team === 1 && defense) {
-    defense.bountyCents += unitBountyPrice(kind) * (g.time >= 300 ? 25 : 10);
+    defense.bountyCents += unitBountyPrice(kind) * bountyRatePercent(g.time);
     const coins = Math.floor(defense.bountyCents / 100);
     defense.bountyCents %= 100;
     defense.bounty += coins;

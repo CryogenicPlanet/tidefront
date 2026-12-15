@@ -139,7 +139,7 @@ import {
   nearLane,
   setBlockade,
 } from "../game/supply";
-import { rangeKey } from "./rangeKey";
+import { rangeKey, rangeRingAttr } from "./rangeKey";
 import { createPreviewGuard, hangar } from "./hangar";
 import {
   owner,
@@ -4993,26 +4993,61 @@ export function mountGame(
         for (const [i, d] of host.drones.entries()) {
           const pos = heliPosition(g, host, i);
           if (pos && d.state.mode === "patrol")
-            svg += ellipse(pos, droneSight * Math.sqrt(3), 'fill="none" stroke="#6ddad8" stroke-dasharray="4 5"');
+            svg += ellipse(
+              pos,
+              droneSight * Math.sqrt(3),
+              `${rangeRingAttr("droneSight")} fill="none" stroke="#6ddad8" stroke-dasharray="4 5"`,
+            );
           if (d.order && d.order.kind !== "attack" && "tile" in d.order)
-            svg += ellipse(tiles[d.order.tile], 1, 'fill="#80f6df33" stroke="#80f6df" stroke-width="2"');
+            svg += ellipse(
+              tiles[d.order.tile],
+              1,
+              `${rangeRingAttr({ unlabelled: true })} fill="#80f6df33" stroke="#80f6df" stroke-width="2"`,
+            );
         }
         if (typeof scouting === "string") {
           const origin = heliPosition(g, host, droneSlot) ?? host;
           const tether = droneLimit * Math.sqrt(3);
-          if(scouting==="attack")svg+=ellipse(origin,droneTorpedoRange*Math.sqrt(3),'data-drone-range="" fill="#ff855309" stroke="#ffad70" stroke-width="2" stroke-dasharray="6 4"');
+          if (scouting === "attack")
+            svg += ellipse(
+              origin,
+              droneTorpedoRange * Math.sqrt(3),
+              `${rangeRingAttr("droneRange")} fill="#ff855309" stroke="#ffad70" stroke-width="2" stroke-dasharray="6 4"`,
+            );
           else
-          svg +=
-            '<defs><clipPath id="droneArea">' +
-            ellipse(host, tether, 'fill="white"') +
-            "</clipPath></defs>" +
-            ellipse(host, tether, 'data-drone-limit="" stroke="#c5a6ff" stroke-width="2" stroke-dasharray="8 5" fill="none"') +
-            ellipse(origin, droneRange * Math.sqrt(3), 'data-drone-range="" clip-path="url(#droneArea)" fill="#ffe0600a" stroke="#ffdb6b" stroke-width="2" stroke-dasharray="6 4"');
-          if (scouting !== "attack" && hover && canOrderHeli(g, host, {kind: scouting, tile: hover.id}, 0, droneSlot)) {
+            svg +=
+              '<defs><clipPath id="droneArea">' +
+              ellipse(host, tether, 'fill="white"') +
+              "</clipPath></defs>" +
+              ellipse(
+                host,
+                tether,
+                `${rangeRingAttr("droneLimit")} stroke="#c5a6ff" stroke-width="2" stroke-dasharray="8 5" fill="none"`,
+              ) +
+              ellipse(
+                origin,
+                droneRange * Math.sqrt(3),
+                `${rangeRingAttr("droneRange")} clip-path="url(#droneArea)" fill="#ffe0600a" stroke="#ffdb6b" stroke-width="2" stroke-dasharray="6 4"`,
+              );
+          if (
+            scouting !== "attack" &&
+            hover &&
+            canOrderHeli(g, host, { kind: scouting, tile: hover.id }, 0, droneSlot)
+          ) {
             const color = threatened(g, hover) ? "#ff6954" : "#80f6df";
-            if(scouting==="buoy")svg+=ellipse(hover,buoyFixRadius*Math.sqrt(3),`fill="#53ffee12" stroke="${color}" stroke-width="2"`);
+            if (scouting === "buoy")
+              svg += ellipse(
+                hover,
+                buoyFixRadius * Math.sqrt(3),
+                `${rangeRingAttr("buoyFix")} fill="#53ffee12" stroke="${color}" stroke-width="2"`,
+              );
             const radius = scouting === "buoy" ? buoyRadius : droneSight;
-            svg += ellipse(hover, radius * Math.sqrt(3), `fill="none" stroke="${color}" stroke-width="2"`);
+            const ringKey = scouting === "buoy" ? "buoy" : "droneSight";
+            svg += ellipse(
+              hover,
+              radius * Math.sqrt(3),
+              `${rangeRingAttr(ringKey)} fill="none" stroke="${color}" stroke-width="2"`,
+            );
           }
         }
       }

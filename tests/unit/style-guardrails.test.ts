@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseSync } from "rolldown/utils";
+import { publicPlaceholderViolations } from "../../src/client/prototype-assets";
 
 const root = join(import.meta.dir, "../..");
 
@@ -171,6 +172,7 @@ const auditedFiles = [
   join(root, "src/client/music-manifest.ts"),
   join(root, "src/client/playtest-log.ts"),
   join(root, "src/client/preferences.ts"),
+  join(root, "src/client/prototype-assets.ts"),
   join(root, "src/client/rangeKey.ts"),
   join(root, "src/client/render/chart-room/fog.ts"),
   join(root, "src/client/render/chart-room/water.ts"),
@@ -383,4 +385,39 @@ test("aircraft and drone UI/validation avoid hardcoded 100 HP literals and clien
     }
   }
   expect(violations).toEqual([]);
+});
+
+test("treasury debits go through debitGold in src/game/production.ts and no public unit ships with an unresolved placeholder", () => {
+  const productionFile = join(root, "src/game/production.ts");
+  const violations: string[] = [];
+  for (const file of [
+    ...collectFiles(join(root, "src/game")),
+    ...collectFiles(join(root, "src/multiplayer")),
+    ...collectFiles(join(root, "src/client")),
+  ]) {
+    if (file === productionFile) continue;
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    walk(parsed.program, (node) => {
+      if (
+        node.type === "AssignmentExpression" &&
+        node.operator === "-=" &&
+        isNode(node.left) &&
+        node.left.type === "MemberExpression" &&
+        isNode(node.left.object) &&
+        node.left.object.type === "MemberExpression" &&
+        isNode(node.left.object.property) &&
+        node.left.object.property.type === "Identifier" &&
+        node.left.object.property.name === "cash"
+      ) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} direct cash debit; use debitGold() from src/game/production.ts`,
+        );
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+  expect(publicPlaceholderViolations()).toEqual([]);
 });

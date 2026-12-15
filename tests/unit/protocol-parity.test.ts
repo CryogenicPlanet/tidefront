@@ -45,9 +45,14 @@ import {
   updateSupply,
 } from "../../src/game/supply";
 import { createPreviewGuard } from "../../src/client/hangar";
-import { rangeRingLabel } from "../../src/client/rangeKey";
+import {
+  publicPlaceholderViolations,
+  unresolvedPlaceholders,
+} from "../../src/client/prototype-assets";
+import { rangeRingAttr, rangeRingLabel } from "../../src/client/rangeKey";
+import { bountyRatePercent, survivalRules } from "../../src/game/survival";
 import { LegalBook } from "../../src/multiplayer/admiral/orders";
-import { brief, rules } from "../../src/multiplayer/agent-brief";
+import { brief, formatRules, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
 import { commandPhase } from "../../src/multiplayer/protocol";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
@@ -849,4 +854,47 @@ test("createPreviewGuard blocks hangar & unit orders on entities rushed only in 
   expect(guard.airfield(home.tile)).toBeTrue();
   expect(guard.unit(v.units[0].id)).toBeTrue();
   expect(guard.plane(v.planes[0].id)).toBeTrue();
+});
+
+test("structural invariants: survivalRules, rangeRingAttr, formatRules non-default prices, and asset placeholder guardrail", () => {
+  expect(bountyRatePercent(survivalRules.bountyEscalationSeconds - 1)).toBe(
+    survivalRules.bountyBasePercent,
+  );
+  expect(bountyRatePercent(survivalRules.bountyEscalationSeconds)).toBe(
+    survivalRules.bountyEscalatedPercent,
+  );
+
+  expect(rangeRingAttr("droneSight")).toBe('data-drone-sight=""');
+  expect(rangeRingAttr("buoyFix")).toBe('data-buoy-fix=""');
+  expect(rangeRingAttr({ unlabelled: true })).toBe("");
+  expect(rangeRingLabel({ droneSight: "" })).toBe("Drone sight");
+
+  const customRules = formatRules({
+    dronePrice: 13,
+    upgradePrices: [15, 30, 45],
+  });
+  expect(customRules).toContain("for 13");
+  expect(customRules).toContain("Upgrades cost 15/30/45");
+
+  expect(unresolvedPlaceholders()).toEqual([]);
+  expect(
+    publicPlaceholderViolations([
+      {
+        entity: "drone",
+        surface: "model",
+        owner: "test",
+        sourceAsset: "fighter",
+        replacement: "drone.glb",
+        scenarioId: "proto-drone-01",
+      },
+      {
+        entity: "unreleased-corvette",
+        surface: "audio",
+        owner: "test",
+        sourceAsset: "frigate.mp3",
+        replacement: "corvette.mp3",
+        scenarioId: "proto-corvette-01",
+      },
+    ]),
+  ).toHaveLength(1);
 });

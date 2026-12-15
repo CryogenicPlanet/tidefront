@@ -4,10 +4,41 @@ import { setLeader, spawn, type State, type Tile, type Unit } from "./isles";
 import { atSea, clear, search } from "./pathfinding";
 import { contestPrices, debitGold, purchase } from "./production";
 
-export const zoneInterval = 60;
+// Canonical Last Stand rules snapshot shared across survival simulation,
+// bounty calculation (history.ts), and HUD display.
+export const survivalRules = Object.freeze({
+  zoneIntervalSeconds: 60,
+  maxZones: 6,
+  startingCash: [48, 40] as readonly [number, number],
+  firstAssaultSeconds: 120,
+  assaultIntervalSeconds: 60,
+  hullUnlockSeconds: 120,
+  incomeMidTierSeconds: 300,
+  incomeHighTierSeconds: 600,
+  incomeMultipliers: [1, 1.5, 2] as readonly [number, number, number],
+  bountyEscalationSeconds: 300,
+  bountyBasePercent: 10,
+  bountyEscalatedPercent: 25,
+  raidThresholds: Object.freeze({
+    screenUntil: 240,
+    carrierUntil: 360,
+    heavyUntil: 480,
+    heavyCarrierUntil: 600,
+  }),
+});
+
+export const zoneInterval = survivalRules.zoneIntervalSeconds;
 export const defenderIncomeMultiplier = (seconds: number) =>
-  seconds >= 600 ? 2 : seconds >= 300 ? 1.5 : 1;
-const maxZones = 6;
+  seconds >= survivalRules.incomeHighTierSeconds
+    ? survivalRules.incomeMultipliers[2]
+    : seconds >= survivalRules.incomeMidTierSeconds
+      ? survivalRules.incomeMultipliers[1]
+      : survivalRules.incomeMultipliers[0];
+export const bountyRatePercent = (seconds: number) =>
+  seconds >= survivalRules.bountyEscalationSeconds
+    ? survivalRules.bountyEscalatedPercent
+    : survivalRules.bountyBasePercent;
+const maxZones = survivalRules.maxZones;
 export const activeZoneCount = (seconds: number) =>
   Math.min(maxZones, 1 + Math.floor(seconds / zoneInterval));
 export function survivalClock(seconds: number) {
@@ -91,13 +122,13 @@ export function startDefense(g: State, d: Contest) {
     arrivals: 0,
     bounty: 0,
     bountyCents: 0,
-    nextAssault: 120,
+    nextAssault: survivalRules.firstAssaultSeconds,
     assaultZone: 0,
     pending: [],
     nextZone: 0,
     nextLaunch: 0,
   };
-  g.cash = [48, 40];
+  g.cash = [...survivalRules.startingCash];
   const deck = g.nextId;
   if (g.op) g.op.flagships = [deck, -1];
   for (const kind of [
@@ -233,7 +264,8 @@ export function directRaiders(g: State, d: Contest) {
 }
 
 function nextHull(n: number, seconds: number) {
-  if (seconds < 120) return n % 2 ? "destroyer" : "frigate";
+  if (seconds < survivalRules.hullUnlockSeconds)
+    return n % 2 ? "destroyer" : "frigate";
   if (n % 8 === 7) return "cruiser";
   if (n % 7 === 5) return "submarine";
   if (n % 4 === 2) return "cruiser";
@@ -244,10 +276,12 @@ function nextHull(n: number, seconds: number) {
 // raiders. Keep blocked groups queued instead of spawning on occupied water.
 type Raid = "screen" | "carrier" | "heavy" | "armada";
 function assault(seconds: number): Raid[] {
-  if (seconds < 240) return ["screen"];
-  if (seconds < 360) return ["carrier"];
-  if (seconds < 480) return ["heavy"];
-  if (seconds < 600) return ["heavy", "carrier"];
+  const { screenUntil, carrierUntil, heavyUntil, heavyCarrierUntil } =
+    survivalRules.raidThresholds;
+  if (seconds < screenUntil) return ["screen"];
+  if (seconds < carrierUntil) return ["carrier"];
+  if (seconds < heavyUntil) return ["heavy"];
+  if (seconds < heavyCarrierUntil) return ["heavy", "carrier"];
   return ["armada", "armada", "heavy"];
 }
 function launchGroup(
@@ -324,7 +358,7 @@ export function advancePressure(g: State, d: Contest, before: number) {
     const count = activeZoneCount(s);
     if (s >= state.nextAssault) {
       state.pending.push(...assault(s));
-      state.nextAssault = s + 60;
+      state.nextAssault = s + survivalRules.assaultIntervalSeconds;
     }
     if (state.pending.length) {
       const used = new Set<number>();

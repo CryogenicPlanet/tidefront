@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 import { specialties, type JobKind, type Kind } from "../game/isles";
+import type { HeliOrder } from "../game/ornithopter";
 
 export const roomCodePattern = /^[a-f0-9]{32}$/;
 export const seatTokenPattern = /^[a-f0-9]{64}$/;
@@ -106,6 +107,16 @@ export const Order = Schema.Union([
 ]);
 
 export type Command = typeof Order.Type;
+
+// Bidirectional compile-time lock between simulation HeliOrder (ornithopter.ts)
+// and the wire protocol heli command schema.
+type ProtocolHeliOrder = Extract<Command, { kind: "heli" }>["order"];
+export type HeliOrderMatchesProtocol = [
+  AssertNever<Exclude<HeliOrder["kind"], ProtocolHeliOrder["kind"]>>,
+  AssertNever<Exclude<ProtocolHeliOrder["kind"], HeliOrder["kind"]>>,
+  ProtocolHeliOrder extends HeliOrder ? true : never,
+  HeliOrder extends ProtocolHeliOrder ? true : never,
+];
 
 export const DuelRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal("leave") }),

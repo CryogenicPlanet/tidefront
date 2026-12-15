@@ -21,11 +21,20 @@ export const rangeRingLabels = {
   yard: "Repair",
   buoyFix: "Buoy fix",
   buoy: "Sonobuoy",
+  droneSight: "Drone sight",
   droneRange: "ASW drone",
   droneLimit: "Drone tether",
 } as const satisfies Record<string, string>;
 
 export type RangeRingKey = keyof typeof rangeRingLabels;
+
+export function rangeRingAttr(
+  key: RangeRingKey | { readonly unlabelled: true },
+): string {
+  if (typeof key !== "string") return "";
+  const kebab = key.replace(/[A-Z]/g, (ch) => "-" + ch.toLowerCase());
+  return `data-${kebab}=""`;
+}
 
 export function rangeRingLabel(d: DOMStringMap): string | undefined {
   if (d.sonar) return d.sonar === "active" ? "Active sonar" : "Passive sonar";
