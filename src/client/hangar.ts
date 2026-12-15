@@ -50,7 +50,7 @@ import {
 import { droneSpec } from "../game/unit-spec";
 import type { State, Unit } from "../game/isles";
 import type { View } from "../multiplayer/duel";
-import { isAirSlotJob } from "../multiplayer/protocol";
+import { isAirSlotJob } from "../schema";
 
 export type PreviewGuard = {
   readonly unit: (id: number) => boolean;

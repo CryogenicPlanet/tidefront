@@ -12,7 +12,7 @@ import {
   Order,
   RoomCode,
   type Command,
-} from "./protocol";
+} from "../schema";
 
 export type Action =
   | { type: "join"; name: string }

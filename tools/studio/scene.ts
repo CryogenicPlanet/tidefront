@@ -32,6 +32,8 @@ declare global {
 const skyLighting = (sky: Sky): Cinematic | null =>
   sky === "day" ? null : { ...fullCinema, sky };
 
+const STUDIO_STEP_DT = 0.05;
+
 let active:
   | {
       world: StudioWorld;
@@ -40,6 +42,7 @@ let active:
       sky: Sky;
       playing: boolean;
       clock: number;
+      accumulator: number;
     }
   | undefined;
 
@@ -63,6 +66,7 @@ function mount(id: string, opts: ShowOptions = {}) {
     sky,
     playing: true,
     clock: 0,
+    accumulator: 0,
   };
   if (opts.advanceSec && opts.advanceSec > 0) step(opts.advanceSec);
   else drawFrame(0);
@@ -78,10 +82,10 @@ function drawFrame(dt: number) {
 
 function step(seconds: number) {
   if (!active) return;
-  const steps = Math.max(1, Math.round(seconds / 0.05));
+  const steps = Math.max(1, Math.round(seconds / STUDIO_STEP_DT));
   for (let i = 0; i < steps; i++) {
-    tick(active.world.state, 0.05, "live");
-    drawFrame(0.05);
+    tick(active.world.state, STUDIO_STEP_DT, "live");
+    drawFrame(STUDIO_STEP_DT);
   }
 }
 
@@ -109,6 +113,11 @@ if (!headless) {
   const teamSelect = document.createElement("select");
   teamSelect.add(new Option("Blue (0)", "0"));
   teamSelect.add(new Option("Red (1)", "1"));
+  teamSelect.value = params.get("team") === "1" ? "1" : "0";
+
+  const seedParam = Number(params.get("seed"));
+  const initialSeed =
+    Number.isInteger(seedParam) && seedParam > 0 ? seedParam : undefined;
 
   const skySelect = document.createElement("select");
   for (const mode of ["day", "sunset", "moon", "cycle"] as const) {
@@ -120,6 +129,7 @@ if (!headless) {
 
   const reload = () => {
     mount(select.value, {
+      ...(initialSeed !== undefined ? { seed: initialSeed } : {}),
       team: teamSelect.value === "1" ? 1 : 0,
       sky: skySelect.value as Sky,
       quality: "high",
@@ -173,10 +183,16 @@ if (!headless) {
   reload();
   let last = performance.now();
   const loop = (now: number) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     if (active) {
-      if (active.playing) tick(active.world.state, dt, "live");
+      if (active.playing) {
+        active.accumulator += dt;
+        while (active.accumulator + 1e-9 >= STUDIO_STEP_DT) {
+          tick(active.world.state, STUDIO_STEP_DT, "live");
+          active.accumulator -= STUDIO_STEP_DT;
+        }
+      }
       drawFrame(active.playing ? dt : 0);
     }
     requestAnimationFrame(loop);

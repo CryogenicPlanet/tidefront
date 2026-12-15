@@ -2,7 +2,7 @@ import { Data, Result } from "effect";
 import { cityBase } from "../game/air";
 import { canCapture, type City, type State } from "../game/isles";
 import type { View } from "./duel";
-import { isDuelJob, orderCommandsByPhase, type Command } from "./protocol";
+import { isDuelJob, orderCommandsByPhase, type Command } from "../schema";
 
 export class InvalidPlan extends Data.TaggedError("InvalidPlan")<{
   readonly message: string;

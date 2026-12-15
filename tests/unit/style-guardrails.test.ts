@@ -388,9 +388,9 @@ test("aircraft and drone UI/validation avoid hardcoded 100 HP literals and clien
     "src/multiplayer/agent-api.ts",
   ]) {
     const source = readFileSync(join(root, rel), "utf8");
-    if (!/from\s+["'](?:\.|\.\.)\/protocol["']/.test(source)) {
+    if (!/from\s+["'](?:\.\.|\.\.\/\.\.)\/schema["']/.test(source)) {
       violations.push(
-        `${rel} must consume shared schemas/rules from protocol.ts`,
+        `${rel} must consume shared schemas/rules from src/schema`,
       );
     }
   }

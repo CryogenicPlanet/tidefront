@@ -1,10 +1,7 @@
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import { agentResponse } from "../src/multiplayer/agent-api";
-import {
-  handshakeTimeoutMs,
-  maxMessageBytes,
-} from "../src/multiplayer/protocol";
+import { handshakeTimeoutMs, maxMessageBytes } from "../src/schema";
 import { proof } from "../src/multiplayer/room-core";
 import { decodeDuel, type Reply } from "../src/multiplayer/duel";
 export { TidefrontRoom } from "./room";

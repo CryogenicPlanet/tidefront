@@ -22,7 +22,7 @@ import {
   maxMessagesPerSecond,
   roomTtlMs,
   seatTokenPattern,
-} from "./protocol";
+} from "../schema";
 import {
   createHostedRoom,
   dispatchPlan,
@@ -417,7 +417,9 @@ if (import.meta.main) {
       "tidefront.sqlite",
     ),
     root: publicOrigin ? resolve(import.meta.dir, "dist") : localBuild(),
-    ...(publicOrigin ? { publicOrigin } : { playtests: resolve("replays/playtests") }),
+    ...(publicOrigin
+      ? { publicOrigin }
+      : { playtests: resolve("replays/playtests") }),
   });
   process.once("SIGINT", () => app.close());
   process.once("SIGTERM", () => app.close());

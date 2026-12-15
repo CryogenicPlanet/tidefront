@@ -11,7 +11,7 @@ import {
   type PlanResult,
   type Reply,
 } from "./duel";
-import { seatTokenPattern } from "./protocol";
+import { seatTokenPattern } from "../schema";
 export type { PlanResult } from "./duel";
 
 export function playerName(value: string | undefined, fallback: string) {

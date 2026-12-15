@@ -1,7 +1,7 @@
 import { cityBase, patrolLimit, patrolRange } from "../../../src/game/air";
 import { portTargetId } from "../../../src/game/port-combat";
 import { rushCost } from "../../../src/game/production";
-import { maxOrders } from "../../../src/multiplayer/protocol";
+import { maxOrders } from "../../../src/schema";
 import type { Command, View } from "../../../src/multiplayer/duel";
 import type { AdmiralGenome } from "./genome";
 
@@ -1401,10 +1401,7 @@ export function createAdmiralAgent(genome: AdmiralGenome): AdmiralAgent {
         // Carriers must strike within air range or move separately; avoid pulling carriers into melee!
         if (u.kind === "carrier" && d > AIR_STRIKE_RANGE_WORLD) continue;
         // Capturers already committed to an objective should only fire on foes actually in weapon range.
-        if (
-          u.kind === "destroyer" &&
-          d > uRange + SQ3
-        ) {
+        if (u.kind === "destroyer" && d > uRange + SQ3) {
           continue;
         }
         let sc =

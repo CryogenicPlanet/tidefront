@@ -61,7 +61,7 @@ import {
 import { LegalBook } from "../../src/multiplayer/admiral/orders";
 import { brief, formatRules, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
-import { commandPhase } from "../../src/multiplayer/protocol";
+import { commandPhase } from "../../src/schema";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { seatState, syncSeat } from "../../src/multiplayer/seat-state";
 import {

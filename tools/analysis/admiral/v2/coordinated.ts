@@ -2,7 +2,7 @@ import { navigator } from "../v3/navigation";
 import { survey, type Strategy } from "../v3/strategy";
 import { cityBase } from "../../../../src/game/air";
 import { rushCost } from "../../../../src/game/production";
-import { maxOrders } from "../../../../src/multiplayer/protocol";
+import { maxOrders } from "../../../../src/schema";
 import type { Command, View } from "../../../../src/multiplayer/duel";
 import { clampGenome, type AdmiralGenome } from "../genome";
 import {

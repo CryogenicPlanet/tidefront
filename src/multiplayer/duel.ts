@@ -19,7 +19,7 @@ import {
   orderPairedKey,
   orderSlotKey,
   type Command,
-} from "./protocol";
+} from "../schema";
 export { decodeDuel, jobs, Order, type Command };
 import { recordTurn, type TurnReplay } from "./turn-replay";
 import {

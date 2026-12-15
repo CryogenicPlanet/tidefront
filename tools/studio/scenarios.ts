@@ -41,6 +41,8 @@ export type StudioEntry = {
 };
 
 function waterRing(g: State, x: number, z: number, min: number, max: number) {
+  const open = (id: number) =>
+    g.grid.neighbors[id].every((n) => !g.grid.tiles[n].land);
   return g.grid.tiles
     .filter(
       (t) =>
@@ -50,6 +52,7 @@ function waterRing(g: State, x: number, z: number, min: number, max: number) {
     )
     .sort(
       (a, b) =>
+        Number(open(b.id)) - Number(open(a.id)) ||
         Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z) ||
         a.id - b.id,
     );
@@ -80,7 +83,11 @@ function placeUnit(g: State, kind: Kind, team: Team, tileId: number) {
 }
 
 function baseWorld(seed: number, team: Team) {
-  const g = create("domination", seed, { ...defaults, trials: true });
+  const g = create("domination", undefined, {
+    ...defaults,
+    seed,
+    trials: true,
+  });
   g.units = [];
   g.air.fighters = [];
   const home = g.cities.find((c) => c.team === 0)!;
@@ -177,24 +184,26 @@ export function buildStudioWorld(
         (t) => Math.hypot(t.x - enemyTile.x, t.z - enemyTile.z) >= 2.2,
       ) ?? enemyWater[1]!;
 
-    const carrier = placeUnit(g, "carrier", 0, carrierTile.id);
-    const bb = placeUnit(g, "battleship", 0, bbTile.id);
-    const cruiser = placeUnit(g, "cruiser", 0, cruiserTile.id);
+    const enemy: Team = team === 0 ? 1 : 0;
+    const carrier = placeUnit(g, "carrier", team, carrierTile.id);
+    const bb = placeUnit(g, "battleship", team, bbTile.id);
+    const cruiser = placeUnit(g, "cruiser", team, cruiserTile.id);
     const armorTile = landNear(g, origin.x, origin.z, 1, 4) ?? origin;
-    placeUnit(g, "armor", 0, armorTile.id);
-    const enemyDd = placeUnit(g, "destroyer", 1, enemyTile.id);
-    placeUnit(g, "cruiser", 1, enemyTile2.id);
+    placeUnit(g, "armor", team, armorTile.id);
+    const enemyDd = placeUnit(g, "destroyer", enemy, enemyTile.id);
+    placeUnit(g, "cruiser", enemy, enemyTile2.id);
 
-    commission(g, 0, carrier.id, "multirole");
-    commission(g, 0, carrier.id, "interceptor");
-    commission(g, 0, cityBase(home.tile), "bomber");
+    commission(g, team, carrier.id, "multirole");
+    commission(g, team, carrier.id, "interceptor");
+    commission(g, team, cityBase(home.tile), "bomber");
     revealAll(g);
 
     queueRail(g, bb, enemyTile);
     cruiser.target = enemyDd.id;
     carrier.target = enemyDd.id;
     const host = droneHost(g, cruiser.id);
-    if (host) orderHeli(g, host, { kind: "patrol", tile: enemyTile.id }, 0, 0);
+    if (host)
+      orderHeli(g, host, { kind: "patrol", tile: enemyTile.id }, team, 0);
 
     return {
       id: scenarioId,

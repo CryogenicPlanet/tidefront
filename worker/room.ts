@@ -14,7 +14,7 @@ import {
   maxMessagesPerSecond,
   roomTtlMs,
   seatTokenPattern,
-} from "../src/multiplayer/protocol";
+} from "../src/schema";
 import {
   createHostedRoom,
   dispatchPlan,

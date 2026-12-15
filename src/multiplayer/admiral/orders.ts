@@ -4,7 +4,7 @@ import {
   orderPairedKey,
   orderSlotKey,
   type Command,
-} from "../protocol";
+} from "../../schema";
 import type { View } from "../duel";
 import { airfieldCapacity, cityBase } from "../../game/air";
 import { droneCost } from "../../game/ornithopter";
