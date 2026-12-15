@@ -63,7 +63,7 @@ import { brief, formatRules, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
 import { commandPhase } from "../../src/multiplayer/protocol";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
-import { seatState } from "../../src/multiplayer/seat-state";
+import { seatState, syncSeat } from "../../src/multiplayer/seat-state";
 import {
   hasReplayActivity,
   type TurnReplay,
@@ -1070,4 +1070,77 @@ test("M-C: PreviewGuard keeps departing planes counted so full airfields reject 
       { kind: "buy", id: home.tile, job: "fighter" },
     ])._tag,
   ).toBe("Rejected");
+
+  // M-2: rushing a queued fighter at a full 4/4 airfield keeps the slot occupied
+  const gRush = world(178, 37, "human", { ...defaults, trials: true });
+  const rushHome = gRush.cities.find((c) => c.team === 0)!;
+  const rushBase = cityBase(rushHome.tile);
+  const rushOther = gRush.cities.find((c) => c.team === -1)!;
+  rushOther.team = 0;
+  rushOther.level = 2;
+  refreshWorld(gRush);
+  gRush.cash[0] = 200;
+  while (slotCount(gRush, rushBase) < capacity(rushBase, gRush) - 1) {
+    addFighter(gRush, rushBase, "multirole", 0);
+  }
+  expect(purchase(gRush, 0, rushHome, "fighter")).toBeTrue();
+  addFighter(gRush, cityBase(rushOther.tile), "multirole", 0);
+
+  const mRush = match(gRush);
+  const vRush = mRush.view(0);
+  const rushPreview = seatState(vRush);
+  const rushGuard = createPreviewGuard(() => vRush);
+  const rushPreviewHome = rushPreview.cities.find(
+    (c) => c.tile === rushHome.tile,
+  )!;
+  expect(rush(rushPreview, rushPreviewHome, 0)).toBeTrue();
+  const rushDepart = rushPreview.air.fighters.find(
+    (f) =>
+      f.team === 0 &&
+      f.home === rushBase &&
+      vRush.planes.some((p) => p.id === f.id),
+  )!;
+  expect(
+    rebase(rushPreview, rushDepart.id, cityBase(rushOther.tile), 0),
+  ).toBeTrue();
+  // Even after rushing job 0 and moving an existing plane out, server still counts 4/4
+  expect(rushGuard.airOccupied(rushBase, rushPreview, false)).toBe(4);
+  expect(rushGuard.canAcceptPlane(rushBase, rushPreview, false)).toBeFalse();
+});
+
+test("M-1: syncSeat clears omitted optional city fields to match fresh seatState", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const port = g.cities.find((c) => c.team === -1)!;
+  port.team = 0;
+  port.level = 2;
+  port.isolation = 40;
+  port.runwayHP = 0;
+  port.runwayCratered = true;
+  port.wallHP = 55;
+  refreshWorld(g);
+
+  const m = match(g);
+  const dirtyView = m.view(0);
+  const synced = seatState(dirtyView);
+  expect(synced.cities.find((c) => c.tile === port.tile)?.isolation).toBe(40);
+  expect(
+    synced.cities.find((c) => c.tile === port.tile)?.runwayCratered,
+  ).toBeTrue();
+
+  // Enemy captures port (clears own.isolation) and port slips into fog (clears infrastructure)
+  port.team = 1;
+  port.isolation = 0;
+  g.units = g.units.filter((u) => u.team === 1);
+  refreshWorld(g);
+
+  const cleanView = m.view(0);
+  syncSeat(synced, cleanView);
+  const fresh = seatState(cleanView);
+  const syncedPort = synced.cities.find((c) => c.tile === port.tile)!;
+  const freshPort = fresh.cities.find((c) => c.tile === port.tile)!;
+  expect(syncedPort).toEqual(freshPort);
+  expect(syncedPort.isolation).toBeUndefined();
+  expect(syncedPort.runwayCratered).toBeUndefined();
+  expect(syncedPort.runwayHP).toBeUndefined();
+  expect(syncedPort.wallHP).toBeUndefined();
 });

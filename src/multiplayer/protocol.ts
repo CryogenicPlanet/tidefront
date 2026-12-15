@@ -1,4 +1,6 @@
 import { Option, Schema } from "effect";
+import type { Fighter } from "../game/air";
+import type { CityStrike } from "../game/domination";
 import { specialties, type JobKind, type Kind } from "../game/isles";
 import type { HeliOrder } from "../game/ornithopter";
 
@@ -108,15 +110,24 @@ export const Order = Schema.Union([
 
 export type Command = typeof Order.Type;
 
-// Bidirectional compile-time lock between simulation HeliOrder (ornithopter.ts)
-// and the wire protocol heli command schema.
+// Bidirectional compile-time locks between simulation unions (src/game/)
+// and the wire protocol Command schema.
 type AssertTrue<T extends true> = T;
 type ProtocolHeliOrder = Extract<Command, { kind: "heli" }>["order"];
-export type HeliOrderMatchesProtocol = [
+type ProtocolEscortRole = Extract<Command, { kind: "escort" }>["role"];
+type SimulationEscortRole = NonNullable<Fighter["escort"]> | "defense";
+export type SimulationProtocolLocks = [
   AssertNever<Exclude<HeliOrder["kind"], ProtocolHeliOrder["kind"]>>,
   AssertNever<Exclude<ProtocolHeliOrder["kind"], HeliOrder["kind"]>>,
   AssertTrue<[ProtocolHeliOrder] extends [HeliOrder] ? true : false>,
   AssertTrue<[HeliOrder] extends [ProtocolHeliOrder] ? true : false>,
+  AssertNever<Exclude<CityStrike, Command["kind"]>>,
+  AssertTrue<
+    [ProtocolEscortRole] extends [SimulationEscortRole] ? true : false
+  >,
+  AssertTrue<
+    [SimulationEscortRole] extends [ProtocolEscortRole] ? true : false
+  >,
 ];
 
 export const DuelRequest = Schema.Union([

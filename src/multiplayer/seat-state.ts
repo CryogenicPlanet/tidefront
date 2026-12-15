@@ -219,6 +219,14 @@ export function syncSeat(g: State, v: View): void {
     if (old) {
       delete old.drones;
       delete old.buyDrone;
+      delete old.canal;
+      delete old.crownHold;
+      delete old.crownVacant;
+      delete old.isolation;
+      delete old.wallHP;
+      delete old.runwayHP;
+      delete old.runwayCratered;
+      delete old.recoveryUntil;
       return Object.assign(old, city);
     }
     return city;

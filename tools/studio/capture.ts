@@ -28,15 +28,20 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  await page.addInitScript(() => {
+  await page.setContent("<style>body{margin:0;overflow:hidden}</style>");
+  await page.evaluate(() => {
     (window as { __STUDIO_HEADLESS__?: boolean }).__STUDIO_HEADLESS__ = true;
   });
-  await page.setContent("<style>body{margin:0;overflow:hidden}</style>");
   await page.addScriptTag({
     content: await bundle.outputs[0].text(),
     type: "module",
   });
   await page.waitForFunction(() => "studio" in window);
+  const toolbarCount = await page.evaluate(
+    () => document.querySelectorAll("aside").length,
+  );
+  if (toolbarCount !== 0)
+    throw new Error("Expected headless studio without toolbar");
   for (const id of scenarios) {
     const info = await page.evaluate(
       (scenario) =>

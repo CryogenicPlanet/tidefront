@@ -132,8 +132,10 @@ export function createPreviewGuard(
     if (!view)
       return awacs ? (supportFull(g, base) ? 1 : 0) : slotCount(g, base);
     // Start-of-turn planes stay counted at their initial base (departures do
-    // not free same-turn server slots), while live city job cancels/buys and
-    // newly planned arrivals update occupancy immediately.
+    // not free same-turn server slots), locally rushed preview planes keep
+    // their slot occupied, and live city job cancels/buys and newly planned
+    // arrivals update occupancy immediately.
+    const viewPlaneIds = new Set(view.planes.map((p) => p.id));
     const startPlanes = view.planes.filter(
       (p) =>
         p.team === view.team &&
@@ -148,6 +150,14 @@ export function createPreviewGuard(
         (f.model === "awacs") === awacs &&
         !startIds.has(f.id),
     ).length;
+    const rushedHere = g.air.fighters.filter(
+      (f) =>
+        f.team === 0 &&
+        !f.transit &&
+        f.home === base &&
+        (f.model === "awacs") === awacs &&
+        !viewPlaneIds.has(f.id),
+    ).length;
     const queued =
       base < 0
         ? (g.cities
@@ -156,7 +166,7 @@ export function createPreviewGuard(
               awacs ? j.kind === "awacs" : isAirSlotJob(j.kind),
             ).length ?? 0)
         : 0;
-    return startPlanes.length + newArrivals + queued;
+    return startPlanes.length + newArrivals + rushedHere + queued;
   };
   const canAcceptPlane = (base: Base, g: State, awacs: boolean) =>
     airOccupied(base, g, awacs) < (awacs ? 1 : airCapacity(base, g));
