@@ -1,6 +1,7 @@
 // bun tools/analysis/train-policy.ts [train|evaluate]
 // Black-box policy search using the actual game and two fixed arena opponents.
 // No network, browser, accelerated clock, replays, or in-game learning.
+import { quality } from "./match-quality";
 import { plan as neon } from "../arena/neon-player";
 import { plan as opus } from "../arena/opus-player";
 import { match, world } from "../../src/multiplayer/duel";
@@ -19,6 +20,7 @@ function play(i: number, policy: Policy | "rules" | null) {
     m = match(g, false);
   if (policy) op.policy = policy;
   const plan = i < 8 || i % 2 || process.env.OPPONENT === "neon" ? neon : opus;
+  const deltas: number[] = [];
   let rejected = 0;
   while (g.winner === null && d.round < 60) {
     const orders = plan(m.view(0));
@@ -33,6 +35,7 @@ function play(i: number, policy: Policy | "rules" | null) {
     }
     const result = m.submitPlan(1, d.round, []);
     if (result._tag !== "Resolved") throw Error(result._tag);
+    deltas.push(d.points[1] - d.points[0]);
   }
   const margin = d.points[1] - d.points[0];
   const outcome = g.winner === 1 ? 1 : g.winner === 0 ? -1 : 0;
@@ -43,6 +46,7 @@ function play(i: number, policy: Policy | "rules" | null) {
     margin,
     turns: d.round,
     rejected,
+    quality: quality(deltas),
     reward: outcome * 150 + margin,
   };
 }
@@ -78,6 +82,13 @@ async function series(
     policy,
     wins: rows.filter((r) => r.outcome === 1).length,
     losses: rows.filter((r) => r.outcome === -1).length,
+    competitive: {
+      closeShare: rows.reduce((a, r) => a + (r.quality.closeShare ?? 0), 0) / n,
+      leadChanges: rows.filter((r) => r.quality.changes > 0).length,
+      playerFellBehind: rows.filter((r) => r.quality.recovery !== null).length,
+      playerRecovered: rows.filter((r) => r.quality.recovery).length,
+      undecided: rows.filter((r) => r.outcome === 0).length,
+    },
     margin: avg("margin"),
     reward: avg("reward"),
   };
