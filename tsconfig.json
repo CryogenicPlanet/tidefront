@@ -8,6 +8,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "plugins": [{ "name": "@effect/language-service" }]

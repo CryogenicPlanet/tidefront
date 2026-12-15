@@ -1,11 +1,13 @@
 import * as T from "three";
 
 // Plan views in the same hundredths of a unit as the airframe moulds.
-// A single mipmapped atlas keeps small type and panel lines quiet at map zoom.
-let atlas: T.CanvasTexture | undefined;
+// A single mipmapped atlas per WebGLRenderer keeps small type quiet at map zoom
+// without leaking GPU textures across contexts.
+const flightAtlases = new WeakMap<T.WebGLRenderer, T.CanvasTexture>();
 
-export function flightPaint() {
-  if (atlas) return atlas;
+export function flightPaint(renderer: T.WebGLRenderer) {
+  const cached = flightAtlases.get(renderer);
+  if (cached) return cached;
   const cell = 512;
   const page = document.createElement("canvas");
   page.width = 3 * cell;
@@ -20,9 +22,10 @@ export function flightPaint() {
       c.restore();
     }
   }
-  atlas = new T.CanvasTexture(page);
+  const atlas = new T.CanvasTexture(page);
   atlas.colorSpace = T.SRGBColorSpace;
   atlas.flipY = false;
+  flightAtlases.set(renderer, atlas);
   return atlas;
 }
 
@@ -110,11 +113,12 @@ function paint(c: CanvasRenderingContext2D, type: number, red: boolean) {
   c.fillText(["207", "041", "09"][type], 0, 1.7);
 }
 
-// Flight deck artwork, painted once at high resolution rather than using
+// Flight deck artwork, painted once per WebGLRenderer rather than using
 // overlapping strips of geometry. Bow is at the top of the sheet.
-let deck: T.CanvasTexture | undefined;
-export function deckPaint() {
-  if (deck) return deck;
+const deckTextures = new WeakMap<T.WebGLRenderer, T.CanvasTexture>();
+export function deckPaint(renderer: T.WebGLRenderer) {
+  const cached = deckTextures.get(renderer);
+  if (cached) return cached;
   const page = document.createElement("canvas");
   page.width = 512;
   page.height = 1024;
@@ -180,8 +184,9 @@ export function deckPaint() {
       rnd() * 1.4,
       rnd() < 0.52 ? "#09192433" : "#fff2bc27",
     );
-  deck = new T.CanvasTexture(page);
+  const deck = new T.CanvasTexture(page);
   deck.colorSpace = T.SRGBColorSpace;
   deck.flipY = false;
+  deckTextures.set(renderer, deck);
   return deck;
 }

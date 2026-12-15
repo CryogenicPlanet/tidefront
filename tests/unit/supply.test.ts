@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { create, tiles, income, tick, buy, order } from "../../src/game/isles";
+import { create, income, tick, buy, order } from "../../src/game/isles";
 import { score, updateSupply } from "../../src/game/supply";
 
 test("a blockade costs income and victory credit, then the same job resumes", () => {
@@ -12,7 +12,10 @@ test("a blockade costs income and victory credit, then the same job resumes", ()
     escort = g.units[2];
   g.units = [ship];
   ship.stance = "hold";
-  Object.assign(ship, { x: tiles[lane.path[9]].x, z: tiles[lane.path[9]].z });
+  Object.assign(ship, {
+    x: g.grid.tiles[lane.path[9]].x,
+    z: g.grid.tiles[lane.path[9]].z,
+  });
   expect(buy(g, port.tile, "destroyer")).toBeTrue();
   for (let i = 0; i < 199; i++) tick(g, 0.05);
   expect(score(g, 0)).toBe(3);
@@ -43,13 +46,13 @@ test("all island routes connect by sea, including after a capital changes hands"
     expect(g.lanes!.size).toBe(4);
     for (const [target, lane] of g.lanes!) {
       expect(lane.team).toBe(team);
-      expect(lane.path.every((i) => !tiles[i].land)).toBeTrue();
-      let last = tiles[lane.source];
+      expect(lane.path.every((i) => !g.grid.tiles[i].land)).toBeTrue();
+      let last = g.grid.tiles[lane.source];
       for (const i of [...lane.path, target]) {
         expect(
-          Math.hypot(last.x - tiles[i].x, last.z - tiles[i].z),
+          Math.hypot(last.x - g.grid.tiles[i].x, last.z - g.grid.tiles[i].z),
         ).toBeLessThan(1.74);
-        last = tiles[i];
+        last = g.grid.tiles[i];
       }
     }
     g.cities[team ? 4 : 0].team = team ? 0 : 1;

@@ -1,10 +1,10 @@
 // Fixed-step fixtures. Each half of the wipe uses its own unmodified game state.
+import { fullCinema } from "../../src/client/render/chart-room/cinematic";
 import { board } from "../../src/client/render/archipelago";
 import { create, tick } from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
 import { cityBase, commission } from "../../src/game/air";
 import { intel } from "../../src/game/missions";
-import { setDice } from "../../src/multiplayer/duel";
 
 declare global {
   interface Window {
@@ -16,7 +16,7 @@ declare global {
 
 const [shot, mode] = document.title.split("/");
 const g = create("domination", 13, { ...defaults, trials: true });
-setDice(g, 37);
+g.dice = 37;
 const tile = (x: number, y: number) => g.grid.tiles[g.grid.id(x, y)];
 const city = g.cities[0];
 const harbor = g.grid.tiles[city.tile];
@@ -77,6 +77,7 @@ if (shot === "ridge") {
 }
 intel(g);
 const view = board(g, mode === "cinematic" ? "cinematic" : "ultra");
+if (mode === "night") view.setCinematic({ ...fullCinema, sky: "cycle" });
 const smooth = (v: number) => {
   const x = Math.max(0, Math.min(v, 1));
   return x * x * (3 - 2 * x);
@@ -140,6 +141,11 @@ function frame(n: number) {
       5.08 - 0.24 * t + 0.85 * Math.sin(Math.PI * smooth((t - 2.5) / 3.1)),
       0.7 - 0.04 * t,
     );
+  }
+  if (mode === "night") {
+    window.cineSun = shot === "port" ? 5 + 48 * smooth(t / 6.5)
+      : shot === "ridge" ? 53 + 23 * smooth(t / 5.25)
+      : shot === "passage" ? 76 + 34 * smooth(t / 6.5) : 110 + t;
   }
   view.draw(
     (shot === "port" ? 3 : shot === "passage" ? 42 : 97) + t,

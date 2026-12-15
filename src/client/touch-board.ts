@@ -5,6 +5,7 @@ export function touchBoard(
   pan: (x: number, y: number) => void,
   zoom: (ratio: number, x: number, y: number) => void,
   tap: (x: number, y: number, target: Element) => void,
+  signal?: AbortSignal,
 ) {
   const fingers = new Map<number, PointerEvent>();
   let target: Element | null = null;
@@ -31,7 +32,7 @@ export function touchBoard(
       fingers.set(e.pointerId, e);
       canvas.setPointerCapture(e.pointerId);
     },
-    { capture: true, passive: false },
+    { capture: true, passive: false, ...(signal ? { signal } : {}) },
   );
   document.addEventListener(
     "pointermove",
@@ -55,7 +56,7 @@ export function touchBoard(
         pan(after.x - before.x, after.y - before.y);
       }
     },
-    true,
+    { capture: true, ...(signal ? { signal } : {}) },
   );
   function finish(e: PointerEvent) {
     const first = fingers.get(e.pointerId);
@@ -72,7 +73,17 @@ export function touchBoard(
       target = null;
     }
   }
-  document.addEventListener("pointerup", finish, true);
-  document.addEventListener("pointercancel", finish, true);
-  canvas.addEventListener("lostpointercapture", finish);
+  document.addEventListener("pointerup", finish, {
+    capture: true,
+    ...(signal ? { signal } : {}),
+  });
+  document.addEventListener("pointercancel", finish, {
+    capture: true,
+    ...(signal ? { signal } : {}),
+  });
+  canvas.addEventListener(
+    "lostpointercapture",
+    finish,
+    signal ? { signal } : undefined,
+  );
 }

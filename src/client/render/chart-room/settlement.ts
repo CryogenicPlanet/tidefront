@@ -66,6 +66,7 @@ export function buildSettlement(
   plan: District[],
   yaw: number,
   reserved: readonly Reservation[] = [],
+  cratered = false,
 ) {
   const t = map.tiles[id];
   const has = (name: Specialty) =>
@@ -584,7 +585,16 @@ export function buildSettlement(
   const scale = portScale(level);
   const core = kit.buildGeometry().scale(scale, 1, scale).rotateY(yaw);
   kit.parts.push(core);
-  addDistricts(kit, t, plan, trim, yaw, scale, reserved.includes("aviation"));
+  addDistricts(
+    kit,
+    t,
+    plan,
+    trim,
+    yaw,
+    scale,
+    reserved.includes("aviation"),
+    cratered,
+  );
   const town = new T.Mesh(inkArchitecture(kit.buildGeometry()), material);
   town.castShadow = town.receiveShadow = true;
   if (team !== -1) {

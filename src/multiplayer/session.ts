@@ -1,4 +1,5 @@
-import { connectRoom, savedSeat } from "./connection";
+import { Data, Duration, Effect, Fiber, Option, Result } from "effect";
+import { connectRoom, readReply, sendJson, type Seat } from "./connection";
 import { playbackFrame, type ShowEffect } from "./playback";
 import type { Reply } from "./duel";
 import { seatState, syncSeat } from "./seat-state";
@@ -8,7 +9,75 @@ type Snapshot = Extract<Reply, { type: "state" }>;
 type Phase =
   "reconnecting" | "resolving" | "planning" | "waiting" | "closed" | "finished";
 
-export function createSession(socket: WebSocket, first: Snapshot) {
+class SendFailed extends Data.TaggedError("SendFailed")<{
+  readonly message: string;
+}> {}
+
+class ResumeRejected extends Data.TaggedError("ResumeRejected")<{
+  readonly message: string;
+}> {}
+
+class HandshakeLost extends Data.TaggedError("HandshakeLost")<{
+  readonly reason: string;
+}> {}
+
+const handshakeTimeout = Duration.seconds(10);
+const maxBackoffMs = 8000;
+const baseBackoffMs = 500;
+
+function awaitResume(
+  next: WebSocket,
+  seat: Seat,
+  sameMatch: (reply: Snapshot) => boolean,
+): Effect.Effect<Snapshot, ResumeRejected | HandshakeLost> {
+  return Effect.callback<Snapshot, ResumeRejected | HandshakeLost>((resume) => {
+    const detach = () => {
+      next.onopen = null;
+      next.onclose = null;
+      next.onmessage = null;
+    };
+    next.onopen = () => {
+      if (Option.isNone(sendJson(next, seat))) next.close();
+    };
+    next.onclose = () => {
+      detach();
+      resume(Effect.fail(new HandshakeLost({ reason: "closed" })));
+    };
+    next.onmessage = (event) => {
+      detach();
+      const result = readReply(event.data);
+      if (result?.type !== "state" || !sameMatch(result)) {
+        next.close();
+        resume(
+          Effect.fail(
+            new ResumeRejected({ message: "Could not resume this match." }),
+          ),
+        );
+        return;
+      }
+      resume(Effect.succeed(result));
+    };
+    return Effect.sync(() => {
+      detach();
+      next.close();
+    });
+  }).pipe(
+    Effect.timeoutOption(handshakeTimeout),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.sync(() => next.close()).pipe(
+            Effect.andThen(
+              Effect.fail(new HandshakeLost({ reason: "timeout" })),
+            ),
+          ),
+        onSome: (reply) => Effect.succeed(reply),
+      }),
+    ),
+  );
+}
+
+export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
   const state = seatState(first.view);
   let snapshot = first;
   let phase: Phase =
@@ -18,14 +87,24 @@ export function createSession(socket: WebSocket, first: Snapshot) {
         ? "waiting"
         : "planning";
   let message = first.peerReady ? "Opponent ready" : "";
-  const seat = savedSeat();
   let changed = (_reset: boolean) => {};
   const restore = () => {
     syncSeat(state, snapshot.view);
     changed(true);
   };
-  let playback: { last?: number; start: number; previous: number; next: Snapshot } | undefined;
+  let playback:
+    | { last?: number; start: number; previous: number; next: Snapshot }
+    | undefined;
   let peerReady = false;
+  let reconnectFiber: Fiber.Fiber<void> | undefined;
+
+  function stopReconnect() {
+    if (!reconnectFiber) return;
+    const fiber = reconnectFiber;
+    reconnectFiber = undefined;
+    Effect.runFork(Fiber.interrupt(fiber));
+  }
+
   function finish(next: Snapshot) {
     playback = undefined;
     snapshot = next;
@@ -43,65 +122,104 @@ export function createSession(socket: WebSocket, first: Snapshot) {
     peerReady = false;
     restore();
   }
+
   function close(reason: string) {
     if (playback && playback.next.view.winner !== null) return;
     if (playback) finish(playback.next);
     if (phase === "finished" || phase === "closed") return;
+    stopReconnect();
     phase = "closed";
     message = reason;
     changed(false);
   }
-  let attempts = 0;
+
+  function sameMatch(reply: Snapshot) {
+    return (
+      reply.view.team === first.view.team &&
+      reply.view.width === first.view.width &&
+      reply.view.height === first.view.height
+    );
+  }
+
   function retry() {
     if (playback) finish(playback.next);
-    if (phase === "finished" || phase === "closed") return;
-    if (!seat) return close("Disconnected. No seat key saved.");
+    if (phase === "finished" || phase === "closed" || reconnectFiber) return;
     phase = "reconnecting";
     message = "Reconnecting…";
     changed(false);
-    window.setTimeout(
-      async () => {
+
+    const loop = Effect.gen(function* () {
+      let attempt = 0;
+      while (phase === "reconnecting") {
+        const delayMs = Math.min(maxBackoffMs, baseBackoffMs * 2 ** attempt++);
+        yield* Effect.sleep(Duration.millis(delayMs));
         if (phase !== "reconnecting") return;
-        const next = await connectRoom(seat.code);
-        if (phase !== "reconnecting") return next.close();
+        const connected = yield* Effect.option(connectRoom(seat.code));
+        if (Option.isNone(connected)) continue;
+        const next = connected.value;
+        if (phase !== "reconnecting") {
+          next.close();
+          return;
+        }
         socket = next;
-        const timeout = window.setTimeout(() => next.close(), 10000);
-        next.onopen = () => next.send(JSON.stringify(seat));
-        next.onclose = () => {
-          clearTimeout(timeout);
-          retry();
-        };
-        next.onmessage = (event) => {
-          clearTimeout(timeout);
-          const result: Reply = JSON.parse(event.data);
-          if (result.type !== "state") {
-            close("Could not resume this match.");
-            next.close();
+        const outcome = yield* Effect.result(
+          awaitResume(next, seat, sameMatch),
+        );
+        if (Result.isFailure(outcome)) {
+          if (outcome.failure._tag === "ResumeRejected") {
+            reconnectFiber = undefined;
+            close(outcome.failure.message);
             return;
           }
-          attempts = 0;
-          next.onclose = retry;
-          next.onmessage = receive;
-          if (
-            result.view.round !== snapshot.view.round ||
-            result.locked ||
-            result.view.winner !== null
-          )
-            return finish(result);
-          // Still planning the same turn. Keep the editable local draft.
-          snapshot = result;
-          phase = "planning";
-          message = result.peerReady ? "Opponent ready" : "Reconnected";
-          changed(false);
-        };
-      },
-      Math.min(8000, 500 * 2 ** attempts++),
+          continue;
+        }
+        const result = outcome.success;
+        reconnectFiber = undefined;
+        if (phase !== "reconnecting") {
+          next.close();
+          return;
+        }
+        next.onclose = retry;
+        next.onmessage = receive;
+        if (
+          result.view.round !== snapshot.view.round ||
+          result.locked ||
+          result.view.winner !== null
+        ) {
+          finish(result);
+          return;
+        }
+        // Still planning the same turn. Keep the editable local draft.
+        snapshot = result;
+        phase = "planning";
+        message = result.peerReady ? "Opponent ready" : "Reconnected";
+        changed(false);
+        return;
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          reconnectFiber = undefined;
+        }),
+      ),
     );
+
+    reconnectFiber = Effect.runFork(loop);
   }
+
   function receive(event: MessageEvent) {
-    const reply: Reply = JSON.parse(event.data);
+    const reply = readReply(event.data);
+    if (
+      !reply ||
+      reply.type === "invite" ||
+      (reply.type === "state" && !sameMatch(reply))
+    ) {
+      close("Invalid room reply. Reopen the match to try again.");
+      socket.close();
+      return;
+    }
     switch (reply.type) {
-      case "state":
+      case "state": {
         const clip = reply.replay;
         if (
           document.hidden ||
@@ -116,6 +234,7 @@ export function createSession(socket: WebSocket, first: Snapshot) {
         message = "Resolving turn";
         changed(false);
         return;
+      }
       case "closed":
         return close(reply.message);
       case "error":
@@ -135,14 +254,25 @@ export function createSession(socket: WebSocket, first: Snapshot) {
     }
     changed(false);
   }
+
   socket.onclose = retry;
   socket.onmessage = receive;
   if (socket.readyState === WebSocket.CLOSED) retry();
+
   return {
     leave() {
       phase = "closed";
+      stopReconnect();
       if (socket.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: "leave" }));
+        sendJson(socket, { type: "leave" });
+    },
+    disconnect() {
+      phase = "closed";
+      stopReconnect();
+      socket.onopen = null;
+      socket.onclose = null;
+      socket.onmessage = null;
+      socket.close();
     },
     state,
     get replaying() {
@@ -194,12 +324,11 @@ export function createSession(socket: WebSocket, first: Snapshot) {
         const unit = state.units.find((u) => u.id === id);
         if (!unit) continue;
         const f = Math.min(samples.length - 1, t * 20);
-        const a = samples[Math.floor(f)],
-          b = samples[Math.ceil(f)],
-          mix = f % 1;
+        const a = samples[Math.floor(f)];
+        const b = samples[Math.ceil(f)];
+        const mix = f % 1;
         unit.x = a[0] + (b[0] - a[0]) * mix;
         unit.z = a[1] + (b[1] - a[1]) * mix;
-
         unit.hp = a[2];
       }
       if (tick >= (next.replay?.ticks ?? 200)) return finish(next);
@@ -216,6 +345,9 @@ export function createSession(socket: WebSocket, first: Snapshot) {
     names: [first.names[first.view.team], first.names[1 - first.view.team]],
     listen(fn: typeof changed) {
       changed = fn;
+      return () => {
+        if (changed === fn) changed = () => {};
+      };
     },
     reset() {
       if (phase === "planning") {
@@ -227,16 +359,23 @@ export function createSession(socket: WebSocket, first: Snapshot) {
       if (phase !== "planning") return;
       if (socket.readyState !== WebSocket.OPEN) return;
       const view = snapshot.view;
-      try {
-        const orders = seatOrders(seatState(view), state, view);
-        socket.send(
-          JSON.stringify({ type: "submit", round: view.round, orders }),
-        );
-        phase = "waiting";
-      } catch (error) {
-        message =
-          error instanceof Error ? error.message : "Could not submit orders";
-      }
+      const sent = Result.try({
+        try: () => seatState(view),
+        catch: () => new SendFailed({ message: "Could not submit orders" }),
+      }).pipe(
+        Result.flatMap((baseline) => seatOrders(baseline, state, view)),
+        Result.flatMap((orders) =>
+          Result.try({
+            try: () =>
+              socket.send(
+                JSON.stringify({ type: "submit", round: view.round, orders }),
+              ),
+            catch: () => new SendFailed({ message: "Could not submit orders" }),
+          }),
+        ),
+      );
+      if (Result.isFailure(sent)) message = sent.failure.message;
+      else phase = "waiting";
       changed(false);
     },
   };

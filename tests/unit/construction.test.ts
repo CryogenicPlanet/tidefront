@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Mesh, MeshStandardMaterial, Scene } from "three";
+import { MeshStandardMaterial, Scene, type Mesh } from "three";
 import { harbor } from "../../src/client/render/chart-room/board";
 import { portScale } from "../../src/client/render/chart-room/settlement";
 import { construction } from "../../src/client/render/chart-room/construction";

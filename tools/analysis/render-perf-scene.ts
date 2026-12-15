@@ -1,22 +1,26 @@
 // Deterministic browser renderer benchmark scene for Tidefront.
-// Drives real board() WebGL2 rendering across five fixed scenarios:
+// Drives real board() WebGL2 rendering across six fixed scenarios:
 //   1. normal-play          - midgame standard map, mixed fleet/air, pan+zoom, live ticks
 //   2a. dense-fleet         - 216 ships, 8 armor and 64 aircraft at tactical zoom
+//   2c. close-fleet          - moving close-up of the large fleet for hull tracing
 //   2b. large-fleet-combat   - vast canal map, ~80 units, ~30 planes, missiles/torpedoes/rail/AA/releases
 //   3. heavy-damage-losses  - overlapping damage plumes, 10 plane crashes, 12 ship/tank sinkings, bursts
 //   4. pan-zoom-fog         - rapid pan/zoom across forested islands, ports & dynamic fog transitions
+import { fullCinema } from "../../src/client/render/chart-room/cinematic";
 import * as T from "three";
 import { board } from "../../src/client/render/archipelago";
 import { create, order, stats, tick, type Kind, type Unit } from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
-import { commission, aircraftHP, missileTime, type Fighter } from "../../src/game/air";
+import { aircraftHP } from "../../src/game/air";
 import { intel } from "../../src/game/missions";
 import type { PlaneSample } from "../../src/multiplayer/flight-replay";
 import { world, match } from "../../src/multiplayer/duel";
 import { plan as neon } from "../arena/neon-player";
 
-export type Quality = "low" | "high" | "ultra" | "cinematic";
+type BoardQuality = "low" | "high" | "ultra" | "cinematic";
+export type Quality = BoardQuality | "traced" | "terrain";
 export type ScenarioName =
+  | "close-fleet"
   | "normal-play"
   | "large-fleet-combat"
   | "dense-fleet"
@@ -134,7 +138,7 @@ function makeUnit(
   };
 }
 
-function setupNormalPlay(quality: Quality) {
+function setupNormalPlay(quality: BoardQuality) {
   // Real midgame domination state advanced 10 turns with deterministic AI
   const g = world(178, 37, "computer", { ...defaults, trials: true });
   const m = match(g);
@@ -190,7 +194,7 @@ function setupNormalPlay(quality: Quality) {
   };
 }
 
-function setupLargeFleetCombat(quality: Quality, dense = false) {
+function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = false) {
   const g = create("domination", 13, {
     ...defaults,
     size: "vast",
@@ -479,7 +483,7 @@ function setupLargeFleetCombat(quality: Quality, dense = false) {
       }
 
       // Smooth pan + slight zoom across the battle theater
-      const targetScale = dense ? 21 + 3 * Math.sin(t * 0.8) : 44 + 14 * Math.sin(t * 0.8);
+      const targetScale = close ? 140 + 15 * Math.sin(t) : dense ? 21 + 3 * Math.sin(t * 0.8) : 44 + 14 * Math.sin(t * 0.8);
       view.magnify(targetScale / view.scale);
       view.recenter(
         center.x + 7 * Math.sin(t * 0.55),
@@ -490,7 +494,7 @@ function setupLargeFleetCombat(quality: Quality, dense = false) {
   };
 }
 
-function setupHeavyDamageLosses(quality: Quality) {
+function setupHeavyDamageLosses(quality: BoardQuality) {
   const g = create("domination", 13, {
     ...defaults,
     trials: true,
@@ -730,7 +734,7 @@ function setupHeavyDamageLosses(quality: Quality) {
   };
 }
 
-function setupPanZoomFog(quality: Quality) {
+function setupPanZoomFog(quality: BoardQuality) {
   const g = create("domination", 13, {
     ...defaults,
     size: "vast",
@@ -792,10 +796,12 @@ function setupPanZoomFog(quality: Quality) {
   };
 }
 
-function createScenario(name: ScenarioName, quality: Quality) {
+function createScenario(name: ScenarioName, quality: BoardQuality) {
   switch (name) {
     case "normal-play":
       return setupNormalPlay(quality);
+    case "close-fleet":
+      return setupLargeFleetCombat(quality, false, true);
     case "dense-fleet":
       return setupLargeFleetCombat(quality, true);
     case "large-fleet-combat":
@@ -814,7 +820,9 @@ window.runBenchmark = async (opts) => {
   // Clean up any previous canvas
   document.querySelectorAll("canvas").forEach((c) => c.remove());
 
-  const run = createScenario(scenario, quality);
+  const traced = quality === "traced" || quality === "terrain";
+  const run = createScenario(scenario, traced ? "cinematic" : quality);
+  if (traced) run.view.setCinematic({ ...fullCinema, trace: true, terrainRays: quality === "terrain" });
   const perf = window.__perf;
   if (!perf) throw new Error("Benchmark instrumentation hook __perf missing");
 

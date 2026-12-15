@@ -1,6 +1,11 @@
 import { supportRadius } from "./logistics";
 import { crownContested } from "./capture";
-import { formats, expeditionHoldTurns, victoryTarget, crownRules } from "./experiments";
+import {
+  formats,
+  expeditionHoldTurns,
+  victoryTarget,
+  crownRules,
+} from "./experiments";
 import { newHistory } from "./history";
 import type { MapOptions } from "./archipelago-map";
 import type { State, Unit, Team, City } from "./isles";
@@ -13,7 +18,11 @@ export type CityOrders = {
 };
 export function createContest(cities: City[], options: MapOptions) {
   return {
-    options: options.format === "trade" ? { ...options, ports: cities.length } : options,
+    options:
+      options.format === "trade"
+        ? { ...options, ports: cities.length }
+        : { ...options },
+    rules: crownRules,
     history: newHistory(),
     network: {
       lockOwner: undefined as City["team"] | undefined,
@@ -51,19 +60,21 @@ export function turnIncome(g: State, d: Contest, t: Team) {
     case "annihilation":
       return 0;
     case "crown": {
+      const rules = d.rules;
       const c = d.objectives[0];
       if (!c || c.team !== t || crownContested(g, c)) return 0;
-      if (!d.network.connected.has(c.tile)) return crownRules.cutOff;
+      if (!d.network.connected.has(c.tile)) return rules.cutOff;
       return Math.min(
-        crownRules.cap,
-        crownRules.base +
-          crownRules.extraRoute * Math.max(0, d.network.crownPartners.size - 1),
+        rules.cap,
+        rules.base +
+          rules.extraRoute * Math.max(0, d.network.crownPartners.size - 1),
       );
     }
     case "trade":
       return Math.max(
         0,
-        g.cities.filter((c) => c.team === t && d.network.connected.has(c.tile)).length - 1,
+        g.cities.filter((c) => c.team === t && d.network.connected.has(c.tile))
+          .length - 1,
       );
     default:
       return payout(controlled(g, d, t));
@@ -84,13 +95,21 @@ export function resolveDomination(g: State, d: Contest, dt: number) {
     }
     if (!alive[0] || !alive[1]) {
       g.winner = alive[0] ? 0 : alive[1] ? 1 : -1;
-      d.reason = g.winner === -1 ? "Both forces were eliminated." : "All opposing ports and forces eliminated.";
+      d.reason =
+        g.winner === -1
+          ? "Both forces were eliminated."
+          : "All opposing ports and forces eliminated.";
     } else if (mode === "expedition") {
       const port = d.objectives[0];
       for (const t of [0, 1] as const) {
-        const linked = port.team === t && d.capitals[t].team === t &&
-          d.network.connected.has(port.tile) && !crownContested(g, port);
-        d.occupation[t] = linked ? Math.round((d.occupation[t] + dt) * 1e6) / 1e6 : 0;
+        const linked =
+          port.team === t &&
+          d.capitals[t].team === t &&
+          d.network.connected.has(port.tile) &&
+          !crownContested(g, port);
+        d.occupation[t] = linked
+          ? Math.round((d.occupation[t] + dt) * 1e6) / 1e6
+          : 0;
         if (d.occupation[t] >= expeditionHoldTurns * 10) {
           g.winner = t;
           d.reason = `Meridian held and supplied for ${expeditionHoldTurns} turns.`;
@@ -108,7 +127,8 @@ export function resolveDomination(g: State, d: Contest, dt: number) {
     if (turn > d.round) d.points[t] += turnIncome(g, d, t);
   }
   const won = (t: Team) =>
-    d.occupation[t] >= 30 || d.points[t] >= victoryTarget(d.options.format);
+    d.occupation[t] >= 30 ||
+    d.points[t] >= victoryTarget(d.options.format, d.rules);
   if (won(0) || won(1)) {
     g.winner = won(0) && won(1) ? -1 : won(0) ? 0 : 1;
     d.reason =
@@ -202,7 +222,9 @@ function patrolRoutes(
   );
   if (d.options.format === "expedition") {
     // Keep the current patrol, otherwise use the sub furthest into enemy waters.
-    subs.sort((a, b) => Number(!!b.blockading) - Number(!!a.blockading) || a.x - b.x);
+    subs.sort(
+      (a, b) => Number(!!b.blockading) - Number(!!a.blockading) || a.x - b.x,
+    );
   }
   const raider = subs[0];
   let raiding = false;
@@ -282,11 +304,15 @@ export function expand(
         : d.options.format === "crown"
           ? 90
           : 24;
+  const policy = g.op?.policy === "rules" ? undefined : g.op?.policy;
   const enemyPort = (c: City) => memory.ports.get(c.tile)?.team === 0;
   const cost = (u: Unit, c: City) =>
     distance(u, c) -
-    (c.star ? priority : 0) -
-    (c === d.capitals[0] ? 10 : 0) -
+    (c.star ? (priority === 24 && policy ? policy.star : priority) : 0) -
+    (policy && enemyPort(c) ? policy.takeover : 0) -
+    (c === d.capitals[0] && (!policy || d.options.markers || enemyPort(c))
+      ? 10
+      : 0) -
     (d.options.format === "annihilation" && enemyPort(c) ? 32 : 0);
   const best = (u: Unit) => Math.min(...targets.map((c) => cost(u, c)));
   const independent = ships.filter((v) => v.leader === null);
@@ -335,13 +361,16 @@ export function expand(
   // into Meridian while its partner continues toward a distant neutral port.
   const relief = new Set<Unit>();
   if (d.options.format === "expedition" && crown && crown.team !== 1) {
-    const needed = 2 - capturers.filter(u => holding(u, crown)).length;
-    const nearby = free.filter(u => u !== responder && u.kind !== "armor")
+    const needed = 2 - capturers.filter((u) => holding(u, crown)).length;
+    const nearby = free
+      .filter((u) => u !== responder && u.kind !== "armor")
       .sort((a, b) => distance(a, crown) - distance(b, crown));
     for (const u of nearby) {
       if (relief.size >= needed) break;
-      if ((u.waypoint === crown.tile && u.path.length && !u.blocked) ||
-          move(u, crown.tile) !== false) {
+      if (
+        (u.waypoint === crown.tile && u.path.length && !u.blocked) ||
+        move(u, crown.tile) !== false
+      ) {
         relief.add(u);
         reserved.add(crown.tile);
       }
@@ -369,6 +398,13 @@ export function expand(
     const previous = targets.find((c) => c.tile === ship.waypoint);
     if (
       previous &&
+      !(
+        g.op?.policy &&
+        !previous.star &&
+        targets.some(
+          (t) => t.star && !reserved.has(t.tile) && distance(ship, t) < 26,
+        )
+      ) &&
       ship.path.length &&
       !ship.blocked &&
       !reserved.has(previous.tile)
@@ -379,6 +415,24 @@ export function expand(
     const choices = targets
       .filter((c) => !reserved.has(c.tile))
       .sort((a, b) => cost(ship, a) - cost(ship, b));
+    if (g.op?.policy && priority === 24) {
+      const star = targets
+        .filter(
+          (c) =>
+            c.star &&
+            reserved.has(c.tile) &&
+            !reinforced.has(c.tile) &&
+            distance(ship, c) < 32,
+        )
+        .sort((a, b) => distance(ship, a) - distance(ship, b))[0];
+      if (
+        star &&
+        !choices.some(
+          (c) => c.star && distance(ship, c) < distance(ship, star) + 12,
+        )
+      )
+        choices.unshift(star);
+    }
     // A second approach to a defended port is worth more than an
     // unclaimed island late in Annihilation.
     if (d.options.format === "annihilation" && !choices.some(enemyPort)) {

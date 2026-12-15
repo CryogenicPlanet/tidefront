@@ -2,7 +2,7 @@ import { combatTime } from "../game/air";
 import type { State } from "../game/isles";
 import { seen, sources, visible } from "../game/missions";
 import { smooth, type Point } from "../game/motion";
-import { sampleFlights } from "../multiplayer/flight-replay";
+import { flightHistory, sampleFlights } from "../multiplayer/flight-replay";
 import { sampleProjectiles } from "../multiplayer/projectile-replay";
 
 type View = {
@@ -25,7 +25,11 @@ type Signal = Point & { weight: number };
 
 // Use the same visibility filters as the replay recorder. In particular, an
 // incoming warning can identify our own ship without revealing its attacker.
-function signals(g: State, recent: Signal[]) {
+function signals(
+  g: State,
+  recent: Signal[],
+  history: ReturnType<typeof flightHistory>,
+) {
   const time = combatTime(g);
   const shots = g.remote
     ? (g.remote.projectiles ?? [])
@@ -33,7 +37,7 @@ function signals(g: State, recent: Signal[]) {
   const planes = g.remote
     ? (g.remote.planes ?? [])
     : g.strikes.length
-      ? sampleFlights(g, 0, time, (id) => id)
+      ? sampleFlights(g, 0, time, (id) => id, undefined, history)
       : [];
   const points = recent.slice();
   for (const shot of shots) {
@@ -150,200 +154,312 @@ function activity(g: State): Signal | undefined {
   return strongest(moves);
 }
 
-export function combatCamera() {
-  const recent: (Signal & { until: number })[] = [];
-  let now = 0;
-  let interrupted = false;
-  let focus: Signal | undefined;
-  let provisional = false;
-  let nextScan = 0;
-  let decideAt = Infinity;
-  let following = false;
-  let started = 0;
-  let progress = 0;
-  let zoomRatio = 1;
-  let lastAction = -Infinity;
-  let highlight = -Infinity;
-  let ending = false;
-  let duration = 0.8;
-  function acquire(
-    target: Signal,
-    start: number,
-    view: View,
-    options: Settings,
-  ) {
-    provisional = false;
-    focus = target;
-    started = start;
-    progress = 0;
-    decideAt = Infinity;
-    const scale = Math.min(options.width / 24, options.height / 17);
-    // Pull out from close-ups. From the whole map, frame the same broad
-    // patch of sea, leaving a dead band for an already comfortable view.
-    zoomRatio =
-      view.scale < scale * 0.8 || view.scale > scale ? scale / view.scale : 1;
-    duration = ending ? 0.48 : 0.64;
-  }
-  function reset() {
-    ending = provisional = false;
-    recent.length = 0;
-    focus = undefined;
-    now = nextScan = progress = 0;
-    decideAt = Infinity;
-    lastAction = highlight = -Infinity;
-  }
-  function move(view: View, target: Signal, options: Settings) {
-    const { width, height, follow } = options;
-    const p = view.project(target.x, target.z);
-    const dx = width * 0.5 - p.x;
-    const dy = height * 0.45 - p.y;
-    const onScreen =
-      Math.abs(dx) < width * 0.35 && Math.abs(dy) < height * 0.32;
-    if (follow && progress < 1) {
-      const next = Math.min(1, (now - started) / duration);
-      const previous = smooth(progress);
-      const delta = smooth(next) - previous;
-      const gain = previous >= 1 ? 1 : delta / (1 - previous);
-      view.pan(dx * gain, dy * gain);
-      if (zoomRatio !== 1) view.battleZoom(zoomRatio ** delta);
-      progress = next;
+type Shot = {
+  target: Signal;
+  started: number;
+  progress: number;
+  zoomRatio: number;
+  duration: number;
+};
+
+type TrackedShot =
+  | { readonly _tag: "Provisional"; readonly shot: Shot }
+  | { readonly _tag: "Committed"; readonly shot: Shot };
+
+type CameraMode =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Interrupted" }
+  | {
+      readonly _tag: "Watching";
+      now: number;
+      nextScan: number;
+      lastAction: number;
+      highlight: number;
+      focus?: Signal;
     }
-    return onScreen;
+  | {
+      readonly _tag: "Following";
+      now: number;
+      nextScan: number;
+      lastAction: number;
+      highlight: number;
+      decideAt: number;
+      tracked?: TrackedShot;
+    }
+  | {
+      readonly _tag: "Finishing";
+      now: number;
+      shot: Shot;
+    };
+
+function acquireShot(
+  target: Signal,
+  start: number,
+  view: View,
+  options: Settings,
+  finishing: boolean,
+): Shot {
+  const scale = Math.min(options.width / 24, options.height / 17);
+  // Pull out from close-ups. From the whole map, frame the same broad
+  // patch of sea, leaving a dead band for an already comfortable view.
+  const zoomRatio =
+    view.scale < scale * 0.8 || view.scale > scale ? scale / view.scale : 1;
+  return {
+    target,
+    started: start,
+    progress: 0,
+    zoomRatio,
+    duration: finishing ? 0.48 : 0.64,
+  };
+}
+
+function isOnScreen(view: View, target: Point, options: Settings) {
+  const p = view.project(target.x, target.z);
+  return (
+    Math.abs(options.width * 0.5 - p.x) < options.width * 0.35 &&
+    Math.abs(options.height * 0.45 - p.y) < options.height * 0.32
+  );
+}
+
+function advanceShot(view: View, shot: Shot, now: number, options: Settings) {
+  const p = view.project(shot.target.x, shot.target.z);
+  const dx = options.width * 0.5 - p.x;
+  const dy = options.height * 0.45 - p.y;
+  const onScreen =
+    Math.abs(dx) < options.width * 0.35 && Math.abs(dy) < options.height * 0.32;
+  if (options.follow && shot.progress < 1) {
+    const next = Math.min(1, (now - shot.started) / shot.duration);
+    const previous = smooth(shot.progress);
+    const delta = smooth(next) - previous;
+    const gain = previous >= 1 ? 1 : delta / (1 - previous);
+    view.pan(dx * gain, dy * gain);
+    if (shot.zoomRatio !== 1) view.battleZoom(shot.zoomRatio ** delta);
+    shot.progress = next;
   }
+  return onScreen;
+}
+
+export function combatCamera() {
+  let history = flightHistory();
+  const recent: (Signal & { until: number })[] = [];
+  let mode: CameraMode = { _tag: "Idle" };
+
+  function currentNow() {
+    return mode._tag === "Watching" ||
+      mode._tag === "Following" ||
+      mode._tag === "Finishing"
+      ? mode.now
+      : 0;
+  }
+
+  function clearEvents() {
+    recent.length = 0;
+    history = flightHistory();
+  }
+
+  function resetToIdle() {
+    clearEvents();
+    mode = { _tag: "Idle" };
+  }
+
+  function pruneRecent(now: number) {
+    while (recent.length && recent[0].until <= now) recent.shift();
+  }
+
   return {
     // Called only for visible effects. Short-lived events can otherwise
     // disappear between two animation frames on accelerated turns.
     hit(x: number, z: number, heavy = false) {
       if (recent.length >= 64) recent.shift();
-      recent.push({ x, z, weight: heavy ? 6 : 2, until: now + 0.7 });
+      recent.push({ x, z, weight: heavy ? 6 : 2, until: currentNow() + 0.7 });
     },
     get finishing() {
-      return ending;
+      return mode._tag === "Finishing";
     },
     interrupt() {
-      interrupted = true;
+      mode = { _tag: "Interrupted" };
     },
     update(g: State, view: View, options: Settings) {
-      const { active, follow, slowMotion, dt, width, height } = options;
+      const { active, follow, slowMotion, dt } = options;
       // The simulation reports hits after the director runs. A final-tick
       // impact can therefore arrive on the first planning frame. Finish
       // that one shot without delaying orders or advancing the simulation.
       if (!active) {
-        if (
-          follow &&
-          following &&
-          now > 0 &&
-          !interrupted &&
-          g.winner === null
-        ) {
-          ending = true;
-          if (!focus || provisional) {
-            const last = strongest(recent.filter((p) => p.until > now));
-            if (last) acquire(last, now, view, options);
-          }
-          if (focus && progress < 1) {
-            now += dt;
-            move(view, focus, options);
+        if (follow && g.winner === null) {
+          if (mode._tag === "Following" && mode.now > 0) {
+            const at = mode.now;
+            let shot: Shot | undefined = mode.tracked?.shot;
+            if (!mode.tracked || mode.tracked._tag === "Provisional") {
+              const last = strongest(recent.filter((p) => p.until > at));
+              if (last) shot = acquireShot(last, at, view, options, true);
+            }
+            if (shot && shot.progress < 1) {
+              const now = at + dt;
+              mode = { _tag: "Finishing", now, shot };
+              advanceShot(view, shot, now, options);
+              return 1;
+            }
+          } else if (mode._tag === "Finishing" && mode.shot.progress < 1) {
+            mode.now += dt;
+            advanceShot(view, mode.shot, mode.now, options);
             return 1;
           }
         }
-        interrupted = false;
-        reset();
+        resetToIdle();
         return 1;
       }
-      if (ending) {
-        interrupted = false;
-        reset();
-      }
-      if (interrupted || (!follow && !slowMotion)) {
-        reset();
+
+      if (mode._tag === "Finishing") resetToIdle();
+      if (mode._tag === "Interrupted") {
+        clearEvents();
         return 1;
       }
-      if (follow !== following) {
-        following = follow;
-        focus = undefined;
-        decideAt = Infinity;
-        nextScan = progress = 0;
-        lastAction = -Infinity;
+      if (!follow && !slowMotion) {
+        resetToIdle();
+        return 1;
       }
-      now += dt;
-      // Let simultaneous volleys arrive before choosing a single shot. Keep
-      // that composition through lulls and later action elsewhere this turn.
-      if (
-        (!focus || provisional || slowMotion) &&
-        (now >= nextScan || now >= decideAt)
-      ) {
-        nextScan = now + 0.075;
-        while (recent.length && recent[0].until <= now) recent.shift();
-        const events = signals(g, recent);
-        const activeCount = events.length;
-        if (follow && (!focus || provisional)) {
-          approaches(g, events);
-          if (!focus && !events.length && now >= 0.2) {
-            const front = activity(g);
-            if (front) {
-              acquire(front, now, view, options);
-              provisional = true;
+
+      if (follow) {
+        if (mode._tag !== "Following") {
+          mode = {
+            _tag: "Following",
+            now: mode._tag === "Watching" ? mode.now : 0,
+            nextScan: 0,
+            lastAction: -Infinity,
+            highlight: mode._tag === "Watching" ? mode.highlight : -Infinity,
+            decideAt: Infinity,
+          };
+        }
+        mode.now += dt;
+        // Let simultaneous volleys arrive before choosing a single shot. Keep
+        // that composition through lulls and later action elsewhere this turn.
+        const openToBetter =
+          !mode.tracked || mode.tracked._tag === "Provisional";
+        if (
+          (openToBetter || slowMotion) &&
+          (mode.now >= mode.nextScan || mode.now >= mode.decideAt)
+        ) {
+          mode.nextScan = mode.now + 0.075;
+          pruneRecent(mode.now);
+          const events = signals(g, recent, history);
+          const activeCount = events.length;
+          if (openToBetter) {
+            approaches(g, events);
+            if (!mode.tracked && !events.length && mode.now >= 0.2) {
+              const front = activity(g);
+              if (front) {
+                mode.tracked = {
+                  _tag: "Provisional",
+                  shot: acquireShot(front, mode.now, view, options, false),
+                };
+                mode.decideAt = Infinity;
+              }
+            }
+          }
+          if (
+            (!mode.tracked || mode.tracked._tag === "Provisional") &&
+            events.length
+          ) {
+            if (mode.decideAt === Infinity)
+              mode.decideAt = mode.now - dt + 0.18;
+            if (mode.now >= mode.decideAt) {
+              const best = strongest(events);
+              if (best) {
+                // Keep a well-framed approach steady when the fight starts.
+                if (
+                  mode.tracked &&
+                  Math.hypot(
+                    best.x - mode.tracked.shot.target.x,
+                    best.z - mode.tracked.shot.target.z,
+                  ) < 3
+                ) {
+                  mode.tracked = {
+                    _tag: "Committed",
+                    shot: mode.tracked.shot,
+                  };
+                  mode.decideAt = Infinity;
+                } else {
+                  mode.tracked = {
+                    _tag: "Committed",
+                    shot: acquireShot(best, mode.decideAt, view, options, false),
+                  };
+                  mode.decideAt = Infinity;
+                }
+              }
+            }
+          } else if (!events.length) {
+            mode.decideAt = Infinity;
+          }
+          if (mode.tracked?._tag === "Committed" && slowMotion) {
+            events.length = activeCount;
+            const center = mode.tracked.shot.target;
+            const local = strongest(
+              events.filter(
+                (p) => Math.hypot(p.x - center.x, p.z - center.z) < radius,
+              ),
+            );
+            if (local) {
+              mode.tracked.shot.target.weight = local.weight;
+              mode.lastAction = mode.now;
             }
           }
         }
-        if (!follow) {
-          focus = strongest(
-            events.filter((event) => {
-              const p = view.project(event.x, event.z);
-              return (
-                Math.abs(width * 0.5 - p.x) < width * 0.35 &&
-                Math.abs(height * 0.45 - p.y) < height * 0.32
-              );
-            }),
-          );
-          if (focus) lastAction = now;
-        } else if ((!focus || provisional) && events.length) {
-          if (decideAt === Infinity) decideAt = now - dt + 0.18;
-          if (now >= decideAt) {
-            const best = strongest(events);
-            if (best) {
-              // Keep a well-framed approach steady when the fight starts.
-              if (focus && Math.hypot(best.x - focus.x, best.z - focus.z) < 3) {
-                provisional = false;
-                decideAt = Infinity;
-              } else acquire(best, decideAt, view, options);
-            }
+        if (mode.tracked) {
+          const shot = mode.tracked.shot;
+          const onScreen = advanceShot(view, shot, mode.now, options);
+          if (
+            slowMotion &&
+            mode.tracked._tag === "Committed" &&
+            (onScreen || shot.progress < 1) &&
+            shot.target.weight >= 3 &&
+            mode.now - mode.lastAction < 0.1 &&
+            mode.now - mode.highlight > 3
+          ) {
+            mode.highlight = mode.now;
           }
-        } else if (!events.length) decideAt = Infinity;
-        if (follow && focus && !provisional && slowMotion) {
-          events.length = activeCount;
-          const center = focus;
-          const local = strongest(
-            events.filter(
-              (p) => Math.hypot(p.x - center.x, p.z - center.z) < radius,
-            ),
-          );
-          if (local) {
-            focus.weight = local.weight;
-            lastAction = now;
+          // Hold the middle of the envelope until the selected fight enters view.
+          if (
+            !onScreen &&
+            shot.progress < 1 &&
+            mode.now - mode.highlight < 0.64
+          ) {
+            mode.highlight = Math.max(mode.highlight, mode.now - 0.35);
           }
+        }
+      } else {
+        if (mode._tag !== "Watching") {
+          mode = {
+            _tag: "Watching",
+            now: mode._tag === "Following" ? mode.now : 0,
+            nextScan: 0,
+            lastAction: -Infinity,
+            highlight: mode._tag === "Following" ? mode.highlight : -Infinity,
+          };
+        }
+        mode.now += dt;
+        if (mode.now >= mode.nextScan) {
+          mode.nextScan = mode.now + 0.075;
+          pruneRecent(mode.now);
+          const events = signals(g, recent, history);
+          mode.focus = strongest(
+            events.filter((event) => isOnScreen(view, event, options)),
+          );
+          if (mode.focus) mode.lastAction = mode.now;
+        }
+        if (
+          mode.focus &&
+          isOnScreen(view, mode.focus, options) &&
+          mode.focus.weight >= 3 &&
+          mode.now - mode.lastAction < 0.1 &&
+          mode.now - mode.highlight > 3
+        ) {
+          mode.highlight = mode.now;
         }
       }
 
-      if (focus) {
-        const onScreen = move(view, focus, options);
-        if (
-          slowMotion &&
-          !provisional &&
-          (onScreen || (follow && progress < 1)) &&
-          focus.weight >= 3 &&
-          now - lastAction < 0.1 &&
-          now - highlight > 3
-        )
-          highlight = now;
-        // Hold the middle of the envelope until the selected fight enters view.
-        if (follow && !onScreen && progress < 1 && now - highlight < 0.64)
-          highlight = Math.max(highlight, now - 0.35);
-      }
       // A single short, real-time envelope. Never touch the simulation's
       // fixed tick or use its slowed clock to measure the highlight itself.
-      const age = now - highlight;
+      const age = mode.now - mode.highlight;
       return slowMotion
         ? 1 - 0.7 * smooth(age / 0.12) * (1 - smooth((age - 0.64) / 0.34))
         : 1;

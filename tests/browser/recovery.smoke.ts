@@ -64,6 +64,8 @@ try {
   const start = await agent("join", { name: "Navigator" });
   assert.equal(start.view.team, 1);
   await checkBoard(host, "Navigator");
+  await host.locator("#briefing:popover-open").waitFor();
+  await host.keyboard.press("Escape");
   await agent(
     "join",
     { name: "Impostor" },

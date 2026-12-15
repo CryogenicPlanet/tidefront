@@ -4,6 +4,8 @@ import {
   cinemaRig,
   fullCinema,
   sunlight,
+  skyPhase,
+  cycleSeconds,
 } from "../../src/client/render/chart-room/cinematic";
 
 test("sun tracks continuously above the islands and loops without snapping", () => {
@@ -43,4 +45,24 @@ test("a fading flash does not double the light of its neighbor", () => {
   rig.configure(null);
   expect(scene.children.some((x) => x.visible)).toBe(false);
   expect(rig.reflections.every((r) => r.w === 0)).toBe(true);
+});
+
+test("twilight passes continuously from low sunlight to moonlight and back", () => {
+  const direction = new T.Vector3();
+  const start = new T.Vector3();
+  expect(skyPhase(0, "cycle", start).night).toBe(0);
+  expect(skyPhase(0, "moon", direction).night).toBe(1);
+  expect(skyPhase(0, "sunset", direction).night).toBe(0);
+  expect(direction.y).toBeLessThan(.2);
+  let last = start.clone(), previous = 0;
+  for (let i = 1; i <= cycleSeconds * 10; i++) {
+    const { night } = skyPhase(i / 10, "cycle", direction);
+    expect(direction.y).toBeGreaterThan(.15);
+    expect(direction.distanceTo(last)).toBeLessThan(.01);
+    expect(Math.abs(night - previous)).toBeLessThan(.011);
+    if (i === cycleSeconds * 5) expect(night).toBe(1);
+    previous = night;
+    last.copy(direction);
+  }
+  expect(direction.distanceTo(start)).toBeLessThan(1e-8);
 });

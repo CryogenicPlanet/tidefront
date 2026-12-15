@@ -5,13 +5,13 @@ export type TeamId = 0 | 1 | -1;
 
 export interface TeamPalette {
   name: string;
-  primary: string;      // Vivid enamel faction accent
-  secondary: string;    // High-contrast value partner (Ivory for Azure, Charcoal for Crimson)
-  hull: string;         // Main hull steel
-  hullDark: string;     // Waterline boot-top / shadow hull
-  trim: string;         // Brass / gold / signal accent
-  emissive: string;     // Beacons, launch rails, keel brackets
-  pipHex: string;       // Minimal HUD pip color
+  primary: string; // Vivid enamel faction accent
+  secondary: string; // High-contrast value partner (Ivory for Azure, Charcoal for Crimson)
+  hull: string; // Main hull steel
+  hullDark: string; // Waterline boot-top / shadow hull
+  trim: string; // Brass / gold / signal accent
+  emissive: string; // Beacons, launch rails, keel brackets
+  pipHex: string; // Minimal HUD pip color
 }
 
 /**
@@ -153,18 +153,25 @@ export class SculptKit {
   }
 
   buildGeometry(): THREE.BufferGeometry {
-    if (this.parts.length === 0) {
-      throw new Error("SculptKit: no parts added");
-    }
-    const merged = mergeGeometries(this.parts, false);
-    if (!merged) {
-      throw new Error("SculptKit: mergeGeometries failed");
-    }
-    for (const p of this.parts) p.dispose();
+    const merged = mergeSculptParts(this.parts);
     this.parts = [];
-    merged.computeBoundingSphere();
     return merged;
   }
+}
+
+export function mergeSculptParts(
+  parts: readonly THREE.BufferGeometry[],
+): THREE.BufferGeometry {
+  if (parts.length === 0) {
+    throw new Error("SculptKit: no parts added");
+  }
+  const merged = mergeGeometries([...parts], false);
+  if (!merged) {
+    throw new Error("SculptKit: mergeGeometries failed");
+  }
+  for (const p of parts) p.dispose();
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 /**
@@ -183,9 +190,15 @@ export function makeLoftedPoly(
   const positions: number[] = [];
 
   const pushTri = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    cx: number,
+    cy: number,
+    cz: number,
   ) => {
     positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
   };
@@ -216,7 +229,8 @@ export function makeLoftedPoly(
   }
 
   // Top cap (+Y normal)
-  let cxTop = 0, czTop = 0;
+  let cxTop = 0,
+    czTop = 0;
   for (const [x, z] of topRing) {
     cxTop += x / n;
     czTop += z / n;
@@ -233,7 +247,8 @@ export function makeLoftedPoly(
   }
 
   if (capBottom) {
-    let cxBot = 0, czBot = 0;
+    let cxBot = 0,
+      czBot = 0;
     for (const [x, z] of bottomRing) {
       cxBot += x / n;
       czBot += z / n;

@@ -1,3 +1,4 @@
+import { acrossRidge } from "../../src/game/grid";
 import { expect, test } from "bun:test";
 import { MeshStandardMaterial } from "three";
 import { landscape } from "../../src/client/render/chart-room/landscape";
@@ -29,4 +30,15 @@ test("a new multiplayer island uploads even when the closest terrain chunk is -1
   terrain.flush(tile.x, tile.z);
   expect(uploads).toBeGreaterThan(2);
   expect(terrain.elevation(tile.x, tile.z)).not.toBe(0.29);
+});
+
+test("revealing a mountain invalidates already queried sight lines", () => {
+  const w = world(234, 51);
+  const game = match(w);
+  const local = seatState(game.view(0));
+  const { tiles } = local.grid;
+  expect(acrossRidge(local.grid, tiles[262], tiles[264])).toBe(false);
+  w.op!.chart.add(263);
+  syncSeat(local, game.view(0));
+  expect(acrossRidge(local.grid, tiles[262], tiles[264])).toBe(true);
 });

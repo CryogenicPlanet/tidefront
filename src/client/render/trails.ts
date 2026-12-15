@@ -56,7 +56,12 @@ const BOW_GAIN = BOW_F.map(
   (f) => (0.71 + 0.23 * Math.sin(f * Math.PI)) * Math.min(1, f * 6),
 );
 
-export function trails(scene: T.Scene, prime = false, oils = { value: false }) {
+export function trails(
+  scene: T.Scene,
+  prime = false,
+  oils = { value: false },
+  noise?: T.DataTexture,
+) {
   const tracks = new Map<number, Track>();
   // Reserve the final Uint16 index for WebGL's primitive restart.
   const limit = 65532;
@@ -83,7 +88,7 @@ export function trails(scene: T.Scene, prime = false, oils = { value: false }) {
   const mesh = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
-      uniforms: { oils, clock, noiseTex: { value: seaNoise() } },
+      uniforms: { oils, clock, noiseTex: { value: noise ?? seaNoise() } },
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,

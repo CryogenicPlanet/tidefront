@@ -1,5 +1,6 @@
+import { reliefShader } from "./terrain-rays";
 import { cloudField } from "./cinematic";
-import * as T from "three";
+import type * as T from "three";
 
 // One moving weather field ties the highlights on land to the patch of
 // ocean beneath it. Detail is sampled in world space across chunk joins.
@@ -10,11 +11,17 @@ export function groundFinish(
   direction: { value: T.Vector3 },
   moving: { value: boolean },
   weather: { value: boolean },
+  night: { value: number },
+  relief: { value: T.DataTexture | null },
+  trace: { value: number },
 ) {
   const out = material.clone();
   out.onBeforeCompile = (shader) => {
     shader.uniforms.airTime = clock;
+    shader.uniforms.uRelief = relief;
+    shader.uniforms.uTraceTerrain = trace;
     shader.uniforms.chartSun = direction;
+    shader.uniforms.night = night;
     shader.uniforms.movingSun = moving;
     shader.uniforms.clouds = weather;
     shader.uniforms.grain = { value: noise };
@@ -75,8 +82,10 @@ export function groundFinish(
     varying vec3 wp;
     uniform sampler2D grain;
     uniform vec3 chartSun;
+    uniform float night;
     uniform bool movingSun, clouds;
     ${cloudField}
+    ${reliefShader}
     uniform float airTime;
     ` +
       shader.fragmentShader.replace(
@@ -180,7 +189,7 @@ export function groundFinish(
       outgoingLight*=mix(vec3(.82,.96,.99),vec3(1.),clearSky);
     #endif
     if(movingSun){
-      float dusk=1.-smoothstep(.34,.84,chartSun.y);
+      float dusk=(1.-night)*(1.-smoothstep(.34,.84,chartSun.y));
       float keyLight=dot(normalize(cross(dFdx(wp),dFdy(wp))),chartSun);
       float edgeGold=smoothstep(.18,.57,keyLight+.22*(dab-.5))*clearSky;
       outgoingLight*=mix(vec3(1.),mix(vec3(.65,.78,.94),vec3(1.46,1.06,.72),edgeGold),dusk);
@@ -189,7 +198,33 @@ export function groundFinish(
       float body=smoothstep(.32,.46,plane),glaze=smoothstep(.65,.685,plane);
       vec3 tint=mix(vec3(.68,.9,1.18),vec3(1.04,1.09,.89),body);
       outgoingLight=outgoingLight*tint+vec3(.006,.017,.038)*(1.-body)+vec3(.154,.115,.039)*glaze;
+      vec3 silver=vec3(.035,.082,.16)*edgeGold;
+      outgoingLight=mix(outgoingLight,outgoingLight*vec3(.12,.25,.46)+silver,night);
     }
+    #ifndef FOLIAGE
+    if(uTraceTerrain>0.){
+      vec3 baseLight=outgoingLight;
+      vec3 start=wp+n*.067+vec3(0.,.038,0.);
+      float sky=reliefVisibility(start,chartSun);
+      // Four short hemisphere probes for cliff crevices and hill valleys.
+      float shelter=0.;
+      for(int k=0;k<4;k++){
+        vec2 axis=k==0?vec2(1,0):k==1?vec2(-1,0):k==2?vec2(0,1):vec2(0,-1);
+        float gap=0.;
+        for(int j=0;j<3;j++){
+          float reach=j==0?.19:j==1?.46:1.14;
+          float h=groundAt(start.xz+axis*reach);
+          gap=max(gap,(h-start.y)/reach);
+        }
+        shelter+=smoothstep(.18,.93,gap)*.25;
+      }
+      float key=smoothstep(.12,.68,dot(n,chartSun)+.19*(dab-.5));
+      outgoingLight*=mix(vec3(.42,.60,.81),vec3(1.),sky);
+      outgoingLight*=mix(vec3(1.),vec3(.34,.55,.79),shelter);
+      outgoingLight*=1.+vec3(.26,.14,.036)*key*sky*(1.-shelter)*(1.-night);
+      outgoingLight=mix(baseLight,outgoingLight,uTraceTerrain);
+    }
+    #endif
     #include <opaque_fragment>
     `,
     );

@@ -1,3 +1,4 @@
+import { reliefAtlas } from "./terrain-rays";
 import { pine, oak, parasol, cypress, palm } from "./woodland";
 import { crest, hash, noise, ramp, mix } from "../../../game/relief";
 import * as T from "three";
@@ -784,6 +785,17 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
       ),
     };
   }
+  let reliefField: ReturnType<typeof reliefAtlas> | undefined;
+  function terrainTexture() {
+    if (reliefField) return reliefField.texture;
+    reliefField = reliefAtlas(renderer, size, resolution, side);
+    for (const [id, chunk] of chunks) {
+      const patch = patches.get(id)!;
+      reliefField.write(patch.x, patch.z, chunk.heights);
+    }
+    reliefField.commit();
+    return reliefField.texture;
+  }
   const pendingDirty = new Set<number>();
   function buildDirty(ids: Iterable<number>) {
     let built = 0;
@@ -803,10 +815,12 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
         chunks.set(id, chunk);
         dirtyPlants = true;
       } else chunks.delete(id);
+      reliefField?.write(patch.x, patch.z, chunk?.heights);
       uploaded.push(id);
       built++;
     }
     if (!built) return;
+    reliefField?.commit();
     if (!allocated || built > 48) {
       bathymetry.needsUpdate = true;
       allocated = true;
@@ -904,6 +918,11 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
   return {
     group,
     bathymetry,
+    terrainTexture,
+    releaseTerrainTexture() {
+      reliefField?.texture.dispose();
+      reliefField = undefined;
+    },
     elevation(x: number, z: number) {
       const c = Math.floor(x / side),
         r = Math.floor(z / side);
@@ -928,7 +947,8 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
       material = next;
       leaves = next.clone();
       leaves.defines = { ...leaves.defines, FOLIAGE: 1 };
-      leaves.onBeforeCompile = next.onBeforeCompile;
+      leaves.onBeforeCompile = (shader, renderer) =>
+        next.onBeforeCompile(shader, renderer);
     },
   };
 }

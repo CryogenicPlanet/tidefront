@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { create, tick, stats, buy, tiles, cancelBuild } from "../../src/game/isles";
+import { create, tick, stats, buy, cancelBuild } from "../../src/game/isles";
 import {
   advanceAir,
   available,
@@ -172,7 +172,7 @@ test("A single survivor deals half damage, and destroyed planes cannot launch ag
 test("Friendly city cover applies the strongest local defense and one interceptor blocks one fighter", () => {
   const g = create(),
     base = cityBase(g.cities[0].tile),
-    port = tiles[g.cities[0].tile],
+    port = g.grid.tiles[g.cities[0].tile],
     tank = g.units[0],
     enemy = g.units[4];
   g.time = 3.95;

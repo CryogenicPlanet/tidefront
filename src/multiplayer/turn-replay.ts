@@ -1,7 +1,12 @@
 import { combatTime } from "../game/air";
 import { seen } from "../game/missions";
 import type { State, Team } from "../game/isles";
-import { sampleFlights, visibleLoss, type PlaneSample } from "./flight-replay";
+import {
+  flightHistory,
+  sampleFlights,
+  visibleLoss,
+  type PlaneSample,
+} from "./flight-replay";
 import { sampleProjectiles, type ProjectileSample } from "./projectile-replay";
 
 // One clock across the movement window and its combat tail, in 50 ms ticks.
@@ -53,6 +58,7 @@ export function recordTurn(
     flights: [],
     effects: [],
   };
+  const history = flightHistory();
   const flights = new Map<number, Flight>();
   const shown = new Map<number, number>();
   const bands = new Map<number, number>();
@@ -75,6 +81,7 @@ export function recordTurn(
           shown.set(internal, handle);
           bands.set(handle, wear);
         },
+        history,
       )) {
         let f = flights.get(p.id);
         if (!f || f.at + 2 * f.path.length !== at) {
@@ -111,7 +118,12 @@ export function recordTurn(
         s.at + s.path.length !== at ||
         s.warningOnly !== p.warningOnly
       ) {
-        s = { at, kind: p.kind, warningOnly: p.warningOnly, path: [] };
+        s = {
+          at,
+          kind: p.kind,
+          ...(p.warningOnly ? { warningOnly: true as const } : {}),
+          path: [],
+        };
         shots.set(p.id, s);
         replay.shots.push(s);
       }
@@ -133,7 +145,7 @@ export function recordTurn(
           !flight ||
           !last ||
           flight.at + flight.path.length * 2 < at ||
-          !visibleLoss(g, f, team, now)
+          !visibleLoss(g, f, team, now, history)
         )
           continue;
       }

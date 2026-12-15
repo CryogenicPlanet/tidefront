@@ -1,8 +1,17 @@
 import { createHash, randomInt } from "node:crypto";
 import { optionsFrom } from "../game/archipelago-map";
 import type { Team, State } from "../game/isles";
+import type { Action } from "./agent-api";
 import type { SavedRoom } from "./checkpoint";
-import { match, world, type Reply, type Command } from "./duel";
+import {
+  match,
+  world,
+  type Command,
+  type PlanResult,
+  type Reply,
+} from "./duel";
+import { seatTokenPattern } from "./protocol";
+export type { PlanResult } from "./duel";
 
 export function playerName(value: string | undefined, fallback: string) {
   return (
@@ -28,7 +37,8 @@ export function snapshot(
   team: Team,
   replay = false,
 ): Extract<Reply, { type: "state" }> {
-  const game = room.game!;
+  const game = room.game;
+  if (!game) throw new Error("Room has no active match");
   return {
     type: "state",
     names: room.names,
@@ -47,27 +57,129 @@ export const unavailable = {
 } as const;
 export const proof = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+
+export function createHostedRoom(
+  code: string,
+  token: string,
+  active: number,
+  name?: string,
+  map?: string,
+): SavedRoom {
+  return {
+    code,
+    map,
+    active,
+    names: [playerName(name, "West"), "East"],
+    proofs: [proof(token)],
+    failed: [[], []],
+  };
+}
+
+export type SeatClaim =
+  | { readonly _tag: "JoinGuest"; readonly name?: string | undefined }
+  | { readonly _tag: "Resume"; readonly team: Team }
+  | { readonly _tag: "Unavailable" };
+
+export function resolveSeatClaim(
+  room: SavedRoom,
+  request: { readonly type: "join"; readonly name?: string | undefined } | { readonly type: "resume" },
+  key: string,
+): SeatClaim {
+  if (request.type === "join" && !room.game && key !== room.proofs[0])
+    return { _tag: "JoinGuest", name: request.name };
+  const seat = room.proofs.indexOf(key);
+  if ((seat !== 0 && seat !== 1) || (request.type === "join" && seat !== 1))
+    return { _tag: "Unavailable" };
+  return { _tag: "Resume", team: seat };
+}
+
 export function join(
   room: SavedRoom,
   create: (map?: string) => State,
   token: string,
   name?: string,
 ) {
+  const game = match(create(room.map), true);
+  const guest = proof(token);
   room.names[1] = playerName(name, "East");
-  room.proofs.push(proof(token));
-  room.game = match(create(room.map), true);
+  room.proofs[1] = guest;
+  room.game = game;
 }
 export function applyPlan(
   room: SavedRoom,
   team: Team,
   round: number,
   orders: readonly Command[],
-) {
-  const result = room.game!.submit(team, round, orders);
-  if (result === "waiting") room.pending = { team, round, orders };
-  if (typeof result !== "string") {
-    room.failed = result;
-    room.pending = undefined;
+): PlanResult {
+  const game = room.game;
+  if (!game) return { _tag: "Rejected", message: "Room unavailable" };
+  const result = game.submitPlan(team, round, orders);
+  switch (result._tag) {
+    case "Waiting":
+      room.pending = { team, round, orders };
+      return result;
+    case "Resolved":
+      room.failed = result.failed;
+      room.pending = undefined;
+      return result;
+    case "Timeout":
+    case "Rejected":
+      return result;
   }
-  return result;
+}
+
+export function dispatchPlan(
+  room: SavedRoom,
+  team: Team,
+  round: number,
+  orders: readonly Command[],
+  hooks: {
+    readonly onTimeout: () => void;
+    readonly onWaiting: () => void;
+    readonly onResolved: () => void;
+  },
+): Reply | undefined {
+  const result = applyPlan(room, team, round, orders);
+  switch (result._tag) {
+    case "Timeout":
+      hooks.onTimeout();
+      return unavailable;
+    case "Rejected":
+      return { type: "error", message: result.message };
+    case "Waiting":
+      hooks.onWaiting();
+      return;
+    case "Resolved":
+      hooks.onResolved();
+      return;
+  }
+}
+
+export function interactGuest<R extends SavedRoom>(
+  room: R | undefined,
+  code: string,
+  token: string,
+  action: Action,
+  hooks: {
+    readonly join: (room: R, token: string, name?: string) => void;
+    readonly submit: (
+      room: R,
+      round: number,
+      orders: readonly Command[],
+    ) => Reply | undefined;
+  },
+): Reply {
+  if (!room || room.code !== code || !seatTokenPattern.test(token))
+    return unavailable;
+  const key = proof(token);
+  if (action.type === "join") {
+    const claim = resolveSeatClaim(room, action, key);
+    if (claim._tag === "JoinGuest") hooks.join(room, token, claim.name);
+  }
+  if (!room.game || room.proofs[1] !== key) return unavailable;
+  if (action.type === "submit") {
+    const error = hooks.submit(room, action.round, action.orders);
+    if (error) return error;
+  }
+  return snapshot(room, 1);
 }

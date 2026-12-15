@@ -24,6 +24,7 @@ export function airfield(
   upgraded: boolean,
   trim: string,
   expanding = false,
+  cratered = false,
 ) {
   const slab = (
     c: string,
@@ -46,6 +47,17 @@ export function airfield(
   ) => slab(c, x, y, z, w, 0.0018, d, yaw);
   const axis = stripAxis;
   const runwayEnd = stripEnd(upgraded);
+  if (cratered) {
+    // Keep the closure visible even when the port label collapses at map zoom.
+    for (const side of [-1, 1]) {
+      const x = axis + side * 0.041;
+      const z = side * 0.26;
+      site.add(drum, "#754631", x, 0.341, z, 0.134, 0.006, 0.11);
+      site.add(drum, "#241f24", x, 0.345, z, 0.105, 0.006, 0.081);
+      for (const angle of [-0.76, 0.76])
+        line(amber, axis, side * (runwayEnd - 0.19), 0.05, 0.32, angle, 0.342);
+    }
+  }
   // Extend the paved apron and retaining walls together. The stands stay
   // fixed so returning planes keep their own berth after construction.
   const end = runwayEnd + 0.244;
@@ -188,7 +200,7 @@ export function airfield(
   for (const sign of [-1, 1]) {
     const z = sign * (runwayEnd - 0.158);
     // Runway 18 / 36, read from the approaching end.
-    for (const [i, digit] of [...(sign > 0 ? "18" : "36")].entries()) {
+    for (const [i, digit] of (sign > 0 ? "18" : "36").split("").entries()) {
       const x = axis + sign * (i === 0 ? -0.017 : 0.017);
       if (digit !== "1")
         for (const end of [-1, 0, 1])

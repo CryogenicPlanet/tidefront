@@ -310,7 +310,7 @@ export function deckRun(
   if (!pose) return p;
   // Recovery counts backwards from the end of the flight. Give escorts
   // the last slots even when launch order or aircraft types differ.
-  const ids = flight && wingIds(flight);
+  const ids = flight && wingIds(g, flight);
   const rank =
     flight && ids
       ? !leaving && flight.escorts?.length

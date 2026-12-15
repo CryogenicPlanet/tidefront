@@ -1,3 +1,5 @@
+import { Option } from "effect";
+import { readStorage, writeStorage } from "./storage";
 import { createRoot } from "react-dom/client";
 import {
   guidance,
@@ -23,11 +25,10 @@ const practice =
 
 const key = "tidefront.tutorial.v1";
 export function completedLessons() {
-  try {
-    return Number(localStorage.getItem(key)) || 0;
-  } catch {
-    return 0;
-  }
+  return Option.match(readStorage(key), {
+    onNone: () => 0,
+    onSome: (saved) => Number(saved) || 0,
+  });
 }
 function touchHint(guide: Guide) {
   switch (guide.camera) {
@@ -195,14 +196,7 @@ export function coach(
       go.title = label;
       go.setAttribute("aria-keyshortcuts", "Enter");
       if (guide.complete) {
-        try {
-          localStorage.setItem(
-            key,
-            String(completedLessons() | (1 << t.index)),
-          );
-        } catch {
-          /* Training also runs without storage. */
-        }
+        writeStorage(key, String(completedLessons() | (1 << t.index)));
       }
       root.render(<Card guide={guide} index={t.index} center={center} />);
     }

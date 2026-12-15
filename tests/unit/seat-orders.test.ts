@@ -1,3 +1,4 @@
+import { Result } from "effect";
 import { expect, test } from "bun:test";
 import {
   cityBase,
@@ -38,7 +39,7 @@ for (const team of [0, 1] as const) {
       (f) => f.home === carrier.id && f.model === "multirole",
     )!;
     const awacs = g.air.fighters.find((f) => f.model === "awacs")!;
-    expect(seatOrders(before, g, v)).toEqual([]);
+    expect(Result.getOrThrow(seatOrders(before, g, v))).toEqual([]);
     expect(setLeader(g, escort, carrier)).toBe(true);
     expect(setEmcon(g, [carrier, escort], true)).toBe(true);
     expect(buy(g, home.tile, "destroyer")).toBe(true);
@@ -46,7 +47,7 @@ for (const team of [0, 1] as const) {
     const goal = g.grid.nearest(carrier.x, carrier.z).id;
     expect(moveAwacs(g, awacs, goal)).toBe(true);
     g.op!.contest!.guardOnly.add(cityBase(home.tile));
-    const plan = seatOrders(before, g, v);
+    const plan = Result.getOrThrow(seatOrders(before, g, v));
     expect(plan).toContainEqual({
       kind: "rebase",
       id: fighter.id,
@@ -71,7 +72,9 @@ for (const team of [0, 1] as const) {
     );
     expect(next.planes.find((f) => f.id === awacs.id)?.position).not.toBeNull();
     const updated = seatState(next);
-    expect(seatOrders(seatState(next), updated, next)).toEqual([]);
+    expect(
+      Result.getOrThrow(seatOrders(seatState(next), updated, next)),
+    ).toEqual([]);
     expect(
       setOrbit(
         updated,
@@ -79,9 +82,9 @@ for (const team of [0, 1] as const) {
         false,
       ),
     ).toBe(true);
-    expect(seatOrders(seatState(next), updated, next)).toEqual([
-      { kind: "orbit", id: awacs.id, on: false },
-    ]);
+    expect(
+      Result.getOrThrow(seatOrders(seatState(next), updated, next)),
+    ).toEqual([{ kind: "orbit", id: awacs.id, on: false }]);
   });
 }
 test("only final edits survive retargeting and cancelling local orders", () => {
@@ -95,14 +98,14 @@ test("only final edits survive retargeting and cancelling local orders", () => {
   const ship = g.units.find((u) => u.kind === "destroyer")!;
   expect(setStance(g, ship.id, "hold")).toBe(true);
   expect(setStance(g, ship.id, "auto")).toBe(true);
-  expect(seatOrders(before, g, v)).toEqual([]);
+  expect(Result.getOrThrow(seatOrders(before, g, v))).toEqual([]);
   const from = g.grid.nearest(ship.x, ship.z);
   const goals = g.grid.neighbors[from.id].filter((i) => !g.grid.tiles[i].land);
   const assigned = goals.filter((i) => order(g, ship.id, i));
   expect(assigned.length).toBeGreaterThan(1);
   const plane = g.air.fighters.find((f) => f.home === cityBase(city.tile))!;
   expect(scout(g, plane.id, city.tile)).toBe(true);
-  const plan = seatOrders(before, g, v);
+  const plan = Result.getOrThrow(seatOrders(before, g, v));
   expect(plan).toEqual([
     { kind: "scout", id: plane.id, tile: city.tile },
     { kind: "move", id: ship.id, tile: assigned.at(-1)! },
@@ -125,11 +128,17 @@ test("a repair toggle cannot silently erase a conflicting flight order", () => {
   const carrier = after.units.find((u) => u.kind === "carrier")!;
   const goal = after.grid.nearest(carrier.x, carrier.z).id;
   expect(setGrounded(after, local.id, false)).toBe(true);
-  expect(seatOrders(before, after, v)).toEqual([
+  expect(Result.getOrThrow(seatOrders(before, after, v))).toEqual([
     { kind: "ground", id: local.id, on: false },
   ]);
   expect(scout(after, local.id, goal)).toBe(true);
-  expect(() => seatOrders(before, after, v)).toThrow(/repair status/);
+  expect(seatOrders(before, after, v)).toMatchObject({
+    _tag: "Failure",
+    failure: {
+      _tag: "InvalidPlan",
+      message: expect.stringContaining("repair status"),
+    },
+  });
 });
 
 test("a changed city queue retains job indices and rejects ambiguous multi-edits", () => {
@@ -143,14 +152,20 @@ test("a changed city queue retains job indices and rejects ambiguous multi-edits
   const before = seatState(v),
     after = seatState(v);
   expect(cancelBuild(after, home.tile, 1)).toBe(true);
-  expect(seatOrders(before, after, v)).toEqual([
+  expect(Result.getOrThrow(seatOrders(before, after, v))).toEqual([
     { kind: "cancel", id: home.tile, index: 1 },
   ]);
   after.op!.contest!.rushed.add(home.tile);
-  const plan = seatOrders(before, after, v);
+  const plan = Result.getOrThrow(seatOrders(before, after, v));
   expect(plan).toEqual([{ kind: "rush", id: home.tile, index: 1 }]);
   expect(cancelBuild(after, home.tile, 0)).toBe(true);
-  expect(() => seatOrders(before, after, v)).toThrow(/one production change/);
+  expect(seatOrders(before, after, v)).toMatchObject({
+    _tag: "Failure",
+    failure: {
+      _tag: "InvalidPlan",
+      message: expect.stringContaining("one production change"),
+    },
+  });
 });
 
 test("quiet and active are single reversible orders across turns", () => {
@@ -163,7 +178,7 @@ test("quiet and active are single reversible orders across turns", () => {
       after = seatState(v);
     const ship = after.units.find((u) => !u.team && u.kind === "destroyer")!;
     expect(setSensors(after, [ship], mode)).toBeTrue();
-    const orders = seatOrders(before, after, v);
+    const orders = Result.getOrThrow(seatOrders(before, after, v));
     expect(orders).toHaveLength(1);
     expect(game.submit(1, round, orders)).toBe("waiting");
     expect(game.submit(0, round, [])).toEqual([[], []]);
@@ -219,7 +234,7 @@ for (const team of [0, 1] as const) {
       )!;
       expect(order(after, leader.id, goal)).toBeTrue();
       expect(fleetAttack(after, leader, target)).toHaveLength(2);
-      const orders = seatOrders(before, after, v);
+      const orders = Result.getOrThrow(seatOrders(before, after, v));
       expect(orders.filter((o) => o.kind === "salvo")).toHaveLength(2);
       expect(orders).toContainEqual({
         kind: "move",

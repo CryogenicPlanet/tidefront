@@ -2,7 +2,7 @@ import { create, stats } from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
 import { sailing } from "../../src/client/render/chart-room/sailing";
 import { expect, test } from "bun:test";
-import { Scene, Mesh } from "three";
+import { Scene, type Mesh } from "three";
 import { pass, arc, angleDelta } from "../../src/game/motion";
 import { trails } from "../../src/client/render/trails";
 

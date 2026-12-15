@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import { engineAudio, type Engine, type SoundView } from "./engine-audio";
 import {
   createMusicEngine,
@@ -5,6 +6,7 @@ import {
   type MusicEngine,
 } from "./music-engine";
 import { musicManifest } from "./music-manifest";
+import { readStorage, writeStorage } from "./storage";
 import { defaults, faderGain, volume } from "./volume";
 
 // Calibrated net linear gains at default sliders (centered, close-range, single voice)
@@ -119,11 +121,10 @@ function createOceanBodyBuffer(ctx: AudioContext): AudioBuffer {
   return buf;
 }
 
+const createAudioContext = Option.liftThrowable(() => new AudioContext());
+
 export function gameAudio(view: SoundView, toggle: HTMLElement) {
-  let enabled = true;
-  try {
-    enabled = localStorage.getItem("tf-effects") !== "off";
-  } catch {}
+  let enabled = Option.getOrUndefined(readStorage("tf-effects")) !== "off";
   let ctx: AudioContext | undefined;
   let bus: GainNode,
     sea: GainNode,
@@ -151,7 +152,8 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
 
   function updateMix(force = false, musicContext?: MusicContext) {
     // Results stop the frame loop. Apply the final mix even inside the throttle.
-    if (musicContext && musicContext.phase !== lastMusicContext?.phase) force = true;
+    if (musicContext && musicContext.phase !== lastMusicContext?.phase)
+      force = true;
     if (musicContext) lastMusicContext = musicContext;
     const phase = lastMusicContext?.phase;
     const ended = phase === "victory" || phase === "defeat" || phase === "draw";
@@ -282,11 +284,9 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
   function unlock() {
     if (!enabled || document.hidden || !window.AudioContext) return;
     if (!ctx) {
-      try {
-        ctx = new AudioContext();
-      } catch {
-        return;
-      }
+      const created = createAudioContext();
+      if (Option.isNone(created)) return;
+      ctx = created.value;
       const a = ctx;
       bus = a.createGain();
 
@@ -460,17 +460,19 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
     }
   }
   sync();
+  const lifecycle = new AbortController();
   for (const gesture of ["pointerdown", "touchend", "keydown"])
     document.addEventListener(gesture, unlock, {
       capture: true,
       passive: true,
+      signal: lifecycle.signal,
     });
-  document.addEventListener("visibilitychange", sync);
+  document.addEventListener("visibilitychange", sync, {
+    signal: lifecycle.signal,
+  });
   toggle.onclick = () => {
     enabled = !enabled;
-    try {
-      localStorage.setItem("tf-effects", enabled ? "on" : "off");
-    } catch {}
+    writeStorage("tf-effects", enabled ? "on" : "off");
     if (enabled) unlock();
     sync();
     tone();
@@ -556,5 +558,15 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
   function musicState() {
     return music?.state();
   }
-  return { play, tone, updateMix, musicCommit, musicEvent, musicState };
+  function dispose() {
+    lifecycle.abort();
+    generation++;
+    music?.setActive(false);
+    recent.clear();
+    for (const source of voices) source.stop();
+    voices.clear();
+    spatial.clear();
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
+  }
+  return { play, tone, updateMix, musicCommit, musicEvent, musicState, dispose };
 }

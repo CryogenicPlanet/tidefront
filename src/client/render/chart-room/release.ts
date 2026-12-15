@@ -155,7 +155,7 @@ function paintedShape(heavy: boolean) {
       "101101111001001",
     ];
     glyphs.forEach((bits, k) =>
-      [...bits].forEach((bit, i) => {
+      bits.split("").forEach((bit, i) => {
         if (bit === "1")
           mark(
             -27 + k * 8 + (i % 3) * 2,

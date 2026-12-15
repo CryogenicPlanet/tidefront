@@ -1,6 +1,17 @@
 import { lessonURL, lessons } from "../game/tutorial";
 import { completedLessons } from "../client/Tutorial";
-import { connectRoom, seatKey, newToken, savedSeat } from "./connection";
+import { Effect, Fiber, Option } from "effect";
+import { readStorage, writeStorage } from "../client/storage";
+import {
+  connectRoom,
+  forgetSeat,
+  newToken,
+  readReply,
+  savedSeat,
+  saveSeat,
+  sendJson,
+  type Seat,
+} from "./connection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon, Monitor } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -26,15 +37,28 @@ import {
   startingMap,
   randomMapSeed,
 } from "../game/archipelago-map";
-import { localModes, formats, expeditionHoldTurns, crownRules, type Format } from "../game/experiments";
+import {
+  localModes,
+  formats,
+  expeditionHoldTurns,
+  crownRules,
+  type Format,
+} from "../game/experiments";
 import type { Reply } from "./duel";
 import { FieldGuide } from "./FieldGuide";
-import { GameShot, airShots, fleetShots, type Shot } from "./GameArt";
+import { GameShot, type Shot } from "./GameArt";
+import {
+  AgentPrompt,
+  CombatReel,
+  Fleet,
+  HeroFilm,
+  Wordmark,
+} from "./LandingSections";
 
 type FirstState = Extract<Reply, { type: "state" }>;
 type LobbyProps = {
   code: string;
-  onStart: (socket: WebSocket, firstState: FirstState) => void;
+  onStart: (socket: WebSocket, firstState: FirstState, seat: Seat) => void;
   failure?: string;
 };
 
@@ -43,24 +67,30 @@ type Stage =
   | { kind: "local" }
   | { kind: "setup" }
   | { kind: "connecting" }
-  | { kind: "waiting"; invite: string }
+  | { kind: "waiting"; invite: string; seat: Seat }
   | { kind: "failed"; message: string };
 
 const nameKey = "tidefront.playerName";
 
-function storedName(): string {
-  try {
-    return localStorage.getItem(nameKey) ?? "";
-  } catch {
-    return "";
-  }
+const storedName = () => Option.getOrUndefined(readStorage(nameKey)) ?? "";
+const storageMessage =
+  "Allow site storage to keep your private seat key, then try again.";
+const copyText = (text: string) =>
+  Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
+    Effect.isSuccess,
+    Effect.runPromise,
+  );
+
+function formText(fields: FormData, key: string, fallback = "") {
+  const value = fields.get(key);
+  return typeof value === "string" ? value : fallback;
 }
 
 function mapParams(form: HTMLFormElement) {
   const fields = new FormData(form);
   const params = new URLSearchParams();
   for (const key of ["size", "ports", "sea", "variation", "islets", "rough"]) {
-    params.set(key, String(fields.get(key) ?? "0"));
+    params.set(key, formText(fields, key, "0"));
   }
   return params;
 }
@@ -76,6 +106,8 @@ const ui = {
   link: "text-[14px] text-parch/70 underline decoration-parch/25 underline-offset-4 transition-colors hover:text-parch hover:decoration-star",
   notice: "text-[14px] leading-normal text-shoal",
   title: "font-serif font-normal tracking-[-0.01em] text-parch",
+  choice:
+    "relative grid cursor-pointer rounded-md border border-parch/20 bg-sea-deep/60 px-3 hover:border-parch/50 has-[:checked]:border-star has-[:checked]:bg-star/10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-parch",
 };
 
 type Option = { readonly value: string; readonly label: string };
@@ -149,8 +181,15 @@ function CheckField({
   );
 }
 
-function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (format: Format) => void }) {
-  const soloModes = !!children && localModes(location.hostname);
+function MapSettings({
+  children,
+  difficulty,
+  onMode,
+}: {
+  children?: ReactNode;
+  difficulty?: ReactNode;
+  onMode?: (format: Format) => void;
+}) {
   const [format, setFormat] = useState<Format>("domination");
   const trade = format === "trade";
   const expedition = format === "expedition";
@@ -193,17 +232,21 @@ function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (for
   }
   const fields = (
     <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-x-3 gap-y-4">
-      {trade ? <div className="text-sm text-parch">9 ports · 2 passages per side</div> : <SelectField
-        key={size}
-        label="Ports"
-        name="ports"
-        defaultValue={String(ports)}
-        onChange={(value) => setPorts(Number(value))}
-        options={portCounts(size).map((n) => ({
-          value: String(n),
-          label: String(n),
-        }))}
-      />}
+      {trade ? (
+        <div className="text-sm text-parch">9 ports · 2 passages per side</div>
+      ) : (
+        <SelectField
+          key={size}
+          label="Ports"
+          name="ports"
+          defaultValue={String(ports)}
+          onChange={(value) => setPorts(Number(value))}
+          options={portCounts(size).map((n) => ({
+            value: String(n),
+            label: String(n),
+          }))}
+        />
+      )}
       <SelectField
         label="Sea type"
         name="sea"
@@ -243,34 +286,38 @@ function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (for
   );
   return (
     <>
-      {expedition ? <div className="text-sm text-brass">Expedition · {2 * expeditionRadius + 1} × {2 * expeditionRadius + 1} · 13 ports · Full fleet</div> :
-      <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
-        <legend className={ui.label + " mb-2 p-0"}>Map size</legend>
-        {presets.map((p) => (
-          <label
-            key={p.value}
-            className="relative grid cursor-pointer rounded-md border border-parch/20 bg-sea-deep/60 px-3 py-3 hover:border-parch/50 has-[:checked]:border-star has-[:checked]:bg-star/10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-parch"
-          >
-            <input
-              className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
-              type="radio"
-              name="size"
-              value={p.value}
-              checked={size === p.value}
-              onChange={() => {
-                setSize(p.value);
-                setPorts(p.ports);
-              }}
-            />
-            <span className="font-serif text-[23px] leading-tight text-parch peer-checked:text-star">
-              {p.title}
-            </span>
-            <span className="text-xs text-slate">
-              {p.dimensions} · {trade ? 9 : size === p.value ? ports : p.ports} ports
-            </span>
-          </label>
-        ))}
-      </fieldset>}
+      {expedition ? (
+        <div className="text-sm text-brass">
+          Expedition · {2 * expeditionRadius + 1} × {2 * expeditionRadius + 1} ·
+          13 ports · Full fleet
+        </div>
+      ) : (
+        <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+          <legend className={ui.label + " mb-2 p-0"}>Map size</legend>
+          {presets.map((p) => (
+            <label key={p.value} className={`${ui.choice} py-3`}>
+              <input
+                className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+                type="radio"
+                name="size"
+                value={p.value}
+                checked={size === p.value}
+                onChange={() => {
+                  setSize(p.value);
+                  setPorts(p.ports);
+                }}
+              />
+              <span className="font-serif text-[23px] leading-tight text-parch peer-checked:text-star">
+                {p.title}
+              </span>
+              <span className="text-xs text-slate">
+                {p.dimensions} ·{" "}
+                {trade ? 9 : size === p.value ? ports : p.ports} ports
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <Collapsible
         open={advanced}
         onOpenChange={setAdvanced}
@@ -287,7 +334,16 @@ function MapSettings({ children, onMode }: { children?: ReactNode; onMode?: (for
         >
           <div className="grid gap-5">
             <div className="grid min-w-0 content-start gap-4">
-              {soloModes && <VictoryRules onFormat={value => { setFormat(value); onMode?.(value); }} />}
+              {onMode && (
+                <GameModes
+                  format={format}
+                  onFormat={(value) => {
+                    setFormat(value);
+                    onMode(value);
+                  }}
+                />
+              )}
+              {difficulty}
               {!expedition && fields}
             </div>
             {children}
@@ -335,71 +391,141 @@ function BackButton({ onBack }: { onBack: () => void }) {
   );
 }
 
-const victoryRules: ReadonlyArray<{ value: Format; blurb: string }> = [
-  { value: "domination", blurb: "Hold supplied star ports. First to 100 VP." },
-  { value: "crown", blurb: `Guard the central port. Open routes earn ${crownRules.base}–${crownRules.cap} VP per turn. First to ${crownRules.target} VP.` },
-  { value: "expedition", blurb: `Lead a distant carrier group. Keep Meridian supplied for ${expeditionHoldTurns} turns.` },
-  { value: "annihilation", blurb: "Take every rival port and destroy the last surviving unit." },
-  { value: "trade", blurb: "Nine ports. Hold the deep-water passes to keep trade flowing." },
-];
+const modeBlurbs: Readonly<Record<Format, string>> = {
+  domination: "Hold supplied star ports. First to 100 VP.",
+  crown: `Guard the central port. Open routes earn ${crownRules.base}–${crownRules.cap} VP per turn. First to ${crownRules.target} VP.`,
+  trade: "Nine ports. Hold the deep-water passes to keep trade flowing.",
+  expedition: `Lead a distant carrier group. Keep Meridian supplied for ${expeditionHoldTurns} turns.`,
+  annihilation: "Take every rival port and destroy the last surviving unit.",
+};
+const modeOrder = [
+  "domination",
+  "crown",
+  "trade",
+  "expedition",
+  "annihilation",
+] as const satisfies ReadonlyArray<Format>;
 
-/** Victory rules as a radio list, so each choice explains itself. */
-function VictoryRules({ onFormat }: { onFormat: (format: Format) => void }) {
-  const id = useId();
+/** One radio card: a name, with its release status underneath. */
+function ChoiceCard({
+  name,
+  value,
+  title,
+  beta,
+  checked,
+  onSelect,
+  describedBy,
+  className = "",
+}: {
+  name: string;
+  value: string;
+  title: string;
+  beta: boolean;
+  checked: boolean;
+  onSelect: () => void;
+  describedBy?: string;
+  className?: string;
+}) {
   return (
-    <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0">
-      <legend className={`${ui.label} mb-1.5 p-0`}>Victory rules</legend>
-      {victoryRules.map((rule, i) => (
-        <div
-          key={rule.value}
-          className="relative grid grid-cols-[14px_1fr] items-baseline gap-x-3 rounded-md border border-parch/12 bg-sea-deep/60 px-3 py-2 transition-colors hover:border-parch/30 has-[:checked]:border-star/70 has-[:checked]:bg-star/[0.07] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-parch"
-        >
-          <input
-            type="radio"
-            name="format"
-            onChange={() => onFormat(rule.value)}
-            value={rule.value}
-            id={`${id}-${rule.value}`}
-            defaultChecked={i === 0}
-            aria-describedby={`${id}-${rule.value}-d`}
-            className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
-          />
-          <span
-            aria-hidden="true"
-            className="size-3 translate-y-[1px] rounded-full border border-parch/40 peer-checked:border-star peer-checked:bg-star peer-checked:shadow-[inset_0_0_0_2px_var(--color-sea-deep)]"
-          />
-          <span className="grid gap-0.5">
-            <label
-              htmlFor={`${id}-${rule.value}`}
-              className="font-serif text-[17px] leading-tight text-parch"
-            >
-              {formats[rule.value].title}
-            </label>
-            <span
-              id={`${id}-${rule.value}-d`}
-              className="text-[12.5px] leading-snug text-slate"
-            >
-              {rule.blurb}
-            </span>
-          </span>
-        </div>
+    <label className={`${ui.choice} content-center py-2 ${className}`}>
+      <input
+        className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={onSelect}
+        aria-describedby={describedBy}
+      />
+      <span className="font-serif text-[17px] leading-tight text-parch peer-checked:text-star">
+        {title}
+      </span>
+      <span className={`text-xs ${beta ? "text-shoal" : "text-slate"}`}>
+        {beta ? "Beta" : "Default"}
+      </span>
+    </label>
+  );
+}
+
+/** The default mode leads. One line below explains whichever is selected. */
+function GameModes({
+  format,
+  onFormat,
+}: {
+  format: Format;
+  onFormat: (format: Format) => void;
+}) {
+  const blurb = useId();
+  return (
+    <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+      <legend className={`${ui.label} mb-2 p-0`}>Try out game modes</legend>
+      {modeOrder.map((value) => (
+        <ChoiceCard
+          key={value}
+          name="format"
+          value={value}
+          title={formats[value].title}
+          beta={value !== "domination"}
+          checked={format === value}
+          onSelect={() => onFormat(value)}
+          describedBy={blurb}
+          className={value === "domination" ? "col-span-full" : ""}
+        />
       ))}
+      <p
+        id={blurb}
+        aria-live="polite"
+        className="col-span-full m-0 min-h-[2lh] text-[13px] leading-snug text-parch/75 text-pretty"
+      >
+        {modeBlurbs[format]}
+      </p>
+    </fieldset>
+  );
+}
+
+type Difficulty = "standard" | "veteran";
+
+function DifficultyField({
+  difficulty,
+  onDifficulty,
+}: {
+  difficulty: Difficulty;
+  onDifficulty: (difficulty: Difficulty) => void;
+}) {
+  return (
+    <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+      <legend className={`${ui.label} mb-2 p-0`}>Computer difficulty</legend>
+      <ChoiceCard
+        name="ai"
+        value="standard"
+        title="Standard"
+        beta={false}
+        checked={difficulty === "standard"}
+        onSelect={() => onDifficulty("standard")}
+      />
+      <ChoiceCard
+        name="ai"
+        value="veteran"
+        title="Veteran"
+        beta
+        checked={difficulty === "veteran"}
+        onSelect={() => onDifficulty("veteran")}
+      />
     </fieldset>
   );
 }
 
 function LocalSetup({ onBack }: { onBack: () => void }) {
-  const local = localModes(location.hostname);
   const [mode, setMode] = useState<Format>("domination");
+  const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [trials, setTrials] = useState(true);
   const [seed, setSeed] = useState("");
 
   return (
     <div className="grid gap-5">
       <PanelHead title="Play solo">
-        {local
-          ? "Choose a map and play against the computer."
-          : "Hold supplied star ports in Archipelago Domination. First to 100 VP wins."}
+        {formats[mode].title} against{" "}
+        {difficulty === "veteran" ? "a Veteran computer" : "the computer"}.
       </PanelHead>
       <form
         method="get"
@@ -420,35 +546,52 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
           const fields = new FormData(event.currentTarget);
           if (fields.has("trials") || mode === "expedition") {
             params.set("trials", "1");
-            params.set("rail", String(fields.get("rail") ?? "standard"));
+            params.set("rail", formText(fields, "rail", "standard"));
           }
-          if (matchMedia("(pointer: coarse)").matches) params.set("guided", "1");
-          params.set("layout", String(fields.get("layout")));
-          params.set(
-            "format",
-            local ? String(fields.get("format")) : "domination",
-          );
-          if (params.get("format") === "expedition") {
-            for (const key of ["size","ports","sea","variation","islets","rough"]) params.delete(key);
+          if (matchMedia("(pointer: coarse)").matches)
+            params.set("guided", "1");
+          params.set("layout", formText(fields, "layout"));
+          params.set("format", mode);
+          if (difficulty === "veteran") params.set("ai", "veteran");
+          if (mode === "expedition") {
+            for (const key of [
+              "size",
+              "ports",
+              "sea",
+              "variation",
+              "islets",
+              "rough",
+            ])
+              params.delete(key);
             params.set("trials", "1");
             params.set("layout", "atolls");
           }
           location.search = params.toString();
         }}
       >
-        <MapSettings onMode={setMode}>
+        <MapSettings
+          onMode={setMode}
+          difficulty={
+            <DifficultyField
+              difficulty={difficulty}
+              onDifficulty={setDifficulty}
+            />
+          }
+        >
           <div className="grid min-w-0 content-start gap-4">
-            {mode !== "expedition" && <SelectField
-              label="Island shape"
-              name="layout"
-              defaultValue="classic"
-              options={[
-                { value: "classic", label: "Archipelago" },
-                { value: "fjords", label: "Fjords" },
-                { value: "atolls", label: "Atolls" },
-                { value: "canal", label: "Twin Locks canal" },
-              ]}
-            />}
+            {mode !== "expedition" && (
+              <SelectField
+                label="Island shape"
+                name="layout"
+                defaultValue="classic"
+                options={[
+                  { value: "classic", label: "Archipelago" },
+                  { value: "fjords", label: "Fjords" },
+                  { value: "atolls", label: "Atolls" },
+                  { value: "canal", label: "Twin Locks canal" },
+                ]}
+              />
+            )}
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="mapSeed" className={ui.label}>
@@ -481,19 +624,26 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
               defaultChecked={defaults.markers}
             />
             <div className="grid gap-2.5 rounded-md border border-parch/12 bg-sea-deep/60 p-3">
-              {mode === "expedition" ? <p className="text-sm text-parch">A level 4 capital and two nearby ports fund your fleet. Protect the forward port and send reinforcements to Meridian.</p> : <>
-              <CheckField
-                key={String(trials)}
-                label="Fleet trials"
-                name="trials"
-                onChange={setTrials}
-                defaultChecked={trials}
-              />
-              <p className="m-0 text-[12.5px] leading-relaxed text-slate">
-                Open with five ship classes. Level 4 ports build battleships or
-                stealth bombers.
-              </p>
-              </>}
+              {mode === "expedition" ? (
+                <p className="text-sm text-parch">
+                  A level 4 capital and two nearby ports fund your fleet.
+                  Protect the forward port and send reinforcements to Meridian.
+                </p>
+              ) : (
+                <>
+                  <CheckField
+                    key={String(trials)}
+                    label="Fleet trials"
+                    name="trials"
+                    onChange={setTrials}
+                    defaultChecked={trials}
+                  />
+                  <p className="m-0 text-[12.5px] leading-relaxed text-slate">
+                    Open with five ship classes. Level 4 ports build battleships
+                    or stealth bombers.
+                  </p>
+                </>
+              )}
               {(trials || mode === "expedition") && (
                 <SelectField
                   label="Railgun effect"
@@ -528,12 +678,11 @@ function Invite({ link }: { link: string }) {
 
   async function copy() {
     input.current?.select();
-    try {
-      await navigator.clipboard.writeText(link);
-      setNotice("Link copied. Waiting for your opponent.");
-    } catch {
-      setNotice("Select the link above and copy it.");
-    }
+    setNotice(
+      (await copyText(link))
+        ? "Link copied. Waiting for your opponent."
+        : "Select the link above and copy it.",
+    );
   }
 
   return (
@@ -641,351 +790,6 @@ function LessonMarks({ progress }: { progress: number }) {
   );
 }
 
-/** The wordmark: the squadron crest, a gold-edged shield with stars and wings. */
-function Wordmark() {
-  return (
-    <span className="flex items-center gap-2.5">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 160 192"
-        className="h-[30px] w-[25px] shrink-0"
-      >
-        <defs>
-          <linearGradient id="tfCrestGold" x2=".3" y2="1">
-            <stop stopColor="#fff0ae" />
-            <stop offset=".48" stopColor="#eab854" />
-            <stop offset=".78" stopColor="#ffdb84" />
-            <stop offset="1" stopColor="#d0933e" />
-          </linearGradient>
-          <path id="tfCrestShield" d="M6 6H154V98Q154 160 80 186Q6 160 6 98Z" />
-          <path
-            id="tfCrestStar"
-            d="M0 -12L2 -2L9 0L2 2L0 12L-2 2L-9 0L-2 -2Z"
-          />
-        </defs>
-        <use
-          href="#tfCrestShield"
-          fill="#081828"
-          stroke="#06111c"
-          strokeWidth="10"
-        />
-        <use
-          href="#tfCrestShield"
-          fill="none"
-          stroke="url(#tfCrestGold)"
-          strokeWidth="5"
-        />
-        <g fill="url(#tfCrestGold)">
-          <path
-            d="M13 13H147V96Q147 149 80 177Q13 149 13 96Z"
-            fill="none"
-            stroke="#ffd77c"
-            strokeWidth="1.7"
-          />
-          <use href="#tfCrestStar" transform="translate(80 32)" />
-          <use href="#tfCrestStar" transform="translate(45 32) scale(.58)" />
-          <use href="#tfCrestStar" transform="translate(115 32) scale(.58)" />
-          <path d="M22 31H33V33H22ZM127 31H138V33H127Z" />
-          <path d="M80 49L93 98L138 66L133 84L84 117L80 89L76 117L27 84L22 66L67 98Z" />
-          <path d="M25 93L71 121Q52 111 28 105ZM135 93L89 121Q108 111 132 105Z" />
-          <path d="M31 113Q48 105 80 124Q112 105 129 113Q108 115 80 139Q52 115 31 113" />
-          <path d="M42 127Q59 128 80 145Q101 128 118 127Q95 138 80 155Q65 138 42 127" />
-          <path fill="#ee7640" d="M80 158L84 162L80 166L76 162Z" />
-        </g>
-      </svg>
-      <span className="font-serif text-[24px] leading-none tracking-[-0.01em] text-parch">
-        Tidefront
-      </span>
-    </span>
-  );
-}
-
-/** True when the visitor asked the system for less motion. */
-function useCalm(): boolean {
-  const [calm, setCalm] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  useEffect(() => {
-    const query = matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setCalm(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return calm;
-}
-
-/** The trailer's chase shot, rendered by the game: a jet over the strike. */
-function HeroFilm() {
-  const calm = useCalm();
-  return calm ? (
-    <img
-      src="/assets/game/hero-dive.webp"
-      alt="A fighter jet climbs away from a burning ship over the archipelago"
-      width={1600}
-      height={900}
-      fetchPriority="high"
-      className="absolute inset-0 size-full object-cover object-[55%_60%]"
-    />
-  ) : (
-    <video
-      src="/assets/game/hero-dive.mp4"
-      poster="/assets/game/hero-dive.webp"
-      aria-label="A fighter jet climbs away from a burning ship over the archipelago"
-      autoPlay
-      muted
-      loop
-      playsInline
-      preload="auto"
-      className="absolute inset-0 size-full object-cover object-[55%_60%]"
-    />
-  );
-}
-
-/** Gold corner brackets, the same frame the menu buttons wear. */
-function Brackets() {
-  const corner = "pointer-events-none absolute size-4 border-star/80";
-  return (
-    <>
-      <span aria-hidden="true" className={`${corner} top-2 left-2 border-t-2 border-l-2`} />
-      <span aria-hidden="true" className={`${corner} top-2 right-2 border-t-2 border-r-2`} />
-      <span aria-hidden="true" className={`${corner} bottom-2 left-2 border-b-2 border-l-2`} />
-      <span aria-hidden="true" className={`${corner} right-2 bottom-2 border-r-2 border-b-2`} />
-    </>
-  );
-}
-
-const reel = [
-  { clip: "missile", label: "Over the ridge", alt: "A cruiser fires a missile that arcs over an island and hits a carrier" },
-  { clip: "broadside", label: "Point blank", alt: "A destroyer's guns hit a ship at close range" },
-  { clip: "torpedo", label: "Torpedo hit", alt: "A torpedo hits a destroyer near the coast" },
-  { clip: "fleet", label: "Contacts ahead", alt: "A destroyer fires down a line of enemy boats at the edge of the fog" },
-] as const;
-
-/** One looping clip that plays only while it is on screen. */
-function ReelClip({ clip, label, alt }: (typeof reel)[number]) {
-  const calm = useCalm();
-  const video = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const el = video.current;
-    if (!el || calm) return;
-    const watch = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void el.play().catch(() => undefined);
-      else el.pause();
-    }, { threshold: 0.35 });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [calm]);
-  return (
-    <figure
-      className="group relative m-0 aspect-[16/9] overflow-hidden bg-sea-deep shadow-[0_30px_60px_-30px_#000]"
-    >
-      <video
-        ref={video}
-        src={`/assets/game/reel-${clip}.mp4`}
-        poster={`/assets/game/reel-${clip}.webp`}
-        aria-label={alt}
-        muted
-        loop
-        playsInline
-        preload="none"
-        className="absolute inset-0 size-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ad9_0%,transparent_45%)]"
-      />
-      <Brackets />
-      <figcaption
-        className="absolute bottom-5 left-6 font-display text-[clamp(26px,2.8vw,40px)] leading-none font-bold tracking-[0.04em] text-parch uppercase [text-shadow:0_2px_18px_#07121a]"
-      >
-        {label}
-      </figcaption>
-    </figure>
-  );
-}
-
-/** The combat, shown rather than described: real clips from the game. */
-function CombatReel() {
-  return (
-    <section aria-labelledby="reelTitle" className="grid gap-6">
-      <h2
-        id="reelTitle"
-        className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
-      >
-        Enemy <span className="text-star">in sight</span>
-      </h2>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {reel.map((item) => (
-          <ReelClip key={item.clip} {...item} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** The main fleet: art first, a few words each. Not every unit, just the core. */
-// On phones the last card takes a full row, so the battleship goes last.
-const hulls: ReadonlyArray<{
-  kind: (typeof fleetShots)[number]["kind"];
-  role: string;
-  short?: string;
-}> = [
-  { kind: "carrier", role: "Mobile airfield" },
-  { kind: "destroyer", role: "Hunts submarines" },
-  { kind: "cruiser", role: "Cruise missiles" },
-  { kind: "submarine", role: "Hunter-killer" },
-  { kind: "battleship", role: "Railgun line shots (AOE)", short: "Railgun (AOE)" },
-];
-
-const wing = [
-  { kind: "fighter", role: "Scout, strike, intercept" },
-  { kind: "interceptor", role: "Escorts and air cover" },
-  { kind: "bomber", role: "Long-range strategic strike" },
-] as const;
-
-function UnitCard({
-  name,
-  role,
-  short,
-  src,
-  wide = false,
-}: {
-  name: string;
-  role: string;
-  short?: string | undefined;
-  src: string;
-  wide?: boolean;
-}) {
-  return (
-    <li
-      className={`relative overflow-hidden bg-sea-deep ${wide ? "" : "max-md:last:odd:col-span-2"}`}
-    >
-      <img
-        src={src}
-        alt={`${name} in Tidefront`}
-        width={800}
-        height={600}
-        loading="lazy"
-        decoding="async"
-        className={`block h-auto w-full object-cover ${wide ? "aspect-[16/9]" : "aspect-[4/3]"}`}
-      />
-      <span
-        aria-hidden="true"
-        className="absolute inset-0 bg-[linear-gradient(to_top,#07121ae6_0%,transparent_55%)] max-sm:hidden"
-      />
-      <div className="grid gap-0.5 px-3 pt-2.5 pb-3 sm:absolute sm:inset-x-4 sm:bottom-3.5 sm:p-0">
-        <h3
-          className={`m-0 font-display leading-none font-bold tracking-[0.03em] text-parch uppercase ${wide ? "text-[clamp(26px,2.2vw,34px)]" : "text-[clamp(22px,1.9vw,28px)]"}`}
-        >
-          {name}
-        </h3>
-        <p className="m-0 truncate text-[12px] text-parch/75 sm:text-[13px]">
-          {short ? (
-            <>
-              <span className="sm:hidden">{short}</span>
-              <span className="max-sm:hidden">{role}</span>
-            </>
-          ) : (
-            role
-          )}
-        </p>
-      </div>
-    </li>
-  );
-}
-
-function Fleet() {
-  const label =
-    "m-0 text-[12px] font-semibold tracking-[0.2em] text-star uppercase";
-  return (
-    <section aria-labelledby="fleetTitle" className="grid gap-6">
-      <h2
-        id="fleetTitle"
-        className="m-0 font-display text-[clamp(40px,6vw,88px)] leading-[0.9] font-bold tracking-[0.01em] text-parch uppercase"
-      >
-        Under your command
-      </h2>
-      <p className={label}>At sea</p>
-      <ul className="m-0 -mt-3 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-5">
-        {hulls.map((hull) => {
-          const ship = fleetShots.find((s) => s.kind === hull.kind);
-          return (
-            ship && (
-              <UnitCard key={hull.kind} name={ship.name} role={hull.role} short={hull.short} src={ship.src} />
-            )
-          );
-        })}
-      </ul>
-      <p className={label}>In the air</p>
-      <ul className="m-0 -mt-3 grid list-none gap-3 p-0 sm:grid-cols-3">
-        {wing.map((plane) => {
-          const art = airShots.find((a) => a.kind === plane.kind);
-          return (
-            art && (
-              <UnitCard key={plane.kind} name={art.name} role={plane.role} src={art.src} wide />
-            )
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-const agentPrompt =
-  "Play this Tidefront match as my opponent. Read /llms.txt on the invite origin, claim the guest seat, and keep playing until the match ends.";
-
-/** Hosting for an AI agent: the exact prompt to paste with the invite. */
-function AgentPrompt({ onHost }: { onHost?: () => void }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <section
-      aria-labelledby="agentTitle"
-      className="relative grid gap-6 border border-parch/12 bg-tide/60 p-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-10"
-    >
-      <Brackets />
-      <div className="grid content-start gap-3">
-        <h2 id="agentTitle" className="m-0 font-display text-[clamp(34px,4vw,56px)] leading-[0.92] font-bold text-parch uppercase">
-          Your AI takes the other side
-        </h2>
-        <p className="text-[15px] leading-relaxed text-parch/70">
-          Host a match and paste this prompt with the invite link into your agent.
-        </p>
-        {onHost ? <button
-          type="button"
-          onClick={onHost}
-          className={`${ui.link} cursor-pointer justify-self-start`}
-        >
-          Host a match for an agent
-        </button> : <a className="text-sm text-star" href="/llms.txt">Read the agent guide ↗</a>}
-      </div>
-      <div className="grid content-between gap-4 rounded-[4px] border border-parch/12 bg-sea-deep/80 p-4">
-        <p className="font-serif text-[17px] leading-relaxed text-parch/90 italic">
-          {agentPrompt}
-        </p>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[12.5px] text-slate">
-            Paste it with the full invite link.
-          </span>
-          <Button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(agentPrompt);
-                setCopied(true);
-              } catch {
-                setCopied(false);
-              }
-            }}
-            className="cmd h-9"
-          >
-            {copied ? "Prompt copied" : "Copy prompt"}
-          </Button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   const [name, setName] = useState(storedName);
   const [code, setCode] = useState(initialCode);
@@ -997,11 +801,19 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   // The room socket while connecting or waiting, so leaving can close it.
   const room = useRef<WebSocket | null>(null);
 
-  const retry = useRef<number | undefined>(undefined);
+  const retryFiber = useRef<Fiber.Fiber<void> | undefined>(undefined);
+  const timeoutFiber = useRef<Fiber.Fiber<void> | undefined>(undefined);
   const connectionId = useRef(0);
+  function stopFiber(ref: { current: Fiber.Fiber<void> | undefined }) {
+    if (!ref.current) return;
+    const fiber = ref.current;
+    ref.current = undefined;
+    Effect.runFork(Fiber.interrupt(fiber));
+  }
   function closeRoom(leave = false) {
     connectionId.current++;
-    clearTimeout(retry.current);
+    stopFiber(retryFiber);
+    stopFiber(timeoutFiber);
     const socket = room.current;
     room.current = null;
     if (!socket) return;
@@ -1011,7 +823,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       stage.kind === "waiting"
     ) {
       socket.send(JSON.stringify({ type: "leave" }));
-      localStorage.removeItem(seatKey(location.hash.slice(1)));
+      forgetSeat(stage.seat);
     }
     socket.onclose = null;
     socket.onmessage = null;
@@ -1028,13 +840,16 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
       setStage({ kind: "setup" });
     };
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      closeRoom();
+    };
   }, []);
 
   useEffect(() => {
     if (failure) return;
     const saved = savedSeat(code);
-    if (saved) open(saved);
+    if (saved) void open(saved);
   }, [code]);
 
   function backToMenu() {
@@ -1049,19 +864,15 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     const map = code ? undefined : mapParams(form).toString();
     if (stage.kind !== "setup") return;
     const player = name.trim();
-    try {
-      localStorage.setItem(nameKey, player);
-    } catch {
-      setStage({
-        kind: "failed",
-        message:
-          "Allow site storage to keep your private seat key, then try again.",
-      });
+    const token = newToken();
+    if (
+      !writeStorage(nameKey, player) ||
+      (code && !saveSeat({ type: "resume", code, token }))
+    ) {
+      setStage({ kind: "failed", message: storageMessage });
       return;
     }
-    const token = newToken();
-    if (code) localStorage.setItem(seatKey(code), token);
-    open(
+    void open(
       code
         ? { type: "join", name: player, code, token }
         : { type: "host", name: player, map, token },
@@ -1076,52 +887,94 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
   }) {
     setStage({ kind: "connecting" });
     const id = ++connectionId.current;
-    const socket = await connectRoom(request.code);
-    if (connectionId.current !== id) return socket.close();
+    const connected = await Effect.runPromise(
+      Effect.option(connectRoom(request.code)),
+    );
+    if (connectionId.current !== id) {
+      if (Option.isSome(connected)) connected.value.close();
+      return;
+    }
+    if (Option.isNone(connected)) {
+      setStage({
+        kind: "failed",
+        message: "Could not connect to the room. Try again.",
+      });
+      return;
+    }
+    // Bind the room to this handshake. Neither the URL hash nor storage is
+    // authoritative once a player has joined.
+    let seat: Seat | undefined = request.code
+      ? { type: "resume", code: request.code, token: request.token }
+      : undefined;
+    const socket = connected.value;
     room.current = socket;
-    const timeout = window.setTimeout(() => socket.close(), 8000);
+    stopFiber(timeoutFiber);
+    timeoutFiber.current = Effect.runFork(
+      Effect.sleep("8 seconds").pipe(
+        Effect.andThen(Effect.sync(() => socket.close())),
+      ),
+    );
     const fail = (message: string) => {
-      clearTimeout(timeout);
+      stopFiber(timeoutFiber);
       socket.onclose = null;
       socket.close();
       room.current = null;
       setStage({ kind: "failed", message });
     };
-    socket.onopen = () => socket.send(JSON.stringify(request));
+    socket.onopen = () => {
+      if (Option.isNone(sendJson(socket, request))) socket.close();
+    };
     socket.onclose = () => {
-      clearTimeout(timeout);
+      stopFiber(timeoutFiber);
       if (room.current !== socket) return;
-      const next = request.type === "join" ? request : savedSeat();
+      const next = request.type === "join" ? request : seat;
       if (next) {
         setStage({ kind: "connecting" });
-        retry.current = window.setTimeout(() => open(next), 2500);
+        stopFiber(retryFiber);
+        retryFiber.current = Effect.runFork(
+          Effect.sleep("2.5 seconds").pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                retryFiber.current = undefined;
+                void open(next);
+              }),
+            ),
+          ),
+        );
       } else fail("Connection lost. Try hosting again.");
     };
     socket.onmessage = (event) => {
-      clearTimeout(timeout);
-      const reply: Reply = JSON.parse(event.data);
+      stopFiber(timeoutFiber);
+      const reply = readReply(event.data);
+      if (!reply)
+        return fail("Invalid room reply. Reopen the match to try again.");
       switch (reply.type) {
         case "closed":
         case "error":
-          if (
-            reply.type === "error" &&
-            request.code &&
-            savedSeat(request.code)?.token === request.token
-          )
-            localStorage.removeItem(seatKey(request.code));
+          if (reply.type === "error" && seat) forgetSeat(seat);
           fail(reply.message);
           break;
         case "invite": {
           const invite = new URL(location.href);
           invite.hash = reply.code;
-          localStorage.setItem(seatKey(reply.code), request.token);
+          if (seat && seat.code !== reply.code)
+            return fail("Unexpected room invite.");
+          seat = { type: "resume", code: reply.code, token: request.token };
+          if (request.type === "host" && !saveSeat(seat)) {
+            sendJson(socket, { type: "leave" });
+            return fail(storageMessage);
+          }
           history.replaceState(null, "", invite.href);
-          setStage({ kind: "waiting", invite: invite.href });
+          setStage({ kind: "waiting", invite: invite.href, seat });
           break;
         }
         case "state":
+          if (!seat) return fail("Missing room invite. Try hosting again.");
           room.current = null;
-          onStart(socket, reply);
+          onStart(socket, reply, seat);
+          break;
+        default:
+          fail("Unexpected room reply. Reopen the match to try again.");
       }
     };
   }
@@ -1251,10 +1104,24 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
           : "east";
   const solo = stage.kind === "local";
 
-  return <Landing home={home} solo={solo} shot={shot} panel={panel} onHost={() => setStage({ kind: "setup" })} />;
+  return (
+    <Landing
+      home={home}
+      solo={solo}
+      shot={shot}
+      panel={panel}
+      onHost={() => setStage({ kind: "setup" })}
+    />
+  );
 }
 
-export function Landing({ home = true, solo = false, shot = "home", panel, onHost }: {
+export function Landing({
+  home = true,
+  solo = false,
+  shot = "home",
+  panel,
+  onHost,
+}: {
   home?: boolean;
   solo?: boolean;
   shot?: Shot;
@@ -1299,7 +1166,9 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
           floats over the frame's open water; on narrow ones it follows. */}
       <div className="mx-auto max-w-[1440px] px-2 sm:px-8">
         <div className="relative isolate flex flex-col overflow-hidden rounded-none border border-parch/12 bg-sea-deep shadow-[0_40px_80px_-40px_#000] lg:block lg:h-[calc(100dvh-6rem)] lg:min-h-[440px]">
-          <div className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}>
+          <div
+            className={`relative aspect-[16/10] w-full overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto ${home ? "max-lg:max-h-[32dvh]" : "max-lg:max-h-[14dvh]"}`}
+          >
             {home ? <HeroFilm /> : <GameShot shot={shot} priority={false} />}
             <span
               aria-hidden="true"
@@ -1329,10 +1198,17 @@ export function Landing({ home = true, solo = false, shot = "home", panel, onHos
                 id="desktopNudge"
                 className="m-0 hidden max-w-[46ch] items-center gap-3 border-l-2 border-star/70 py-0.5 pl-3 text-[13.5px] leading-snug text-parch/75 phone:flex"
               >
-                <Monitor aria-hidden className="static size-[18px] shrink-0 text-star" strokeWidth={1.7} />
+                <Monitor
+                  aria-hidden
+                  className="static size-[18px] shrink-0 text-star"
+                  strokeWidth={1.7}
+                />
                 <span>
-                  <strong className="font-semibold text-parch">Best on a desktop.</strong>{" "}
-                  Big maps and full orders suit a larger screen. Phone play works too.
+                  <strong className="font-semibold text-parch">
+                    Best on a desktop.
+                  </strong>{" "}
+                  Big maps and full orders suit a larger screen. Phone play
+                  works too.
                 </span>
               </p>
             </div>

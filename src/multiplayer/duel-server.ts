@@ -1,29 +1,71 @@
 import { receivePlaytest } from "./playtest-receiver";
-import { agentApi } from "./agent-api";
+import { InteractError, writeAgentResponse, type agentApi } from "./agent-api";
 import { roomStore, type SavedRoom } from "./room-store";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { Effect, Option } from "effect";
 import { decodeDuel, type Reply, type Command } from "./duel";
 import type { Team, State } from "../game/isles";
 
-import { playerName, generate, snapshot, unavailable, proof, join as seatGuest, applyPlan } from "./room-core";
+import {
+  handshakeTimeoutMs,
+  maxMessageBytes,
+  maxMessagesPerSecond,
+  roomTtlMs,
+  seatTokenPattern,
+} from "./protocol";
+import {
+  createHostedRoom,
+  dispatchPlan,
+  generate,
+  interactGuest,
+  join as seatGuest,
+  proof,
+  resolveSeatClaim,
+  snapshot,
+  unavailable,
+} from "./room-core";
 
 type Room = SavedRoom & { players: (WebSocket | undefined)[] };
+function rawText(data: RawData): string {
+  if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  return new TextDecoder().decode(data);
+}
 const send = (p: WebSocket, data: Reply) => {
   if (p.readyState !== 1) return;
   if (p.bufferedAmount > 1024 * 1024) return p.terminate();
   p.send(JSON.stringify(data));
 };
-const productionOrigins = new Set([
+const productionOrigins = Object.freeze([
   "https://tidefront.slop.cryo.wtf",
   "https://tidefront-production.up.railway.app",
 ]);
+
+const mime: Record<string, string> = Object.freeze({
+  html: "text/html",
+  js: "text/javascript",
+  css: "text/css",
+  woff2: "font/woff2",
+  png: "image/png",
+  webp: "image/webp",
+  mp4: "video/mp4",
+  json: "application/json",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  jpg: "image/jpeg",
+  svg: "image/svg+xml",
+});
 
 export function acceptsOrigin(
   host: string | undefined,
@@ -35,7 +77,8 @@ export function acceptsOrigin(
     if (origin !== "https://" + host) return false;
     return (
       origin === publicOrigin ||
-      (productionOrigins.has(publicOrigin) && productionOrigins.has(origin))
+      (productionOrigins.includes(publicOrigin) &&
+        productionOrigins.includes(origin))
     );
   }
   if (host === "tidefront.localhost")
@@ -50,7 +93,7 @@ export function openDuel({
   create = generate,
   publicOrigin,
   playtests,
-  ttl = 24 * 60 * 60_000,
+  ttl = roomTtlMs,
   database = ":memory:",
   now = Date.now,
 }: {
@@ -65,22 +108,22 @@ export function openDuel({
   const store = roomStore(database);
   store.expire(now() - ttl);
   const rooms = new Map<string, Room>();
-  const http = createServer(async (req, res) => {
+  const serve = Effect.fn("Duel.serve")(function* (
+    req: IncomingMessage,
+    res: ServerResponse,
+  ) {
     const path = req.url?.split("?")[0];
     // Older invitations and saved games keep their query and room fragment.
     const name =
       path === "/" || path === "/islands.html" ? "/index.html" : path;
     if (name === "/api/playtest" && !publicOrigin && playtests) {
-      const status = await receivePlaytest(req, playtests).catch(() => 503);
+      const status = yield* receivePlaytest(req, playtests).pipe(
+        Effect.catchTag("BodyTooLarge", () => Effect.succeed(413)),
+      );
       return res.writeHead(status).end();
     }
     if (name === "/llms.txt" || name?.startsWith("/api/agent")) {
-      try {
-        await agentApi(req, res, interact);
-      } catch {
-        if (!res.headersSent) res.writeHead(503);
-        res.end();
-      }
+      yield* writeAgentResponse(req, res, interact);
       return;
     }
     if (req.method !== "GET" && req.method !== "HEAD")
@@ -91,24 +134,19 @@ export function openDuel({
     // no dots, so a path can never climb out of the build.
     if (!name || !/^\/(index\.html|assets\/(?:[\w-]+\/)?[\w.-]+)$/.test(name))
       return res.writeHead(404).end();
-    const file = await Effect.runPromise(
-      Effect.promise(() => readFile(root + name)).pipe(
-        Effect.catchCause(() => Effect.succeed(null)),
-      ),
+    const file = yield* Effect.tryPromise(() => readFile(root + name)).pipe(
+      Effect.catch((error) => {
+        const cause = error.cause;
+        if (
+          cause instanceof Error &&
+          "code" in cause &&
+          (cause.code === "ENOENT" || cause.code === "ENOTDIR")
+        )
+          return Effect.succeed(null);
+        return Effect.fail(error);
+      }),
     );
     if (!file) return res.writeHead(404).end();
-    const mime: Record<string, string> = {
-      html: "text/html",
-      js: "text/javascript",
-      css: "text/css",
-      woff2: "font/woff2",
-      png: "image/png",
-      webp: "image/webp",
-      mp3: "audio/mpeg",
-      wav: "audio/wav",
-      jpg: "image/jpeg",
-      svg: "image/svg+xml",
-    };
     res
       .writeHead(200, {
         "Content-Type":
@@ -123,9 +161,22 @@ export function openDuel({
       })
       .end(file);
   });
+  const http = createServer((req, res) => {
+    Effect.runFork(
+      serve(req, res).pipe(
+        Effect.tapCause((cause) => Effect.logError(cause)),
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            if (!res.headersSent) res.writeHead(503);
+            if (!res.writableEnded) res.end();
+          }),
+        ),
+      ),
+    );
+  });
   const sockets = new WebSocketServer({
     noServer: true,
-    maxPayload: 8192,
+    maxPayload: maxMessageBytes,
     perMessageDeflate: false,
   });
   http.on("upgrade", (req, socket, head) => {
@@ -160,14 +211,14 @@ export function openDuel({
   }
   function save(room: Room) {
     room.active = now();
-    try {
-      store.save(room);
-    } catch (e) {
-      // Never acknowledge a board that diverged from the durable snapshot.
-      rooms.delete(room.code);
-      room.players.forEach((p) => p?.terminate());
-      throw e;
-    }
+    store.save(room);
+  }
+  // Both transports must discard a possibly partial transition. Never evict
+  // a replacement room restored after a stale socket disconnected.
+  function discard(room: Room) {
+    if (rooms.get(room.code) !== room) return;
+    rooms.delete(room.code);
+    room.players.forEach((p) => p?.terminate());
   }
   function publish(room: Room, replay: boolean) {
     const states = [snapshot(room, 0, replay), snapshot(room, 1, replay)];
@@ -190,32 +241,28 @@ export function openDuel({
     round: number,
     orders: readonly Command[],
   ): Reply | undefined {
-    const result = applyPlan(room, team, round, orders);
-    if (result === "timeout") {
-      finish(room, "Turn could not settle");
-      return unavailable;
-    }
-    if (typeof result === "string") {
-      if (result !== "waiting") return { type: "error", message: result };
-      save(room);
-      room.players.forEach((p) => {
-        if (p) send(p, { type: "ready", team });
-      });
-    } else {
-      publish(room, true);
-    }
+    return dispatchPlan(room, team, round, orders, {
+      onTimeout: () => finish(room, "Turn could not settle"),
+      onWaiting: () => {
+        save(room);
+        room.players.forEach((p) => {
+          if (p) send(p, { type: "ready", team });
+        });
+      },
+      onResolved: () => publish(room, true),
+    });
   }
   const interact: Parameters<typeof agentApi>[2] = (code, token, action) => {
     const room = find(code);
-    if (!room || !/^[a-f0-9]{64}$/.test(token)) return unavailable;
-    if (action.type === "join" && !room.game && proof(token) !== room.proofs[0])
-      join(room, token, action.name);
-    if (!room.game || room.proofs[1] !== proof(token)) return unavailable;
-    if (action.type === "submit") {
-      const error = submit(room, 1, action.round, action.orders);
-      if (error) return error;
-    }
-    return snapshot(room, 1);
+    if (!room) return Effect.succeed(unavailable);
+    return Effect.try({
+      try: (): Reply =>
+        interactGuest(room, code, token, action, {
+          join: (target, guestToken, name) => join(target, guestToken, name),
+          submit: (target, round, orders) => submit(target, 1, round, orders),
+        }),
+      catch: (cause) => new InteractError({ cause }),
+    }).pipe(Effect.tapError(() => Effect.sync(() => discard(room))));
   };
   const alive = new Set<WebSocket>();
   function sweep() {
@@ -235,7 +282,7 @@ export function openDuel({
     let team: Team = 0;
     const timeout = setTimeout(() => {
       if (!room) p.close(1008);
-    }, 15000);
+    }, handshakeTimeoutMs);
     p.on("close", () => {
       clearTimeout(timeout);
       alive.delete(p);
@@ -266,18 +313,13 @@ export function openDuel({
       }
       if (room) return error("Already seated");
       const token = m.token ?? randomBytes(32).toString("hex");
-      if (!/^[0-9a-f]{64}$/.test(token)) return error("Invalid seat key");
+      if (!seatTokenPattern.test(token)) return error("Invalid seat key");
       if (m.type === "host") {
         if (store.count() >= 24) return error("Room unavailable");
         const code = randomBytes(16).toString("hex");
         room = {
-          code,
-          map: m.map,
-          active: now(),
+          ...createHostedRoom(code, token, now(), m.name, m.map),
           players: [p],
-          proofs: [proof(token)],
-          names: [playerName(m.name, "West"), "East"],
-          failed: [[], []],
         };
         save(room);
         rooms.set(code, room);
@@ -285,22 +327,21 @@ export function openDuel({
       }
       const found = find(m.code);
       if (!found) return error("Room unavailable");
-      if (
-        m.type === "join" &&
-        !found.game &&
-        found.proofs[0] !== proof(token)
-      ) {
-        room = found;
-        team = 1;
-        room.players[1] = p;
-        join(room, token, m.name);
-        return;
+      const claim = resolveSeatClaim(found, m, proof(token));
+      switch (claim._tag) {
+        case "Unavailable":
+          return error("Room unavailable");
+        case "JoinGuest":
+          room = found;
+          team = 1;
+          room.players[1] = p;
+          join(room, token, claim.name);
+          return;
+        case "Resume":
+          room = found;
+          team = claim.team;
+          break;
       }
-      const seat = found.proofs.indexOf(proof(token));
-      if (seat < 0 || (m.type === "join" && seat !== 1))
-        return error("Room unavailable");
-      room = found;
-      team = seat as Team;
       const old = room.players[team];
       room.players[team] = p;
       if (old) {
@@ -319,15 +360,12 @@ export function openDuel({
         window = now();
         count = 0;
       }
-      if (binary || ++count > 40) return p.close(1008);
+      if (binary || ++count > maxMessagesPerSecond) return p.close(1008);
       const done = Effect.runSync(
-        Effect.try(() => handle(data.toString())).pipe(Effect.option),
+        Effect.try(() => handle(rawText(data))).pipe(Effect.option),
       );
       if (Option.isNone(done)) {
-        if (room) {
-          rooms.delete(room.code);
-          room.players.forEach((peer) => peer?.terminate());
-        }
+        if (room) discard(room);
         p.close(1011);
       }
     });

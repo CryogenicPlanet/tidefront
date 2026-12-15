@@ -1,3 +1,5 @@
+import { applyPlan, join, proof } from "../../src/multiplayer/room-core";
+import type { SavedRoom } from "../../src/multiplayer/checkpoint";
 import { test, expect } from "bun:test";
 import { world, match } from "../../src/multiplayer/duel";
 import { roomStore } from "../../src/multiplayer/room-store";
@@ -45,4 +47,57 @@ test("restart preserves seat IDs, random rolls and one locked production order a
   } finally {
     db.close();
   }
+});
+
+test("a failed map build leaves the invitation available to a different guest", () => {
+  const room: SavedRoom = {
+    code: "test",
+    active: 0,
+    names: ["Host", "East"],
+    proofs: [proof("host")],
+    failed: [[], []],
+  };
+  expect(() =>
+    join(
+      room,
+      () => {
+        throw Error("generation failed");
+      },
+      "first",
+      "First",
+    ),
+  ).toThrow();
+  expect(room.names).toEqual(["Host", "East"]);
+  expect(room.proofs).toEqual([proof("host")]);
+  expect(room.game).toBeUndefined();
+  join(room, () => world(178, 37), "second", "Second");
+  expect(room.proofs).toEqual([proof("host"), proof("second")]);
+  expect(room.names[1]).toBe("Second");
+  expect(room.game).toBeDefined();
+});
+
+test("submitPlan and applyPlan return typed PlanResult outcomes", () => {
+  const room: SavedRoom = {
+    code: "typed",
+    active: 0,
+    names: ["Host", "East"],
+    proofs: [proof("host")],
+    failed: [[], []],
+  };
+  join(room, () => world(178, 37), "guest", "Guest");
+  expect(applyPlan(room, 0, 99, [])).toEqual({
+    _tag: "Rejected",
+    message: "Turn unavailable",
+  });
+  expect(applyPlan(room, 0, 0, [{ kind: "move", id: 999, tile: 0 }])).toEqual({
+    _tag: "Rejected",
+    message: expect.stringContaining("Invalid order 1 (move)"),
+  });
+  expect(applyPlan(room, 0, 0, [])).toEqual({ _tag: "Waiting" });
+  expect(room.pending).toEqual({ team: 0, round: 0, orders: [] });
+  expect(applyPlan(room, 1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
+  expect(room.pending).toBeUndefined();
 });

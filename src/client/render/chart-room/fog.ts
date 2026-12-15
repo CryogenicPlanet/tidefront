@@ -2,11 +2,9 @@ import * as T from "three";
 
 export const fogOrder = 100;
 
-// Cache a seamless relief of overlapping cloud lobes. Height selects the
+// Seamless relief of overlapping cloud lobes. Height selects the
 // visible lobe, its slope catches the sun. No board state enters the texture.
-let relief: T.DataTexture | undefined;
 function cumulus() {
-  if (relief) return relief;
   const size = 512;
   const data = new Uint8Array(size * size * 2);
   let seed = 379;
@@ -51,7 +49,6 @@ function cumulus() {
   tex.magFilter = T.LinearFilter;
   tex.minFilter = T.LinearMipmapLinearFilter;
   tex.generateMipmaps = tex.needsUpdate = true;
-  relief = tex;
   return tex;
 }
 

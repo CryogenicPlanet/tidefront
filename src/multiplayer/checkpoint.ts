@@ -1,15 +1,19 @@
+import { nextRoll } from "../game/air";
 import { grid } from "../game/grid";
-import { match, setDice, type Command } from "./duel";
-import type { Team } from "../game/isles";
+import { match, type Command } from "./duel";
+import { simulationScratch } from "../game/simulation-scratch";
+import { crownRules } from "../game/experiments";
+import type { State, Team } from "../game/isles";
 
 export type SavedRoom = {
   code: string;
-  map?: string;
+  map?: string | undefined;
   active: number;
   names: [string, string];
   proofs: string[];
-  game?: ReturnType<typeof match>;
-  pending?: { team: Team; round: number; orders: readonly Command[] };
+  game?: ReturnType<typeof match> | undefined;
+  pending?:
+    { team: Team; round: number; orders: readonly Command[] } | undefined;
   failed: number[][];
 };
 
@@ -18,9 +22,11 @@ export function checkpoint(room: SavedRoom) {
   const meta = { code, map, active, names, proofs, pending, failed };
   if (!game) return { ...meta, state: undefined, keys: undefined };
   const { state, keys } = game.checkpoint();
+  const { scratch: _scratch, ...world } = state;
   // Only these methods are closures. Keep tile references, maps, sets and
   // the RNG cursor in the same structured clone as the rest of the world.
   const {
+    sight: _sight,
     id: _id,
     nearest: _nearest,
     neighbors: _neighbors,
@@ -34,7 +40,7 @@ export function checkpoint(room: SavedRoom) {
   return {
     ...meta,
     keys,
-    state: { ...state, grid: board, air: { ...air, saves: [] }, units },
+    state: { ...world, grid: board, air: { ...air, saves: [] }, units },
   };
 }
 
@@ -51,17 +57,18 @@ export function restore(data: Checkpoint): SavedRoom {
     board.islands = board.tiles.filter((t) => t.land);
     // Keep object identity: other game structures can refer to these same units.
     const units = state.units.map((u) => Object.assign(u, { grid: board }));
-    const world = {
+    const world: State = {
       ...state,
+      scratch: simulationScratch(),
       grid: board,
       units,
-      air: { ...state.air, roll: Math.random },
+      air: { ...state.air, roll: () => nextRoll(world) },
     };
     if (world.dice === undefined) throw Error("Missing random state");
-    setDice(world, world.dice);
+    if (world.op?.contest) world.op.contest.rules ??= crownRules;
     room.game = match(world, true, keys);
     const p = room.pending;
-    if (p && room.game.submit(p.team, p.round, p.orders) !== "waiting")
+    if (p && room.game.submitPlan(p.team, p.round, p.orders)._tag !== "Waiting")
       throw Error("Pending plan incompatible");
   }
   return room;

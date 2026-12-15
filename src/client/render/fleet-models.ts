@@ -3,7 +3,6 @@ import {
   SculptKit,
   TEAMS,
   WORLD_COLORS,
-  makeLoftedPoly,
   scaleRing,
   type TeamId,
 } from "./fleet-palette";
@@ -14,7 +13,6 @@ export type UnitKind =
 export type LodTier = 0 | 2;
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
-const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6);
 const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8);
 
 /**

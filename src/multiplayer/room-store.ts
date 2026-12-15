@@ -37,11 +37,13 @@ export function roomStore(path: string) {
       db.query("DELETE FROM rooms WHERE active<=?").run(before);
     },
     count() {
-      return db
-        .query<{ n: number }, []>(
-          "SELECT count(*) n FROM rooms WHERE complete=0",
-        )
-        .get()!.n;
+      return (
+        db
+          .query<{ n: number }, []>(
+            "SELECT count(*) n FROM rooms WHERE complete=0",
+          )
+          .get()?.n ?? 0
+      );
     },
     close() {
       db.close();

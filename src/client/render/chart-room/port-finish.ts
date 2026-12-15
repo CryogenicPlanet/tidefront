@@ -66,6 +66,7 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
     vec3 bounce=mix(vec3(.004,.048,.059),vec3(.027,.048,.073),smoothstep(.0,.57,site.y));
     outgoingLight+=bounce*skyFill*(1.-sun)*(.92-.4*abs(worldN.y));
     ${daylight}
+    outgoingLight+=vec3(1.,.51,.12)*glass*moonKey*detail*.94*smoothstep(.44,.49,grit);
     ${firelight}
     vec3 pixel=fwidth(seam);
     vec3 edge=(1.-smoothstep(vec3(0.),max(vec3(.0001),pixel)*1.13,seam))

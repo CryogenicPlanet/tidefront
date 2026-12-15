@@ -1,10 +1,11 @@
 import { experiment } from "../game/experiments";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { missions, type Mission } from "../game/missions";
 import { Lobby } from "../multiplayer/lobby";
 import { createSession } from "../multiplayer/session";
 import { GameHud } from "./GameHud";
 import { mountGame } from "./islands";
+import type { SheetController } from "./mobile-sheet";
 
 type Mode = Mission | "navy" | "classic";
 type Connection = Parameters<typeof createSession>;
@@ -29,6 +30,7 @@ function isMission(value: string): value is Mission {
 
 export function App() {
   const [screen, setScreen] = useState(initialScreen);
+  const sheetRef = useRef<SheetController | null>(null);
   // React mounts the chosen screen first. Only the game controller writes
   // live HUD values and runs the Three.js frame loop after this handoff.
   useLayoutEffect(() => {
@@ -36,7 +38,11 @@ export function App() {
     if (screen.kind !== "game") return;
     const { mode, connection } = screen;
     try {
-      mountGame(mode, connection && createSession(...connection));
+      return mountGame(
+        mode,
+        connection && createSession(...connection),
+        () => sheetRef.current,
+      );
     } catch (error) {
       console.error(error);
       // Disconnect without forfeiting the room if WebGL fails to start.
@@ -56,13 +62,19 @@ export function App() {
     }
   }, [screen]);
   if (screen.kind === "game") {
-    const options = experiment(new URLSearchParams(location.search), location.hostname);
+    const options = experiment(
+      new URLSearchParams(location.search),
+      location.hostname,
+    );
     return (
       <GameHud
         format={screen.connection ? "domination" : options.format}
         trials={
           !screen.connection && screen.mode === "domination" && options.trials
         }
+        onSheet={(controller) => {
+          sheetRef.current = controller;
+        }}
       />
     );
   }

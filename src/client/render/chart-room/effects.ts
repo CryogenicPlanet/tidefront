@@ -4,6 +4,7 @@ import { torpedoShader } from "./torpedo-art";
 import {hulls} from "./scale";
 import * as T from "three";
 import { seaNoise } from "./water";
+import type { cinemaRig } from "./cinematic";
 
 // One quad batch for all visible events. No timers or simulation RNG.
 type Kind =
@@ -27,7 +28,11 @@ const Glow = 0,
   Smoke = 6,
   Glint = 7,
   Wash = 8;
-export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("./cinematic").cinemaRig>, "offer" | "reflections" | "oils">) {
+export function effects(
+  scene: T.Scene,
+  cinema?: Pick<ReturnType<typeof cinemaRig>, "offer" | "reflections" | "oils">,
+  noise?: T.DataTexture,
+) {
   const releases = releaseArt(scene);
   const ascents = ascentArt(scene);
   const pending: Event[] = [];
@@ -54,7 +59,7 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
   const material = new T.ShaderMaterial({
-    uniforms: { oils: cinema?.oils ?? {value:false}, fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: seaNoise() }, tide: { value: 0 } },
+    uniforms: { oils: cinema?.oils ?? {value:false}, fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: noise ?? seaNoise() }, tide: { value: 0 } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -1075,7 +1080,8 @@ export function effects(scene: T.Scene, cinema?: Pick<ReturnType<typeof import("
       }
   }
   return {
-    release: releases.draw,
+    release: (...args: Parameters<typeof releases.draw>) =>
+      releases.draw(...args),
     ascent,
     emit,
     stamp,

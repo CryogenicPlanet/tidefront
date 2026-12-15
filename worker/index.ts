@@ -1,5 +1,10 @@
+import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import { agentResponse } from "../src/multiplayer/agent-api";
+import {
+  handshakeTimeoutMs,
+  maxMessageBytes,
+} from "../src/multiplayer/protocol";
 import { proof } from "../src/multiplayer/room-core";
 import { decodeDuel, type Reply } from "../src/multiplayer/duel";
 export { TidefrontRoom } from "./room";
@@ -26,14 +31,14 @@ function legacy(env: Env, request: Request) {
   socket.accept();
   let upstream: WebSocket | undefined;
   let connecting = false;
-  const timeout = setTimeout(() => socket.close(1008), 15000);
+  const timeout = setTimeout(() => socket.close(1008), handshakeTimeoutMs);
   socket.addEventListener("close", () => {
     clearTimeout(timeout);
     upstream?.close(1000);
   });
   socket.addEventListener("error", () => upstream?.close(1011));
-  socket.addEventListener("message", async ({ data }) => {
-    if (typeof data !== "string" || data.length > 8192 || connecting)
+  socket.addEventListener("message", ({ data }) => {
+    if (typeof data !== "string" || data.length > maxMessageBytes || connecting)
       return socket.close(1008);
     if (upstream) return upstream.send(data);
     const first = decodeDuel(data);
@@ -45,27 +50,30 @@ function legacy(env: Env, request: Request) {
     )
       return socket.close(1008);
     connecting = true;
-    try {
-      const response = await upgrade(
-        env,
-        request,
-        first.type === "host" ? undefined : proof(first.code),
-      );
-      const remote = response.webSocket;
-      if (!remote) return socket.close(1011);
-      remote.accept();
-      if (socket.readyState !== WebSocket.OPEN) return remote.close(1000);
-      upstream = remote;
-      clearTimeout(timeout);
-      remote.addEventListener("message", ({ data }) => socket.send(data));
-      remote.addEventListener("close", () => socket.close(1000));
-      remote.addEventListener("error", () => socket.close(1011));
-      remote.send(data);
-    } catch {
-      socket.close(1011);
-    } finally {
-      connecting = false;
-    }
+    const route = first.type === "host" ? undefined : proof(first.code);
+    Effect.tryPromise(() => upgrade(env, request, route)).pipe(
+      Effect.flatMap((response) =>
+        Effect.try(() => {
+          const remote = response.webSocket;
+          if (!remote) return socket.close(1011);
+          remote.accept();
+          if (socket.readyState !== WebSocket.OPEN) return remote.close(1000);
+          upstream = remote;
+          clearTimeout(timeout);
+          remote.addEventListener("message", ({ data }) => socket.send(data));
+          remote.addEventListener("close", () => socket.close(1000));
+          remote.addEventListener("error", () => socket.close(1011));
+          remote.send(data);
+        }),
+      ),
+      Effect.catch(() => Effect.sync(() => socket.close(1011))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          connecting = false;
+        }),
+      ),
+      Effect.runFork,
+    );
   });
   return new Response(null, { status: 101, webSocket: pair[0] });
 }

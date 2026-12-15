@@ -1,36 +1,48 @@
+import { Option, Schema } from "effect";
 import defaults from "../../social/assets/crown.json";
-export const crownRules = { ...defaults };
+
+const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const nonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const CrownRulesSchema = Schema.Struct({
+  target: positiveInt,
+  base: positiveInt,
+  extraRoute: nonNegativeInt,
+  cap: positiveInt,
+  cutOff: nonNegativeInt,
+  neutralTurns: positiveInt,
+  captureTurns: positiveInt,
+}).check(
+  Schema.makeFilter(
+    (r) =>
+      r.cap >= r.base && r.cutOff <= r.base && r.captureTurns > r.neutralTurns,
+  ),
+);
+export type CrownRules = Readonly<typeof CrownRulesSchema.Type>;
+const decodeCrownRules = Schema.decodeUnknownOption(CrownRulesSchema);
+export const crownRules: CrownRules = Object.freeze({
+  ...defaults,
+} satisfies CrownRules);
 
 // Only the local solo playtest client calls this, between turns.
-export function applyCrownRules(input: unknown) {
-  if (!input || typeof input !== "object") return false;
-  const next = { ...defaults };
-  let changed = false;
-  for (const key of Object.keys(next) as (keyof typeof next)[]) {
-    const value = (input as Record<string, unknown>)[key];
-    if (
-      typeof value !== "number" ||
-      !Number.isSafeInteger(value) ||
-      value < (key === "cutOff" || key === "extraRoute" ? 0 : 1)
-    )
-      return false;
-    next[key] = value;
-    if (value !== crownRules[key]) changed = true;
-  }
-  if (
-    !changed ||
-    next.cap < next.base ||
-    next.cutOff > next.base ||
-    next.captureTurns <= next.neutralTurns
-  )
-    return false;
-  Object.assign(crownRules, next);
+export function applyCrownRules(
+  contest: { rules: CrownRules },
+  input: unknown,
+): boolean {
+  const parsed = decodeCrownRules(input);
+  if (Option.isNone(parsed)) return false;
+  const next = parsed.value;
+  const keys = Object.keys(next) as (keyof CrownRules)[];
+  if (keys.every((key) => next[key] === contest.rules[key])) return false;
+  contest.rules = Object.freeze(next);
   return true;
 }
-// Local solo experiments. Keep the room protocol and existing seeds stable.
-export const victoryTarget = (format?: Format) =>
-  format === "crown" ? crownRules.target : 100;
+// Solo game modes. Keep the room protocol and existing seeds stable.
+export const victoryTarget = (format?: Format, rules = crownRules) =>
+  format === "crown" ? rules.target : 100;
 export const expeditionHoldTurns = 10;
+export function crownDescription(r: CrownRules) {
+  return `Earn ${r.base} VP per turn plus ${r.extraRoute} per extra open port route, up to ${r.cap}. Cut off earns ${r.cutOff}. Enemy presence stops scoring. Unguarded for ${r.neutralTurns} turns, the Crown goes neutral. Hold alone for ${r.captureTurns} turns total to take it.`;
+}
 export const formats = {
   expedition: {
     title: "Expedition",
@@ -50,10 +62,7 @@ export const formats = {
   crown: {
     title: "Crown Island",
     goal: "Hold the central island",
-    get rule() {
-      const r = crownRules;
-      return `Earn ${r.base} VP per turn plus ${r.extraRoute} per extra open port route, up to ${r.cap}. Cut off earns ${r.cutOff}. Enemy presence stops scoring. Unguarded for ${r.neutralTurns} turns, the Crown goes neutral. Hold alone for ${r.captureTurns} turns total to take it.`;
-    },
+    rule: crownDescription(crownRules),
   },
   trade: {
     title: "Trading League",
@@ -70,21 +79,24 @@ export function localModes(host: string) {
     host === "[::1]"
   );
 }
-export function experiment(params: URLSearchParams, host = "") {
+export function experiment(params: URLSearchParams, _host = "") {
   const rail = params.get("rail");
   const layout = params.get("layout"),
     format = params.get("format");
-  const solo = localModes(host);
+
   return {
     rail: rail === "friendly" || rail === "pulse" ? rail : "standard",
-    trials: params.get("trials") === "1" || (solo && format === "expedition"),
+    trials: params.get("trials") === "1" || format === "expedition",
     grand: params.get("size") === "grand",
     layout:
       layout === "canal" || layout === "atolls" || layout === "fjords"
         ? layout
         : undefined,
     format:
-      solo && (format === "crown" || format === "trade" || format === "expedition" || format === "annihilation")
+      format === "crown" ||
+      format === "trade" ||
+      format === "expedition" ||
+      format === "annihilation"
         ? format
         : "domination",
   } as const;

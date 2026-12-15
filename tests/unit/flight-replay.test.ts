@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { basePosition } from "../../src/game/air";
 import { world } from "../../src/multiplayer/duel";
-import { sampleFlights } from "../../src/multiplayer/flight-replay";
+import { flightHistory, sampleFlights } from "../../src/multiplayer/flight-replay";
 
 const handle = (id: number) => id + 100;
 
@@ -105,9 +105,10 @@ test("a strike casualty preserves both possible survivors' positions and outboun
     aim: { x: base.x + 19, z: base.z },
   };
   g.air.flights.set(a.home, flight);
+  const history = flightHistory();
   const poses = (id: number) =>
     [3.2, 3.24, 3.6, 4.3].map((t) =>
-      sampleFlights(g, 0, t, handle).find((p) => p.id === handle(id)),
+      sampleFlights(g, 0, t, handle, undefined, history).find((p) => p.id === handle(id)),
     );
   for (const id of ids) {
     flight.ids = ids;

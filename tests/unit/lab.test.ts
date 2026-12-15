@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { create, tick } from "../../src/game/isles";
 import { defaults, generateMap } from "../../src/game/archipelago-map";
 import {
@@ -10,7 +10,6 @@ import { updateSupply } from "../../src/game/supply";
 import { setSonar } from "../../src/game/missions";
 import {
   applyCrownRules,
-  crownRules,
   experiment,
   victoryTarget,
 } from "../../src/game/experiments";
@@ -38,21 +37,15 @@ test("regional shapes are reproducible, distinct and leave ports accessible", ()
 });
 // Lock the fixture while the live playtest numbers change.
 describe("Crown rules", () => {
-  const saved = { ...crownRules };
-  beforeEach(() => {
-    applyCrownRules({
-      target: 150,
-      base: 5,
-      extraRoute: 1,
-      cap: 10,
-      cutOff: 1,
-      neutralTurns: 2,
-      captureTurns: 3,
-    });
-  });
-  afterEach(() => {
-    applyCrownRules(saved);
-  });
+  const fixture = {
+    target: 150,
+    base: 5,
+    extraRoute: 1,
+    cap: 10,
+    cutOff: 1,
+    neutralTurns: 2,
+    captureTurns: 3,
+  };
   function fjords(trials = true) {
     const g = create(
       "domination",
@@ -61,6 +54,7 @@ describe("Crown rules", () => {
       "human",
     );
     const d = g.op!.contest!;
+    applyCrownRules(d, fixture);
     const port = d.objectives[0];
     port.team = 0;
     const supply = () => updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
@@ -70,23 +64,29 @@ describe("Crown rules", () => {
 
   test("local tuning is atomic and applies without resetting the match", () => {
     const { g, d } = fjords();
-    const original = { ...crownRules };
-    try {
-      d.points[0] = 20;
-      expect(applyCrownRules({ ...original, base: -1 })).toBeFalse();
-      expect(applyCrownRules({ target: 180 })).toBeFalse();
-      expect(crownRules).toEqual(original);
-      expect(
-        applyCrownRules({ ...original, target: 180, base: 7, cap: 11 }),
-      ).toBeTrue();
-      expect(victoryTarget("crown")).toBe(180);
-      expect(victoryTarget("trade")).toBe(100);
-      g.time = 10;
-      resolveDomination(g, d, 0.05);
-      expect(d.points[0]).toBe(27);
-    } finally {
-      applyCrownRules(original);
-    }
+    const other = fjords();
+    d.points[0] = 20;
+    expect(applyCrownRules(d, fixture)).toBeFalse();
+    expect(applyCrownRules(d, { ...fixture, base: -1 })).toBeFalse();
+    expect(applyCrownRules(d, { ...fixture, base: 5.5 })).toBeFalse();
+    expect(applyCrownRules(d, { ...fixture, cap: 4 })).toBeFalse();
+    expect(applyCrownRules(d, { ...fixture, cutOff: 6 })).toBeFalse();
+    expect(
+      applyCrownRules(d, { ...fixture, neutralTurns: 3, captureTurns: 3 }),
+    ).toBeFalse();
+    expect(applyCrownRules(d, { target: 180 })).toBeFalse();
+    expect(d.rules).toEqual(fixture);
+    expect(
+      applyCrownRules(d, { ...fixture, target: 180, base: 7, cap: 11 }),
+    ).toBeTrue();
+    expect(Object.isFrozen(d.rules)).toBeTrue();
+    expect(victoryTarget("crown", d.rules)).toBe(180);
+    expect(victoryTarget("trade", d.rules)).toBe(100);
+    expect(other.d.rules).toEqual(fixture);
+    expect(turnIncome(other.g, other.d, 0)).toBe(5);
+    g.time = 10;
+    resolveDomination(g, d, 0.05);
+    expect(d.points[0]).toBe(27);
   });
   test("Crown counts open partner ports up to 10 and wins at 150", () => {
     const { g, d, port, supply } = fjords();
@@ -172,7 +172,7 @@ test("trading league counts ordinary connected ports and excludes the first", ()
   expect(c.star).toBe(false);
   updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   expect(turnIncome(g, d, 0)).toBe(1);
-  const ship = g.units.find(u => u.team && u.kind === "destroyer")!;
+  const ship = g.units.find((u) => u.team && u.kind === "destroyer")!;
   g.units = [ship];
   const lane = g.lanes!.get(c.tile)!;
   const p = g.grid.tiles[lane.path[Math.floor(lane.path.length / 2)]];
@@ -213,7 +213,7 @@ test("the computer leaves a defender at its scoring island", () => {
   expect(ship.waypoint).toBeNull();
 });
 
-test("alternate victory rules are local only, including direct links", () => {
+test("alternate victory rules are public for solo games, including direct links", () => {
   for (const format of ["crown", "trade"] as const) {
     const params = new URLSearchParams({ format });
     for (const host of [
@@ -229,24 +229,29 @@ test("alternate victory rules are local only, including direct links", () => {
       "localhost.example",
       "evil-localhost",
     ])
-      expect(experiment(params, host).format).toBe("domination");
+      expect(experiment(params, host).format).toBe(format);
   }
 });
 
 test("Trading League shares a passage until a southern hub bypasses the blockade", () => {
   const g = create("domination", 13, {
-    ...defaults, format: "trade", size: "compact", layout: "atolls", seed: 178, trials: true,
+    ...defaults,
+    format: "trade",
+    size: "compact",
+    layout: "atolls",
+    seed: 178,
+    trials: true,
   });
   const d = g.op!.contest!;
   expect(g.cities).toHaveLength(9);
   for (const c of g.cities.slice(1, 5)) c.team = 0;
-  const ship = g.units.find(u => u.team && u.kind === "destroyer")!;
+  const ship = g.units.find((u) => u.team && u.kind === "destroyer")!;
   g.units = [ship];
   const refresh = () => updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   refresh();
   expect(turnIncome(g, d, 0)).toBe(4);
   const north = g.lanes!.get(g.cities[2].tile)!;
-  const pass = north.path.find(i => i % g.grid.width === 22)!;
+  const pass = north.path.find((i) => i % g.grid.width === 22)!;
   expect(g.grid.tiles[pass].littoral).toBeFalse();
   expect(g.lanes!.get(g.cities[4].tile)!.path).toContain(pass);
   ship.x = g.grid.tiles[pass].x;
@@ -256,5 +261,15 @@ test("Trading League shares a passage until a southern hub bypasses the blockade
   g.cities[3].level = 2;
   refresh();
   expect(turnIncome(g, d, 0)).toBe(4);
-  expect(d.network.routes.filter(r => r.blockedAt !== null)).toHaveLength(2);
+  expect(d.network.routes.filter((r) => r.blockedAt !== null)).toHaveLength(2);
+});
+
+test("a solo seed owns its rules and combat cursor independently of other games", () => {
+  const options = { ...defaults, format: "domination" as const };
+  const first = create("domination", 13, options);
+  const second = create("domination", 13, options);
+  options.ports = 13;
+  expect(first.op!.contest!.options.ports).toBe(defaults.ports);
+  const expected = Array.from({ length: 8 }, () => first.air.roll());
+  expect(Array.from({ length: 8 }, () => second.air.roll())).toEqual(expected);
 });

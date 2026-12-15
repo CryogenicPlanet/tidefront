@@ -1,0 +1,37 @@
+{
+  "extends": ["./node_modules/@effect/tsgo/oxlint-presets/recommended.json"],
+  "ignorePatterns": [
+    "dist/**",
+    "service/**",
+    ".wrangler/**",
+    ".arena/**",
+    "replays/**",
+    "art-study/**",
+    "worker/worker-configuration.d.ts"
+  ],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-imports": "error",
+    "effecttsgo/extends-native-error": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["src/multiplayer/**/*.ts", "worker/**/*.ts"],
+      "rules": {
+        "effecttsgo/global-json-in-effect": "warn",
+        "effecttsgo/global-timers-in-effect": "warn",
+        "effecttsgo/global-date-in-effect": "warn",
+        "effecttsgo/global-random-in-effect": "warn",
+        "effecttsgo/promise-all-in-effect": "warn",
+        "effecttsgo/promise-race-in-effect": "warn"
+      }
+    },
+    {
+      "files": ["tests/**/*.ts"],
+      "rules": {
+        "typescript/await-thenable": "off",
+        "typescript/unbound-method": "off"
+      }
+    }
+  ]
+}

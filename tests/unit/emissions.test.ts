@@ -3,6 +3,8 @@ import { world, match } from "../../src/multiplayer/duel";
 import {
   blockadeRadius,
   contactRange,
+  sensorPosture,
+  submarineDepth,
   unitVision,
 } from "../../src/game/emissions";
 import {
@@ -14,7 +16,7 @@ import {
 } from "../../src/game/missions";
 import { deploy } from "../../src/game/fleet";
 import { updateSupply } from "../../src/game/supply";
-import { setLeader } from "../../src/game/isles";
+import { setLeader, turnPhase } from "../../src/game/isles";
 
 test("ship signals stack without revealing surrounding terrain or an enemy's controls", () => {
   const g = world(178, 4),
@@ -208,3 +210,51 @@ for (const team of [0, 1] as const) {
     },
   );
 }
+
+test("sensorPosture, submarineDepth, and turnPhase project explicit discriminated states", () => {
+  const g = world(178, 4);
+  const destroyer = g.units.find((u) => u.team === 0 && u.kind === "destroyer");
+  const sub = g.units.find((u) => u.team === 0 && u.kind === "submarine");
+  expect(destroyer).toBeDefined();
+  expect(sub).toBeDefined();
+  if (!destroyer || !sub) return;
+
+  expect(sensorPosture(destroyer)._tag).toBe("Radar");
+  destroyer.sonar = true;
+  expect(sensorPosture(destroyer)._tag).toBe("ActiveSonar");
+  destroyer.jammedUntil = g.time + 6;
+  destroyer.resumeSonar = true;
+  expect(sensorPosture(destroyer)).toEqual({
+    _tag: "Jammed",
+    until: g.time + 6,
+    resumeSonar: true,
+  });
+  delete destroyer.jammedUntil;
+  delete destroyer.resumeSonar;
+  destroyer.sonar = false;
+  destroyer.radarOff = true;
+  expect(sensorPosture(destroyer)._tag).toBe("Quiet");
+
+  const deepTile = g.grid.tiles.find((t) => !t.land && !t.littoral);
+  const littoralTile = g.grid.tiles.find((t) => !t.land && t.littoral);
+  expect(deepTile).toBeDefined();
+  expect(littoralTile).toBeDefined();
+  if (!deepTile || !littoralTile) return;
+
+  sub.x = deepTile.x;
+  sub.z = deepTile.z;
+  sub.submerged = false;
+  expect(submarineDepth(sub)).toBe("surface");
+  sub.submerged = true;
+  expect(submarineDepth(sub)).toBe("deep");
+  sub.submerged = false;
+  sub.x = littoralTile.x;
+  sub.z = littoralTile.z;
+  expect(submarineDepth(sub)).toBe("shallow");
+
+  expect(turnPhase(g)).toEqual({ _tag: "Running", time: g.time });
+  g.settling = { now: 12.5, step: 0.25 };
+  expect(turnPhase(g)).toEqual({ _tag: "Settling", now: 12.5, step: 0.25 });
+  g.winner = 0;
+  expect(turnPhase(g)).toEqual({ _tag: "Finished", winner: 0 });
+});

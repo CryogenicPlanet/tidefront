@@ -63,6 +63,7 @@ try {
     await p.locator("#logo").click();
     const camera = p.locator("#battleCamera");
     const lighting = p.locator("#visualStyle");
+    await lighting.selectOption("standard");
     assert.equal(await camera.inputValue(), "manual");
     await lighting.selectOption("cinematic");
     assert.equal(await camera.inputValue(), "follow");
@@ -89,7 +90,9 @@ try {
     for (const channel of ["Ocean", "Engines", "Combat", "Interface", "Music"])
       assert.equal(await p.locator("#volume-" + channel).inputValue(), "27");
     await p.waitForFunction(() =>
-      Reflect.get(window, "calls").includes("ocean-bed.mp3"),
+      ["ocean-bed.mp3", "peaceful.mp3"].every((name) =>
+        Reflect.get(window, "calls").includes(name),
+      ),
     );
     await p.locator("#cinemaOptions").waitFor();
     const overflow = await p

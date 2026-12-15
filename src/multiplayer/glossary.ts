@@ -136,7 +136,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Isolation",
-        "An enemy port starts at 300 resistance plus up to 200 for walls. After two full turns of isolation it stops scoring, its base falls to 200 and production halves. After three the base falls to 100 and production stops. After five the port is abandoned. Reopen the route to start recovering.",
+        "An enemy port starts at 300 resistance plus up to 200 for walls. Repair damaged walls under Buildings → Defense for 1 credit per 5 HP, up to 25 HP per order. Repairs take one turn and pause while cut off or contested. After two full turns of isolation it stops scoring, its base falls to 200 and production halves. After three the base falls to 100 and production stops. After five the port is abandoned. Reopen the route to start recovering.",
       ],
       [
         "Trade lanes",

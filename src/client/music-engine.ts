@@ -1,11 +1,8 @@
+import { Option } from "effect";
 import { musicManifest, type MusicCue } from "./music-manifest";
 
 export type MusicPhase =
-  | "planning"
-  | "resolving"
-  | "victory"
-  | "defeat"
-  | "draw";
+  "planning" | "resolving" | "victory" | "defeat" | "draw";
 
 export type MusicMode =
   | "silent"
@@ -175,8 +172,7 @@ export function stepScore(
       }
       return { state: s, transition: false };
     }
-    const sustainedBattle =
-      s.battleSince !== null && now - s.battleSince >= 18;
+    const sustainedBattle = s.battleSince !== null && now - s.battleSince >= 18;
     if (
       (ctx.heavyCombat || decisiveEvent) &&
       sustainedBattle &&
@@ -187,11 +183,7 @@ export function stepScore(
       s.climaxCooldownUntil = now + 180;
       return { state: s, transition: prevMode !== "climax" };
     }
-    if (
-      s.mode === "peaceful" ||
-      s.mode === "silent" ||
-      s.mode === "contact"
-    ) {
+    if (s.mode === "peaceful" || s.mode === "silent" || s.mode === "contact") {
       // Respect the high-intensity cooldown so back-to-back combat turns breathe in
       // ocean + c-horizon instead of looping peak battle music nonstop.
       if (now < s.battleCooldownUntil) {
@@ -348,7 +340,10 @@ export function stepScore(
   // 7. Operations: single finite wind-down pass (max 16 bars = ~24.8s), NEVER loops forever!
   if (s.mode === "operations") {
     const segDur = musicManifest.tracks["ops-1"].duration - 3.1;
-    if (elapsed >= segDur || (ctx.phase === "planning" && quietSinceFire >= 20 && elapsed >= 14)) {
+    if (
+      elapsed >= segDur ||
+      (ctx.phase === "planning" && quietSinceFire >= 20 && elapsed >= 14)
+    ) {
       s.mode = "silent";
       s.modeSince = now;
       s.battleSince = null;
@@ -411,6 +406,11 @@ type ActiveVoice = {
   fadeStart: number;
   fadeDuration: number;
 };
+
+// An already-ended Web Audio source can reject a second stop.
+const stopVoice = Option.liftThrowable((voice: ActiveVoice, at?: number) =>
+  voice.source.stop(at),
+);
 
 function currentEnvelope(v: ActiveVoice, now: number): number {
   if (now <= v.fadeStart) return v.fadeFrom;
@@ -517,9 +517,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
     v.fadeStart = at;
     v.fadeDuration = fadeDuration;
     retiring.add(v);
-    try {
-      v.source.stop(at + fadeDuration + 0.04);
-    } catch {}
+    stopVoice(v, at + fadeDuration + 0.04);
   }
 
   function cancelPending() {
@@ -558,9 +556,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
             : now + 0.05;
 
       for (const old of retiring) {
-        try {
-          old.source.stop(startAt);
-        } catch {}
+        stopVoice(old, startAt);
       }
       if (current) {
         retireVoice(current, startAt, opts.fadeSec);
@@ -574,7 +570,8 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       source.buffer = buf;
       // Every cue is a finite musical arc (no infinite high-intensity looping).
       source.loop = false;
-      const offset = info.loopStart > 0 ? Math.min(info.loopStart, buf.duration) : 0;
+      const offset =
+        info.loopStart > 0 ? Math.min(info.loopStart, buf.duration) : 0;
       const playDuration =
         info.loopStart > 0 && info.loopEnd > info.loopStart
           ? info.loopEnd - info.loopStart + 0.45
@@ -600,7 +597,11 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
         retiring.delete(voice);
       };
       if (playDuration !== undefined) {
-        source.start(startAt, offset, Math.min(playDuration, buf.duration - offset));
+        source.start(
+          startAt,
+          offset,
+          Math.min(playDuration, buf.duration - offset),
+        );
       } else {
         source.start(startAt, offset);
       }
@@ -774,9 +775,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
     if (!nextActive) {
       cancelPending();
       for (const v of retiring) {
-        try {
-          v.source.stop();
-        } catch {}
+        stopVoice(v);
       }
       retiring.clear();
     }

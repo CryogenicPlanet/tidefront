@@ -1,5 +1,4 @@
 import { turnIncome } from "../game/domination";
-import { crownRules } from "../game/experiments";
 import type { State } from "../game/isles";
 
 type Phase = "start" | "orders" | "opening" | "resolved";
@@ -13,12 +12,14 @@ export function playtestSnapshot(g: State, phase: Phase) {
   const decision = phase === "orders" || phase === "opening";
   return {
     phase,
+    difficulty:
+      phase === "start" ? (g.op.policy ? "veteran" : "standard") : undefined,
     turn: decision ? d.round + 1 : Math.ceil(g.time / 10),
     options: phase === "start" ? d.options : undefined,
     crown:
       d.options.format === "crown"
         ? {
-            ...crownRules,
+            ...d.rules,
             partners: [...d.network.crownPartners],
           }
         : undefined,
@@ -33,6 +34,8 @@ export function playtestSnapshot(g: State, phase: Phase) {
       tile: c.tile,
       team: c.team,
       level: c.level,
+      wallHP: c.wallHP,
+      runwayHP: c.runwayHP,
       name: phase === "start" ? c.name : undefined,
       star: c.star || undefined,
       connected: d.network.connected.has(c.tile),

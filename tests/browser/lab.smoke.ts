@@ -8,6 +8,8 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 
+// Modes are public. Map presets and live Crown tuning stay local.
+const origins = ["https://lab.localhost", "https://lab.invalid"];
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage({
@@ -18,7 +20,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== "https://lab.localhost") return route.abort();
+    if (!origins.includes(url.origin)) return route.abort();
     const path = resolve(
       process.env.TIDEFRONT_DIST ?? "service/dist",
       "." + (url.pathname === "/" ? "/index.html" : url.pathname),
@@ -31,6 +33,38 @@ try {
       return route.abort();
     return route.fulfill({ path });
   });
+  const param = (name: string) => new URL(page.url()).searchParams.get(name);
+  for (const origin of origins) {
+    await page.goto(origin);
+    await page.getByText("Play solo", { exact: true }).click();
+    await page.getByRole("button", { name: "Advanced settings" }).click();
+    const modes = page.getByRole("group", { name: "Try out game modes" });
+    assert.equal(await modes.getByRole("radio").count(), 5);
+    assert.equal(await modes.getByRole("radio", { name: /Beta/ }).count(), 4);
+    assert(
+      await modes
+        .getByRole("radio", { name: "Archipelago Domination" })
+        .isChecked(),
+    );
+    assert(await page.getByRole("radio", { name: "Standard" }).isChecked());
+    await page.getByText("Start game", { exact: true }).click();
+    await page.locator("#briefing:popover-open").waitFor();
+    assert.equal(param("format"), "domination");
+    assert.equal(param("ai"), null);
+  }
+  for (const mode of ["Expedition", "Annihilation"]) {
+    await page.goto("https://lab.invalid/");
+    await page.getByText("Play solo", { exact: true }).click();
+    await page.getByRole("button", { name: "Advanced settings" }).click();
+    await page.getByRole("radio", { name: mode }).check();
+    await page.getByRole("radio", { name: "Veteran" }).check();
+    await page.getByText("Start game", { exact: true }).click();
+    const briefing = page.locator("#briefing:popover-open");
+    await briefing.filter({ hasText: mode }).waitFor();
+    assert.equal(param("format"), mode.toLowerCase());
+    assert.equal(param("ai"), "veteran");
+    console.log(mode, "public");
+  }
   for (const [mode, layout] of [
     ["Trading League", "Atolls"],
     ["Crown Island", "Fjords"],

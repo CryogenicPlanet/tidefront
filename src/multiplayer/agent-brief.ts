@@ -1,3 +1,4 @@
+import { portTargetId } from "../game/air";
 import type { Participant } from "../game/damage-log";
 import { jobs, type View } from "./duel";
 import { buildQuote } from "../game/isles";
@@ -12,7 +13,7 @@ rebase PLANE BASE uses a signed ID from bases and takes one turn. stand UNIT sto
   })
   .join(
     ", ",
-  )}. Upgrades cost 12/24/40 for L2/3/4. Each level adds a building slot. For 2 turns after capture, unit orders cost 1 extra turn and carriers are locked. L2 enables submarines, cruisers, an airfield and supply forwarding. L3 unlocks carriers and 5% off units. L3 adds a second production slot, veteran ships at shipyards and 60 HP idle aircraft repair at aviation buildings. L4 gives 10% off units and ships take 1 turn less (minimum 1). L4 shipyards train nearby idle ships to veteran and aviation repairs fully. One new purchase per city per round. Shipyard cuts ship time by 1 turn. Aviation adds a fifth combat slot, boosts idle repair, cuts all aircraft prices by a third and halves build time. Scout explores, attack with a carrier or air from a city to strike. boostReady means available. hold, dive and guard mean active. Cities use tile IDs. Unit and plane IDs are separate. Home below 0 means city tile = -1-home. Destinations use integer tile IDs. Read the next turn after submitting. Failed indices are 1-based.`;
+  )}. Upgrades cost 12/24/40 for L2/3/4. Each level adds a building slot. For 2 turns after capture, unit orders cost 1 extra turn and carriers are locked. L2 enables submarines, cruisers, an airfield and supply forwarding. L3 unlocks carriers and 5% off units. L3 adds a second production slot, veteran ships at shipyards and 60 HP idle aircraft repair at aviation buildings. L4 gives 10% off units and ships take 1 turn less (minimum 1). L4 shipyards train nearby idle ships to veteran and aviation repairs fully. One new purchase per city per round. repairWalls restores 5 HP per credit (up to 25 HP), pausing while cut off or contested. Shipyard cuts ship time by 1 turn. Aviation adds a fifth combat slot, boosts idle repair, cuts all aircraft prices by a third and halves build time. Scout explores, attack with a carrier or air from a city to strike. boostReady means available. hold, dive and guard mean active. Cities use tile IDs. Negative site targets on visible enemy ports work with cruiser/carrier attack, city air and battery orders. Unit and plane IDs are separate. Home below 0 means city tile = -1-home. Destinations use integer tile IDs. Read the next turn after submitting. Failed indices are 1-based.`;
 const coordinates = (() => {
   let cached: ReturnType<typeof grid> | undefined;
   return (v: View) => {
@@ -96,6 +97,31 @@ export function brief(v: View, previous?: View) {
       (c) =>
         `${c.star ? "★" : c.capital ? "♛" : ""}${c.name} ${xy(c.tile)} L${c.level} ${c.own ? (c.own.supplied ? "own" : "cut") + " vision " + c.own.vision + (c.own.recovery ? " recovering " + c.own.recovery + "t" : "") + " " + c.own.buildings.join(",") + " " + c.own.jobs.map((j) => j.kind + "~" + Math.ceil(j.remaining / 10)).join(",") + " buy " + c.own.offers.map((o) => o.job + o.paid + "~" + o.duration / 10 + "t").join(",") + (c.own.air ? " air:" + cityTargets(c, 13) : "") + (c.own.battery ? " battery:" + c.own.batteryTargets.join(",") : "") : (c.team < 0 ? "neutral" : "enemy") + (c.live ? "" : " last seen")}${c.progress ? " capture " + (c.claimant === v.team ? "ours " : c.claimant == null ? "" : "enemy ") + Math.round(c.progress * 100) + "%" : ""}`,
     ),
+    ...v.cities.flatMap((c) => {
+      const site = c.infrastructure;
+      if (!site || c.team < 0) return [];
+      if (c.own)
+        return c.own.buildings.includes("walls")
+          ? [c.name + " walls " + site.wallHP + "/100 HP"]
+          : [];
+      const options = [];
+      if (site.wallHP)
+        options.push(
+          "walls " +
+            site.wallHP +
+            " HP target " +
+            portTargetId(c.tile, "walls"),
+        );
+      if (c.level >= 2)
+        options.push(
+          "runway " +
+            site.runwayHP +
+            " HP" +
+            (site.runwayCratered ? " closed" : "") +
+            (site.runwayHP ? " target " + portTargetId(c.tile, "runway") : ""),
+        );
+      return options.length ? [c.name + " " + options.join(", ")] : [];
+    }),
     ...v.units.map(
       (u) =>
         `${u.own ? "u" : "enemy"}${u.id} ${u.kind}${u.depth ? " " + u.depth : ""} ${xy(loc(u))} hp${Math.ceil(u.hp)}${u.area ? " PUBLIC BLOCKADE" : ""}${u.own?.signature ? " noise " + u.own.signature.lastNoise + " stealth " + u.own.signature.stealth : ""}${

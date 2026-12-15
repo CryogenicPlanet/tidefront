@@ -54,6 +54,8 @@ try {
   await a.getByText("Play solo", { exact: true }).click();
   await a.getByText("Start game", { exact: true }).click();
   await a.locator(".city.blue").first().waitFor();
+  await a.locator("#briefing:popover-open").waitFor();
+  await a.keyboard.press("Escape");
   await a.locator("#endEarly").click();
   await a.locator("#phase").filter({ hasText: "Turn 2" }).waitFor();
   assert.equal(app.count(), 0);
@@ -218,6 +220,8 @@ try {
     assert.equal(await screen.locator("[data-reveal]").count(), 0);
     assert(await screen.locator("#revealBar").isHidden());
   }
+  await guest.locator("#briefing:popover-open").waitFor();
+  await guest.keyboard.press("Escape");
   games[1].op!.contest!.points[1] = 100;
   await submit(a);
   await submit(guest);

@@ -92,11 +92,19 @@ export function MenuSettings() {
           hidden
           className="my-1 rounded-[4px] bg-black/15"
         >
+          <Choice id="skyTime" title="Sky" label="Time of day">
+            <option value="day">Daylight</option>
+            <option value="sunset">Sunset</option>
+            <option value="moon">Moonlight</option>
+            <option value="cycle">Day / night cycle</option>
+          </Choice>
           {[
             ["sun", "Moving sun & shadows"],
             ["rays", "Sun shafts"],
             ["weather", "Cloud shadows & mist"],
             ["lighting", "Battle light & reflections"],
+            ["trace", "Ray-traced hulls · close up"],
+            ["terrainRays", "Ray-traced terrain & waves"],
           ].map(([key, label]) => (
             <label
               key={key}
@@ -107,7 +115,7 @@ export function MenuSettings() {
                 type="checkbox"
                 role="switch"
                 id={"cinema-" + key}
-                defaultChecked
+                defaultChecked={key !== "trace" && key !== "terrainRays"}
                 className={switchStyle}
               />
             </label>

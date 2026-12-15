@@ -80,12 +80,12 @@ export function crownContested(g: State, c: City) {
     : groups[c.team === 0 ? 1 : 0].length > 0;
 }
 
-export function crownProgress(c: City) {
+export function crownProgress(c: City, rules = crownRules) {
   return Math.min(
     1,
     c.team === -1
-      ? (c.crownHold ?? 0) / (crownRules.captureTurns * turn)
-      : (c.crownVacant ?? 0) / (crownRules.neutralTurns * turn),
+      ? (c.crownHold ?? 0) / (rules.captureTurns * turn)
+      : (c.crownVacant ?? 0) / (rules.neutralTurns * turn),
   );
 }
 
@@ -98,6 +98,7 @@ export function crownCapture(
   dt: number,
 ): City["team"] | null {
   const groups = contributions(g, c);
+  const rules = g.op!.contest!.rules;
   const side = groups[0].length ? 0 : groups[1].length ? 1 : null;
   if (
     (c.team !== -1 && groups[c.team].length) ||
@@ -116,13 +117,13 @@ export function crownCapture(
   g.claimants[index] = side;
   if (c.team !== -1) {
     c.crownVacant = rounded((c.crownVacant ?? 0) + dt);
-    c.progress = crownProgress(c);
+    c.progress = crownProgress(c, rules);
     if (c.progress < 1 - 1e-8) return null;
     c.crownVacant = 0;
-    c.progress = c.crownHold / (crownRules.captureTurns * turn);
+    c.progress = c.crownHold / (rules.captureTurns * turn);
     return -1;
   }
-  c.progress = crownProgress(c);
+  c.progress = crownProgress(c, rules);
   if (side === null || c.progress < 1 - 1e-8) return null;
   for (const u of groups[side]) u.xp += 20;
   c.crownHold = 0;
@@ -196,13 +197,6 @@ export function updateIsolation(g: State, c: City, dt: number) {
     if (elapsed > 0) c.isolation = rounded((c.isolation ?? 0) + elapsed);
   } else {
     if (c.isolation) c.isolation = Math.max(0, rounded(c.isolation - 2 * dt));
-    if (
-      isolationTurns(c) < 2 &&
-      !c.progress &&
-      c.wallHP !== undefined &&
-      c.wallHP < 100
-    )
-      c.wallHP = Math.min(100, rounded(c.wallHP + 2 * dt));
   }
   return isolationTurns(c) >= 5;
 }

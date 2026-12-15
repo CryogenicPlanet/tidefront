@@ -1,11 +1,11 @@
+import { reliefShader } from "./terrain-rays";
+import { hullRays, hullShader } from "./hull-rays";
 import { cloudField } from "./cinematic";
 import * as T from "three";
 
 // A looping tile of wind-swept capillary waves. The red and green channels
 // store slopes, blue stores height and alpha stores low-frequency weather.
-let noise: T.DataTexture | undefined;
 export function seaNoise() {
-  if (noise) return noise;
   const n = 256,
     data = new Uint8Array(n * n * 4),
     heights = new Float32Array(n * n);
@@ -58,7 +58,6 @@ export function seaNoise() {
   tex.magFilter = T.LinearFilter;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.generateMipmaps = tex.needsUpdate = true;
-  noise = tex;
   return tex;
 }
 
@@ -68,7 +67,11 @@ export function createPelagicOcean(opts: {
   gridOffset: number;
   mirror: boolean;
 }) {
+  const hulls = hullRays();
   const uniforms = {
+    ...hulls.uniforms,
+    uTraceTerrain: { value: 0 },
+    uRelief: { value: null as T.DataTexture | null },
     ...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),
     uNoise: { value: seaNoise() },
     uBathymetry: { value: opts.bathymetry },
@@ -83,6 +86,7 @@ export function createPelagicOcean(opts: {
     uSunDir: { value: new T.Vector3(-13, 19, -19).normalize() },
     uWeather: { value: false },
     uMoving: { value: false },
+    uNight: { value: 0 },
     uLighting: { value: false },
     uFires: {
       value: Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0)),
@@ -107,7 +111,10 @@ export function createPelagicOcean(opts: {
    uniform float uTime,uScale,uGridOffset;
    uniform vec3 uPulse[4],uSunDir;
    uniform bool uMoving,uLighting,uWeather;
+   uniform float uNight;
    ${cloudField}
+   ${hullShader}
+   ${reliefShader}
    uniform vec4 uFires[3];
    uniform sampler2D uNoise,uBathymetry,uVision,uMirror;
    varying vec3 world;
@@ -244,12 +251,83 @@ export function createPelagicOcean(opts: {
     water+=pressure*vec3(.24,.54,.71);
     water+=vec3(.012,.019,.026)*smoothstep(.52,.71,wind.b*.64+chop.b*.36)*farDetail;
     float shadow=getShadowMask();
+    if(uTraceTerrain>0. && shadow>.015 && uSunDir.y<.72 && farDetail>.02){
+      // The same two wave bands used for painting the ocean form a local
+      // heightfield. Trace low-angle sunlight into the next wave crests.
+      vec2 seaUv=mat2(.087,-.072,.047,.205)*p+vec2(-.009*t,-.028*t)+swell.rg*.008;
+      vec2 seaRay=mat2(.087,-.072,.047,.205)*uSunDir.xz;
+      vec2 swellUv=p*vec2(.049,.118)+vec2(.004*t,-.019*t)+.008*groundswell.rg;
+      float h=.36*textureLod(uNoise,swellUv,0.).b+.18*textureLod(uNoise,seaUv,0.).b;
+      float cover=0.;
+      for(int i=1;i<=6;i++){
+        float reach=float(i)*(.027+.006*float(i));
+        float crest=.36*textureLod(uNoise,swellUv+reach*uSunDir.xz*vec2(.049,.118),0.).b
+                   +.18*textureLod(uNoise,seaUv+reach*seaRay,0.).b;
+        cover=max(cover,crest-h-reach*uSunDir.y);
+      }
+      float power=uTraceTerrain*farDetail*(1.-smoothstep(.3,.72,uSunDir.y))*smoothstep(.1,.55,d);
+      shadow=min(shadow,1.-.68*power*smoothstep(.004,.052,cover));
+    }
+    float horizon=uTraceTerrain*(1.-smoothstep(2.35,2.8,d)*smoothstep(.42,.52,uSunDir.y));
+    if(horizon>0.&&shadow>.015)
+      shadow=mix(shadow,min(shadow,reliefVisibility(vec3(p.x,.035,p.y),uSunDir)),horizon);
+    #ifdef HULL_RAYS
+    float detail=smoothstep(40.,74.,uScale);
+    if(uHullCount>0 && shadow>.01){
+      vec3 unused;
+      float reach=1.8;
+      if(hullHit(world,uSunDir,reach,unused))
+        shadow=min(shadow,1.-detail*exp(-reach*.54));
+    }
+    #endif
     water*=mix(vec3(.42,.58,.675),vec3(1.),shadow);
+    vec3 surface=water;
     #ifdef MIRROR
     if(uScale>15.){
       vec2 shift=slope*vec2(.009,.032)*clamp(uScale/37.,.3,2.7);
       vec4 reflection=texture2D(uMirror,vec2(screen.x,1.-screen.y)+shift);
       water=mix(water,pow(max(vec3(0.),reflection.rgb),vec3(.4545))*.46,reflection.a*(.68+.73*slope.y)*smoothstep(15.,22.,uScale));
+    }
+    #endif
+    if(uTraceTerrain>0. && d<2.55){
+      // Trace up the reflected wave ray, refine the first terrain crossing.
+      vec3 reflected=reflect(-eye,normalize(vec3(.42*slope.x,1.,.37*slope.y)));
+      float previous=.01;
+      for(int i=0;i<13;i++){
+        float k=float(i);
+        float reach=.087+k*(.073+.017*k);
+        vec3 q=world+reach*reflected;
+        if(q.y>3.98)break;
+        if(q.y>.016 && groundAt(q.xz)>q.y){
+          for(int j=0;j<3;j++){
+            float mid=.5*(previous+reach);
+            vec3 b=world+mid*reflected;
+            if(b.y>.016&&groundAt(b.xz)>b.y)reach=mid;
+            else previous=mid;
+          }
+          q=world+reach*reflected;
+          vec2 s=vec2(.125,0.);
+          vec3 n=normalize(vec3(groundAt(q.xz-s)-groundAt(q.xz+s),.25,groundAt(q.xz-s.yx)-groundAt(q.xz+s.yx)));
+          float key=smoothstep(.02,.65,dot(n,uSunDir));
+          vec3 cliff=mix(vec3(.019,.106,.192),vec3(.57,.42,.25),key*shadow);
+          cliff=mix(cliff,vec3(.078,.194,.182),smoothstep(.62,.94,n.y));
+          float opacity=uTraceTerrain*(1.-smoothstep(2.,2.55,d))*.69*exp(-.43*reach)*smoothstep(.016,.18,q.y);
+          water=mix(water,cliff*(1.-.66*uNight),opacity);
+          break;
+        }
+        previous=reach;
+      }
+    }
+    #ifdef HULL_RAYS
+    if(uHullCount>0){
+      vec3 paint;
+      float reach=1.8;
+      vec3 ray=reflect(-eye,normalize(vec3(.24*slope.x,1.,.24*slope.y)));
+      if(hullHit(world,ray,reach,paint)){
+        vec3 tint=sqrt(max(paint,vec3(0.)))*vec3(.48,.63,.76)+vec3(.005,.028,.055);
+        vec3 traced=mix(surface,tint*(1.-.62*uNight),.83*exp(-reach*.94));
+        water=mix(water,traced,detail);
+      }
     }
     #endif
     if(spec>.45){
@@ -352,6 +430,17 @@ export function createPelagicOcean(opts: {
         water+=vec3(.062,.128,.085)*glimmer*shadow*smoothstep(.09,.47,d)*(1.-smoothstep(.8,2.6,d));
       }
     }
+    if(uNight>0.){
+      // Silver broken reflections, with turquoise kept in the shallows.
+      float value=dot(water,vec3(.23,.64,.13));
+      vec3 midnight=water*vec3(.085,.19,.37)+vec3(.005,.019,.048);
+      float crest=smoothstep(.49,.65,.45*brush.b+.3*wind.b+.25*chop.b+.12*slope.y);
+      vec2 axis=normalize(uSunDir.xz);
+      float ribbon=texture2D(uNoise,vec2(dot(p,vec2(axis.y,-axis.x))*.048,dot(p,axis)*.008)+t*.0008).b;
+      float silver=smoothstep(.40,.64,ribbon)*crest*shadow*(.28+.72*pow(spec,16.));
+      midnight+=vec3(.32,.61,.93)*(silver*.64+.28*smoothstep(.38,.87,value));
+      water=mix(water,midnight,uNight);
+    }
     if(uLighting){
       // Trace reflected rays against spherical fire volumes. Widen the
       // silhouette into broken amber strokes on rough water.
@@ -388,5 +477,5 @@ export function createPelagicOcean(opts: {
   // Let opaque terrain write depth before the expensive sea shader.
   mesh.renderOrder = 1;
   mesh.receiveShadow = true;
-  return { mesh, uniforms };
+  return { mesh, uniforms, hulls };
 }

@@ -1,3 +1,6 @@
+import { Option } from "effect";
+import { readStorage, writeStorage } from "./storage";
+
 export const defaults = {
   Ocean: 38,
   Engines: 60,
@@ -8,18 +11,14 @@ export const defaults = {
 export type Channel = keyof typeof defaults;
 
 export function volume(channel: Channel) {
-  try {
-    const saved = localStorage.getItem("tf-volume-" + channel);
-    if (saved !== null && Number.isFinite(+saved))
-      return Math.min(100, Math.max(0, +saved));
-  } catch {}
+  const saved = Option.getOrUndefined(readStorage("tf-volume-" + channel));
+  if (saved !== undefined && Number.isFinite(+saved))
+    return Math.min(100, Math.max(0, +saved));
   return defaults[channel];
 }
 
 export function saveVolume(channel: Channel, level: number) {
-  try {
-    localStorage.setItem("tf-volume-" + channel, String(level));
-  } catch {}
+  writeStorage("tf-volume-" + channel, String(level));
 }
 
 // Perceptual dB fader anchored at unity (1.0) on each channel's default slider

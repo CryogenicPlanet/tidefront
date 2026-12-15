@@ -13,6 +13,7 @@ export type Participant =
 export type Damage = {
   source: Participant | null;
   target: Participant;
+  site?: "walls" | "runway";
   amount: number;
   destroyed: boolean;
   method: string;
@@ -36,7 +37,7 @@ function identify(
       kind: "plane",
       model: actor.model,
       own,
-      id: own ? actor.id : undefined,
+      ...(own ? { id: actor.id } : {}),
     };
   }
   if ("kind" in actor) {
@@ -55,6 +56,7 @@ export function logHit(
   amount: number,
   hp: number,
   method: string,
+  site?: Damage["site"],
 ) {
   if (!g.damageLog || hp <= 0 || amount <= 0) return;
   for (const team of [0, 1] as const) {
@@ -76,6 +78,7 @@ export function logHit(
     g.damageLog[team].push({
       source: attacker,
       target: victim,
+      ...(site ? { site } : {}),
       amount: Math.min(hp, amount),
       destroyed: amount >= hp,
       method: attacker ? method : "",

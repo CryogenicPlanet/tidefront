@@ -1,13 +1,15 @@
-import {uplift, assignElevations} from "./relief";
+import { uplift, assignElevations } from "./relief";
 import { grid, type Grid } from "./grid";
 import type { City } from "./isles";
+import type { RailRule } from "./rail";
+import type { Format } from "./experiments";
 
 export type MapOptions = {
   layout?: "fjords" | "atolls" | "canal";
   grand?: boolean;
   trials?: boolean;
-  rail?:import("./rail").RailRule;
-  format?: import("./experiments").Format;
+  rail?: RailRule;
+  format?: Format;
   seed: number;
   size: "compact" | "large" | "vast";
   ports: number;

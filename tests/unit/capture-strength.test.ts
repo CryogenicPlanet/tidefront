@@ -126,7 +126,7 @@ test("blockade slows then pauses production; abandonment preserves buildings and
   expect(captureResistance(c)).toBe(150);
 });
 
-test("restored supply recovers two stages per turn and allows wall repair", () => {
+test("restored supply recovers two stages per turn without free wall repairs", () => {
   const { g, c } = disconnect();
   play(g, 40);
   c.buildings.push("walls");
@@ -136,7 +136,7 @@ test("restored supply recovers two stages per turn and allows wall repair", () =
   expect(isolationTurns(c)).toBe(2);
   play(g, 10);
   expect(isolationTurns(c)).toBe(0);
-  expect(wallHP(c)).toBe(60);
+  expect(wallHP(c)).toBe(40);
   expect(supplied(g, c)).toBeTrue();
 });
 

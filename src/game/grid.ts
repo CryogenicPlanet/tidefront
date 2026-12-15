@@ -61,12 +61,15 @@ export function grid(
   }
   return {
     tiles,
+    // Derived visibility is local to the current terrain snapshot.
+    sight: { peaks: undefined as Tile[] | undefined, rays: new Map<number, Map<number, boolean>>() },
     islands: tiles.filter((t) => t.land),
     neighbors,
     id,
     nearest,
     width,
     height,
+    classic: false,
   };
 }
 export type Grid = ReturnType<typeof grid>;
@@ -95,11 +98,13 @@ const islands = [
   [6, 27, 1, 1],
   [58, 11, 1, 1],
 ];
-export const straits = grid(65, 39, (x, y) =>
-  islands.some(
-    ([a, b, w, h]) => ((x - a) / w) ** 2 + ((y - b) / h) ** 2 <= 1.01,
-  ),
-);
+export function createStraits() {
+  return grid(65, 39, (x, y) =>
+    islands.some(
+      ([a, b, w, h]) => ((x - a) / w) ** 2 + ((y - b) / h) ** 2 <= 1.01,
+    ),
+  );
+}
 
 // Clip the segment against the three pairs of parallel sides of each land hex.
 const halfDx = dx / 2;
@@ -188,10 +193,12 @@ function clearSegment(obstacles: Tile[], a: Point, b: Point, skipEnds = false) {
   return true;
 }
 
-// Terrain is immutable for the lifetime of a generated board. Cache short
-// hex rays by origin so moving a ship within a hex doesn't retrace its sight.
-const ridges = new WeakMap<Grid, Tile[]>();
-const ridgeCache = new WeakMap<Tile, Map<number, boolean>>();
+// A remote seat learns new terrain between turns. Discard positive and
+// negative results together before testing sight on the new chart.
+export function resetSight(map: Grid) {
+  map.sight.peaks = undefined;
+  map.sight.rays.clear();
+}
 export function acrossRidge(map: Grid, from: Point, to: Point) {
   let a =
     "id" in from && typeof from.id === "number" && map.tiles[from.id] === from
@@ -207,18 +214,14 @@ export function acrossRidge(map: Grid, from: Point, to: Point) {
     a = b;
     b = tmp;
   }
-  let cache = ridgeCache.get(a);
+  let cache = map.sight.rays.get(a.id);
   if (!cache) {
     cache = new Map();
-    ridgeCache.set(a, cache);
+    map.sight.rays.set(a.id, cache);
   }
   const known = cache.get(b.id);
   if (known !== undefined) return known;
-  let peaks = ridges.get(map);
-  if (!peaks) {
-    peaks = map.tiles.filter((t) => t.mountain);
-    ridges.set(map, peaks);
-  }
+  const peaks = map.sight.peaks ??= map.tiles.filter((t) => t.mountain);
   const blocked = !clearSegment(peaks, a, b, true);
   cache.set(b.id, blocked);
   return blocked;

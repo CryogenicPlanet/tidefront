@@ -1,4 +1,4 @@
-import { traversalBuffers } from "./search-buffers";
+import type { traversalBuffers } from "./search-buffers";
 import { isolationTurns } from "./capture";
 import { relayRoutes, supplyNodes } from "./logistics";
 import { gateClosed } from "./grid";
@@ -14,13 +14,14 @@ export type Lane = {
 };
 export type TradeRoute = Omit<Lane, "reserve"> & { port: number };
 // Rebuild only when the supply graph changes, never per pathfinding edge.
-const openWaters = new WeakMap<TradeRoute[], [Set<number>, Set<number>]>();
+
 export function fastWaters(
   g: State | undefined,
   team: Team,
 ): ReadonlySet<number> | undefined {
   const network = g?.op?.contest?.network;
-  if (!network?.routes.length) return;
+  if (!g || !network?.routes.length) return;
+  const { openWaters } = g.scratch;
   const { routes, connected } = network;
   let waters = openWaters.get(routes);
   if (!waters) {
@@ -83,8 +84,7 @@ export const supplied = (g: State, c: City) =>
 export const score = (g: State, team: Team) =>
   g.cities.filter((c) => c.team === team && supplied(g, c)).length;
 
-const traversal = traversalBuffers();
-const closures = [traversalBuffers(), traversalBuffers()] as const;
+
 // Ports are land endpoints. Only the interior of a route can be blockaded.
 function channel(
   team: Team,
@@ -92,6 +92,7 @@ function channel(
   to: number,
   tiles: Tile[],
   neighbors: number[][],
+  traversal: ReturnType<typeof traversalBuffers>,
 ) {
   const { stamp, seen, prev, queue } = traversal(tiles);
   let head = 0,
@@ -154,6 +155,7 @@ function channelMany(
   targets: Set<number>,
   tiles: Tile[],
   neighbors: number[][],
+  traversal: ReturnType<typeof traversalBuffers>,
 ) {
   const results = new Map<number, number[]>();
   let remaining = targets.size;
@@ -283,7 +285,7 @@ export function setBlockade(
   return true;
 }
 
-type NetworkCache = {
+export type NetworkCache = {
   portKey: string;
   key: string;
   routesRef: TradeRoute[];
@@ -305,7 +307,7 @@ type NetworkCache = {
   graphValid: boolean;
   lastConnectedSize: number;
 };
-const networkCaches = new WeakMap<object, NetworkCache>();
+
 
 function buildNetworkIndex(
   g: State,
@@ -417,6 +419,7 @@ export function updateSupply(
   if (!lanes || g.remote) return;
   const network = g.op?.contest?.network;
   const ships = network ? supplyNodes(g) : [];
+  const { traversal, closures, openWaters, networkCaches } = g.scratch;
   let cache = network ? networkCaches.get(network) : undefined;
   let fastUnchanged = false;
   if (
@@ -507,7 +510,7 @@ export function updateSupply(
               }
             }
             const found = missing.size
-              ? (g.op?.contest?.options.format === "trade" || g.op?.contest?.options.format === "expedition" ? shippingLanes : channelMany)(team, a.tile, missing, tiles, neighbors)
+              ? (g.op?.contest?.options.format === "trade" || g.op?.contest?.options.format === "expedition" ? shippingLanes : channelMany)(team, a.tile, missing, tiles, neighbors, traversal)
               : undefined;
             for (let j = 0; j < pairs.length; j++) {
               const b = pairs[j];
@@ -791,7 +794,7 @@ export function updateSupply(
           team,
           source: home.tile,
           path:
-            direct?.path ?? channel(team, home.tile, c.tile, tiles, neighbors),
+            direct?.path ?? channel(team, home.tile, c.tile, tiles, neighbors, traversal),
           blockedAt: null,
           reserve: maxReserve,
         };

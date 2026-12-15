@@ -71,8 +71,7 @@ try {
   await advanced.click();
   assert.deepEqual(await bounds(), closed);
   assert.equal(await page.getByText("First game", { exact: true }).count(), 0);
-  if (!process.env.TIDEFRONT_URL)
-    assert.equal(await page.locator('[name="format"]').count(), 0);
+  assert.equal(await page.locator('[name="format"]').count(), 5);
   assert(await page.getByRole("radio", { name: /Small/ }).isChecked());
   await page.getByRole("radio", { name: /Large/ }).check();
   await start.click();
@@ -86,8 +85,7 @@ try {
   assert(page.url().includes("size=vast"));
   await page.goto(
     new URL(
-      "/?mission=domination&guided=1&size=compact&ports=13&markers=1" +
-        (process.env.TIDEFRONT_URL ? "" : "&format=crown"),
+      "/?mission=domination&guided=1&size=compact&ports=13&markers=1&format=domination",
       page.url(),
     ).href,
   );

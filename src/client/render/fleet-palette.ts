@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeSculptParts } from "./chart-room/palette";
 
 export type TeamId = 0 | 1 | -1;
 
@@ -274,16 +274,8 @@ export class SculptKit {
   }
 
   buildGeometry(): THREE.BufferGeometry {
-    if (this.parts.length === 0) {
-      throw new Error("SculptKit: no parts added");
-    }
-    const merged = mergeGeometries(this.parts, false);
-    if (!merged) {
-      throw new Error("SculptKit: mergeGeometries failed");
-    }
-    for (const p of this.parts) p.dispose();
+    const merged = mergeSculptParts(this.parts);
     this.parts = [];
-    merged.computeBoundingSphere();
     return merged;
   }
 }

@@ -737,7 +737,7 @@ export function board(
   const planes = new Map<number, T.Mesh>();
   const passes = new Map<number, SonicPass>();
   let flightTime = 0;
-  const ribbons = trails(scene, !!chart, chart?.cinema.oils);
+  const ribbons = trails(scene, !!chart, chart?.cinema.oils, chart?.noise);
   const motion = sailing(),
     advanceMotion = motionClock();
   let trailTime = 0;
@@ -1076,7 +1076,7 @@ export function board(
     { target: Unit; x: number; z: number; until: number }
   >();
 
-  const particles = createEffects(scene, chart?.cinema);
+  const particles = createEffects(scene, chart?.cinema, chart?.noise);
   const crashes = createCrashes(scene, particles, groundHeight);
   const sinkings = createSinkings(scene, particles);
   const damage = createDamage(particles);
@@ -1248,6 +1248,7 @@ export function board(
         const yaw = chart?.angles.get(city.tile) ?? 0;
         const plan = chart?.plans.get(city.tile) ?? [];
         const reserved = chart?.reserved.get(city.tile) ?? [];
+        const cratered = chart?.closed.has(city.tile) ?? false;
         place(
           "c" + city.tile,
           "city" +
@@ -1258,14 +1259,14 @@ export function board(
             c.level +
             "-" +
             buildings.join("-") +
-            ":" + reserved.join("-") +
+            ":" + reserved.join("-") + (cratered ? ":closed" : "") +
             "-" +
             yaw +
             "-" +
             plan.map((d) => d.use + d.tile.id + "." + d.via.id).join("-"),
           () =>
             chart
-              ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw, reserved)
+              ? harbor(g.grid, city.tile, c.team, c.level, buildings, plan, yaw, reserved, cratered)
               : town(
                   c.team,
                   c.level,
@@ -1691,6 +1692,7 @@ export function board(
       }
       e.to.set(e.target.x, 0.35, e.target.z);
     }
+    if (chart?.cinema.options?.trace) chart.hulls.update(objects, cx, centerZ, cam, scale);
     fleet?.prepare(objects, cam, scale * renderer.getPixelRatio(), visibleUnits.size);
     chart?.cinema.finish(dt);
     chart?.reflect(cam);
@@ -1756,6 +1758,12 @@ export function board(
     },
     canvas,
     shot,
+    dispose() {
+      removeEventListener("resize", resize);
+      chart?.dispose();
+      renderer.dispose();
+      canvas.remove();
+    },
     get scale() {
       return scale;
     },

@@ -14,13 +14,15 @@ export const firelight = `
 
 export const chartKey = `
   vec3 chartKey=normalize(mat3(viewMatrix)*vec3(-13.,19.,-19.));
-  float evening=0.;
+  float evening=0.,moonKey=0.;
   float skyFill=0.;
   #if NUM_DIR_LIGHT_SHADOWS > 0 && NUM_DIR_LIGHTS > 1
     if(distance(chartKey,directionalLights[0].direction)>.001){
       skyFill=1.;
       chartKey=directionalLights[0].direction;
-      evening=1.-smoothstep(.34,.84,inverseTransformDirection(chartKey,viewMatrix).y);
+      vec3 source=directionalLights[0].color;
+      moonKey=smoothstep(0.,.53,(source.b-source.r)/max(.01,source.b));
+      evening=(1.-moonKey)*(1.-smoothstep(.34,.84,inverseTransformDirection(chartKey,viewMatrix).y));
     }
   #endif
 `;
@@ -33,5 +35,8 @@ export const daylight = `
       float chalkPlane=smoothstep(.57,.62,planeValue);
       outgoingLight*=mix(vec3(.69,.93,1.24),vec3(1.19,1.13,.97),litPlane);
       outgoingLight+=vec3(.006,.021,.047)*(1.-litPlane)+vec3(.084,.070,.039)*chalkPlane;
+      vec3 moonPaint=outgoingLight*vec3(.32,.58,.92);
+      moonPaint+=vec3(.084,.16,.245)*litPlane*(1.-abs(normal.z));
+      outgoingLight=mix(outgoingLight,moonPaint,moonKey);
     }
 `;

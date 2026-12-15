@@ -1,6 +1,7 @@
 import { arc, pass, clamp01, smooth, type Point } from "../game/motion";
 import {
   aircraftHP,
+  portTarget,
   basePosition,
   fighterPosition,
   flightFor,
@@ -12,22 +13,17 @@ import {
 } from "../game/air";
 import { seen, visible } from "../game/missions";
 import type { State, Team } from "../game/isles";
+import type { PlaneSample } from "../game/remote";
+
+export type { PlaneSample } from "../game/remote";
 
 type RestingPose = Point & { y: number; size: number };
 type Berth = { slot: number; origin: number };
-export type PlaneSample = RestingPose & {
-  hp?: number;
-  id: number;
-  model: Fighter["model"];
-  team: Team;
-  lift: number;
-  release?: Point & { left: number };
-};
 
 // Casualties prune simulation ids at impact. Keep the original wing slots,
 // turn direction and landing order through the rest of this sortie.
-const wings = new WeakMap<Flight, number[]>();
-export function wingIds(flight: Flight) {
+export function wingIds(g: State, flight: Flight) {
+  const { wings } = g.scratch;
   if (flight.role !== "strike") return flight.ids;
   let wing = wings.get(flight);
   if (!wing) {
@@ -76,11 +72,8 @@ export function airPair(strike: Flight, index: number) {
 
 // Keep the visual formation stable when resolution removes a plane or
 // the entire attacking flight mid-turn. Never write into simulation state.
-const encounters = new WeakMap<
-  Flight,
-  { strike: Flight; source: Point; origins: Map<number, Point>; ids: number[] }
->();
 export function formation(g: State, flight: Flight) {
+  const { encounters } = g.scratch;
   const saved = encounters.get(flight);
   if (saved) return saved;
   const strike = g.air.flights.get(flight.target);
@@ -100,7 +93,7 @@ export function formation(g: State, flight: Flight) {
     strike: {
       ...strike,
       ids: [...strike.ids],
-      escorts: strike.escorts?.slice(),
+      ...(strike.escorts ? { escorts: strike.escorts.slice() } : {}),
       aim: { x: strike.aim.x, z: strike.aim.z },
     },
   };
@@ -206,7 +199,7 @@ export function flightPoint(
     base = travel?.to ?? f.home;
   const home = pose?.(base) ?? basePosition(g, base) ?? f.orbit?.origin;
   if (!home) return;
-  const ids = active && wingIds(active);
+  const ids = active && wingIds(g, active);
   const mission =
     active && ids && ids.length !== active.ids.length
       ? { ...active, ids }
@@ -373,12 +366,16 @@ function launchPose(
 
 // Replay rebuilds the base roster each frame. Retain a survivor's original
 // altitude and berth even when a lower-numbered plane leaves that roster.
-const replaySlots = new WeakMap<Flight, Map<number, number>>();
-// A loss can happen between two 10 Hz samples, after the simulation has
-// pruned the sortie. Re-evaluate the last visible curve at the loss tick.
-const lastPass = new WeakMap<Fighter, { slot: number; flight?: Flight }>();
-export function visibleLoss(g: State, f: Fighter, team: Team, time: number) {
-  const last = lastPass.get(f);
+export function flightHistory() {
+  return {
+    replaySlots: new Map<Flight, Map<number, number>>(),
+    lastPass: new Map<Fighter, { slot: number; flight?: Flight }>(),
+  };
+}
+type FlightHistory = ReturnType<typeof flightHistory>;
+// Losses use only the current seat's last visible sample of this turn.
+export function visibleLoss(g: State, f: Fighter, team: Team, time: number, history: FlightHistory) {
+  const last = history.lastPass.get(f);
   if (!last) return false;
   const { slot, flight } = last;
   const p = flightPoint(
@@ -400,6 +397,7 @@ export function sampleFlights(
   time: number,
   id: (internal: number) => number,
   onVisible?: (internal: number, handle: number, wear: number) => void,
+  history?: FlightHistory,
 ): PlaneSample[] {
   const samples: PlaneSample[] = [];
   const slots = new Map<number, number>();
@@ -414,11 +412,11 @@ export function sampleFlights(
       (!f.transit && !f.orbit && !f.scout && !flight)
     )
       continue;
-    if (flight) {
-      let berths = replaySlots.get(flight);
+    if (flight && history) {
+      let berths = history.replaySlots.get(flight);
       if (!berths) {
         berths = new Map();
-        replaySlots.set(flight, berths);
+        history.replaySlots.set(flight, berths);
       }
       slot = berths.get(f.id) ?? slot;
       berths.set(f.id, slot);
@@ -428,9 +426,9 @@ export function sampleFlights(
     const shown = bankedPass(g, f, time, point);
     if (f.team !== team && (!shown.lift || !seen(g, shown, team))) continue;
     if (f.team !== team)
-      lastPass.set(f, {
+      history?.lastPass.set(f, {
         slot,
-        flight: flight && { ...flight, ids: wingIds(flight) },
+        ...(flight ? { flight: { ...flight, ids: wingIds(g, flight) } } : {}),
       });
     // Explicitly allowlist presentation fields. Home can be an entire Unit.
     const { x, y, z, size, lift } = shown;
@@ -461,13 +459,14 @@ export function sampleFlights(
     // A lit tile alone does not mean a hidden unit can be disclosed. Only
     // send the visible point, never the target id or the flight object.
     const target = g.units.find((u) => u.id === flight.target);
+    const port = flight.target < 0 ? portTarget(g, flight.target) : undefined;
     if (
-      target &&
-      target.hp > 0 &&
-      visible(g, target, team) &&
+      (port
+        ? seen(g, port, team)
+        : target && target.hp > 0 && visible(g, target, team)) &&
       seen(g, flight.aim, team) &&
       g.strikes.some(
-        (s) => g.air.flights.get(s.from) === flight && s.to === target.id,
+        (s) => g.air.flights.get(s.from) === flight && s.to === flight.target,
       )
     ) {
       sample.release = { x: flight.aim.x, z: flight.aim.z, left };

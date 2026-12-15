@@ -57,7 +57,7 @@ function run(
   )!;
   const guard = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
   g.units = fromCity ? [target] : [attacker, target];
-  g.air = createAir();
+  g.air = createAir(() => 0.999);
   const origin = fromCity ? city.tile : g.grid.id(40, 2);
   const end = origin + (fromCity ? 3 : source === "long" ? 5 : 2);
   for (let i = origin; i <= end; i++)
@@ -102,7 +102,6 @@ function run(
         : 0) / 100;
   const hp = target.hp;
   if (block) target.hp = target.max = 100000;
-  g.air.roll = () => 0.999;
   let odds = [1],
     sunk = 0;
   for (let turn = 1; turn <= 24; turn++) {

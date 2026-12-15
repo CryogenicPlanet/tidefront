@@ -1,10 +1,17 @@
+import {wallHPPerCredit} from "../game/production";
+import { Effect, Fiber, Option, Result } from "effect";
+import {
+  readStorage,
+  writeSessionStorage,
+  writeStorage,
+} from "./storage";
 import { playtestLog } from "./playtest-log";
 import { gameAudio } from "./game-audio";
 import { sampleMusicContext } from "./music-context";
 import { touchBoard } from "./touch-board";
 import { combatCamera } from "./combat-camera";
 import { isPeak } from "../game/relief";
-import type { Damage, Participant } from "../game/damage-log";
+import type { Damage } from "../game/damage-log";
 import {
   railDamage,
   railBaseRange,
@@ -27,6 +34,12 @@ import { logisticsAt, supportRadius } from "../game/logistics";
 import { lessonIndex, trainingGame } from "../game/tutorial";
 import { coach } from "./Tutorial";
 import { matchDuration, showReport as showMatchReport } from "./MatchReport";
+import { bindLightingPreferences, bindSelectPreference } from "./preferences";
+import {
+  buildTurnRecapEntries,
+  captureTurnSnapshot,
+  formatParticipantName,
+} from "./turn-recap";
 import { sensorPicker } from "./sensor-picker";
 import { projectileOverlay } from "../multiplayer/projectile-replay";
 import {
@@ -59,7 +72,7 @@ import {
   escortRadius,
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
-import { experiment, finishAt, formats, expeditionHoldTurns, victoryTarget, applyCrownRules, crownRules, localModes } from "../game/experiments";
+import { experiment, finishAt, formats, expeditionHoldTurns, victoryTarget, applyCrownRules, crownDescription, localModes } from "../game/experiments";
 import { inspectPort, inspectUnit, type Inspection } from "./final-board";
 import { syncSeat } from "../multiplayer/seat-state";
 import { controlled, payout, turnIncome } from "../game/domination";
@@ -102,6 +115,14 @@ import { rangeKey } from "./rangeKey";
 import { hangar } from "./hangar";
 import {
   owner,
+  airspaceAt,
+  canPortAttack,
+  cityAA,
+  orderPortAttack,
+  portTarget,
+  portTargetId,
+  runwayClosed,
+  runwayHP,
   cityTarget,
   cityRange,
   coastalGuns,
@@ -205,11 +226,31 @@ import {
   type Port,
   type Tone,
 } from "./CommandWindow";
+import type { SheetController } from "./mobile-sheet";
 
 export function mountGame(
   mode: NonNullable<Parameters<typeof create>[0]>,
   match?: Session,
-) {
+  getSheet?: () => SheetController | null,
+): () => void {
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
+  const cleanups: (() => void)[] = [];
+  let disposed = false;
+  let rafId = 0;
+  let pollFiber: Fiber.Fiber<void> | undefined;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(rafId);
+    lifecycle.abort();
+    if (pollFiber) Effect.runFork(Fiber.interrupt(pollFiber));
+    for (let i = cleanups.length - 1; i >= 0; i--) cleanups[i]();
+  };
+  const init = Result.try(() => {
+  const scheduleFrame = () => {
+    if (!disposed) rafId = requestAnimationFrame(frame);
+  };
   const matchStarted = Date.now();
   const lesson =
     !match && mode === "domination"
@@ -224,10 +265,18 @@ export function mountGame(
   const g =
       training?.g ??
       match?.state ??
-      create(mode, undefined, {
+      create(mode, mode !== "domination" && Math.random() < .5 ? 25 : 13, {
         ...optionsFrom(new URLSearchParams(location.search)),
         ...experiment(new URLSearchParams(location.search), location.hostname),
       });
+  if (
+    !training &&
+    !match &&
+    g.op?.contest &&
+    new URLSearchParams(location.search).get("ai") === "veteran"
+  ) {
+    g.op.policy = "rules";
+  }
   const log = !match && !training && !finish ? playtestLog(g) : undefined;
   let logOpening = false;
   const { tiles, nearest } = g.grid;
@@ -238,20 +287,20 @@ export function mountGame(
   const trading = contest?.options.format === "trade";
   let chartOwner: City["team"] | undefined;
   let chartRoutes: Map<number, number[]> | undefined;
-  let winPoints = victoryTarget(contest?.options.format);
+  let winPoints = victoryTarget(contest?.options.format, contest?.rules);
   const crown = contest?.options.format === "crown" ? contest.objectives[0] : undefined;
   function crownStatus(c: City) {
     const contested = crownContested(g, c);
     if (c.team === -1) {
       if (contested) return "Contested";
-      if (!c.progress) return `Neutral · Hold ${crownRules.captureTurns} turns`;
+      if (!c.progress) return `Neutral · Hold ${contest!.rules.captureTurns} turns`;
       return (g.claimants[g.cities.indexOf(c)] === 0 ? "Your claim " : "Rival claim ") +
         Math.round(c.progress * 100) + "%";
     }
     const payout = turnIncome(g, contest!, c.team);
     if (c.progress > 0)
       return (contested ? "Contested" : "Unguarded") + " · Neutral in " +
-        Math.max(1, Math.ceil(crownRules.neutralTurns - (c.crownVacant ?? 0) / 10 - 1e-8)) + "t · +" + payout + " VP";
+        Math.max(1, Math.ceil(contest!.rules.neutralTurns - (c.crownVacant ?? 0) / 10 - 1e-8)) + "t · +" + payout + " VP";
     if (contested) return "Contested · 0 VP";
     if (!contest!.network.connected.has(c.tile)) return `Cut off · +${payout} VP`;
     const count = contest!.network.crownPartners.size;
@@ -287,80 +336,86 @@ export function mountGame(
     guided && !showDetails && scouting === null && !aiming && intent === "move";
   const touch = matchMedia("(pointer: coarse)");
   const director = combatCamera();
-  let cameraChosen = false;
-  function preference(id: string) {
-    const select = el(id) as HTMLSelectElement;
-    const key = "tidefront." + id;
-    try {
-      const saved = localStorage.getItem(key);
-      if (saved && Array.from(select.options).some(o => o.value === saved)) {
-        select.value = saved;
-        if (id === "battleCamera") cameraChosen = true;
-      }
-    } catch { /* Keep the in-memory setting in private mode. */ }
-    select.addEventListener("change", () => {
-      try { localStorage.setItem(key, select.value); } catch { /* Storage unavailable. */ }
-    });
-    return select;
-  }
   el("visualSettings").hidden = !contest;
-  function lightingPreferences() {
-    const style = preference("visualStyle");
-    if (new URLSearchParams(location.search).get("quality") === "cinematic") style.value = "cinematic";
-    const panel = el("cinemaOptions");
-    function effect(name: string) {
-      const box = el("cinema-" + name) as HTMLInputElement;
-      const key = "tidefront." + box.id;
-      try {
-        box.checked = localStorage.getItem(key) !== "off";
-      } catch { /* Private mode can block storage. */ }
-      box.onchange = () => {
-        try {
-          localStorage.setItem(key, box.checked ? "on" : "off");
-        } catch { /* Still apply changes for this session. */ }
-        applyLighting();
-      };
-      return box;
-    }
-    const sun = effect("sun"), rays = effect("rays");
-    const weather = effect("weather"), lighting = effect("lighting");
-    function readLighting() {
-      panel.hidden = style.value !== "cinematic";
-      return panel.hidden ? null : {
-        sun: sun.checked, rays: rays.checked,
-        weather: weather.checked, lighting: lighting.checked,
-      };
-    }
-    function applyLighting() { view.setCinematic(readLighting()); }
-    style.onchange = applyLighting;
-    return readLighting();
-  }
-  const view = board(g, undefined, contest ? lightingPreferences() : null,
-    (cue, x, z) => play(cue, x, z));
-  const { play, tone, updateMix, musicCommit, musicEvent } = gameAudio(
-    view,
-    el("audio"),
+  const lightingControls = contest
+    ? bindLightingPreferences({
+        el,
+        signal,
+        touch: touch.matches,
+        reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        search: location.search,
+      })
+    : undefined;
+  const view = board(
+    g,
+    undefined,
+    lightingControls?.initial ?? null,
+    (cue, x, z) => play(cue, x, z),
   );
-  const resolution = preference("renderLimit");
+  cleanups.push(() => view.dispose());
+  lightingControls?.connect((options) => view.setCinematic(options));
+  const {
+    play,
+    tone,
+    updateMix,
+    musicCommit,
+    musicEvent,
+    dispose: disposeAudio,
+  } = gameAudio(view, el("audio"));
+  cleanups.push(disposeAudio);
+  const { element: resolution } = bindSelectPreference(
+    el("renderLimit") as HTMLSelectElement,
+    "renderLimit",
+    signal,
+  );
   resolution.onchange = () => view.setResolutionLimit(Number(resolution.value));
   view.setResolutionLimit(Number(resolution.value));
-  const camera = preference("battleCamera");
-  camera.onchange = () => { cameraChosen = true; };
+  const { element: camera, saved: savedCamera } = bindSelectPreference(
+    el("battleCamera") as HTMLSelectElement,
+    "battleCamera",
+    signal,
+  );
+  let cameraChosen = savedCamera;
+  camera.onchange = () => {
+    cameraChosen = true;
+  };
   const lighting = el("visualStyle") as HTMLSelectElement;
   function defaultCamera() {
-    if (!cameraChosen) camera.value = crown || (contest && lighting.value === "cinematic") ? "follow" : "manual";
+    if (!cameraChosen)
+      camera.value =
+        crown || (contest && lighting.value === "cinematic")
+          ? "follow"
+          : "manual";
   }
-  lighting.addEventListener("change", defaultCamera);
+  lighting.addEventListener("change", defaultCamera, { signal });
   defaultCamera();
-  const speed = preference("battleSpeed");
+  const { element: speed } = bindSelectPreference(
+    el("battleSpeed") as HTMLSelectElement,
+    "battleSpeed",
+    signal,
+  );
   function manualCamera() {
-    if (director.finishing || (match?.replaying ?? running())) director.interrupt();
+    if (director.finishing || (match?.replaying ?? running()))
+      director.interrupt();
   }
-  el("minimap").addEventListener("pointerdown", manualCamera, true);
-  el("minimap").addEventListener("wheel", e => { if (e.deltaY) manualCamera(); }, true);
-  el("root").addEventListener("pointerdown", () => {
-    if (director.finishing) director.interrupt();
-  }, true);
+  el("minimap").addEventListener("pointerdown", manualCamera, {
+    capture: true,
+    signal,
+  });
+  el("minimap").addEventListener(
+    "wheel",
+    (e) => {
+      if (e.deltaY) manualCamera();
+    },
+    { capture: true, signal },
+  );
+  el("root").addEventListener(
+    "pointerdown",
+    () => {
+      if (director.finishing) director.interrupt();
+    },
+    { capture: true, signal },
+  );
   const controls = el("simpleControls");
   const details = el("orderDetails");
   controls.hidden = !contest || !!training;
@@ -486,13 +541,8 @@ export function mountGame(
           (contest.options.format && contest.options.format !== "domination"
             ? "." + contest.options.format
             : "");
-        let seen = false;
-        try {
-          seen = localStorage.getItem(key) === "1";
-          if (!seen) localStorage.setItem(key, "1");
-        } catch {
-          // Storage is optional. Keep the match playable in restricted browsers.
-        }
+        const seen = Option.getOrUndefined(readStorage(key)) === "1";
+        if (!seen) writeStorage(key, "1");
         if (!seen) requestAnimationFrame(() => el("briefing").showPopover());
       }
       el("home").hidden = false;
@@ -527,6 +577,7 @@ export function mountGame(
   const names = {
     tower: "Observation tower",
     walls: "Walls + coastal guns",
+    repairWalls: "Repair walls",
     battery: "Missile battery",
     depot: "Supply depot",
     market: "Trade port",
@@ -799,12 +850,11 @@ export function mountGame(
     ) {
       showDetails = false;
       if (p.tag === "unit" || p.tag === "city") {
-        el("unitWindow").classList.remove("folded");
-        document.getElementById("sheetToggle")?.setAttribute("aria-expanded", "true");
+        if (!getSheet?.()) el("unitWindow").classList.remove("folded");
         frameSelection(p);
       }
       // Phones: a new pick starts on its orders at peek, scrolled to the top.
-      if (p.tag !== "none") el("unitWindow").dispatchEvent(new Event("sheetselect"));
+      if (p.tag !== "none") getSheet?.()?.select();
     }
     strikeVisit = strike;
     aiming = strike;
@@ -911,7 +961,17 @@ export function mountGame(
   const strikeKinds: readonly CityStrike[] = expandedFleet
     ? ["air", "bomber", "battery"]
     : ["air", "battery"];
-  const openings = new Map<number, Record<CityStrike, Unit[]>>();
+  type StrikeTarget = Unit | NonNullable<ReturnType<typeof portTarget>>;
+  type Openings = Record<CityStrike, StrikeTarget[]>;
+  const openings = new Map<number, Openings>();
+  const sites = ["runway", "walls"] as const;
+  function portOpening(source: City | Unit, c: City, kind?: CityStrike) {
+    if (!contest || training || c.team !== 1 || !seen(g, tiles[c.tile])) return;
+    for (const site of sites) {
+      const id = portTargetId(c.tile, site);
+      if (canPortAttack(g, source, id, kind)) return portTarget(g, id);
+    }
+  }
 
   // Scan once per HUD refresh, sharing the same targets across the map,
   // hangar and Enter queue. Queued strikes stay available for retargeting.
@@ -920,14 +980,20 @@ export function mountGame(
     if (!contest || locked() || g.winner !== null) return;
     for (const c of g.cities) {
       if (c.team !== 0) continue;
-      const targets: Record<CityStrike, Unit[]> = {
+      const targets: Openings = {
         air: [],
         bomber: [],
         battery: [],
       };
       for (const kind of strikeKinds)
-        if (cityReady(g, c, kind))
+        if (cityReady(g, c, kind)) {
           targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
+          // A port is one opportunity. Choose the actual site after inspecting it.
+          for (const enemy of g.cities) {
+            const port = portOpening(c, enemy, kind);
+            if (port) targets[kind].push(port);
+          }
+        }
       if (strikeKinds.some((kind) => targets[kind].length))
         openings.set(c.tile, targets);
     }
@@ -1087,20 +1153,27 @@ export function mountGame(
     panMap(dx * step, dy * step);
     hover = null;
   }
-  window.addEventListener("keyup", (e) => arrows.delete(e.key));
-  window.addEventListener("blur", () => arrows.clear());
-  document.addEventListener("visibilitychange", () => arrows.clear());
-  document.addEventListener("focusin", () => arrows.clear());
-  document.addEventListener("beforetoggle", () => arrows.clear(), true);
+  window.addEventListener("keyup", (e) => arrows.delete(e.key), { signal });
+  window.addEventListener("blur", () => arrows.clear(), { signal });
+  document.addEventListener("visibilitychange", () => arrows.clear(), {
+    signal,
+  });
+  document.addEventListener("focusin", () => arrows.clear(), { signal });
+  document.addEventListener("beforetoggle", () => arrows.clear(), {
+    capture: true,
+    signal,
+  });
   let tabNavigation = false;
   window.addEventListener(
     "pointerdown",
     () => {
       tabNavigation = false;
     },
-    true,
+    { capture: true, signal },
   );
-  window.addEventListener("keydown", (e) => {
+  window.addEventListener(
+    "keydown",
+    (e) => {
     if (e.key === "Tab") tabNavigation = true;
     // Enter acknowledges the briefing without also advancing the turn.
     const briefing = el("briefing");
@@ -1184,43 +1257,14 @@ export function mountGame(
       if (training) homeView();
       else advance(false);
     }
-  });
+  }, { signal });
   function showReport(open: boolean) {
     el("events").hidden = !open;
     el("recap").setAttribute("aria-expanded", String(open));
   }
   el("recap").onclick = () => showReport(!!el("events").hidden);
-  function snapshot() {
-    return {
-      launches: [] as { tile: number; message: string }[],
-      ports: g.cities.map((c) => ({
-        owned: c.team === 0,
-        supplied: supplied(g, c),
-        level: c.level,
-        buildings: c.buildings.length,
-      })),
-      fleet: new Map(
-        g.units.filter((u) => !u.team).map((u) => [u.id, { u, hp: u.hp }]),
-      ),
-      planes: g.air.fighters
-        .filter((f) => !f.team)
-        .map((f) => ({
-          id: f.id,
-          model: f.model,
-          destination: f.transit?.to,
-          home: basePosition(g, f.home),
-        })),
-    };
-  }
+  const snapshot = () => captureTurnSnapshot(g);
   let previousTurn: ReturnType<typeof snapshot> | undefined;
-  function damageName(p: Participant | null) {
-    if (!p) return "Unknown attacker";
-    const side = p.own ? "Your " : "Enemy ";
-    if (p.kind === "defense") return side + "fleet defense";
-    if (p.kind === "port") return p.name;
-    const model = p.model === "multirole" ? "fighter" : p.model;
-    return side + names[model] + (p.id === undefined ? "" : " #" + p.id);
-  }
   function showDamage(hits: Damage[]) {
     const events = el("events");
     if (match) events.replaceChildren();
@@ -1230,13 +1274,14 @@ export function mountGame(
       const target = hit.target;
       const source = document.createElement("strong");
       source.textContent =
-        damageName(hit.source) + (hit.method ? " · " + hit.method : "");
+        formatParticipantName(hit.source, names) +
+        (hit.method ? " · " + hit.method : "");
       const victim = document.createElement("span");
       victim.textContent =
         "→ " +
-        damageName(target) +
-        (target.kind === "port" ? " walls" : "") +
-        (hit.destroyed ? " · destroyed" : "");
+        formatParticipantName(target, names) +
+        (target.kind === "port" ? " "+(hit.site??"walls") : "") +
+        (hit.destroyed ? hit.site==="runway" ? " · grounded" : " · destroyed" : "");
       const amount = document.createElement("b");
       amount.textContent = "−" + hit.amount + " HP";
       amount.className = target.own ? "taken" : "dealt";
@@ -1266,111 +1311,24 @@ export function mountGame(
     previousTurn = undefined;
     const events = el("events");
     events.replaceChildren();
-    function entry(
-      label: string,
-      p: { x: number; z: number },
-      pick: Pick = { tag: "none" },
-    ) {
+    for (const item of buildTurnRecapEntries({
+      g,
+      before,
+      crown,
+      crownLabel: crownStatus,
+      names,
+      pendingAlerts: alerts.pending,
+    })) {
       const b = document.createElement("button");
-      b.textContent = label + "  ↗";
+      b.textContent = item.label + "  ↗";
       b.onclick = () => {
-        view.center(p.x, p.z);
-        choose(pick);
+        view.center(item.point.x, item.point.z);
+        choose(item.pick);
       };
       events.append(b);
+      if (item.notification) notify(item.notification);
     }
-    g.cities.forEach((c, i) => {
-      const old = before.ports[i],
-        p = tiles[c.tile];
-      if (c.team !== 0) {
-        if (old.owned) entry("Lost " + c.name, p);
-        return;
-      }
-      const pick: Pick = { tag: "city", id: c.tile };
-      for (const report of before.launches)
-        if (report.tile === c.tile) entry(report.message, p, pick);
-      if (!old.owned) {
-        entry("Captured " + c.name, p, pick);
-        notify(
-          c.name + " is now yours · Select its blue banner to manage the city.",
-        );
-      } else if (c === crown && (c.progress || crownContested(g, c)))
-        entry(c.name + " · " + crownStatus(c), p, pick);
-      else if (c.progress) entry(c.name + " under attack", p, pick);
-      else if (old.supplied !== supplied(g, c))
-        entry(c.name + (supplied(g, c) ? " resupplied" : " cut off"), p, pick);
-      else if (c.level !== old.level || old.buildings !== c.buildings.length)
-        entry(c.name + " upgraded", p, pick);
-    });
-    const hits = g.damageLog?.[0] ?? [];
-    const taken = new Map<number, number>();
-    for (const { target, amount } of hits) {
-      if (target.own && target.kind === "unit")
-        taken.set(target.id, (taken.get(target.id) ?? 0) + amount);
-    }
-    for (const { u, hp } of before.fleet.values()) {
-      const damage = taken.get(u.id) ?? 0;
-      if (!g.units.includes(u)) {
-        if (!damage) entry(names[u.kind] + " lost", u);
-        continue;
-      }
-      const repaired = u.hp + damage - hp;
-      if (repaired > 0)
-        entry(names[u.kind] + " repaired +" + Math.round(repaired) + " HP", u, {
-          tag: "unit",
-          id: u.id,
-        });
-      if ((!damage && u.hp < hp) || u.blocked)
-        entry(
-          names[u.kind] +
-            (u.blocked ? " blocked" : " −" + Math.ceil(hp - u.hp) + " HP"),
-          u,
-          { tag: "unit", id: u.id },
-        );
-    }
-    for (const f of before.planes) {
-      const plane = g.air.fighters.find((v) => v.id === f.id);
-      if (plane?.transit && plane.transit.to !== f.destination) {
-        const to = plane.transit.to;
-        const point = basePosition(g, to);
-        const label =
-          to < 0
-            ? g.cities.find((c) => cityBase(c.tile) === to)?.name
-            : "Carrier #" + to;
-        if (point)
-          entry(
-            (plane.model === "awacs" ? "AWACS " : "Fighter ") +
-              f.id +
-              " diverted to " +
-              label,
-            point,
-          );
-      }
-      if (
-        f.home &&
-        !g.air.fighters.some((v) => v.id === f.id) &&
-        !hits.some(
-          (h) =>
-            h.destroyed &&
-            h.target.own &&
-            h.target.kind === "plane" &&
-            h.target.id === f.id,
-        )
-      )
-        entry(
-          (f.model === "awacs" ? "AWACS " : "Fighter ") + f.id + " lost · Base",
-          f.home,
-        );
-    }
-    for (const u of g.units)
-      if (!u.team && !before.fleet.has(u.id))
-        entry(names[u.kind] + " ready", u, { tag: "unit", id: u.id });
-    for (const u of g.units) {
-      const reason = alerts.pending.get(u.id);
-      if (reason)
-        entry(names[u.kind] + " · " + reason, u, { tag: "unit", id: u.id });
-    }
-    showDamage(hits);
+    showDamage(g.damageLog?.[0] ?? []);
   }
   function resolveTurn() {
     if (locked() || g.winner !== null || (aiming && !strikeVisit)) return;
@@ -1434,6 +1392,7 @@ export function mountGame(
   };
   const measureScore = new ResizeObserver(measureChrome);
   [scorePanel, ...railParts, el("root")].forEach((part) => measureScore.observe(part));
+  cleanups.push(() => measureScore.disconnect());
   function fits(a: Reserved, b: Reserved, margin = 3) {
     return (
       Math.abs(a.x - b.x) >= a.w + b.w + margin ||
@@ -1709,7 +1668,7 @@ export function mountGame(
     notify("Scout dispatched · Run time to reveal the route.");
   }
   function holdTime(c: City, u: Unit) {
-    if (c === crown) return `Hold alone for ${crownRules.captureTurns} turns total. Leave a defender to keep it.`;
+    if (c === crown) return `Hold alone for ${contest!.rules.captureTurns} turns total. Leave a defender to keep it.`;
     if (!expandedFleet) return "Hold for " + captureDuration(c) / 10 + " turns";
     if (!seen(g, tiles[c.tile])) return "Scout to see resistance";
     const strength = captureStrength(u);
@@ -1806,13 +1765,15 @@ export function mountGame(
   }
   function cityClick(id: number) {
     if (intent === "rail") return target(id);
-    if (aiming)
-      return notify(
-        "Choose a highlighted unit. Cities cannot be targeted.",
-        true,
-      );
     if (scouting !== null) return sendScout(id);
     const c = g.cities.find((c) => c.tile === id)!;
+    const ship = unit();
+    if (
+      contest && !training && !locked() && seen(g, tiles[id]) && c.team === 1 &&
+      (aiming || !ship || (intent === "attack" && (ship.kind === "carrier" || ship.kind === "cruiser")))
+    )
+      return inspectEnemyPort(c);
+    if (aiming) return notify("Choose a highlighted enemy unit or port.", true);
     if (unit() && c.team !== 0) target(id);
     else if (c.team === 0) choose({ tag: "city", id });
     else if (!receipt())
@@ -1825,9 +1786,61 @@ export function mountGame(
         true,
       );
   }
-  el("routes").addEventListener("pointerdown", (event) => {
-    if (event.button === 0 && event.target instanceof Element) routeTap(event.target);
-  });
+  function inspectEnemyPort(c: City) {
+    const panel = el("portStrike");
+    const kind = aiming;
+    const source = kind ? city() : unit();
+    const sky = airspaceAt(g, tiles[c.tile]);
+    el("portStrikeName").textContent = c.name + " · Lv " + c.level;
+    el("portAirspace").textContent = sky.label;
+    el("portCoverage").textContent =
+      "Known cover · You " + sky.friendly + " / Rival " + sky.enemy + " · Port AA " + cityAA(c);
+    el("portInstruction").textContent = !source
+      ? "Choose a cruiser, carrier or city strike to attack this port."
+      : portOpening(source, c, kind ?? undefined)
+        ? "Choose a target for " + ("tile" in source ? source.name : title(source)) + "."
+        : "No target in range for this order.";
+    for (const site of sites) {
+      const id = portTargetId(c.tile, site);
+      const runway = site === "runway";
+      const exists = runway ? c.level >= 2 : c.buildings.includes("walls");
+      const hp = runway ? runwayHP(c) : wallHP(c);
+      el("hp-" + site).textContent = !exists ? "Not built" :
+        (runway && runwayClosed(c) ? "Closed · " : "") + Math.ceil(hp) + " / 100 HP";
+      const button = el("strike-" + site) as HTMLButtonElement;
+      button.disabled = !source || !canPortAttack(g, source, id, kind ?? undefined);
+      button.onclick = () => {
+        panel.hidePopover();
+        if (!source || locked() || !canPortAttack(g, source, id, kind ?? undefined))
+          return notify("Target unavailable.", true);
+        const message = "Strike queued → " + c.name + " · " + site;
+        if ("tile" in source) {
+          if (!kind || !orderCityStrike(g, source, kind, id)) return notify("Strike unavailable.", true);
+          skipped.delete(strikeKey(source.tile, kind));
+          aiming = null;
+          notify(message + escortNote(source, kind, tiles[c.tile]));
+          refresh();
+        } else {
+          if (!orderPortAttack(g, source, id)) return notify("Strike unavailable.", true);
+          setDefense(g, source, false);
+          finishOrder(source, message);
+        }
+      };
+    }
+    // The touch board dispatches badge.click() inside a captured pointerup.
+    // Opening synchronously lets that same gesture dismiss the new popover.
+    requestAnimationFrame(() => {
+      if (!signal.aborted && panel.isConnected && !locked()) panel.showPopover();
+    });
+  }
+  el("routes").addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button === 0 && event.target instanceof Element)
+        routeTap(event.target);
+    },
+    { signal },
+  );
   function routeTap(element: Element) {
     if (locked()) return;
     const label = element.closest<SVGElement>("[data-awacs]");
@@ -1848,7 +1861,18 @@ export function mountGame(
     }
     const arrow = element.closest<SVGGElement>("[data-city-preview]");
     const kind = arrow?.dataset.cityPreview;
-    const t = g.units.find((v) => v.id === Number(arrow?.dataset.targetId));
+    const id = Number(arrow?.dataset.targetId);
+    if (id < 0 && (kind === "air" || kind === "bomber" || kind === "battery")) {
+      const port = portTarget(g, id);
+      const origin = city();
+      if (port && origin && canPortAttack(g, origin, id, kind)) {
+        aiming = kind;
+        refresh();
+        cityClick(port.city.tile);
+      }
+      return;
+    }
+    const t = g.units.find((v) => v.id === id);
     const c = city();
     if (
       !c ||
@@ -1862,7 +1886,7 @@ export function mountGame(
     aiming = kind;
     unitClick(t);
   }
-  function escortNote(c: City, kind: CityStrike, target: Unit) {
+  function escortNote(c: City, kind: CityStrike, target: { x: number; z: number }) {
     if (!expandedFleet || kind === "battery") return "";
     const base = cityBase(c.tile);
     const escorts = strikeEscorts(g, base, kind, target);
@@ -2006,7 +2030,7 @@ export function mountGame(
       u = unit();
     const empty = u?.kind === "carrier" && !available(g, u.id).length;
     const targets =
-      aiming && c ? g.units.filter((v) => cityTarget(g, c, aiming!, v)) : [];
+      aiming && c ? openings.get(c.tile)?.[aiming] ?? [] : [];
     const members = u && g.op ? formation(g, u) : [];
     const candidates =
       u && g.op
@@ -2042,7 +2066,7 @@ export function mountGame(
       c && tradePartners(g, c),
       c && recoveryTurns(g, c),
       aiming,
-      targets.map((t) => [t.id, t.hp, c && aiming && escortNote(c, aiming, t)]),
+      targets.map((t) => [t.id, "site" in t ? t.city.name : t.hp, c && aiming && escortNote(c, aiming, t)]),
       scouting,
       empty,
       c && slotCount(g, cityBase(c.tile)),
@@ -2051,6 +2075,8 @@ export function mountGame(
       c?.level,
       c && g.lanes?.has(c.tile),
       c?.buildings.join(","),
+      c?.wallHP,
+      c && c.progress>0,
       production,
       branch,
       c && contest?.rushed.has(c.tile),
@@ -2137,7 +2163,11 @@ export function mountGame(
     const orders = () => ({ kind: "orders" as const, rows, sensors, stance });
     if (aiming && c) {
       add("Cancel targeting", stopAiming);
-      for (const t of targets.slice(0, 4))
+      for (const t of targets.slice(0, 4)) {
+        if ("site" in t) {
+          add(t.city.name + "<small>Choose site</small>", () => cityClick(t.city.tile), false, "attacking");
+          continue;
+        }
         add(
           title(t) +
             " #" +
@@ -2151,6 +2181,7 @@ export function mountGame(
           false,
           "attacking",
         );
+      }
       return orders();
     }
     if (scouting !== null) {
@@ -2222,6 +2253,22 @@ export function mountGame(
               kind === "battery" ||
               (!!contest && kind === "depot");
             if (defensive !== (production === "defense")) continue;
+            if (kind === "walls" && c.buildings.includes(kind) && wallHP(c) < 100) {
+              const queued = c.jobs.some(j=>j.kind==="repairWalls");
+              const {paid} = quote(g,c,"repairWalls");
+              const gain = Math.min(100-wallHP(c),paid*wallHPPerCredit);
+              const repair = command(names.repairWalls, () => {
+                if (!buy(g,c.tile,"repairWalls")) return notify("Cannot repair walls here.",true);
+                notify("Wall repairs queued at "+c.name);
+                refresh();
+              }, changed || !canBuy(g,0,c,"repairWalls"));
+              repair.detail = queued ? "Queued" : "◆ "+paid+" · +"+gain+" HP";
+              repair.note = c.progress ? "Contested" : !supplied(g,c) ? "Cut off" :
+                c.jobs.length>=buildSlots(c) && !queued ? "Production busy" :
+                wallHP(c)+" / 100 HP · 1 turn";
+              port.items.push(repair);
+              continue;
+            }
             const { paid, duration } = quote(g, c, kind);
             const existing = reservedBuilding(c, kind);
             if (training && existing) continue;
@@ -2295,6 +2342,7 @@ export function mountGame(
           (!training ||
             (job.kind === "cruiser" &&
               g.units.some((v) => v.kind === "destroyer"))) &&
+          !(job.kind==="repairWalls" && c.progress>0) &&
           !contest.rushed.has(c.tile) &&
           job.remaining &&
           !changed
@@ -2321,7 +2369,7 @@ export function mountGame(
         }
         port.jobs.push({
           name: names[job.kind],
-          status: job.remaining
+          status: job.kind==="repairWalls" && (c.progress>0 || !supplied(g,c)) ? "Paused · Cancel for refund" : job.remaining
             ? durationLabel(job.remaining)
             : "Waiting for space",
           cancel,
@@ -2974,10 +3022,12 @@ export function mountGame(
       return g.units.some((v) => v.team && fleetAttackers(g, u, v).length)
         ? "Fleet attack · Pick a marked enemy. Missile times show when each cruiser can fire this turn. Ships stay in formation."
         : "Fleet attack · No visible target in range of a ready ship. Esc cancels.";
+    if (contest && !training && u && intent === "attack" && (u.kind === "carrier" || u.kind === "cruiser"))
+      return "Select a red unit or a highlighted port to strike its runway or walls.";
     if (u && formation(g, u).length && intent === "attack")
       return "Choose a target · This ship stays in formation and fires when in range.";
     if (aiming && c) {
-      const any = g.units.some((t) => cityTarget(g, c, aiming!, t));
+      const any = openings.get(c.tile)?.[aiming].length;
       return (
         strikeLabel(aiming) +
         (aiming !== "battery"
@@ -2990,8 +3040,8 @@ export function mountGame(
           : " hexes · ") +
         (any
           ? strikeVisit
-            ? "Choose a highlighted enemy · Enter skips · Esc cancels"
-            : "Choose a highlighted enemy · Esc cancels"
+            ? "Choose a marked unit or port · Enter skips · Esc cancels"
+            : "Choose a marked unit or port · Esc cancels"
           : "No visible targets in range · Scout first or press Esc")
       );
     }
@@ -3027,7 +3077,7 @@ export function mountGame(
       return campaign ? formats[contest.options.format!].rule : contest.options.format === "trade"
         ? formats.trade.rule
         : contest.options.format === "crown"
-          ? formats.crown.rule
+          ? crownDescription(contest!.rules)
           : expandedFleet
             ? "Capture gold ★ cities with frigates, destroyers or landed tanks. Keep them supplied to score."
             : "Take the gold ★ star cities to score VP: send a destroyer or landed tank and hold for 2 turns.";
@@ -3156,6 +3206,8 @@ export function mountGame(
           : "Build Airfield works under Buildings → Industry to cut aircraft costs and build time.";
     if (c && recoveryTurns(g, c) && production === "units")
       return "Newly captured · Units take 1 extra turn · Carriers and unit rushes unlock after recovery. Buildings are unaffected.";
+    if(c && production==="defense" && c.buildings.includes("walls") && wallHP(c)<100)
+      return c.progress ? "Wall repairs paused during capture." : "Repair walls · 5 HP per credit · Up to 25 HP per turn.";
     if (c && production !== "units") {
       const used =
         c.buildings.length + c.jobs.filter((j) => isSpecialty(j.kind)).length;
@@ -3185,7 +3237,7 @@ export function mountGame(
       );
     if (c?.buildings.includes("walls") && !c.jobs.length)
       return expandedFleet
-        ? `Walls · ${Math.ceil(wallHP(c))} / 100 HP · ${Math.round(captureResistance(c))} capture resistance · Repairs while supplied`
+        ? `Walls · ${Math.ceil(wallHP(c))} / 100 HP · ${Math.round(captureResistance(c))} capture resistance · Repair under Buildings → Defense`
         : `Coastal guns · Auto-fire at one surface ship within ${coastalGuns.range} hexes · ${coastalGuns.damage} damage per turn · Capture takes 3 turns`;
     if (c?.jobs.some((j) => !j.remaining))
       return "Ready · Free a space next to " + c.name;
@@ -3411,7 +3463,7 @@ export function mountGame(
       else delete el("objective").dataset.short;
       const format = contest.options.format;
       if (format && format !== "domination") {
-        el("objective").title = formats[format].rule;
+        el("objective").title = format === "crown" ? crownDescription(contest.rules) : formats[format].rule;
         if (attacker < 0)
           el("objective").textContent =
             formats[format].title + " · " + winPoints + " VP";
@@ -3433,7 +3485,7 @@ export function mountGame(
         (canal.team === -1 ? "Open" : canal.team === 0 ? "Yours" : "Closed");
       el("objective").title =
         "Capture Twin Locks to control passage. Rivals must sail around the capes. " +
-        formats[contest.options.format ?? "domination"].rule;
+        (crown ? crownDescription(contest.rules) : formats[contest.options.format ?? "domination"].rule);
     }
     el("cash").innerHTML =
       '<span class="font-display text-[15px] text-brass/70">◆</span>' +
@@ -3667,6 +3719,9 @@ export function mountGame(
           : firing) +
         " · " +
         status +
+        (contest && (u.kind === "carrier" || u.kind === "cruiser")
+          ? "</small><small>" + airspaceAt(g, u).label + " · Known cover"
+          : "") +
         (cover && (cover.missile || cover.torpedo)
           ? `</small><small class=protection>Missile ${cover.missile}% · Torpedo ${cover.torpedo}%${cover.escorts ? " · " + cover.escorts + " nearby" : ""}`
           : "") +
@@ -3690,12 +3745,14 @@ export function mountGame(
           c.level +
           (g.op
             ? "<small>AA " +
-              airDefense.city +
+              cityAA(c) +
               " · Vision " +
               cityVision(c, !!g.op.contest) +
               (g.op.contest && portSonar(c) ? " · Sonar " + portSonar(c) : "") +
+              (contest && c.level >= 2 ? "</small><small>Runway " + Math.ceil(runwayHP(c)) + " HP" + (runwayClosed(c) ? " · Closed until 40 HP" : "") : "") +
+              (contest ? "</small><small>" + airspaceAt(g, tiles[c.tile]).label + " · Known cover" : "") +
               "</small>"
-            : " · AA " + airDefense.city) +
+            : " · AA " + cityAA(c)) +
           (g.op
             ? "<small class=economy>" +
               "◆ +" +
@@ -3906,18 +3963,29 @@ export function mountGame(
   let hover: Tile | null = null,
     drag: { x: number; y: number; moved: boolean } | null = null;
   const canvas = view.canvas;
-  touchBoard(canvas, panMap, zoomMap, (x, y, element) => {
-    const badge = element.closest<HTMLButtonElement>("#markers button");
-    if (badge) return badge.click();
-    if (revealing) return inspectAt(x, y);
-    if (element.closest("[data-awacs],[data-city-preview]")) return routeTap(element);
-    boardTap(x, y);
-  });
-  document.getElementById("sheetDismiss")?.addEventListener("click", () => {
-    if (aiming) return stopAiming();
-    if (scouting !== null || intent !== "move") return choose(selected);
-    choose({tag:"none"});
-  });
+  touchBoard(
+    canvas,
+    panMap,
+    zoomMap,
+    (x, y, element) => {
+      const badge = element.closest<HTMLButtonElement>("#markers button");
+      if (badge) return badge.click();
+      if (revealing) return inspectAt(x, y);
+      if (element.closest("[data-awacs],[data-city-preview]"))
+        return routeTap(element);
+      boardTap(x, y);
+    },
+    signal,
+  );
+  document.getElementById("sheetDismiss")?.addEventListener(
+    "click",
+    () => {
+      if (aiming) return stopAiming();
+      if (scouting !== null || intent !== "move") return choose(selected);
+      choose({ tag: "none" });
+    },
+    { signal },
+  );
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, moved: false };
@@ -3967,6 +4035,10 @@ export function mountGame(
     )
       return notify("Choose a hex inside the map.", true);
     if (intent === "rail") return target(p.id);
+    if ((aiming || intent === "attack") && contest && !training && seen(g, p) &&
+      g.cities.some((c) => c.tile === p.id && c.team === 1) &&
+      (aiming || unit()?.kind === "carrier" || unit()?.kind === "cruiser"))
+      return cityClick(p.id);
     const near = unitNear(x, y);
     if (near) unitClick(near);
     else if (
@@ -3994,13 +4066,15 @@ export function mountGame(
       row.scrollLeft +=
         event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
     },
-    { passive: false },
+    { passive: false, signal },
   );
-  new ResizeObserver(() => {
+  const measureActionBar = new ResizeObserver(() => {
     const bar = el("actionBar");
     el("message").style.bottom = touch.matches ? "" :
       (bar.offsetHeight ? bar.offsetHeight + 24 : 20) + "px";
-  }).observe(el("actionBar"));
+  });
+  measureActionBar.observe(el("actionBar"));
+  cleanups.push(() => measureActionBar.disconnect());
   const updateRanges = rangeKey(el("rangeKey"), el("routes"));
   let lastSvg = "";
   let chartSize = -1;
@@ -4038,11 +4112,11 @@ export function mountGame(
   }
   function strikeArrow(
     start: { x: number; y: number },
-    target: Unit,
+    target: StrikeTarget,
     kind: CityStrike,
     queued: boolean,
   ) {
-    const v = projected(target);
+    const v = "site" in target ? view.project(target.x, target.z) : projected(target);
     const dx = v.x - start.x,
       dy = v.y - start.y;
     const distance = Math.hypot(dx, dy);
@@ -4068,7 +4142,7 @@ export function mountGame(
     <path d="${path}" stroke="${color}" stroke-width="${width}" ${queued ? "" : 'stroke-dasharray="4 5"'}/>
     <g transform="translate(${x} ${y}) rotate(${(angle * 180) / Math.PI})">
       <path d="M3 0 L-11 -7 L-8 0 L-11 7 Z" stroke="#071b2e" stroke-width="1.5" fill="${color}"/>
-      ${queued ? "" : `<circle class="strikeTip" cx="-5" r="11" fill="transparent"><title>Queue ${strikeLabel(kind)} · ${title(target)} #${target.id}</title></circle>`}
+      ${queued ? "" : `<circle class="strikeTip" cx="-5" r="11" fill="transparent"><title>Queue ${strikeLabel(kind)} · ${"site" in target ? target.city.name : title(target) + " #" + target.id}</title></circle>`}
     </g>
     ${queued ? `<circle cx="${v.x}" cy="${v.y}" r="14" stroke="${color}" stroke-width="2"/>` : ""}
   </g>`;
@@ -4238,8 +4312,8 @@ export function mountGame(
         for (const kind of strikeKinds) {
           const order = orders?.[kind];
           if (order) {
-            const t = g.units.find((t) => t.id === order.target);
-            if (t && visible(g, t)) svg += strikeArrow(start, t, kind, true);
+            const t = order.target < 0 ? portTarget(g, order.target) : g.units.find((t) => t.id === order.target);
+            if (t && ("site" in t ? seen(g, tiles[t.city.tile]) : visible(g, t))) svg += strikeArrow(start, t, kind, true);
           }
           if (
             locked() ||
@@ -4248,7 +4322,9 @@ export function mountGame(
           )
             continue;
           for (const t of openings.get(port.tile)?.[kind] ?? [])
-            if (t.id !== order?.target && visible(g, t))
+            if ("site" in t
+              ? seen(g, tiles[t.city.tile]) && !sites.some((site) => portTargetId(t.city.tile, site) === order?.target)
+              : t.id !== order?.target && visible(g, t))
               svg += strikeArrow(start, t, kind, false);
         }
       }
@@ -4782,6 +4858,13 @@ export function mountGame(
       if (!known) continue;
       const p = tiles[c.tile],
         v = view.project(p.x, p.z, contest ? 3.1 : 2.6);
+      const origin = city();
+      if (!revealing && c.team === 1 && seen(g, p) &&
+        (aiming && origin ? openings.get(origin.tile)?.[aiming].some((t) => "site" in t && t.city === c)
+          : u && intent === "attack" && portOpening(u, c))) {
+        const point = view.project(p.x, p.z);
+        svg += `<circle data-port-target="${c.tile}" cx="${point.x}" cy="${point.y}" r="22" fill="#ff784129" stroke="#ffda64" stroke-width="3"/>`;
+      }
       const lane =
         !contest || c.team === 0 || seen(g, p)
           ? g.lanes?.get(c.tile)
@@ -4795,7 +4878,7 @@ export function mountGame(
           c.name +
           (revealing ? "" : (c === crown && (c.team === 0 || seen(g, p)) ? " · " + crownStatus(c) : "") +
           (c !== city() && hasStrike(c.tile) ? " ↗ Strike" : "") +
-          (known.level >= 2 ? " ✈" : "") +
+          (known.level >= 2 ? (c.team === 0 || seen(g, p)) && runwayClosed(c) ? " ✈ Closed" : " ✈" : "") +
           (c !== city() &&
           (c.team === 0 || seen(g, p)) &&
           c.buildings.includes("walls")
@@ -5022,9 +5105,11 @@ export function mountGame(
               : "Attack";
         svg += `<ellipse data-reach="${reach}" cx="${v.x}" cy="${v.y}" rx="${r}" ry="${r * 0.8}" fill="${stroke}12" stroke="${stroke}" stroke-width="1.6" stroke-dasharray="4 5"/>`;
       }
-      const enemy = g.units.find((e) => e.id === a.target);
-      if (enemy && visible(g, enemy)) {
-        const q = projected(enemy);
+      const enemy = a.target !== null && a.target < 0
+        ? a.team === 0 && portTarget(g, a.target)
+        : g.units.find((e) => e.id === a.target);
+      if (enemy && ("site" in enemy ? seen(g, tiles[enemy.city.tile]) : visible(g, enemy))) {
+        const q = "site" in enemy ? view.project(enemy.x, enemy.z) : projected(enemy);
         svg +=
           '<path d="M' +
           v.x +
@@ -5283,7 +5368,7 @@ export function mountGame(
     director.interrupt();
     tabNavigation = false;
     el("revealBack").focus({ preventScroll: true });
-    requestAnimationFrame(frame);
+    scheduleFrame();
   }
   function backToResults() {
     if (!revealing) return;
@@ -5339,7 +5424,7 @@ export function mountGame(
         return;
       e.stopImmediatePropagation();
     },
-    true,
+    { capture: true, signal },
   );
   function inspection(): Inspection | undefined {
     if (!inspected) return undefined;
@@ -5403,9 +5488,22 @@ export function mountGame(
       .sort((a, b) => a.d - b.d)[0];
     inspect(closest?.pick ?? null);
   }
-  let watchingBattle = false;
-  let restoreSheet = false;
   function frame(ms: number) {
+    if (disposed) return;
+    const trial = lightingControls?.trial;
+    if (trial) {
+      const result = trial(ms, document.hidden);
+      if (result) {
+        lightingControls.clearTrial();
+        if (result === "standard") {
+          lighting.value = "standard";
+          view.setCinematic(null);
+          el("cinemaOptions").hidden = true;
+          defaultCamera();
+          writeSessionStorage("tidefront.cinemaSlow", "1");
+        }
+      }
+    }
     const dt = Math.min(0.2, (ms - last) / 1000);
     last = ms;
     if (arrows.size) panKeys(650 * Math.min(dt, 0.05));
@@ -5414,18 +5512,12 @@ export function mountGame(
       view.draw(ms / 1000, dt, combatTime(g), true);
       overlay(combatTime(g));
       drawMinimap?.(ms);
-      requestAnimationFrame(frame);
+      scheduleFrame();
       return;
     }
     const active = match?.replaying ?? running();
     const watching = active && touch.matches && camera.value === "follow";
-    if (watching !== watchingBattle) {
-      watchingBattle = watching;
-      const toggle = document.getElementById("sheetToggle");
-      const open = !el("unitWindow").classList.contains("folded");
-      if (watching) restoreSheet = open;
-      if ((watching && open) || (!watching && restoreSheet && !open)) toggle?.click();
-    }
+    getSheet?.()?.setWatchingBattle(watching);
     const replaySpeed = director.update(g, view, {
       active,
       follow: camera.value === "follow",
@@ -5542,6 +5634,10 @@ export function mountGame(
       for (const hit of g.air.impacts) {
         // A sinking friendly may have been our last sight source here.
         const lit = seen(g, hit);
+        if(hit.id<0 && (lit || !hit.team)) {
+          const site=portTarget(g,hit.id);
+          if(site)notify(site.city.name+" · "+(!hit.damage?"Missile intercepted":site.site+" −"+hit.damage+" HP"+(site.site==="runway" && runwayClosed(site.city)?" · Grounded":"")));
+        }
         if (!hit.team || lit) director.hit(hit.x, hit.z, hit.heavy);
         if (lit) view.burst(hit.x, hit.z, false, hit.heavy);
       }
@@ -5771,18 +5867,22 @@ export function mountGame(
       dialog.showModal();
       return;
     }
-    requestAnimationFrame(frame);
+    scheduleFrame();
   }
   const nav = menu.parentElement!;
   const back = el("backToMenu") as HTMLAnchorElement;
-  nav.addEventListener("click", (e) => {
-    if (
-      e.target instanceof HTMLButtonElement &&
-      e.target.id !== "audio" &&
-      !e.target.hasAttribute("data-keep-menu")
-    )
-      nav.hidePopover();
-  });
+  nav.addEventListener(
+    "click",
+    (e) => {
+      if (
+        e.target instanceof HTMLButtonElement &&
+        e.target.id !== "audio" &&
+        !e.target.hasAttribute("data-keep-menu")
+      )
+        nav.hidePopover();
+    },
+    { signal },
+  );
   if (match) {
     back.onclick = () => {
       if (g.winner !== null) return true;
@@ -5796,7 +5896,7 @@ export function mountGame(
     const reset = document.createElement("button");
     reset.className = el("reset").className;
     reset.textContent = "Reset orders";
-    reset.onclick = match.reset;
+    reset.onclick = () => match.reset();
     nav.insertBefore(reset, back);
     el("replay").onclick = () => location.assign(back.href);
     el("replay").textContent = "Back to menu";
@@ -5819,35 +5919,57 @@ export function mountGame(
       }
       refresh();
     };
-    match.listen(update);
+    cleanups.push(match.listen(update));
+    cleanups.push(() => match.disconnect());
     update(false);
   }
-  if (crown && !match && !training && localModes(location.hostname)) {
+  if (contest && crown && !match && !training && localModes(location.hostname)) {
     // The local build watcher copies the balance file on save. Never swap
     // rules in the middle of simultaneous orders or replay prior scores.
-    const poll = async () => {
-      if (g.winner !== null || !document.body.contains(early)) return;
-      try {
-        if (running() || document.hidden) return;
-        const res = await fetch("/assets/crown.json", { cache: "no-store" });
-        const rules = res.ok ? await res.json() : null;
-        if (running() || g.winner !== null || !applyCrownRules(rules)) return;
-        winPoints = crownRules.target;
-        crown.progress = crownProgress(crown);
-        for (const node of document.querySelectorAll("[data-format-rule]"))
-          node.textContent = formats.crown.rule;
-        for (const node of document.querySelectorAll("[data-vp-target]"))
-          node.textContent = String(winPoints);
-        notify("Crown rules updated · " + winPoints + " VP to win");
-        refresh();
-      } catch {
-        // A rebuild or offline play can temporarily interrupt the read.
-      } finally {
-        setTimeout(poll, 2000);
-      }
-    };
-    setTimeout(poll, 2000);
+    const active = () => g.winner === null && document.body.contains(early);
+    const poll = Effect.gen(function* () {
+      yield* Effect.sleep("2 seconds");
+      if (!active() || running() || document.hidden) return;
+      const rules = yield* Effect.tryPromise(() =>
+        fetch("/assets/crown.json", { cache: "no-store" }),
+      ).pipe(
+        Effect.flatMap((res) =>
+          res.ok
+            ? Effect.tryPromise(() => res.json() as Promise<unknown>)
+            : Effect.succeed(null),
+        ),
+        Effect.option,
+      );
+      if (
+        Option.isNone(rules) ||
+        running() ||
+        !active() ||
+        !applyCrownRules(contest, rules.value)
+      )
+        return;
+      winPoints = contest.rules.target;
+      crown.progress = crownProgress(crown, contest.rules);
+      for (const node of document.querySelectorAll("[data-format-rule]"))
+        node.textContent = crownDescription(contest.rules);
+      for (const node of document.querySelectorAll("[data-vp-target]"))
+        node.textContent = String(winPoints);
+      notify("Crown rules updated · " + winPoints + " VP to win");
+      refresh();
+    });
+    pollFiber = Effect.runFork(
+      Effect.whileLoop({
+        while: () => !disposed && active(),
+        body: () => poll,
+        step: () => {},
+      }),
+    );
   }
   refresh();
-  requestAnimationFrame(frame);
+  scheduleFrame();
+  });
+  if (Result.isFailure(init)) {
+    dispose();
+    throw init.failure;
+  }
+  return dispose;
 }

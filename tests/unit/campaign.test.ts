@@ -7,10 +7,10 @@ import { intel, setSonar, visible } from "../../src/game/missions";
 import { updateSupply } from "../../src/game/supply";
 
 for (const format of ["expedition", "annihilation"] as const) {
-  test(format + " stays in solo playtests", () => {
+  test(format + " works on public solo links", () => {
     const params = new URLSearchParams({format});
     expect(experiment(params, "tidefront.localhost").format).toBe(format);
-    expect(experiment(params, "tidefront.example").format).toBe("domination");
+    expect(experiment(params, "tidefront.example").format).toBe(format);
   });
 }
 

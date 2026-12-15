@@ -1,21 +1,10 @@
-import { coastalGuns, missileTime, surfaceTime } from "../game/air";
+import { coastalGuns, portTarget, missileTime, surfaceTime } from "../game/air";
 import type { State, Team } from "../game/isles";
 import { inSight, sources, visible } from "../game/missions";
 import { clamp01, smooth, type Point } from "../game/motion";
+import type { ProjectileSample } from "../game/remote";
 
-type Spot = [x: number, z: number, y: number];
-
-export type ProjectileSample = {
-  id: number;
-  kind: "missile" | "torpedo" | "coastal" | "shell";
-  x: number;
-  z: number;
-  y: number;
-  warning?: [number, number];
-  warningOnly?: true;
-  // Filled locally from earlier visible samples, never sent by the server.
-  trail?: Spot[];
-};
+export type { ProjectileSample } from "../game/remote";
 
 export function sampleProjectiles(
   g: State,
@@ -28,8 +17,15 @@ export function sampleProjectiles(
   const lit = (p: Point) => sight.some((s) => inSight(g, s, p));
   const result: ProjectileSample[] = [];
   for (const r of g.air.rounds) {
-    const target = g.units.find((u) => u.id === r.to);
-    if (!target || target.hp <= 0 || !visible(g, target, team)) continue;
+    const port = r.to < 0 ? portTarget(g, r.to) : undefined;
+    const unit = r.to >= 0 ? g.units.find((u) => u.id === r.to) : undefined;
+    const target =
+      port && lit(port)
+        ? port
+        : unit && unit.hp > 0 && visible(g, unit, team)
+          ? unit
+          : undefined;
+    if (!target) continue;
     const incoming = r.team !== team;
     const kind = r.torpedo
       ? "torpedo"

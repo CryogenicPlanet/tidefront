@@ -4,10 +4,12 @@ import { payout } from "../game/domination";
 import { roles } from "../game/fleet";
 import { unlockLevel, buildQuote, startingHP } from "../game/isles";
 import { aircraftHP } from "../game/air";
+import { formats } from "../game/experiments";
 import { missions } from "../game/missions";
 import { shots } from "./GameArt";
 
 const mode = missions.domination;
+const betaModes = ["crown", "trade", "expedition", "annihilation"] as const;
 
 // domination.ts: a turn is 10 seconds of game time (Math.floor(g.time / 10)),
 // and holding the enemy capital wins at 30 seconds of occupation.
@@ -43,7 +45,10 @@ const units = (
 ).map(([kind, name]) => {
   const level = unlockLevel(kind);
   const aircraft =
-    kind === "fighter" || kind === "awacs" || kind === "interceptor" || kind === "bomber";
+    kind === "fighter" ||
+    kind === "awacs" ||
+    kind === "interceptor" ||
+    kind === "bomber";
   return {
     kind,
     name,
@@ -52,7 +57,12 @@ const units = (
     cost: buildQuote(
       {
         level,
-        buildings: kind === "bomber" ? ["aviation"] : kind === "battleship" ? ["shipyard"] : [],
+        buildings:
+          kind === "bomber"
+            ? ["aviation"]
+            : kind === "battleship"
+              ? ["shipyard"]
+              : [],
       },
       kind,
       true,
@@ -102,7 +112,9 @@ function HowToPlay() {
               {i + 1}
             </span>
             <span className="grid gap-1">
-              <span className="text-[15.5px] leading-6 font-medium text-parch">{step.title}</span>
+              <span className="text-[15.5px] leading-6 font-medium text-parch">
+                {step.title}
+              </span>
               <span className="text-[13.5px] leading-relaxed text-parch/70 text-pretty">
                 {step.body}
               </span>
@@ -127,13 +139,17 @@ function Scoring() {
     <div className="grid content-start gap-4">
       <Heading>Scoring</Heading>
       <p className="text-[13.5px] leading-relaxed text-parch/70 text-pretty">
-        Each turn, supplied star cities pay victory points. One star alone scores nothing.
+        Each turn, supplied star cities pay victory points. One star alone
+        scores nothing.
       </p>
       <table className="w-full border-collapse text-[14px]">
         <caption className="sr-only">Victory points per turn</caption>
         <thead>
           <tr className="text-[12px] text-slate">
-            <th scope="col" className="pb-1.5 text-left font-normal whitespace-nowrap">
+            <th
+              scope="col"
+              className="pb-1.5 text-left font-normal whitespace-nowrap"
+            >
               Supplied stars
             </th>
             <th scope="col" className="pb-1.5 text-right font-normal">
@@ -217,21 +233,43 @@ function UnitRoles() {
           {units.map((u) => (
             <tr key={u.kind} className="border-t border-parch/10 align-top">
               <th scope="row" className="py-2 text-left font-normal">
-                <span className="block font-serif text-[18px] leading-6 text-parch">{u.name}</span>
-                <span className="block text-[13px] leading-snug text-parch/70">{u.role}</span>
+                <span className="block font-serif text-[18px] leading-6 text-parch">
+                  {u.name}
+                </span>
+                <span className="block text-[13px] leading-snug text-parch/70">
+                  {u.role}
+                </span>
               </th>
               <td className="py-2 pl-3 text-right whitespace-nowrap text-parch/70 tabular-nums">
                 Lv {u.level}
               </td>
-              <td className="py-2 pl-3 text-right text-parch tabular-nums">{u.cost}</td>
-              <td className="py-2 pl-3 text-right text-parch/70 tabular-nums">{u.hp}</td>
+              <td className="py-2 pl-3 text-right text-parch tabular-nums">
+                {u.cost}
+              </td>
+              <td className="py-2 pl-3 text-right text-parch/70 tabular-nums">
+                {u.hp}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="text-[12.5px] leading-normal text-slate">
-        Prices show the unit cost at its first eligible level, excluding building and upgrade costs.
-        Battleships need a Shipyard and stealth bombers need Airfield works.
+        Prices show the unit cost at its first eligible level, excluding
+        building and upgrade costs. Battleships need a Shipyard and stealth
+        bombers need Airfield works.
+      </p>
+      <p className="text-[12.5px] leading-normal text-slate">
+        Select a cruiser, carrier or airfield and target a visible rival port.
+        Hit walls to weaken air defense or crater the runway to ground aircraft.
+        Larger ports, towers and Airfield works increase defense. A supplied,
+        uncontested port restores 10 runway HP each turn without a hit. A closed
+        runway reopens at 40 HP.
+      </p>
+      <p className="text-[12.5px] leading-normal text-slate">
+        Air cover counts ready multirole fighters as one and interceptors as
+        two. Twice the opposing score gives air superiority. Four points with no
+        known opposition gives supremacy. Fog can hide more aircraft, and port
+        defenses still fire.
       </p>
     </div>
   );
@@ -246,11 +284,15 @@ function Glossary() {
       className="mt-14 grid scroll-mt-8 gap-8 border-t border-star/50 pt-8 outline-none lg:grid-cols-[1fr_2fr] lg:gap-16"
     >
       <div>
-        <h3 id="glossary-title" className="m-0 font-serif text-4xl font-light text-parch">
+        <h3
+          id="glossary-title"
+          className="m-0 font-serif text-4xl font-light text-parch"
+        >
           Glossary
         </h3>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-parch/70">
-          Look up a unit, check how bonuses combine or work out why a port stopped scoring.
+          Look up a unit, check how bonuses combine or work out why a port
+          stopped scoring.
         </p>
         <a
           className="mt-4 inline-block text-sm text-star underline underline-offset-4"
@@ -264,15 +306,25 @@ function Glossary() {
           <details key={title} className="group border-b border-parch/15">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 font-serif text-2xl text-parch hover:text-star [&::-webkit-details-marker]:hidden">
               {title}
-              <span aria-hidden="true" className="font-sans text-xl text-star group-open:rotate-45">
+              <span
+                aria-hidden="true"
+                className="font-sans text-xl text-star group-open:rotate-45"
+              >
                 +
               </span>
             </summary>
             <dl className="m-0 grid gap-6 pb-8">
               {entries.map(([term, text]) => (
-                <div key={term} className="grid gap-1 sm:grid-cols-[1fr_2fr] sm:gap-6">
-                  <dt className="text-sm font-medium leading-6 text-star">{term}</dt>
-                  <dd className="m-0 max-w-prose text-sm leading-6 text-parch/80">{text}</dd>
+                <div
+                  key={term}
+                  className="grid gap-1 sm:grid-cols-[1fr_2fr] sm:gap-6"
+                >
+                  <dt className="text-sm font-medium leading-6 text-star">
+                    {term}
+                  </dt>
+                  <dd className="m-0 max-w-prose text-sm leading-6 text-parch/80">
+                    {text}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -334,7 +386,7 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
               </p>
             </div>
           </div>
-          <div className="relative grid min-h-[200px] place-content-center overflow-hidden border border-dashed border-parch/20 bg-sea p-8 text-center">
+          <div className="relative grid min-h-[200px] place-content-center overflow-hidden border border-parch/20 bg-sea p-8 text-center">
             <img
               src={shots.east.src}
               width={2400}
@@ -345,13 +397,16 @@ export function FieldGuide({ id }: { id: string }): ReactNode {
               className="absolute inset-0 block size-full object-cover opacity-25 blur-[2px] grayscale-[60%]"
             />
             <div className="relative grid gap-2">
-              <p className="m-0 text-[12px] font-semibold tracking-[0.2em] text-slate uppercase">
-                Coming soon
+              <p className="m-0 text-[12px] font-semibold tracking-[0.2em] text-shoal uppercase">
+                Beta · Solo
               </p>
-              <p className="m-0 font-display text-[clamp(30px,3vw,44px)] leading-[0.95] font-bold text-parch/85 uppercase">
-                More game
-                <br />
-                modes
+              <ul className="m-0 grid list-none gap-1.5 p-0 font-display text-[clamp(28px,2.6vw,40px)] leading-[0.95] font-bold text-parch uppercase">
+                {betaModes.map((format) => (
+                  <li key={format}>{formats[format].title}</li>
+                ))}
+              </ul>
+              <p className="m-0 pt-1 text-[13.5px] leading-snug text-parch/75">
+                Play solo, then open Advanced settings.
               </p>
             </div>
           </div>

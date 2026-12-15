@@ -1,4 +1,4 @@
-// bun tools/analysis/cinematic-capture.ts [--draft] [--baseline]
+// bun tools/analysis/cinematic-capture.ts [--draft] [--baseline] [--night]
 // --draft renders a contact sheet. --baseline checks framing before the preset exists.
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -8,12 +8,13 @@ declare global {
     renderWipe: (n: number, encode: boolean) => string;
   }
 }
+const night = process.argv.includes("--night");
 const draft = process.argv.includes("--draft");
 const baseline = process.argv.includes("--baseline");
 const width = draft ? 960 : 1920,
   height = (width * 9) / 16;
 const out = resolve(process.env.CAPTURE_DIR ?? "../.art-previews/tidefront");
-const dir = resolve(process.env.SCRATCH_DIR ?? "/tmp/tf-cinematic");
+const dir = resolve(process.env.SCRATCH_DIR ?? (night ? "/tmp/tf-night" : "/tmp/tf-cinematic"));
 await mkdir(dir, { recursive: true });
 await mkdir(out, { recursive: true });
 const result = await Bun.build({
@@ -26,13 +27,13 @@ const result = await Bun.build({
         // Compress the arc of the sun only. Waves and weather still run in real time.
         build.onLoad({ filter: /chart-room\/board\.ts$/ }, async ({ path }) => {
           const source = await Bun.file(path).text();
-          const sun = /sunlight\(time,\s*sunDir\)/;
+          const sun = /skyPhase\(time,/;
           if (!sun.test(source)) throw Error("Update the offline sun clock");
           return {
             loader: "ts",
             contents: source.replace(
               sun,
-              "sunlight(window.cineSun ?? time,sunDir)",
+              "skyPhase(window.cineSun ?? time,",
             ),
           };
         });
@@ -98,7 +99,7 @@ try {
       "<style>body{margin:0;overflow:hidden}</style><canvas></canvas>",
     );
     await page.evaluate(
-      async ({ font, code, shot, baseline }) => {
+      async ({ font, code, shot, baseline, night }) => {
         const face = new FontFace(
           "Caption",
           "url(data:font/woff2;base64," + font + ")",
@@ -121,12 +122,12 @@ try {
           win.document.body.append(script);
           return win;
         }
-        const original = scene("ultra"),
-          cinema = baseline ? original : scene("cinematic");
+        const original = scene(night ? "night" : "ultra"),
+          cinema = night || baseline ? original : scene("cinematic");
         Object.assign(window, {
           renderWipe(n: number, encode: boolean) {
             const u =
-              shot === "ridge" ? 1 : Math.min(1, Math.max(0, (n - 55) / 99));
+              night || shot === "ridge" ? 1 : Math.min(1, Math.max(0, (n - 55) / 99));
             const edge = innerWidth * (1 - u * u * (3 - 2 * u));
             const a = u < 1 ? original.cineFrame(n) : null;
             const b = cinema === original && a ? a : cinema.cineFrame(n);
@@ -158,6 +159,7 @@ try {
               ctx.fillRect(x, 976, 3, 55);
               ctx.restore();
             }
+            if (night) return canvas.toDataURL("image/jpeg", 0.96).split(",")[1];
             caption("ULTRA", false, (edge / innerWidth - 0.14) * 12);
             caption(
               shot === "ridge" ? "CINEMATIC   /   SUN TIMELAPSE" : "CINEMATIC",
@@ -168,7 +170,7 @@ try {
           },
         });
       },
-      { font, code, shot, baseline },
+      { font, code, shot, baseline, night },
     );
     if (errors.length) throw Error(errors[0]);
     const proc = draft
@@ -299,6 +301,6 @@ if (draft) {
     "256k",
     "-movflags",
     "+faststart",
-    out + "/Tidefront-Cinematic.mp4",
+    out + (night ? "/Tidefront-Nightfall.mp4" : "/Tidefront-Cinematic.mp4"),
   ]);
 }

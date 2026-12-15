@@ -7,7 +7,10 @@ import "./reveal.css";
 import { Button } from "../components/ui/button";
 import { MenuSettings } from "./MenuSettings";
 import { RotateCcw, LogOut } from "lucide-react";
-import { bindSheet } from "./mobile-sheet";
+import {
+  createSheetController,
+  type SheetController,
+} from "./mobile-sheet";
 
 function MapLayers() {
   return (
@@ -219,6 +222,35 @@ function GameMenu() {
         ></button>
         <div id="events" hidden></div>
       </div>
+      <section
+        id="portStrike"
+        popover="auto"
+        aria-labelledby="portStrikeName"
+        className="hud-panel fixed inset-0 m-auto hidden h-fit max-h-[94dvh] w-[min(380px,calc(100vw-2rem))] gap-3 overflow-y-auto bg-hull p-4 text-foam backdrop:bg-abyss/55 [&:popover-open]:grid"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span id="portStrikeName" className="font-serif text-2xl" />
+          <Button variant="ghost" aria-label="Close port details" popoverTarget="portStrike" popoverTargetAction="hide" className="size-11">
+            <X />
+          </Button>
+        </div>
+        <div className="border-y border-rule py-3 text-sm">
+          <div id="portAirspace" className="font-medium text-brass" />
+          <div id="portCoverage" className="mt-1 text-mist" />
+        </div>
+        <div id="portInstruction" className="text-sm" />
+        {(["runway", "walls"] as const).map((site) => (
+          <Button key={site} id={"strike-" + site} variant="outline" className="grid h-auto min-h-12 justify-items-start justify-stretch gap-1 whitespace-normal p-3 text-left disabled:opacity-70">
+            <span className="flex w-full justify-between gap-2">
+              {site === "runway" ? "Runway" : "Walls"}
+              <span className="text-brass" id={"hp-" + site} />
+            </span>
+            <span className="text-xs font-normal text-mist">
+              {site === "runway" ? "At 0 HP flights stop. Supplied runways repair 10 HP per turn and reopen at 40 HP." : "Damage reduces air defense and makes the port easier to capture."}
+            </span>
+          </Button>
+        ))}
+      </section>
       <section
         id="damageGuide"
         popover="auto"
@@ -721,7 +753,22 @@ function SheetBody({ touch, children }: { touch: boolean; children: ReactNode })
   return touch ? <div className="sheetBody">{children}</div> : <>{children}</>;
 }
 
-function CommandDock({ touch }: { touch: boolean }) {
+function CommandDock({
+  touch,
+  onSheet,
+}: {
+  touch: boolean;
+  onSheet?: (controller: SheetController | null) => void;
+}) {
+  const bindUnitSheet = (sheet: HTMLElement | null) => {
+    if (!sheet) return;
+    const controller = createSheetController(sheet);
+    onSheet?.(controller);
+    return () => {
+      onSheet?.(null);
+      controller.dispose();
+    };
+  };
   return (
     <>
       <footer className="pointer-events-none absolute inset-x-3 bottom-3 z-10 grid grid-cols-[auto_minmax(0,1fr)_minmax(196px,216px)] items-end gap-4">
@@ -730,7 +777,7 @@ function CommandDock({ touch }: { touch: boolean }) {
             the defense choice. Stats stay folded under Details. */}
         <div
           id="unitWindow"
-          ref={touch ? bindSheet : undefined}
+          ref={touch ? bindUnitSheet : undefined}
           className="cmd-window pointer-events-auto col-start-1 grid max-h-[calc(100dvh-96px)] w-[300px] overflow-y-auto [&:has(#selection:empty):has(#actions:empty)]:hidden [.cityDock_&]:w-[340px]"
         >
           {touch && (
@@ -932,7 +979,11 @@ function ResultsDialog() {
   );
 }
 
-export function GameHud({ format, trials }: Ruleset) {
+export function GameHud({
+  format,
+  trials,
+  onSheet,
+}: Ruleset & { onSheet?: (controller: SheetController | null) => void }) {
   const touch = matchMedia("(pointer: coarse)").matches;
   return (
     <>
@@ -942,7 +993,7 @@ export function GameHud({ format, trials }: Ruleset) {
       <Briefing format={format} trials={trials} />
       <Rules format={format} trials={trials} />
       <MapControls touch={touch} />
-      <CommandDock touch={touch} />
+      <CommandDock touch={touch} onSheet={onSheet} />
       <ResultsDialog />
       <RevealBar />
     </>

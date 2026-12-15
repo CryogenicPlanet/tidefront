@@ -8,9 +8,12 @@
     "duel": "bun src/multiplayer/duel-server.ts",
     "build:duel": "vite build --mode duel --outDir service/dist && bun build src/multiplayer/duel-server.ts --target=bun --outdir service",
     "test": "bun test",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "lint": "oxlint --type-aware --deny-warnings src worker tests",
     "check": "effect-tsgo tsc --noEmit",
     "lsp": "effect-tsgo tsc --lsp --stdio",
-    "prepare": "effect-tsgo patch --typescript --no-oxlint",
+    "prepare": "effect-tsgo patch --typescript --oxlint",
     "mcp": "bun tools/arena/arena-mcp.ts",
     "arena": "bun tools/arena/play.ts referee",
     "series": "bun tools/analysis/series.ts",
@@ -37,8 +40,7 @@
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
     "three": "^0.187.0",
-    "ws": "^8.23.2",
-    "zod": "4.6.7"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@effect/tsgo": "0.76.2",
@@ -50,12 +52,14 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "^1.66.0",
-    "prettier": "^3.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.2",
-    "wrangler": "4.173.1"
+    "wrangler": "4.173.1",
+    "zod": "4.6.7"
   },
   "type": "module",
   "private": true,

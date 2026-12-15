@@ -45,7 +45,9 @@ try {
   await fleet.nth(5).waitFor({ state: "attached" });
   assert.deepEqual(
     await fleet.evaluateAll((pins) =>
-      pins.map((pin) => pin.getAttribute("data-name")?.split(" ")[0]).sort(),
+      pins
+        .map((pin) => pin.getAttribute("data-name")?.split(" ")[0] ?? "")
+        .sort((a, b) => a.localeCompare(b)),
     ),
     ["Carrier", "Cruiser", "Destroyer", "Frigate", "Submarine", "Tank"],
   );

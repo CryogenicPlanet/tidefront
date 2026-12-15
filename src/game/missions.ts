@@ -1,3 +1,4 @@
+import { maneuver, type Policy } from "./tactics";
 import {
   canSetSensors,
   modeForShip,
@@ -55,6 +56,7 @@ export const missions = {
 export type Mission = keyof typeof missions;
 type Point = { x: number; z: number };
 export type Operation = {
+  policy?: Policy | "rules";
   // Present only when a second human replaces patrol and production AI.
   eastIntel?: Intelligence;
   computerIntel?: Intelligence;
@@ -397,7 +399,11 @@ export function visible(
   precomputed?: Source[],
 ) {
   if (!team && fogLifted(g)) return true;
-  if (g.op?.contest?.options.format === "annihilation" && !g.cities.some(c => c.team === u.team)) return true;
+  if (
+    g.op?.contest?.options.format === "annihilation" &&
+    !g.cities.some((c) => c.team === u.team)
+  )
+    return true;
   if (g.remote && team && !u.team && u.kind === "submarine")
     return g.remote.detected.has(u.id);
   if (!g.op || u.team === team || (g.remote && !team)) return true;
@@ -475,7 +481,7 @@ export function visible(
   return precomputed ? seenWithSources(g, precomputed, u) : seen(g, u, team);
 }
 type Intelligence = Pick<Operation, "chart" | "ports" | "contacts">;
-type SurveyCache = {
+export type SurveyCache = {
   grid: State["grid"];
   contest: boolean;
   size: number;
@@ -483,7 +489,7 @@ type SurveyCache = {
   maxGroundR: Float64Array;
   maxAirR: Float64Array;
 };
-const surveyCaches = new WeakMap<Set<number>, SurveyCache>();
+
 export function intel(g: State) {
   if (!g.op || g.remote) return;
   recordIntel(g, 0, g.op);
@@ -511,7 +517,7 @@ function surveySources(
   const contest = !!g.op?.contest;
   let cache: SurveyCache | undefined;
   if (persistent) {
-    cache = surveyCaches.get(chart);
+    cache = g.scratch.surveys.get(chart);
     if (
       !cache ||
       cache.grid !== grid ||
@@ -528,7 +534,7 @@ function surveySources(
           maxGroundR: new Float64Array(n),
           maxAirR: new Float64Array(n),
         };
-        surveyCaches.set(chart, cache);
+        g.scratch.surveys.set(chart, cache);
       } else {
         cache.grid = grid;
         cache.contest = contest;
@@ -784,6 +790,8 @@ export function patrol(
   }
   if (op.computerIntel) surveyFront(g, op.computerIntel);
   if (op.contest) expand(g, op.contest, red, move);
+  if (op.contest && op.policy && op.policy !== "rules")
+    maneuver(g, red, foes, op.policy, move);
   for (const [i, u] of red.entries()) {
     if (!op.contest && u.kind === "submarine" && nearLane(g, u)) {
       u.blockading = "covert";

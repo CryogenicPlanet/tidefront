@@ -1,5 +1,6 @@
 // Reproducible real-browser WebGL2 renderer performance benchmark for Tidefront.
 // Usage:
+//   bun tools/analysis/render-perf.ts --quality cinematic,traced,terrain --scenarios close-fleet,dense-fleet
 //   bun tools/analysis/render-perf.ts
 //   bun tools/analysis/render-perf.ts --trials 3 --quality ultra
 //   bun tools/analysis/render-perf.ts --quality all --trials 2
@@ -100,6 +101,7 @@ const ALL_SCENARIOS: ScenarioName[] = [
   "normal-play",
   "large-fleet-combat",
   "dense-fleet",
+  "close-fleet",
   "heavy-damage-losses",
   "pan-zoom-fog",
 ];
@@ -476,6 +478,7 @@ async function main() {
           });
           const errors: string[] = [];
           page.on("pageerror", (e) => errors.push(e.message));
+          page.on("console", (m) => { if (m.type() === "error" || /GL_INVALID|WebGL: INVALID/.test(m.text())) errors.push(m.text()); });
           await page.setContent(
             `<style>html,body{margin:0;overflow:hidden;background:#0a1929}</style>`,
           );

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { Effect, Option } from "effect";
 import { randomBytes } from "node:crypto";
 import {
   checkpoint,
@@ -8,19 +9,28 @@ import {
 } from "../src/multiplayer/checkpoint";
 import { decodeDuel, type Command, type Reply } from "../src/multiplayer/duel";
 import {
+  handshakeTimeoutMs,
+  maxMessageBytes,
+  maxMessagesPerSecond,
+  roomTtlMs,
+  seatTokenPattern,
+} from "../src/multiplayer/protocol";
+import {
+  createHostedRoom,
+  dispatchPlan,
   generate,
-  applyPlan,
+  interactGuest,
   join,
-  playerName,
   proof,
+  resolveSeatClaim,
   snapshot,
   unavailable,
 } from "../src/multiplayer/room-core";
 import type { Action } from "../src/multiplayer/agent-api";
 import type { Team } from "../src/game/isles";
 
-const ttl = 24 * 60 * 60_000;
-const handshake = 15_000;
+const ttl = roomTtlMs;
+const handshake = handshakeTimeoutMs;
 type SocketState = {
   hostCode?: string;
   team?: Team;
@@ -95,7 +105,7 @@ export class TidefrontRoom extends DurableObject<Env> {
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({
-      hostCode,
+      ...(hostCode !== undefined ? { hostCode } : {}),
       connected: now,
       window: now,
       count: 0,
@@ -115,7 +125,9 @@ export class TidefrontRoom extends DurableObject<Env> {
     const states = [snapshot(room, 0, replay), snapshot(room, 1, replay)];
     this.save(room);
     for (const ws of this.seated()) {
-      send(ws, states[state(ws).team!]);
+      const team = state(ws).team;
+      if (team === undefined) continue;
+      send(ws, states[team]);
       if (states[0].view.winner !== null) ws.close(1000);
     }
   }
@@ -126,16 +138,14 @@ export class TidefrontRoom extends DurableObject<Env> {
     round: number,
     orders: readonly Command[],
   ) {
-    const result = applyPlan(room, team, round, orders);
-    if (result === "timeout") {
-      this.finish("Turn could not settle");
-      return unavailable;
-    }
-    if (typeof result !== "string") this.publish(room, true);
-    else if (result === "waiting") {
-      this.save(room);
-      for (const ws of this.seated()) send(ws, { type: "ready", team });
-    } else return { type: "error", message: result } as const;
+    return dispatchPlan(room, team, round, orders, {
+      onTimeout: () => this.finish("Turn could not settle"),
+      onWaiting: () => {
+        this.save(room);
+        for (const ws of this.seated()) send(ws, { type: "ready", team });
+      },
+      onResolved: () => this.publish(room, true),
+    });
   }
 
   // Guest-only RPC from the validating HTTP handler.
@@ -144,23 +154,26 @@ export class TidefrontRoom extends DurableObject<Env> {
   }
 
   private guest(code: string, token: string, action: Action): Reply {
-    const room = this.load();
-    if (!room || room.code !== code || !/^[a-f0-9]{64}$/.test(token))
-      return unavailable;
-    const key = proof(token);
-    if (action.type === "join" && !room.game && key !== room.proofs[0]) {
-      join(room, generate, token, action.name);
-      this.publish(room, false);
-    }
-    if (!room.game || room.proofs[1] !== key) return unavailable;
-    if (action.type === "submit") {
-      const error = this.submit(room, 1, action.round, action.orders);
-      if (error) return error;
-    }
-    return snapshot(room, 1);
+    return interactGuest(this.load(), code, token, action, {
+      join: (room, guestToken, name) => {
+        join(room, generate, guestToken, name);
+        this.publish(room, false);
+      },
+      submit: (room, round, orders) => this.submit(room, 1, round, orders),
+    });
   }
 
   webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    const done = Effect.runSync(
+      Effect.try(() => this.handleMessage(ws, raw)).pipe(
+        Effect.tapCause((cause) => Effect.logError(cause)),
+        Effect.option,
+      ),
+    );
+    if (Option.isNone(done)) ws.close(1011);
+  }
+
+  private handleMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (ws.readyState !== WebSocket.OPEN) return;
     const info = state(ws);
     const now = Date.now();
@@ -170,9 +183,9 @@ export class TidefrontRoom extends DurableObject<Env> {
     }
     if (
       typeof raw !== "string" ||
-      raw.length > 8192 ||
-      new TextEncoder().encode(raw).length > 8192 ||
-      ++info.count > 40 ||
+      raw.length > maxMessageBytes ||
+      new TextEncoder().encode(raw).length > maxMessageBytes ||
+      ++info.count > maxMessagesPerSecond ||
       (info.team === undefined && now - info.connected >= handshake)
     )
       return ws.close(1008);
@@ -195,36 +208,30 @@ export class TidefrontRoom extends DurableObject<Env> {
     if (message.type === "leave" || message.type === "submit")
       return send(ws, unavailable);
     const token = message.token ?? randomBytes(32).toString("hex");
-    if (!/^[0-9a-f]{64}$/.test(token))
+    if (!seatTokenPattern.test(token))
       return send(ws, { type: "error", message: "Invalid seat key" });
-    const key = proof(token);
     if (message.type === "host") {
       const code = info.hostCode;
       if (!code || room) return send(ws, unavailable);
-      this.save({
-        code,
-        map: message.map,
-        active: now,
-        names: [playerName(message.name, "West"), "East"],
-        proofs: [key],
-        failed: [[], []],
-      });
-      ws.serializeAttachment({ ...info, hostCode: undefined, team: 0 });
+      this.save(createHostedRoom(code, token, now, message.name, message.map));
+      const { hostCode: _hostCode, ...rest } = info;
+      ws.serializeAttachment({ ...rest, team: 0 });
       return send(ws, { type: "invite", code });
     }
     if (!room || room.code !== message.code) return send(ws, unavailable);
-    if (message.type === "join" && !room.game && key !== room.proofs[0]) {
-      join(room, generate, token, message.name);
+    const claim = resolveSeatClaim(room, message, proof(token));
+    if (claim._tag === "Unavailable") return send(ws, unavailable);
+    if (claim._tag === "JoinGuest") {
+      join(room, generate, token, claim.name);
       ws.serializeAttachment({ ...info, team: 1 });
       this.publish(room, false);
       return;
     }
-    const team = room.proofs.indexOf(key);
-    if ((team !== 0 && team !== 1) || (message.type === "join" && team !== 1))
-      return send(ws, unavailable);
+    const team = claim.team;
     const old = this.seated().find((peer) => state(peer).team === team);
     if (old) {
-      old.serializeAttachment({ ...state(old), team: undefined });
+      const { team: _team, ...rest } = state(old);
+      old.serializeAttachment(rest);
       send(old, { type: "closed", message: "Seat opened in another tab" });
       old.close(1000);
     }

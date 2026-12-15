@@ -1,0 +1,336 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { parseSync } from "rolldown/utils";
+
+const root = join(import.meta.dir, "../..");
+
+function collectFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      out.push(...collectFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry) && !entry.endsWith(".d.ts")) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+type AstNode = {
+  readonly type: string;
+  readonly start?: number;
+  readonly [key: string]: unknown;
+};
+
+function isNode(value: unknown): value is AstNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string"
+  );
+}
+
+function lineOf(source: string, offset: number | undefined): number {
+  if (offset === undefined || offset <= 0) return 1;
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function walk(node: unknown, visit: (node: AstNode) => void): void {
+  if (!isNode(node)) return;
+  visit(node);
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, visit);
+    } else {
+      walk(value, visit);
+    }
+  }
+}
+
+const mutableConstructors = new Set([
+  "Map",
+  "Set",
+  "WeakMap",
+  "WeakSet",
+  "Int8Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Int16Array",
+  "Uint16Array",
+  "Int32Array",
+  "Uint32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+]);
+
+const statefulFactories = new Set([
+  "traversalBuffers",
+  "flightHistory",
+  "simulationScratch",
+  "createStraits",
+  "createClassicGrid",
+  "grid",
+  "createAir",
+  "createContest",
+]);
+
+// Inspect top-level initializer values without descending into function bodies.
+function findModuleMutableInit(node: AstNode | null): string | undefined {
+  if (!node) return;
+  switch (node.type) {
+    case "ArrowFunctionExpression":
+    case "FunctionExpression":
+    case "ClassExpression":
+      return;
+    case "TSAsExpression":
+    case "TSSatisfiesExpression":
+    case "TSNonNullExpression":
+    case "ParenthesizedExpression":
+      return findModuleMutableInit(
+        isNode(node.expression) ? node.expression : null,
+      );
+    case "NewExpression": {
+      const callee = isNode(node.callee) ? node.callee : null;
+      if (
+        callee?.type === "Identifier" &&
+        typeof callee.name === "string" &&
+        mutableConstructors.has(callee.name)
+      ) {
+        return `new ${callee.name}(...)`;
+      }
+      return;
+    }
+    case "CallExpression": {
+      const callee = isNode(node.callee) ? node.callee : null;
+      if (
+        callee?.type === "Identifier" &&
+        typeof callee.name === "string" &&
+        statefulFactories.has(callee.name)
+      ) {
+        return `${callee.name}(...)`;
+      }
+      return;
+    }
+    case "ArrayExpression": {
+      const elements = Array.isArray(node.elements) ? node.elements : [];
+      for (const el of elements) {
+        if (!isNode(el)) continue;
+        const hit = findModuleMutableInit(
+          el.type === "SpreadElement" && isNode(el.argument) ? el.argument : el,
+        );
+        if (hit) return hit;
+      }
+      return;
+    }
+    case "ObjectExpression": {
+      const properties = Array.isArray(node.properties) ? node.properties : [];
+      for (const prop of properties) {
+        if (!isNode(prop)) continue;
+        const child =
+          prop.type === "Property"
+            ? prop.value
+            : prop.type === "SpreadElement"
+              ? prop.argument
+              : null;
+        if (!isNode(child)) continue;
+        const hit = findModuleMutableInit(child);
+        if (hit) return hit;
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+const auditedFiles = [
+  ...collectFiles(join(root, "src/game")),
+  ...collectFiles(join(root, "src/multiplayer")),
+  ...collectFiles(join(root, "worker")),
+  join(root, "src/client/alerts.ts"),
+  join(root, "src/client/auto-cinema.ts"),
+  join(root, "src/client/combat-camera.ts"),
+  join(root, "src/client/final-board.ts"),
+  join(root, "src/client/game-audio.ts"),
+  join(root, "src/client/hangar.ts"),
+  join(root, "src/client/islands.ts"),
+  join(root, "src/client/minimap.ts"),
+  join(root, "src/client/mobile-sheet.ts"),
+  join(root, "src/client/music-context.ts"),
+  join(root, "src/client/music-engine.ts"),
+  join(root, "src/client/music-manifest.ts"),
+  join(root, "src/client/playtest-log.ts"),
+  join(root, "src/client/preferences.ts"),
+  join(root, "src/client/rangeKey.ts"),
+  join(root, "src/client/render/chart-room/fog.ts"),
+  join(root, "src/client/render/chart-room/water.ts"),
+  join(root, "src/client/sensor-picker.ts"),
+  join(root, "src/client/storage.ts"),
+  join(root, "src/client/touch-board.ts"),
+  join(root, "src/client/turn-recap.ts"),
+  join(root, "src/client/Tutorial.tsx"),
+  join(root, "src/client/volume.ts"),
+];
+
+test("audited modules contain no module-level mutable state", () => {
+  const violations: string[] = [];
+  for (const file of auditedFiles) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    for (const stmt of parsed.program.body) {
+      if (!isNode(stmt)) continue;
+      const decl =
+        stmt.type === "ExportNamedDeclaration" && isNode(stmt.declaration)
+          ? stmt.declaration
+          : stmt;
+      if (decl.type !== "VariableDeclaration") continue;
+      if (decl.kind === "let" || decl.kind === "var") {
+        violations.push(
+          `${rel}:${lineOf(source, decl.start)} module-level ${decl.kind}`,
+        );
+        continue;
+      }
+      const declarations = Array.isArray(decl.declarations)
+        ? decl.declarations
+        : [];
+      for (const d of declarations) {
+        if (!isNode(d)) continue;
+        const hit = findModuleMutableInit(isNode(d.init) ? d.init : null);
+        if (hit) {
+          violations.push(
+            `${rel}:${lineOf(source, d.start)} module-level mutable ${hit}`,
+          );
+        }
+      }
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("audited modules contain no raw try/catch statements", () => {
+  const violations: string[] = [];
+  for (const file of auditedFiles) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    walk(parsed.program, (node) => {
+      if (node.type === "TryStatement") {
+        violations.push(`${rel}:${lineOf(source, node.start)} raw try/catch`);
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+});
+
+test("src/game never imports from multiplayer, client, or worker", () => {
+  const violations: string[] = [];
+  const forbidden = /(?:^|\/)(?:multiplayer|client|worker)(?:\/|$)/;
+  for (const file of collectFiles(join(root, "src/game"))) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    const checkSpecifier = (specifier: unknown, offset: number | undefined) => {
+      if (typeof specifier === "string" && forbidden.test(specifier)) {
+        violations.push(
+          `${rel}:${lineOf(source, offset)} forbidden import "${specifier}"`,
+        );
+      }
+    };
+    walk(parsed.program, (node) => {
+      if (
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration" ||
+          node.type === "ImportExpression" ||
+          node.type === "TSImportType") &&
+        isNode(node.source) &&
+        node.source.type === "Literal"
+      ) {
+        checkSpecifier(node.source.value, node.start);
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+});
+
+test("src/multiplayer never imports from worker", () => {
+  const violations: string[] = [];
+  const forbidden = /(?:^|\/)worker(?:\/|$)/;
+  for (const file of collectFiles(join(root, "src/multiplayer"))) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    walk(parsed.program, (node) => {
+      if (
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration" ||
+          node.type === "ImportExpression" ||
+          node.type === "TSImportType") &&
+        isNode(node.source) &&
+        node.source.type === "Literal" &&
+        typeof node.source.value === "string" &&
+        forbidden.test(node.source.value)
+      ) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} forbidden import "${node.source.value}"`,
+        );
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+});
+
+test("runtime code never imports zod or touches browser storage outside storage.ts", () => {
+  const storageFile = join(root, "src/client/storage.ts");
+  const violations: string[] = [];
+  for (const file of [
+    ...collectFiles(join(root, "src")),
+    ...collectFiles(join(root, "worker")),
+  ]) {
+    const source = readFileSync(file, "utf8");
+    const parsed = parseSync(file, source);
+    expect(parsed.errors).toEqual([]);
+    const rel = relative(root, file);
+    walk(parsed.program, (node) => {
+      if (
+        (node.type === "ImportDeclaration" ||
+          node.type === "ExportNamedDeclaration" ||
+          node.type === "ExportAllDeclaration" ||
+          node.type === "ImportExpression" ||
+          node.type === "TSImportType") &&
+        isNode(node.source) &&
+        node.source.type === "Literal" &&
+        node.source.value === "zod"
+      ) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} forbidden zod import`,
+        );
+      }
+      if (
+        file !== storageFile &&
+        node.type === "Identifier" &&
+        (node.name === "localStorage" || node.name === "sessionStorage")
+      ) {
+        violations.push(
+          `${rel}:${lineOf(source, node.start)} direct ${node.name} access; use src/client/storage.ts`,
+        );
+      }
+    });
+  }
+  expect(violations).toEqual([]);
+});

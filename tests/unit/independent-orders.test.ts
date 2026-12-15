@@ -1,3 +1,4 @@
+import { Result } from "effect";
 import { expect, test } from "bun:test";
 import {
   engage,
@@ -58,7 +59,7 @@ for (const kind of ["cruiser", "submarine"] as const) {
         const attack = () => engage(after, id, target);
         expect(first === "move" ? move() : attack()).toBeTrue();
         expect(first === "move" ? attack() : move()).toBeTrue();
-        const plan = seatOrders(before, after, view);
+        const plan = Result.getOrThrow(seatOrders(before, after, view));
         expect(plan).toContainEqual({ kind: "move", id, tile: goal });
         expect(plan).toContainEqual({ kind: "attack", id, target });
         expect(m.submit(0, 0, first === "move" ? plan : plan.reverse())).toBe(

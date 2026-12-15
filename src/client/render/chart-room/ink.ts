@@ -86,15 +86,15 @@ export function markCreases(
   geometry.setAttribute("crease", new T.BufferAttribute(distances, 3));
 }
 
-export const inkFinish: T.Material["onBeforeCompile"] = (shader) => {
+export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
   shader.vertexShader =
     "attribute vec3 crease; attribute float livery; varying vec4 panel; varying vec3 edgeDistance;\n" +
     shader.vertexShader.replace(
       "#include <begin_vertex>",
       "#include <begin_vertex>\nedgeDistance=crease; panel=vec4(position,livery);",
     );
-  shader.uniforms.deckPaint = { value: deckPaint() };
-  shader.uniforms.flightPaint = { value: flightPaint() };
+  shader.uniforms.deckPaint = { value: deckPaint(renderer) };
+  shader.uniforms.flightPaint = { value: flightPaint(renderer) };
   shader.fragmentShader =
     "uniform sampler2D deckPaint; uniform sampler2D flightPaint; varying vec4 panel; varying vec3 edgeDistance;\n" +
     shader.fragmentShader.replace(

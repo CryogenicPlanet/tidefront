@@ -209,6 +209,7 @@ export function addDistricts(
   yaw: number,
   radius: number,
   expandingStrip = false,
+  cratered = false,
 ) {
   const roads = new Set<number>();
   let gateBuilt = false;
@@ -356,7 +357,7 @@ export function addDistricts(
     if (use === "airfield" || use === "strip" || use === "airSite") {
       site.add(bank, "#827e55", 0.088, 0.19, 0, 0.956, 0.232, 1.48);
       if (use !== "airSite")
-        airfield(site, use === "airfield", trim, expandingStrip);
+        airfield(site, use === "airfield", trim, expandingStrip, cratered);
       else {
         block(pave, 0.088, 0.31, 0, 0.95, 0.013, 1.47);
         for (const x of [-0.336, -0.034]) {

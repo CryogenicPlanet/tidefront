@@ -1,6 +1,9 @@
 import * as T from "three";
 
 export type Cinematic = {
+  trace?: boolean;
+  terrainRays?: boolean;
+  sky?: "day" | "cycle" | "moon" | "sunset";
   sun: boolean;
   weather: boolean;
   lighting: boolean;
@@ -22,6 +25,21 @@ export function sunlight(time: number, direction: T.Vector3) {
     .set(-1.12 * Math.cos(phase), 0.52 + 0.86 * elevation, -0.83)
     .normalize();
   return elevation;
+}
+
+// One shadow map follows the dominant light through twilight. At the
+// horizon the light grazes the sea, then climbs into a silver night.
+export const cycleSeconds = 240;
+export function skyPhase(time: number, mode: Cinematic["sky"], direction: T.Vector3) {
+  if (!mode || mode === "day") return { daylight: sunlight(time, direction), night: 0 };
+  const phase = mode === "moon" ? Math.PI : mode === "sunset" ? 1.45 :
+    time * 2 * Math.PI / cycleSeconds;
+  const altitude = Math.cos(phase);
+  const night = 1 - T.MathUtils.smoothstep(altitude, -.35, .06);
+  const daylight = T.MathUtils.smoothstep(altitude, .1, .85);
+  direction.set(1.14 * Math.sin(phase) - .32 * altitude,
+    .24 + altitude * altitude * (1.15 - night * .87), -.84).normalize();
+  return { daylight, night };
 }
 
 export const cloudField = `
@@ -47,6 +65,7 @@ function sky(noise: T.Texture, sun: T.Vector3) {
     contacts: { value: true },
     direction: { value: sun },
     clock: { value: 0 },
+    night: { value: 0 },
     weather: { value: false },
     rays: { value: false },
   };
@@ -71,7 +90,7 @@ function sky(noise: T.Texture, sun: T.Vector3) {
       uniform vec3 span;
       uniform vec4 fires[3];
       uniform bool contacts;
-      uniform float clock;
+      uniform float clock,night;
       uniform bool weather,rays;
       uniform vec3 direction;
       varying vec2 ground,screen;
@@ -137,7 +156,9 @@ function sky(noise: T.Texture, sun: T.Vector3) {
         float distanceHaze=smoothstep(.52,1.24,screen.y)*(.22+.46*run);
         float mist=weather ? bank*(.055+.10*dust)+.22*distanceHaze : 0.;
         vec3 tint=mix(vec3(1.,.77,.51),vec3(1.,.94,.75),direction.y);
-        vec3 rgb=vec3(.19,.34,.46)*mist+tint*beams+vec3(.01,.025,.062)*occ;
+        tint=mix(tint,vec3(.32,.62,1.),night);
+        beams*=1.-.68*night;
+        vec3 rgb=mix(vec3(.19,.34,.46),vec3(.05,.14,.31),night)*mist+tint*beams+vec3(.01,.025,.062)*occ;
         float alpha=mist+beams+occ;
         // Paint the hot core and the wider orange scattering separately.
         // The emitter is projected with the same camera as the particle art.
@@ -296,6 +317,7 @@ export function cinemaRig(
     reflections,
     oils,
     clock: veil.uniforms.clock,
+    night: veil.uniforms.night,
     get options() {
       return options;
     },

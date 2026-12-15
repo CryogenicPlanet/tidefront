@@ -1,4 +1,4 @@
-import { cinemaRig, fullCinema, sunlight, type Cinematic } from "./cinematic";
+import { cinemaRig, fullCinema, skyPhase, type Cinematic } from "./cinematic";
 import { construction } from "./construction";
 import { stripAxis } from "./runway";
 import { portFinish } from "./port-finish";
@@ -21,7 +21,8 @@ import {
   portTime,
 } from "./settlement";
 import { createPelagicOcean } from "./water";
-import { liveChart } from "../../../game/missions";
+import { runwayClosed } from "../../../game/port-combat";
+import { liveChart, seen } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
 import { WORLD_COLORS as colors, createDioramaMaterials } from "./palette";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -39,6 +40,7 @@ export function harbor(
   plan: District[],
   yaw: number,
   reserved: Reservation[] = [],
+  cratered = false,
 ) {
   return buildSettlement(
     map,
@@ -50,6 +52,7 @@ export function harbor(
     plan,
     yaw,
     reserved,
+    cratered,
   );
 }
 export function chartBoard(
@@ -166,6 +169,7 @@ export function chartBoard(
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
   let layouts = new Map<number, DistrictLayout>();
+  const closed = new Set<number>();
   const reserved = new Map<number, Reservation[]>();
   const terrain = landscape(g, renderer);
   // Only tiles within 2 hexes of a city can affect portAngle or districtsFor.
@@ -194,9 +198,34 @@ export function chartBoard(
   sea.uniforms.uFires.value = cinema.reflections;
   const morning = new T.Color("#ffad69");
   const noon = sun.color.clone();
+  const moon = new T.Color("#a6d6ff");
+  const skyFill = new T.HemisphereLight(
+    colors.skyZenith,
+    colors.seaBounce,
+    1.25,
+  );
+  sea.uniforms.uNight = cinema.night;
+  function ambient(night: number) {
+    cinema.night.value = night;
+    scene.environmentIntensity = 0.26 - 0.2 * night;
+    skyFill.intensity = 1.25 - 0.88 * night;
+    rim.intensity = 0.68 - 0.27 * night;
+  }
   const baseShadow = sun.shadow.mapSize.x;
+  let traceTerrain = false;
   function setCinematic(options: Cinematic | null) {
     cinema.configure(options);
+    traceTerrain = !!options?.terrainRays;
+    if (!traceTerrain && sea.uniforms.uRelief.value) {
+      sea.uniforms.uRelief.value = null;
+      terrain.releaseTerrainTexture();
+    }
+    const material = sea.mesh.material;
+    if (!!options?.trace !== !!material.defines.HULL_RAYS) {
+      if (options?.trace) material.defines.HULL_RAYS = 1;
+      else delete material.defines.HULL_RAYS;
+      material.needsUpdate = true;
+    }
     sea.uniforms.uWeather.value = !!options?.weather;
     sea.uniforms.uMoving.value = !!options?.sun;
     sea.uniforms.uLighting.value = !!options?.lighting;
@@ -211,6 +240,7 @@ export function chartBoard(
     sunDir.set(-13, 19, -19).normalize();
     sun.color.copy(noon);
     sun.intensity = 3.65;
+    ambient(0);
     lastCamRight = -1;
   }
   if (quality === "cinematic") setCinematic(fullCinema);
@@ -222,6 +252,9 @@ export function chartBoard(
       sea.uniforms.uSunDir,
       sea.uniforms.uMoving,
       sea.uniforms.uWeather,
+      cinema.night,
+      sea.uniforms.uRelief,
+      sea.uniforms.uTraceTerrain,
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;
@@ -232,7 +265,7 @@ export function chartBoard(
     sun,
     sun.target,
     rim,
-    new T.HemisphereLight(colors.skyZenith, colors.seaBounce, 1.25),
+    skyFill,
     terrain.group,
     sea.mesh,
     fog.mesh,
@@ -255,12 +288,23 @@ export function chartBoard(
     portTime.value = time;
 
     sea.uniforms.uScale.value = scale;
+    // Subpixel wave and ridge probes are wasted in a fleet overview.
+    // Fade into the existing mirrored sea and shadow map as we pull back.
+    const detail = traceTerrain ? T.MathUtils.smoothstep(scale, 24, 40) : 0;
+    sea.uniforms.uTraceTerrain.value = detail;
+    if (detail && !sea.uniforms.uRelief.value)
+      sea.uniforms.uRelief.value = terrain.terrainTexture();
     cinema.clock.value = time;
     const moving = cinema.options?.sun;
     if (moving) {
-      const daylight = sunlight(time, sunDir);
-      sun.color.copy(morning).lerp(noon, daylight);
-      sun.intensity = 3.9 + 0.55 * (1 - daylight);
+      const { daylight, night } = skyPhase(time, cinema.options?.sky, sunDir);
+      ambient(night);
+      sun.color.copy(morning).lerp(noon, daylight).lerp(moon, night);
+      sun.intensity = T.MathUtils.lerp(
+        3.9 + 0.55 * (1 - daylight),
+        1.55,
+        night,
+      );
     }
     if (moving || cam.right !== lastCamRight || cam.top !== lastCamTop) {
       sunRight.set(0, 1, 0).cross(sunDir).normalize();
@@ -305,11 +349,16 @@ export function chartBoard(
       h2 = Math.imul(h2 ^ (v + 0x9e3779b9), 2246822519);
     };
     const ports = g.op!.ports;
+    closed.clear();
     for (let i = 0; i < g.cities.length; i++) {
       const c = g.cities[i];
       const info = ports.get(c.tile);
       if (!info) continue;
       mixInt(c.tile + 1);
+      if (runwayClosed(c) && (c.team === 0 || seen(g, map.tiles[c.tile]))) {
+        closed.add(c.tile);
+        mixInt(-3000);
+      }
       mixInt(info.level * 17 + info.team + 7);
       if (info.team === 0 && c.team === 0) {
         for (const job of c.jobs) {
@@ -519,14 +568,32 @@ export function chartBoard(
     }
     portGeo.dispose();
   }
+  function dispose() {
+    visionTex.dispose();
+    sea.uniforms.uNoise.value.dispose();
+    fog.uniforms.uClouds.value.dispose();
+    fog.mesh.geometry.dispose();
+    fog.mesh.material.dispose();
+    sea.mesh.geometry.dispose();
+    sea.mesh.material.dispose();
+    lights.mesh.geometry.dispose();
+    mirror?.dispose();
+    terrain.releaseTerrainTexture();
+    sun.shadow.map?.dispose();
+  }
   return {
     cinema,
+    noise: sea.uniforms.uNoise.value,
+    hulls: sea.hulls,
     setCinematic,
-    elevation: terrain.elevation,
+    elevation: (...args: Parameters<typeof terrain.elevation>) =>
+      terrain.elevation(...args),
     update,
     reflect,
     precompile,
+    dispose,
     plans,
+    closed,
     reserved,
     angles,
     swell,

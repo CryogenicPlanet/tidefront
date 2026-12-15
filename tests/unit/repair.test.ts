@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { create, tick, order, unitRepair, tiles } from "../../src/game/isles";
+import { create, tick, order, unitRepair } from "../../src/game/isles";
 import {
   cityBase,
   stationed,
@@ -91,7 +91,7 @@ test("moving cancels port repair, idle ships and tanks heal according to positio
   expect(deck.hp).toBe(55);
   turn(g);
   expect(ship.hp).toBe(75);
-  const sea = tiles[303];
+  const sea = g.grid.tiles[303];
   tank.x = sea.x;
   tank.z = sea.z;
   expect(unitRepair(g, tank)).toBe(0);

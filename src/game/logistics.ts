@@ -1,5 +1,4 @@
 import { inStation } from "./fleet";
-import { traversalBuffers } from "./search-buffers";
 import type { State, Team, Tile, Unit } from "./isles";
 import type { TradeRoute } from "./supply";
 import { gateClosed } from "./grid";
@@ -52,7 +51,7 @@ export function supplyNodes(g: State) {
   return out;
 }
 
-const traversal = traversalBuffers();
+
 // One sea search per ship, not one per destination. Both ends of a relay
 // can be blockaded, unlike the land endpoints of ordinary trade routes.
 export function relayRoutes(
@@ -71,7 +70,7 @@ export function relayRoutes(
     const targets = new Set<number>();
     for (let p = 0; p < ports.length; p++) targets.add(ports[p].tile);
     for (let s = index + 1; s < ships.length; s++) targets.add(ships[s].tile);
-    const { stamp, seen, prev, queue } = traversal(tiles);
+    const { stamp, seen, prev, queue } = g.scratch.traversal(tiles);
     let head = 0,
       tail = 0;
     queue[tail++] = ship.tile;

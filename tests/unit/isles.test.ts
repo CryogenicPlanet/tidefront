@@ -1,8 +1,6 @@
 import { test, expect } from "bun:test";
 import {
   create,
-  tiles,
-  nearest,
   reachable,
   transfer,
   embarked,
@@ -18,19 +16,22 @@ import {
   tick,
   type State,
 } from "../../src/game/isles";
+const classicLayout = create().grid;
+const tiles = classicLayout.tiles;
+const nearest = classicLayout.nearest;
 function advance(g: State, seconds: number) {
   for (let i = 0; i < Math.round(seconds * 20); i++) tick(g, 0.05);
 }
 test("Every hex resolves to itself, every port is coastal, fleets stay at sea", () => {
   const g = create();
-  for (const h of tiles) expect(nearest(h.x, h.z)).toBe(h);
+  for (const h of g.grid.tiles) expect(g.grid.nearest(h.x, h.z)).toBe(h);
   for (const c of g.cities) {
-    const land = tiles[c.tile];
+    const land = g.grid.tiles[c.tile];
     expect(land.land).toBeTrue();
     const ship = g.units[1];
     const path = route(ship, c.tile);
-    expect(path.every((i) => !tiles[i].land)).toBeTrue();
-    const goal = tiles[path.at(-1)!];
+    expect(path.every((i) => !g.grid.tiles[i].land)).toBeTrue();
+    const goal = g.grid.tiles[path.at(-1)!];
     expect(Math.hypot(goal.x - land.x, goal.z - land.z)).toBeLessThan(1.8);
     expect(route(g.units[0], c.tile).at(-1)).toBe(c.tile);
   }
@@ -328,8 +329,9 @@ test("Highlighted hexes and the route split agree with the simulated stop", () =
     expect(later.at(-1)).toEqual(tiles[u.path.at(-1)!]);
     const legal = reachable(g, u);
     const index = u.path.indexOf(nearest(predicted.x, predicted.z).id);
-    expect(legal).toContain(tiles[u.path[index]]);
-    expect(legal).not.toContain(tiles[u.path[index + 1]]);
+    const legalIds = legal.map((t) => t.id);
+    expect(legalIds).toContain(u.path[index]);
+    expect(legalIds).not.toContain(u.path[index + 1]);
     if (u.kind !== "armor") expect(legal.every((t) => !t.land)).toBeTrue();
     advance(g, 10);
     expect(u.x).toBeCloseTo(predicted.x, 5);

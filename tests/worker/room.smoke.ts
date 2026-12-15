@@ -20,7 +20,14 @@ async function peer(code?: string, legacy = false) {
   });
   peers.add(ws);
   const replies: Reply[] = [];
-  ws.on("message", (raw) => replies.push(JSON.parse(raw.toString())));
+  ws.on("message", (raw) => {
+    const text = Buffer.isBuffer(raw)
+      ? raw.toString("utf8")
+      : Array.isArray(raw)
+        ? Buffer.concat(raw).toString("utf8")
+        : new TextDecoder().decode(raw);
+    replies.push(JSON.parse(text));
+  });
   await once(ws, "open");
   return {
     ws,

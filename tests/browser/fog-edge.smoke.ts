@@ -82,7 +82,7 @@ try {
   );
   assert.ok(
     corners.every((n) => n > 30),
-    `Missing chart corners: ${corners}`,
+    `Missing chart corners: ${corners.join(", ")}`,
   );
   console.log("AWACS visible above fog at the northern edge", changed);
 } finally {

@@ -292,7 +292,12 @@ test("real sockets isolate rooms, reject replay, close peers and expire abandone
       const queue: Reply[] = [];
       let wake: (() => void) | undefined;
       p.on("message", (raw) => {
-        queue.push(JSON.parse(raw.toString()));
+        const text = Buffer.isBuffer(raw)
+          ? raw.toString("utf8")
+          : Array.isArray(raw)
+            ? Buffer.concat(raw).toString("utf8")
+            : new TextDecoder().decode(raw);
+        queue.push(JSON.parse(text));
         wake?.();
       });
       await once(p, "open");
