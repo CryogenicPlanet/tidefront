@@ -9,9 +9,9 @@ type Sample = {
   z: number;
   yaw: number;
   time: number;
-  wingtip?: boolean;
-  hullLength?: number;
-  outlets?: [T.Vector3, T.Vector3];
+  wingtip?: boolean | undefined;
+  hullLength?: number | undefined;
+  outlets?: [T.Vector3, T.Vector3] | undefined;
 };
 type WakePoint = {
   x: number;
@@ -233,7 +233,7 @@ export function trails(
     const point = makePoint(p, speed, run, taper);
     if (track.tip) {
       recycle(track.tip);
-      track.tip = undefined;
+      delete track.tip;
     }
     if (last && dt < 0.024) {
       track.tip = point;

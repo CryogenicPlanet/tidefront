@@ -2307,12 +2307,13 @@ export function mountGame(
       tone: Tone | "" = "",
     ): Command {
       const [name, detail = ""] = label.split("<small>");
+      const detailText = detail.replace("</small>", "");
       return {
         label: name,
-        detail: detail.replace("</small>", "") || undefined,
+        ...(detailText ? { detail: detailText } : {}),
         run: fn,
         disabled: locked() || disabled,
-        tone: tone || undefined,
+        ...(tone ? { tone } : {}),
       };
     }
     function add(
@@ -2337,7 +2338,12 @@ export function mountGame(
     }
     showCommands(build());
     function build(): Port | { kind: "orders"; rows: Command[]; sensors?: Picker; stance?: Picker } {
-    const orders = () => ({ kind: "orders" as const, rows, sensors, stance });
+    const orders = () => ({
+      kind: "orders" as const,
+      rows,
+      ...(sensors ? { sensors } : {}),
+      ...(stance ? { stance } : {}),
+    });
     if (aiming && c) {
       add("Cancel targeting", stopAiming);
       for (const t of targets.slice(0, 4)) {
@@ -2387,7 +2393,7 @@ export function mountGame(
         kind: "port",
         tabs: [],
         categories: [],
-        branch: contest && !buildings ? branch : undefined,
+        ...(contest && !buildings ? { branch } : {}),
         jobs: [],
         items: [],
       };
@@ -2558,7 +2564,7 @@ export function mountGame(
             ? durationLabel(job.remaining)
             : "Waiting for space",
           cancel,
-          rush: rushOrder,
+          ...(rushOrder ? { rush: rushOrder } : {}),
         });
       });
       if (c.jobs.length < buildSlots(c))
@@ -6228,9 +6234,11 @@ export function mountGame(
     }
     if (lessonCoach) {
       el("objective").textContent = "Training";
+      const activeUnit = unit()?.id;
+      const activeCity = city()?.tile;
       lessonCoach.update({
-        unit: unit()?.id,
-        city: city()?.tile,
+        ...(activeUnit !== undefined ? { unit: activeUnit } : {}),
+        ...(activeCity !== undefined ? { city: activeCity } : {}),
         scouting: typeof scouting === "number" ? scouting : null,
         attacking: intent !== "move",
         production,
@@ -6253,9 +6261,9 @@ export function mountGame(
           menu: back.href,
           multiplayer: !!match,
           elapsed: Date.now() - matchStarted,
-          survived: survival ? survivalClock(g.time) : undefined,
+          ...(survival ? { survived: survivalClock(g.time) } : {}),
           mode: formats[contest.options.format ?? "domination"].title,
-          onReveal: canReveal() ? revealBoard : undefined,
+          ...(canReveal() ? { onReveal: revealBoard } : {}),
         });
         return;
       }

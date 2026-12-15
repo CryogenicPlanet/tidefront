@@ -243,7 +243,7 @@ export function action(
       track.sounded = true;
       // Never bridge a gap in visibility.
       if (time - track.time > 0.17 || time < track.time) {
-        track.start = undefined;
+        delete track.start;
         track.points.length = 0;
         track.time = -Infinity;
       }

@@ -57,7 +57,11 @@ function route(a: Pose, b: Pose) {
     }
   return { sample, length: best };
 }
-type Trip = ReturnType<typeof route> & { a: Pose; b: Pose; altitude?: number };
+type Trip = ReturnType<typeof route> & {
+  a: Pose;
+  b: Pose;
+  altitude?: number | undefined;
+};
 const trips = new WeakMap<object, Trip>();
 export function transfer(
   travel: { arrival: number },

@@ -101,9 +101,10 @@ export function createCrashes(
       v.x *= 9 / speed;
       v.z *= 9 / speed;
     }
+    const dish = body.getObjectByName("dish");
     losses.push({
       body,
-      dish: body.getObjectByName("dish"),
+      ...(dish ? { dish } : {}),
       model,
       velocity: v,
       age: 0,

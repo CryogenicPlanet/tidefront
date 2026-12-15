@@ -966,7 +966,7 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
     void open(
       code
         ? { type: "join", name: player, code, token }
-        : { type: "host", name: player, map, token },
+        : { type: "host", name: player, ...(map !== undefined ? { map } : {}), token },
     );
   }
   async function open(request: {
@@ -1325,7 +1325,7 @@ export function Landing({
         <div className="mx-auto grid grid-cols-1 max-w-[1440px] gap-14 px-5 py-14 sm:gap-24 sm:py-24 sm:px-8 lg:px-10">
           <CombatReel />
           <Fleet />
-          <AgentPrompt onHost={onHost} />
+          <AgentPrompt {...(onHost ? { onHost } : {})} />
         </div>
       )}
       {home && <FieldGuide id={guideId} />}

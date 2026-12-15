@@ -48,7 +48,10 @@ test("local playtest receiver appends only same-origin valid records and never s
   };
   try {
     for (const publicOrigin of [undefined, "https://example.com"]) {
-      const app = openDuel({ playtests: dir, publicOrigin });
+      const app = openDuel({
+        playtests: dir,
+        ...(publicOrigin ? { publicOrigin } : {}),
+      });
       try {
         app.http.listen(0, "127.0.0.1");
         await once(app.http, "listening");

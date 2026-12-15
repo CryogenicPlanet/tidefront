@@ -115,7 +115,7 @@ test("PvP trails advance in settlement and break across hidden frames", () => {
         x: tick / 10,
         y: 1,
         z: 0,
-        warningOnly: hidden ? true : undefined,
+        ...(hidden ? { warningOnly: true as const } : {}),
       },
     ];
     fx.draw(0.05, () => display.draw(tick / 20, tick / 20));

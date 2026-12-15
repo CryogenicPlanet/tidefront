@@ -654,7 +654,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
     if (mode === "call-to-arms") {
       startCue("call-to-arms", {
         fadeSec: 2.4,
-        quantizeBars: current ? 1 : undefined,
+        ...(current ? { quantizeBars: 1 } : {}),
       });
       return;
     }
@@ -673,7 +673,7 @@ export function createMusicEngine(ctx: AudioContext, output: AudioNode) {
       score.battleIndex++;
       startCue(cue, {
         fadeSec: musicManifest.barDuration * 2,
-        quantizeBars: current ? 1 : undefined,
+        ...(current ? { quantizeBars: 1 } : {}),
       });
       return;
     }

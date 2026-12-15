@@ -5,12 +5,12 @@ import type { RailRule } from "./rail";
 import type { Format } from "./experiments";
 
 export type MapOptions = {
-  variedStarts?: boolean;
-  layout?: "fjords" | "atolls" | "canal";
-  grand?: boolean;
-  trials?: boolean;
-  rail?: RailRule;
-  format?: Format;
+  variedStarts?: boolean | undefined;
+  layout?: "fjords" | "atolls" | "canal" | undefined;
+  grand?: boolean | undefined;
+  trials?: boolean | undefined;
+  rail?: RailRule | undefined;
+  format?: Format | undefined;
   seed: number;
   size: "compact" | "large" | "vast";
   ports: number;

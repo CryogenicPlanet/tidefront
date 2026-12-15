@@ -130,7 +130,7 @@ function wing(
       ids: g.air.fighters.map((f) => f.id),
       target: 66,
       aim: { x, z },
-      escorts: mate?.escort ? [mate.id] : undefined,
+      ...(mate?.escort ? { escorts: [mate.id] } : {}),
     });
   }
   const tracks = g.air.fighters.map(() => new Array<Pose>());

@@ -79,7 +79,7 @@ export function playbackFrame(
       x: mix(0),
       z: mix(1),
       y: mix(2),
-      warningOnly,
+      ...(warningOnly ? { warningOnly } : {}),
     };
     if (a.length === 5) shot.warning = [a[3], a[4]];
     if (!warningOnly) {

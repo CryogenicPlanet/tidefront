@@ -417,8 +417,7 @@ if (import.meta.main) {
       "tidefront.sqlite",
     ),
     root: publicOrigin ? resolve(import.meta.dir, "dist") : localBuild(),
-    playtests: publicOrigin ? undefined : resolve("replays/playtests"),
-    publicOrigin,
+    ...(publicOrigin ? { publicOrigin } : { playtests: resolve("replays/playtests") }),
   });
   process.once("SIGINT", () => app.close());
   process.once("SIGTERM", () => app.close());

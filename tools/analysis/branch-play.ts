@@ -424,7 +424,8 @@ export function restoreBranchState(
   const g = world(log.options.seed, dice, "computer", log.options);
   const op = g.op!;
   const d = op.contest!;
-  op.policy = policy;
+  if (policy !== undefined) op.policy = policy;
+  else delete op.policy;
   const trials = !!log.options.trials;
 
   // Replay historical resolved snapshots 0..turn to reconstruct both sides'

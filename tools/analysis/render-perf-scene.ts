@@ -419,7 +419,7 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
             left: 0.95 - cycle,
           };
         } else {
-          p.release = undefined;
+          delete p.release;
         }
       }
 
@@ -436,7 +436,7 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
           x: shooter.x + (victim.x - shooter.x) * phase,
           y: arcY,
           z: shooter.z + (victim.z - shooter.z) * phase,
-          warning: victim.team === 0 ? [victim.x, victim.z] : undefined,
+          ...(victim.team === 0 ? { warning: [victim.x, victim.z] as [number, number] } : {}),
         });
       }
       for (let i = 0; i < 6; i++) {

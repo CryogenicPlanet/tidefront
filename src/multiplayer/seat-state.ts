@@ -87,9 +87,9 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     team: side(v, u.team),
     kind: u.kind,
     trial: v.trials,
-    jammedUntil: u.jammedUntil,
-    resumeSonar: a?.resumeSonar,
-    railTarget: a?.railTarget,
+    ...(u.jammedUntil !== undefined ? { jammedUntil: u.jammedUntil } : {}),
+    ...(a?.resumeSonar !== undefined ? { resumeSonar: a.resumeSonar } : {}),
+    ...(a?.railTarget !== undefined ? { railTarget: a.railTarget } : {}),
     ...(a ? seatDrones(a, (id) => id) : {}),
     x: u.x,
     z: u.z,
@@ -133,7 +133,7 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
     team: side(v, f.team),
     home: f.home,
     model: f.model,
-    escort: f.escort,
+    ...(f.escort !== undefined ? { escort: f.escort } : {}),
     hp: f.hp,
     grounded: f.grounded,
     attacked: false,
@@ -186,7 +186,11 @@ export function syncSeat(g: State, v: View): void {
     echoes: v.echoes.map((e) => ({ ...e })),
   };
   g.time = v.time;
-  g.buoys = v.buoys?.map(({ tile, expires }) => ({ tile, expires, team: 0 }));
+  if (v.buoys) {
+    g.buoys = v.buoys.map(({ tile, expires }) => ({ tile, expires, team: 0 }));
+  } else {
+    delete g.buoys;
+  }
   g.cash = [v.cash, 0];
   g.winner =
     v.winner === null || v.winner === -1 ? v.winner : side(v, v.winner);
@@ -195,8 +199,8 @@ export function syncSeat(g: State, v: View): void {
   resetSight(map);
   for (const t of map.tiles) {
     t.land = t.mountain = t.littoral = false;
-    t.elevation = undefined;
-    t.lock = undefined;
+    delete t.elevation;
+    delete t.lock;
   }
   for (const [id, height] of v.elevations ?? []) {
     map.tiles[id].elevation = height;
@@ -226,10 +230,10 @@ export function syncSeat(g: State, v: View): void {
     return refresh({
       ...(c.own ? seatDrones(c.own, (id) => id) : {}),
       name: c.name,
-      canal: c.canal,
-      crownHold: c.crownHold,
-      crownVacant: c.crownVacant,
-      isolation: c.own?.isolation,
+      ...(c.canal !== undefined ? { canal: c.canal } : {}),
+      ...(c.crownHold !== undefined ? { crownHold: c.crownHold } : {}),
+      ...(c.crownVacant !== undefined ? { crownVacant: c.crownVacant } : {}),
+      ...(c.own?.isolation !== undefined ? { isolation: c.own.isolation } : {}),
       tile: c.tile,
       level: c.level,
       team,
@@ -237,9 +241,15 @@ export function syncSeat(g: State, v: View): void {
       progress: c.progress ?? 0,
       recoveryUntil: v.round + (c.own?.recovery ?? 0),
       buildings: [...(c.own?.buildings ?? c.infrastructure?.buildings ?? [])],
-      wallHP: c.infrastructure?.wallHP,
-      runwayHP: c.level >= 2 ? c.infrastructure?.runwayHP : undefined,
-      runwayCratered: c.infrastructure?.runwayCratered,
+      ...(c.infrastructure?.wallHP !== undefined
+        ? { wallHP: c.infrastructure.wallHP }
+        : {}),
+      ...(c.level >= 2 && c.infrastructure?.runwayHP !== undefined
+        ? { runwayHP: c.infrastructure.runwayHP }
+        : {}),
+      ...(c.infrastructure?.runwayCratered !== undefined
+        ? { runwayCratered: c.infrastructure.runwayCratered }
+        : {}),
       jobs: c.own?.jobs.map((job) => ({ ...job })) ?? [],
     });
   });

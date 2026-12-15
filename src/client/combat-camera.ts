@@ -441,10 +441,15 @@ export function combatCamera() {
           mode.nextScan = mode.now + 0.075;
           pruneRecent(mode.now);
           const events = signals(g, recent, history);
-          mode.focus = strongest(
+          const nextFocus = strongest(
             events.filter((event) => isOnScreen(view, event, options)),
           );
-          if (mode.focus) mode.lastAction = mode.now;
+          if (nextFocus) {
+            mode.focus = nextFocus;
+            mode.lastAction = mode.now;
+          } else {
+            delete mode.focus;
+          }
         }
         if (
           mode.focus &&

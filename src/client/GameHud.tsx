@@ -1009,7 +1009,7 @@ export function GameHud({
       <Briefing format={format} trials={trials} />
       <Rules format={format} trials={trials} />
       <MapControls touch={touch} />
-      <CommandDock touch={touch} onSheet={onSheet} />
+      <CommandDock touch={touch} {...(onSheet ? { onSheet } : {})} />
       <ResultsDialog />
       <RevealBar />
     </>

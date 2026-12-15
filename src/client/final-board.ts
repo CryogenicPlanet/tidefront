@@ -31,7 +31,7 @@ export function inspectUnit(
       " HP" +
       (u.kind === "submarine" ? (u.submerged ? " · Deep" : " · Surfaced") : ""),
     team: u.team,
-    meter: u.max ? Math.max(0, Math.min(1, u.hp / u.max)) : undefined,
+    ...(u.max ? { meter: Math.max(0, Math.min(1, u.hp / u.max)) } : {}),
   };
 }
 

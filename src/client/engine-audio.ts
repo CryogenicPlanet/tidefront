@@ -30,7 +30,7 @@ type Candidate = {
   pan: number;
   weight: number;
   influence: number;
-  cycleTime?: number;
+  cycleTime?: number | undefined;
 };
 type Loop = {
   source: AudioBufferSourceNode;

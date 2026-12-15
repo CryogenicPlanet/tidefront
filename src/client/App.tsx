@@ -78,7 +78,7 @@ export function App() {
   return (
     <Lobby
       code={location.hash.slice(1)}
-      failure={screen.failure}
+      {...(screen.failure !== undefined ? { failure: screen.failure } : {})}
       onStart={(...connection) =>
         setScreen({ kind: "game", mode: "domination", connection })
       }

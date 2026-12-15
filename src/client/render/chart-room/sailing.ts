@@ -183,7 +183,7 @@ export function sailing() {
         bend.z += (p.z - bend.z) * weight;
       }
       if (bend && u.grid.nearest(bend.x, bend.z).land) bend = undefined;
-    } else state.route = undefined;
+    } else delete state.route;
 
     // Exact critical damping absorbs tick quantisation and eases both ends
     // of a move. Match the bow's response to the hull's response time.

@@ -540,7 +540,7 @@ export function gameAudio(view: SoundView, toggle: HTMLElement) {
         z,
         gain,
         stereo,
-        beam,
+        ...(beam ? { beam } : {}),
         // Gentle sqrt-like polyphony damping only when 5+ explosions stack simultaneously.
         level: mix[cue] / Math.sqrt(1 + Math.max(0, spatial.size - 3) * 0.18),
       };
