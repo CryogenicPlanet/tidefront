@@ -7,9 +7,11 @@ import {
   orderCityStrike,
   orderPortAttack,
   portTargetId,
+  rebase,
   runwayClosed,
   runwayHP,
   setDefense,
+  setGrounded,
   slotCount,
   type Fighter,
 } from "../../src/game/air";
@@ -50,7 +52,12 @@ import {
   unresolvedPlaceholders,
 } from "../../src/client/prototype-assets";
 import { rangeRingAttr, rangeRingLabel } from "../../src/client/rangeKey";
-import { bountyRatePercent, survivalRules } from "../../src/game/survival";
+import {
+  bountyRatePercent,
+  formatSurvivalBrief,
+  formatSurvivalRules,
+  survivalRules,
+} from "../../src/game/survival";
 import { LegalBook } from "../../src/multiplayer/admiral/orders";
 import { brief, formatRules, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
@@ -863,6 +870,19 @@ test("structural invariants: survivalRules, rangeRingAttr, formatRules non-defau
   expect(bountyRatePercent(survivalRules.bountyEscalationSeconds)).toBe(
     survivalRules.bountyEscalatedPercent,
   );
+  const customSurvival = {
+    ...survivalRules,
+    bountyBasePercent: 15,
+    bountyEscalatedPercent: 35,
+    incomeMidTierSeconds: 240,
+    incomeHighTierSeconds: 480,
+  };
+  expect(formatSurvivalBrief(customSurvival)).toContain("15%");
+  expect(formatSurvivalBrief(customSurvival)).toContain("35%");
+  expect(formatSurvivalBrief(customSurvival)).toContain("4:00");
+  expect(formatSurvivalBrief(customSurvival)).toContain("8:00");
+  expect(formatSurvivalRules(customSurvival)).toContain("15%");
+  expect(formatSurvivalRules(customSurvival)).toContain("35%");
 
   expect(rangeRingAttr("droneSight")).toBe('data-drone-sight=""');
   expect(rangeRingAttr("buoyFix")).toBe('data-buoy-fix=""');
@@ -897,4 +917,157 @@ test("structural invariants: survivalRules, rangeRingAttr, formatRules non-defau
       },
     ]),
   ).toHaveLength(1);
+});
+
+test("M-A: PreviewGuard blocks rushed battery strikes and rushed airfield capacity expansions", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const home = g.cities.find((c) => c.team === 0)!;
+  const base = cityBase(home.tile);
+  const other = g.cities.find((c) => c.team === -1)!;
+  other.team = 0;
+  other.level = 2;
+  refreshWorld(g);
+  g.cash[0] = 400;
+  // Fill home airfield to 4/4 before queuing aviation
+  while (slotCount(g, base) < capacity(base, g)) {
+    addFighter(g, base, "multirole", 0);
+  }
+  expect(purchase(g, 0, home, "aviation")).toBeTrue();
+  expect(purchase(g, 0, other, "battery")).toBeTrue();
+
+  const m = match(g);
+  const v = m.view(0);
+  const preview = seatState(v);
+  const guard = createPreviewGuard(() => v);
+  const previewHome = preview.cities.find((c) => c.tile === home.tile)!;
+  const previewOther = preview.cities.find((c) => c.tile === other.tile)!;
+
+  expect(rush(preview, previewHome, 0)).toBeTrue();
+  expect(previewHome.buildings.includes("aviation")).toBeTrue();
+  // Live preview capacity grew to 5, but authoritative airCapacity remains 4 until next turn
+  expect(capacity(base, preview)).toBe(5);
+  expect(guard.airCapacity(base, preview)).toBe(4);
+  expect(guard.canAcceptPlane(base, preview, false)).toBeFalse();
+
+  expect(rush(preview, previewOther, 0)).toBeTrue();
+  expect(previewOther.buildings.includes("battery")).toBeTrue();
+  expect(guard.battery(other.tile)).toBeFalse();
+});
+
+test("M-B: resuming a grounded fighter and striking in the same turn round-trips for city and carrier", () => {
+  // 1) City: every multirole grounded at start of turn -> resume + city air strike
+  const g1 = world(178, 37, "human", { ...defaults, trials: true });
+  const home = g1.cities.find((c) => c.team === 0)!;
+  const enemy1 = g1.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const homePos = g1.grid.tiles[home.tile];
+  const near1 = waterNear(g1, homePos.x, homePos.z, 2, 6);
+  enemy1.x = near1.x;
+  enemy1.z = near1.z;
+  for (const f of g1.air.fighters) {
+    if (
+      f.team === 0 &&
+      f.home === cityBase(home.tile) &&
+      f.model === "multirole"
+    ) {
+      f.hp = 60;
+      f.grounded = true;
+    }
+  }
+  intel(g1);
+
+  const m1 = match(g1);
+  const v1 = m1.view(0);
+  const before1 = seatState(v1);
+  const after1 = seatState(v1);
+  const pubEnemy1 = v1.units.find((u) => !u.own)!;
+  const groundedCityPlane = after1.air.fighters.find(
+    (f) => f.team === 0 && f.home === cityBase(home.tile) && f.grounded,
+  )!;
+  expect(setGrounded(after1, groundedCityPlane.id, false, 0)).toBeTrue();
+  const afterHome = after1.cities.find((c) => c.tile === home.tile)!;
+  expect(orderCityStrike(after1, afterHome, "air", pubEnemy1.id, 0)).toBeTrue();
+  const plan1 = Result.getOrThrow(seatOrders(before1, after1, v1));
+  expect(m1.submitPlan(0, 0, plan1)).toEqual({ _tag: "Waiting" });
+  expect(m1.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
+
+  // 2) Carrier: every multirole grounded at start of turn -> resume + carrier attack
+  const g2 = world(178, 37, "human", { ...defaults, trials: true });
+  const carrier = g2.units.find((u) => u.team === 0 && u.kind === "carrier")!;
+  const enemy2 = g2.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const near2 = waterNear(g2, carrier.x, carrier.z, 2, 5);
+  enemy2.x = near2.x;
+  enemy2.z = near2.z;
+  for (const f of g2.air.fighters) {
+    if (f.team === 0 && f.home === carrier.id && f.model === "multirole") {
+      f.hp = 60;
+      f.grounded = true;
+    }
+  }
+  intel(g2);
+
+  const m2 = match(g2);
+  const v2 = m2.view(0);
+  const before2 = seatState(v2);
+  const after2 = seatState(v2);
+  const pubCarrier = v2.units.find((u) => u.own && u.kind === "carrier")!;
+  const pubEnemy2 = v2.units.find((u) => !u.own)!;
+  for (const f of after2.air.fighters) {
+    if (f.team === 0 && f.home === pubCarrier.id && f.grounded) {
+      expect(setGrounded(after2, f.id, false, 0)).toBeTrue();
+    }
+  }
+  expect(engage(after2, pubCarrier.id, pubEnemy2.id, 0)).toBeTrue();
+  const plan2 = Result.getOrThrow(seatOrders(before2, after2, v2));
+  expect(m2.submitPlan(0, 0, plan2)).toEqual({ _tag: "Waiting" });
+  expect(m2.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
+});
+
+test("M-C: PreviewGuard keeps departing planes counted so full airfields reject same-turn refill", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const home = g.cities.find((c) => c.team === 0)!;
+  const base = cityBase(home.tile);
+  const other = g.cities.find((c) => c.team === -1)!;
+  other.team = 0;
+  other.level = 2;
+  refreshWorld(g);
+  while (slotCount(g, base) < capacity(base, g)) {
+    addFighter(g, base, "multirole", 0);
+  }
+  addFighter(g, cityBase(other.tile), "multirole", 0);
+
+  const m = match(g);
+  const v = m.view(0);
+  const preview = seatState(v);
+  const guard = createPreviewGuard(() => v);
+  const departing = preview.air.fighters.find(
+    (f) => f.team === 0 && f.home === base && f.model === "multirole",
+  )!;
+  // Rebase one fighter OUT of full home airfield to other port
+  expect(rebase(preview, departing.id, cityBase(other.tile), 0)).toBeTrue();
+  expect(slotCount(preview, base)).toBe(3);
+  // Authoritative server does not credit same-turn departures -> PreviewGuard stays full
+  expect(guard.airOccupied(base, preview, false)).toBe(4);
+  expect(guard.canAcceptPlane(base, preview, false)).toBeFalse();
+  // Confirm server rejects moving another plane in or buying a fighter after moving one out
+  const incoming = v.planes.find(
+    (p) => p.home === cityBase(other.tile) && p.model === "multirole",
+  )!;
+  expect(
+    m.submitPlan(0, 0, [
+      { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
+      { kind: "rebase", id: incoming.id, base },
+    ])._tag,
+  ).toBe("Rejected");
+  expect(
+    m.submitPlan(0, 0, [
+      { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
+      { kind: "buy", id: home.tile, job: "fighter" },
+    ])._tag,
+  ).toBe("Rejected");
 });

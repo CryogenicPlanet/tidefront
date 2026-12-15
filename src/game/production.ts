@@ -90,7 +90,8 @@ export const contestPrices: Record<JobKind, number> = {
   upgrade: 12,
 };
 
-export const buildSlots = (city: City) => (city.level >= 3 ? 2 : 1);
+export const buildSlots = (city: Pick<City, "level">) =>
+  city.level >= 3 ? 2 : 1;
 
 export const recoveryLength = 2;
 

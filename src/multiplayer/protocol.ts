@@ -110,12 +110,13 @@ export type Command = typeof Order.Type;
 
 // Bidirectional compile-time lock between simulation HeliOrder (ornithopter.ts)
 // and the wire protocol heli command schema.
+type AssertTrue<T extends true> = T;
 type ProtocolHeliOrder = Extract<Command, { kind: "heli" }>["order"];
 export type HeliOrderMatchesProtocol = [
   AssertNever<Exclude<HeliOrder["kind"], ProtocolHeliOrder["kind"]>>,
   AssertNever<Exclude<ProtocolHeliOrder["kind"], HeliOrder["kind"]>>,
-  ProtocolHeliOrder extends HeliOrder ? true : never,
-  HeliOrder extends ProtocolHeliOrder ? true : never,
+  AssertTrue<[ProtocolHeliOrder] extends [HeliOrder] ? true : false>,
+  AssertTrue<[HeliOrder] extends [ProtocolHeliOrder] ? true : false>,
 ];
 
 export const DuelRequest = Schema.Union([

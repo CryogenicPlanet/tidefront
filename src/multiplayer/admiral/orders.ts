@@ -9,7 +9,9 @@ import type { View } from "../duel";
 import { airfieldCapacity, cityBase } from "../../game/air";
 import { droneCost } from "../../game/ornithopter";
 import {
+  buildLock,
   buildQuote,
+  buildSlots,
   costs,
   rushCost,
   unitOrder,
@@ -46,6 +48,8 @@ export class LegalBook {
   >();
   private readonly plannedDepth = new Map<number, boolean>();
   private readonly plannedBlockade = new Map<number, boolean>();
+  private readonly plannedGuard = new Set<number>();
+  private readonly subAttacks = new Set<number>();
   private readonly planesByBase = new Map<number, PlaneView[]>();
   private readonly bombersByBase = new Map<number, PlaneView[]>();
   private readonly slotUsedByBase = new Map<number, number>();
@@ -54,6 +58,7 @@ export class LegalBook {
   private readonly formationSize = new Map<number, number>();
   private readonly cityByTile = new Map<number, CityView>();
   private readonly unitById = new Map<number, UnitView>();
+  private readonly unitKindById = new Map<number, UnitView["kind"]>();
   private readonly planeById = new Map<number, PlaneView>();
   private readonly viewTime: number;
   private readonly trials: boolean;
@@ -108,6 +113,7 @@ export class LegalBook {
       countIncoming(c.own.drones);
     }
     for (const u of view.units) {
+      this.unitKindById.set(u.id, u.kind);
       if (!u.own) continue;
       this.unitById.set(u.id, u);
       const cap = surfaceDroneSlots(u.kind, u.own.xp);
@@ -284,7 +290,24 @@ export class LegalBook {
       }
       case "buy": {
         const c = this.cityByTile.get(cmd.id);
-        if (!c?.own) return false;
+        if (!c?.own || !c.own.supplied) return false;
+        if (c.own.jobs.length >= buildSlots(c)) return false;
+        if (
+          cmd.job === "repairWalls" &&
+          (!c.own.buildings.includes("walls") ||
+            (c.infrastructure?.wallHP ?? 100) >= 100 ||
+            (c.progress ?? 0) > 0)
+        )
+          return false;
+        if (
+          cmd.job !== "repairWalls" &&
+          buildLock(
+            { level: c.level, buildings: c.own.buildings },
+            cmd.job,
+            c.own.recovery,
+          ) !== null
+        )
+          return false;
         price =
           cost ??
           c.own.offers.find((o) => o.job === cmd.job)?.paid ??
@@ -376,7 +399,16 @@ export class LegalBook {
           if (w.surface === 0 && w.land === 0 && w.submarine === 0)
             return false;
         }
-        if (u?.kind === "carrier" && !this.hasAvailableWing(u.id)) return false;
+        if (
+          u?.kind === "carrier" &&
+          (this.plannedGuard.has(u.id) || !this.hasAvailableWing(u.id))
+        )
+          return false;
+        break;
+      }
+      case "guard": {
+        if (!u || u.kind !== "carrier") return false;
+        if (cmd.on && this.carrierStrikes.has(u.id)) return false;
         break;
       }
       case "link": {
@@ -410,7 +442,12 @@ export class LegalBook {
       }
       case "dive": {
         if (!u) return false;
-        if (cmd.on && (u.depth === "shallow" || this.isBlockading(u))) {
+        if (
+          cmd.on &&
+          (u.depth === "shallow" ||
+            this.isBlockading(u) ||
+            this.subAttacks.has(u.id))
+        ) {
           return false;
         }
         break;
@@ -484,6 +521,15 @@ export class LegalBook {
       u?.kind === "carrier"
     ) {
       this.carrierStrikes.add(u.id);
+    } else if (
+      (cmd.kind === "attack" || cmd.kind === "salvo") &&
+      u?.kind === "submarine" &&
+      this.unitKindById.get(cmd.target) !== "submarine"
+    ) {
+      this.subAttacks.add(u.id);
+    } else if (cmd.kind === "guard") {
+      if (cmd.on) this.plannedGuard.add(cmd.id);
+      else this.plannedGuard.delete(cmd.id);
     } else if (cmd.kind === "link") {
       const cur =
         this.joining.get(cmd.base) ?? this.formationSize.get(cmd.base) ?? 0;

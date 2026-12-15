@@ -1,9 +1,4 @@
-import {
-  aircraft,
-  aircraftHP,
-  surfaceUnits,
-  surfaceValues,
-} from "./unit-spec";
+import { aircraft, aircraftHP, surfaceUnits, surfaceValues } from "./unit-spec";
 import {
   cityAA,
   portTarget,
@@ -80,7 +75,7 @@ export function capacity(base: Base, g?: State) {
   const xp = shipAt(g, base)?.xp ?? 0;
   return xp >= 200 ? 4 : xp >= 40 ? 3 : 2;
 }
-export const airDefense = {...surfaceValues("airDefense"), city:16};
+export const airDefense = { ...surfaceValues("airDefense"), city: 16 };
 export const samRadius = (u: Unit) => {
   const sam = surfaceUnits[u.kind].sam;
   if (!sam || u.hp <= 0 || u.crossing || targetClass(u) !== "land") return 0;
@@ -358,12 +353,7 @@ export function commission(
     transit: null,
   });
 }
-function eligible(
-  g: State,
-  f: Fighter,
-  to: Base,
-  ignoreCapacity = false,
-) {
+function eligible(g: State, f: Fighter, to: Base, ignoreCapacity = false) {
   return (
     g.winner === null &&
     f.hp > 0 &&
@@ -633,7 +623,12 @@ export function setEscort(
   else f.escort = kind;
   return true;
 }
-export function available(g: State, base: Base, kind: CityStrike = "air") {
+export function available(
+  g: State,
+  base: Base,
+  kind: CityStrike = "air",
+  ungrounded?: ReadonlySet<number>,
+) {
   if (
     !runwayAvailable(g, base) ||
     kind === "battery" ||
@@ -643,7 +638,7 @@ export function available(g: State, base: Base, kind: CityStrike = "air") {
   return stationed(g, base).filter(
     (f) =>
       f.model === (kind === "bomber" ? "bomber" : "multirole") &&
-      !f.grounded &&
+      (!f.grounded || !!ungrounded?.has(f.id)) &&
       !f.scout &&
       (!g.op?.contest?.options.trials || !flightFor(g, f)),
   );
@@ -672,11 +667,17 @@ export function setGrounded(
   if (ship) clearEmptyWing(g, ship);
   return true;
 }
-export function repairRate(g: State, base: Base, rates = aircraft.multirole.repair) {
+export function repairRate(
+  g: State,
+  base: Base,
+  rates = aircraft.multirole.repair,
+) {
   if (base >= 0) {
-    const ship = g.units.find(u => u.id === base && u.hp > 0);
-    return ship && (logisticsAt(g, ship, "supply") || (ship.trial && ship.xp >= 100))
-      ? rates.suppliedDeck : rates.deck;
+    const ship = g.units.find((u) => u.id === base && u.hp > 0);
+    return ship &&
+      (logisticsAt(g, ship, "supply") || (ship.trial && ship.xp >= 100))
+      ? rates.suppliedDeck
+      : rates.deck;
   }
   const c = cityAt(g, base);
   if (!c || !supplied(g, c)) return 0;
@@ -703,7 +704,10 @@ export function recordFlights(g: State) {
 export function recoverFighters(g: State) {
   for (const f of g.air.fighters) {
     if (!f.flew && !f.transit && f.hp < aircraftHP)
-      f.hp = Math.min(aircraftHP, f.hp + repairRate(g, f.home, aircraft[f.model].repair));
+      f.hp = Math.min(
+        aircraftHP,
+        f.hp + repairRate(g, f.home, aircraft[f.model].repair),
+      );
     if (f.hp === aircraftHP) f.grounded = false;
     f.flew = false;
     f.attacked = false;
@@ -828,6 +832,7 @@ export function canPortAttack(
   source: Unit | City,
   id: number,
   kind: CityStrike = "air",
+  ungrounded?: ReadonlySet<number>,
 ): boolean {
   const target = portTarget(g, id);
   if (
@@ -841,7 +846,7 @@ export function canPortAttack(
   )
     return false;
   if ("tile" in source) {
-    if (!cityReady(g, source, kind)) return false;
+    if (!cityReady(g, source, kind, ungrounded)) return false;
     const p = g.grid.tiles[source.tile];
     const range = cityRange(g, kind, cityBase(source.tile));
     return (
@@ -856,7 +861,10 @@ export function canPortAttack(
     (source.kind !== "cruiser" && source.kind !== "carrier")
   )
     return false;
-  if (source.kind === "carrier" && !available(g, source.id).length)
+  if (
+    source.kind === "carrier" &&
+    !available(g, source.id, "air", ungrounded).length
+  )
     return false;
   return (
     Math.hypot(target.x - source.x, target.z - source.z) <=
@@ -952,9 +960,15 @@ export function airspaceAt(
       (actual || u.team === team || visible(g, u, team))
     )
       add(u.id, u.team, u);
-  for(const u of g.units) {
-    const radius=samRadius(u);
-    if(radius && Math.hypot(u.x-point.x,u.z-point.z)<=radius*Math.sqrt(3)+1e-6 && (actual||u.team===team||visible(g,u,team))) score[u.team]+=u.jammedUntil?1:2;
+  for (const u of g.units) {
+    const radius = samRadius(u);
+    if (
+      radius &&
+      Math.hypot(u.x - point.x, u.z - point.z) <=
+        radius * Math.sqrt(3) + 1e-6 &&
+      (actual || u.team === team || visible(g, u, team))
+    )
+      score[u.team] += u.jammedUntil ? 1 : 2;
   }
   const friendly = score[team],
     enemy = score[1 - team];
@@ -971,7 +985,12 @@ export function airspaceAt(
   return { friendly, enemy, label };
 }
 
-export function cityReady(g: State, c: City, kind: CityStrike) {
+export function cityReady(
+  g: State,
+  c: City,
+  kind: CityStrike,
+  ungrounded?: ReadonlySet<number>,
+) {
   if (!g.op?.contest || g.winner !== null || c.team === -1 || !supplied(g, c))
     return false;
   if (kind === "battery") return c.buildings.includes("battery");
@@ -979,7 +998,7 @@ export function cityReady(g: State, c: City, kind: CityStrike) {
   return (
     c.level >= 2 &&
     (g.op.contest.options.trials || !g.air.flights.has(base)) &&
-    available(g, base, kind).length > 0
+    available(g, base, kind, ungrounded).length > 0
   );
 }
 export function cityTarget(g: State, c: City, kind: CityStrike, u: Unit) {
@@ -1466,9 +1485,9 @@ function resolveRoundSource(
   return city
     ? { ...city, team: shot.team }
     : (g.units.find((v) => v.id === from) ??
-      (shot.source !== "walls" && from >= 0
-        ? { lost: shot.source, team: shot.team, id: from }
-        : undefined));
+        (shot.source !== "walls" && from >= 0
+          ? { lost: shot.source, team: shot.team, id: from }
+          : undefined));
 }
 
 function impact(
@@ -1509,7 +1528,8 @@ function impact(
 }
 export function advanceAir(g: State) {
   const now = combatTime(g);
-  if(g.samEffects?.length)g.samEffects=g.samEffects.filter(e=>now-e.time<1.3);
+  if (g.samEffects?.length)
+    g.samEffects = g.samEffects.filter((e) => now - e.time < 1.3);
   const air = g.air;
   air.losses = [];
   air.events = [];
@@ -1702,11 +1722,17 @@ export function advanceAir(g: State) {
     let laser: Unit | undefined;
     let laserPower = 0;
     for (const unit of g.units) {
-      if (unit.team !== target.team || unit.hp<=0) continue;
-      const radius=samRadius(unit);
-      if(!near(unit)&&(!radius || Math.hypot(unit.x-target.x,unit.z-target.z)>radius*Math.sqrt(3)+1e-6))continue;
-      const strength=radius?samPower(unit):airDefense[unit.kind];
-      const power=unit.jammedUntil?Math.floor(strength/2):strength;
+      if (unit.team !== target.team || unit.hp <= 0) continue;
+      const radius = samRadius(unit);
+      if (
+        !near(unit) &&
+        (!radius ||
+          Math.hypot(unit.x - target.x, unit.z - target.z) >
+            radius * Math.sqrt(3) + 1e-6)
+      )
+        continue;
+      const strength = radius ? samPower(unit) : airDefense[unit.kind];
+      const power = unit.jammedUntil ? Math.floor(strength / 2) : strength;
       if (radius && power > laserPower) {
         laserPower = power;
         laser = unit;
@@ -1731,7 +1757,7 @@ export function advanceAir(g: State) {
       }
     }
 
-    let fired=false;
+    let fired = false;
     const defense = guard?.[1].ids ?? [];
     let heavyHit = false;
     let inflicted = 0,
@@ -1762,20 +1788,26 @@ export function advanceAir(g: State) {
         const source = laserOnly ? laser : aaSource;
         const power = laserOnly ? laserPower : damage;
         if (source && (!stopped || !g.op)) {
-          const mobile = source !== "defense" && "kind" in source && samRadius(source) ? source : undefined;
-          if(mobile&&!fired && (g.op?.eastIntel||(!mobile.team||visible(g,mobile))&&seen(g,strike.aim))){
-            fired=true;
-            (g.samEffects??=[]).push({source:mobile.id,plane:fighter.id,from:{x:mobile.x,z:mobile.z},to:{...strike.aim},time:now});
+          const mobile =
+            source !== "defense" && "kind" in source && samRadius(source)
+              ? source
+              : undefined;
+          if (
+            mobile &&
+            !fired &&
+            (g.op?.eastIntel ||
+              ((!mobile.team || visible(g, mobile)) && seen(g, strike.aim)))
+          ) {
+            fired = true;
+            (g.samEffects ??= []).push({
+              source: mobile.id,
+              plane: fighter.id,
+              from: { x: mobile.x, z: mobile.z },
+              to: { ...strike.aim },
+              time: now,
+            });
           }
-          logHit(
-            g,
-            source,
-            fighter,
-            strike.aim,
-            power,
-            fighter.hp,
-            "Anti-air",
-          );
+          logHit(g, source, fighter, strike.aim, power, fighter.hp, "Anti-air");
           fighter.hp = Math.max(0, fighter.hp - power);
         }
         if (!stopped && fighter.hp > 0) {

@@ -98,7 +98,13 @@ import {
   escortRadius,
 } from "../game/fleet";
 import { optionsFrom } from "../game/archipelago-map";
-import { activeZoneCount, survivalClock, zoneInterval } from "../game/survival";
+import {
+  activeZoneCount,
+  formatSurvivalBrief,
+  survivalClock,
+  zoneInterval,
+} from "../game/survival";
+import { isAirSlotJob } from "../multiplayer/protocol";
 import { experiment, finishAt, formats, expeditionHoldTurns, victoryTarget, applyCrownRules, crownDescription, localModes } from "../game/experiments";
 import { inspectPort, inspectUnit, type Inspection } from "./final-board";
 import { syncSeat } from "../multiplayer/seat-state";
@@ -576,9 +582,7 @@ export function mountGame(
           "Twin Locks controls the central shortcut. Neutral locks are open. Capture the port to divert rival ships and trade around the north or south cape.";
       if (expedition) el("briefingFog").textContent = "Your level 4 capital and two nearby ports fund reinforcements. Keep the forward port connected. Your lone submarine starts beyond Meridian.";
       if (annihilation) el("briefingFog").textContent = "Scout to discover ports. Once a fleet expands and falls back to one port, its last port is revealed.";
-      if (survival)
-        el("briefingFog").textContent =
-          "Hold ports for income. Kills pay 10% of build cost. At 5:00, kills pay 25% and income rises to 1.5×. At 10:00, income doubles.";
+      if (survival) el("briefingFog").textContent = formatSurvivalBrief();
       if (admiral) el("briefingFog").textContent += " You’re facing Admiral.";
       if (!training && contest.round === 0) {
         const key =
@@ -1072,11 +1076,12 @@ export function mountGame(
       };
       for (const kind of strikeKinds) {
         const orderableStrike =
-          kind === "battery" ||
-          (previewGuard.airfield(c.tile) &&
-            available(g, cityBase(c.tile), kind).some((f) =>
-              previewGuard.plane(f.id),
-            ));
+          kind === "battery"
+            ? previewGuard.battery(c.tile)
+            : previewGuard.airfield(c.tile) &&
+              available(g, cityBase(c.tile), kind).some((f) =>
+                previewGuard.plane(f.id),
+              );
         if (cityReady(g, c, kind) && orderableStrike) {
           targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
           // A port is one opportunity. Choose the actual site after inspecting it.
@@ -2598,6 +2603,15 @@ export function mountGame(
           const { paid, duration: seconds } = quote(g, c, kind);
           const lock = contest ? buildLock(c, kind, recoveryTurns(g, c)) : null;
           const duration = lock ?? durationLabel(seconds);
+          const airJob = kind === "awacs" || isAirSlotJob(kind);
+          const airSlotBlocked =
+            airJob &&
+            (!previewGuard.airfield(c.tile) ||
+              !previewGuard.canAcceptPlane(
+                cityBase(c.tile),
+                g,
+                kind === "awacs",
+              ));
           const choice = command(
             kind === "upgrade" && c.level === 2
               ? "Upgrade · 2 builds"
@@ -2614,7 +2628,7 @@ export function mountGame(
               notify(names[kind] + " queued at " + c.name + " · " + duration);
               refresh();
             },
-            changed || !canBuy(g, 0, c, kind),
+            changed || !canBuy(g, 0, c, kind) || airSlotBlocked,
           );
           choice.detail = lock ?? "◆ " + paid + " · " + duration;
           if (kind === "frigate")

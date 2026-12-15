@@ -208,10 +208,10 @@ function project(g: State, team: Team, s: Seat, final = false) {
       u.kind !== "submarine"
         ? null
         : u.submerged
-          ? "deep"
+          ? ("deep" as const)
           : inShallows(u)
-            ? "shallow"
-            : "normal",
+            ? ("shallow" as const)
+            : ("normal" as const),
     own:
       u.team === team
         ? {
@@ -551,24 +551,14 @@ function prepare(
   const used = new Set<string>();
   let budget = availableGold(g, t);
   const planned: PreparedStep[] = [];
-  // City strikes reserve every remaining ready fighter in submission order.
+  // Phase-ordered validation checks all departures and resumes before strikes.
   const departing = new Set<number>();
-  const cityWings = new Set<number>();
-  const bomberWings = new Set<number>();
-  const carrierStrikes = new Set<number>();
+  const plannedReady = new Set<number>();
   const hasWing = (base: number, kind: "air" | "bomber" = "air") =>
-    available(g, base, kind).some((f) => !departing.has(f.id));
+    available(g, base, kind, plannedReady).some((f) => !departing.has(f.id));
   function detach(plane: { home: number; id: number }) {
-    for (const kind of ["air", "bomber"] as const) {
-      const reserved = kind === "air" ? cityWings : bomberWings;
-      if (
-        reserved.has(plane.home) &&
-        available(g, plane.home, kind).some((f) => f.id === plane.id)
-      )
-        return false;
-    }
     departing.add(plane.id);
-    return !carrierStrikes.has(plane.home) || hasWing(plane.home);
+    return true;
   }
   const arrivals = new Map<number, number>();
   const freedAirSlots = new Map<number, number>();
@@ -661,6 +651,7 @@ function prepare(
               (m.on && (f.hp >= aircraftHP || !detach(f)))
         )
           return;
+        if (m.kind === "ground" && !m.on && f.grounded) plannedReady.add(f.id);
         schedule(() =>
           m.kind === "orbit"
             ? setOrbit(g, f, m.on, t)
@@ -748,11 +739,11 @@ function prepare(
         if (!c) return;
         const destination =
           m.target < 0
-            ? canPortAttack(g, c, m.target, m.kind)
+            ? canPortAttack(g, c, m.target, m.kind, plannedReady)
               ? m.target
               : undefined
             : target &&
-                cityReady(g, c, m.kind) &&
+                cityReady(g, c, m.kind, plannedReady) &&
                 cityTarget(g, c, m.kind, target)
               ? target.id
               : undefined;
@@ -760,8 +751,6 @@ function prepare(
         if (m.kind !== "battery") {
           const base = cityBase(c.tile);
           if (!hasWing(base, m.kind)) return;
-          const reserved = m.kind === "air" ? cityWings : bomberWings;
-          reserved.add(base);
         }
         const kind = m.kind;
         schedule(() => orderCityStrike(g, c, kind, destination, t));
@@ -851,12 +840,11 @@ function prepare(
             if (m.target < 0) {
               if (
                 m.kind !== "attack" ||
-                !canPortAttack(g, u, m.target) ||
+                !canPortAttack(g, u, m.target, "air", plannedReady) ||
                 (u.kind === "carrier" &&
                   (plannedGuard.has(u.id) || !hasWing(u.id)))
               )
                 return;
-              if (u.kind === "carrier") carrierStrikes.add(u.id);
               schedule(() => orderPortAttack(g, u, m.target, t));
               break;
             }
@@ -872,7 +860,6 @@ function prepare(
                 (plannedGuard.has(u.id) || !hasWing(u.id)))
             )
               return;
-            if (u.kind === "carrier") carrierStrikes.add(u.id);
             if (m.kind === "salvo") {
               schedule(
                 () =>

@@ -72,11 +72,41 @@ const ReplyEnvelope = Schema.Union([
       width: Schema.Int,
       height: Schema.Int,
       winner: Schema.NullOr(Schema.Literals([-1, 0, 1])),
-      chart: list,
-      lit: list,
-      routes: list,
-      units: list,
-      cities: list,
+      chart: Schema.Array(Schema.Int),
+      lit: Schema.Array(Schema.Int),
+      routes: Schema.Array(
+        Schema.Struct({
+          port: Schema.Int,
+          source: Schema.Int,
+          blocked: Schema.Boolean,
+          path: Schema.Array(Schema.Int),
+        }),
+      ),
+      units: Schema.Array(
+        Schema.Struct({
+          id: Schema.Int,
+          team: Schema.Literals([0, 1]),
+          x: Schema.Finite,
+          z: Schema.Finite,
+          kind: Schema.String,
+          hp: Schema.Finite,
+          max: Schema.Finite,
+          area: Schema.Boolean,
+          depth: Schema.NullOr(Schema.Literals(["deep", "shallow", "normal"])),
+        }),
+      ),
+      cities: Schema.Array(
+        Schema.Struct({
+          tile: Schema.Int,
+          name: Schema.String,
+          team: Schema.Literals([-1, 0, 1]),
+          level: Schema.Int,
+          live: Schema.Boolean,
+          star: Schema.Boolean,
+          capital: Schema.Boolean,
+          homeCapital: Schema.Boolean,
+        }),
+      ),
       airCover: Schema.optional(
         Schema.Array(
           Schema.Struct({
@@ -104,13 +134,40 @@ const ReplyEnvelope = Schema.Union([
           Schema.Struct({ tile: Schema.Int, expires: Schema.Finite }),
         ),
       ),
-      planes: list,
-      land: list,
-      mountains: list,
-      littoral: list,
-      points: list,
-      occupation: list,
-      echoes: list,
+      planes: Schema.Array(
+        Schema.Struct({
+          id: Schema.Int,
+          team: Schema.Literals([0, 1]),
+          model: Schema.Literals([
+            "multirole",
+            "interceptor",
+            "bomber",
+            "awacs",
+          ]),
+          grounded: Schema.Boolean,
+          hp: Schema.Finite,
+          home: Schema.Int,
+          ready: Schema.Boolean,
+          destination: Schema.NullOr(Schema.Int),
+          bases: Schema.Array(Schema.Int),
+          position: Schema.NullOr(
+            Schema.Struct({ x: Schema.Finite, z: Schema.Finite }),
+          ),
+        }),
+      ),
+      land: Schema.Array(Schema.Int),
+      mountains: Schema.Array(Schema.Int),
+      littoral: Schema.Array(Schema.Int),
+      points: Schema.Array(Schema.Finite),
+      occupation: Schema.Array(Schema.Finite),
+      echoes: Schema.Array(
+        Schema.Struct({
+          tile: Schema.Int,
+          strength: Schema.Literals(["faint", "strong"]),
+          radius: Schema.Finite,
+          buoy: Schema.optional(Schema.Literal(true)),
+        }),
+      ),
     }),
     tracks: Schema.optional(
       Schema.Array(

@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 import defaults from "../../social/assets/crown.json";
+import { formatSurvivalRules, survivalRules } from "./survival";
 
 const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const nonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -47,7 +48,7 @@ export const formats = {
   survival: {
     title: "Last Stand",
     goal: "Hold your capital",
-    rule: "Survive as long as you can. Each turn adds 10 seconds. Cruisers and subs arrive at 2:00, carriers at 4:00, battleships at 6:00, multiple carrier groups at 8:00 and armadas at 10:00. Kills pay 10% of build cost, then 25% from 5:00. Capture neutral ports for income. Your income rises to 1.5× at 5:00 and 2× at 10:00. Raiders can seize ports and build ships too.",
+    rule: formatSurvivalRules(survivalRules),
   },
   expedition: {
     title: "Expedition",
@@ -91,7 +92,10 @@ export function experiment(params: URLSearchParams, _host = "") {
 
   return {
     rail: rail === "friendly" || rail === "pulse" ? rail : "standard",
-    trials: params.get("trials") === "1" || format === "expedition" || format === "survival",
+    trials:
+      params.get("trials") === "1" ||
+      format === "expedition" ||
+      format === "survival",
     grand: params.get("size") === "grand",
     layout:
       layout === "canal" || layout === "atolls" || layout === "fjords"

@@ -3,6 +3,7 @@ import { supplied } from "../game/supply";
 import {
   aircraftHP,
   airDefense,
+  airfieldCapacity,
   cityAA,
   runwayHP,
   runwayClosed,
@@ -49,19 +50,30 @@ import {
 import { droneSpec } from "../game/unit-spec";
 import type { State, Unit } from "../game/isles";
 import type { View } from "../multiplayer/duel";
+import { isAirSlotJob } from "../multiplayer/protocol";
 
 export type PreviewGuard = {
   readonly unit: (id: number) => boolean;
   readonly plane: (id: number) => boolean;
   readonly airfield: (tile: number) => boolean;
+  readonly battery: (tile: number) => boolean;
   readonly base: (id: Base) => boolean;
+  readonly airCapacity: (base: Base, g: State) => number;
+  readonly airOccupied: (base: Base, g: State, awacs: boolean) => number;
+  readonly canAcceptPlane: (base: Base, g: State, awacs: boolean) => boolean;
 };
 
 const allowAllPreview: PreviewGuard = {
   unit: () => true,
   plane: () => true,
   airfield: () => true,
+  battery: () => true,
   base: () => true,
+  airCapacity: (base, g) => capacity(base, g),
+  airOccupied: (base, g, awacs) =>
+    awacs ? (supportFull(g, base) ? 1 : 0) : slotCount(g, base),
+  canAcceptPlane: (base, g, awacs) =>
+    awacs ? !supportFull(g, base) : slotCount(g, base) < capacity(base, g),
 };
 
 // Entities created only in a local rush preview do not exist on the server
@@ -84,11 +96,79 @@ export function createPreviewGuard(
       !view || (view.cities.find((port) => port.tile === tile)?.level ?? 0) >= 2
     );
   };
+  const battery = (tile: number) => {
+    const view = getView();
+    return (
+      !view ||
+      !!view.cities
+        .find((port) => port.tile === tile)
+        ?.own?.buildings.includes("battery")
+    );
+  };
+  const airCapacity = (base: Base, g: State) => {
+    const view = getView();
+    if (!view) return capacity(base, g);
+    if (base < 0) {
+      const c = view.cities.find((port) => port.tile === -1 - base);
+      if (!c?.own || c.level < 2) return 0;
+      return c.own.buildings.includes("aviation")
+        ? airfieldCapacity(c.level)
+        : 4;
+    }
+    const carrier = view.units.find(
+      (v) => v.id === base && v.own && v.kind === "carrier",
+    );
+    if (!carrier?.own) return 0;
+    return !view.trials
+      ? 3
+      : carrier.own.xp >= 200
+        ? 4
+        : carrier.own.xp >= 40
+          ? 3
+          : 2;
+  };
+  const airOccupied = (base: Base, g: State, awacs: boolean) => {
+    const view = getView();
+    if (!view)
+      return awacs ? (supportFull(g, base) ? 1 : 0) : slotCount(g, base);
+    // Start-of-turn planes stay counted at their initial base (departures do
+    // not free same-turn server slots), while live city job cancels/buys and
+    // newly planned arrivals update occupancy immediately.
+    const startPlanes = view.planes.filter(
+      (p) =>
+        p.team === view.team &&
+        (p.destination ?? p.home) === base &&
+        (p.model === "awacs") === awacs,
+    );
+    const startIds = new Set(startPlanes.map((p) => p.id));
+    const newArrivals = g.air.fighters.filter(
+      (f) =>
+        f.team === 0 &&
+        f.transit?.to === base &&
+        (f.model === "awacs") === awacs &&
+        !startIds.has(f.id),
+    ).length;
+    const queued =
+      base < 0
+        ? (g.cities
+            .find((c) => c.tile === -1 - base)
+            ?.jobs.filter((j) =>
+              awacs ? j.kind === "awacs" : isAirSlotJob(j.kind),
+            ).length ?? 0)
+        : 0;
+    return startPlanes.length + newArrivals + queued;
+  };
+  const canAcceptPlane = (base: Base, g: State, awacs: boolean) =>
+    airOccupied(base, g, awacs) < (awacs ? 1 : airCapacity(base, g));
   return {
     unit,
     plane,
     airfield,
+    battery,
     base: (id) => (id < 0 ? airfield(-1 - id) : unit(id)),
+    airCapacity,
+    airOccupied,
+    canAcceptPlane,
   };
 }
 
@@ -186,8 +266,13 @@ export function hangar(
       focusedDrone,
       movingDrone,
       destinations.map((v) => [v.id, droneCount(v)]),
-      bases,
-      port ? guard.airfield(port.tile) : true,
+      bases.map((to) => [
+        to,
+        guard.airOccupied(to, g, false),
+        guard.airOccupied(to, g, true),
+        guard.airCapacity(to, g),
+      ]),
+      port ? [guard.airfield(port.tile), guard.battery(port.tile)] : true,
       wing.map((f) => guard.plane(f.id)),
       orders,
       mode,
@@ -496,17 +581,18 @@ export function hangar(
               flightFor(g, f),
           );
           const strikeOrderable =
-            kind === "battery" ||
-            (guard.airfield(port.tile) &&
-              wing.some(
-                (f) =>
-                  guard.plane(f.id) &&
-                  f.model === (kind === "bomber" ? "bomber" : "multirole") &&
-                  !f.grounded &&
-                  !f.scout &&
-                  !f.attacked &&
-                  !flightFor(g, f),
-              ));
+            kind === "battery"
+              ? guard.battery(port.tile)
+              : guard.airfield(port.tile) &&
+                wing.some(
+                  (f) =>
+                    guard.plane(f.id) &&
+                    f.model === (kind === "bomber" ? "bomber" : "multirole") &&
+                    !f.grounded &&
+                    !f.scout &&
+                    !f.attacked &&
+                    !flightFor(g, f),
+                );
           const baseReady = cityReady(g, port, kind);
           const ready = baseReady && strikeOrderable;
           const count = targets?.[kind].length ?? 0;
@@ -779,16 +865,14 @@ export function hangar(
         const model = wing.find((f) => f.id === id)?.model;
         const support = model === "awacs";
         for (const to of bases) {
-          const full = support
-            ? supportFull(g, to)
-            : slotCount(g, to) >= capacity(to, g);
+          const cap = guard.airCapacity(to, g);
+          const used = guard.airOccupied(to, g, support);
+          const full = !guard.canAcceptPlane(to, g, support);
           button(
             panel,
             name(to) +
               "   " +
-              (support
-                ? "AWACS berth"
-                : slotCount(g, to) + "/" + capacity(to, g)) +
+              (support ? "AWACS berth" : used + "/" + cap) +
               (model === "bomber" && to >= 0
                 ? " · City only"
                 : full
@@ -809,7 +893,7 @@ export function hangar(
               );
               update(base, locked, targets, mode);
             },
-            !canRebase(g, id, to),
+            !canRebase(g, id, to) || full,
           ).className = "dest";
         }
       }
