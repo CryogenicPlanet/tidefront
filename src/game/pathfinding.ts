@@ -1,4 +1,6 @@
 import { gateClosed } from "./grid";
+import { CAPTURE_REACH, dist, HEX, type Point } from "./hex";
+import { isNavalCapturer } from "./unit-spec";
 import {
   attackRange,
   moveLimit,
@@ -14,16 +16,8 @@ import { sources, visible, type Source } from "./missions";
 import { isPeak, steepEdge } from "./relief";
 import { fastWaters } from "./supply";
 
-type Point = Pick<Tile, "x" | "z">;
-
-const dx = Math.sqrt(3);
+const dx = HEX;
 const landingRadiusSq = (supportRadius * dx + 1e-6) ** 2;
-
-const dist = (a: Point, b: Point) => {
-  const x = a.x - b.x;
-  const z = a.z - b.z;
-  return Math.sqrt(x * x + z * z);
-};
 
 export type RouteBuffers = ReturnType<typeof routeBuffers>;
 
@@ -507,15 +501,14 @@ export function route(u: Unit, tile: number, g?: State) {
     u,
     g,
     tiles[tile],
-    (u.kind === "destroyer" || u.kind === "frigate") && tiles[tile].land
-      ? 1.85
-      : 0,
+    isNavalCapturer(u.kind) && tiles[tile].land ? CAPTURE_REACH : 0,
     u.kind === "armor" && tiles[tile].land,
   ).path;
   if (
-    (u.kind === "destroyer" || u.kind === "frigate") &&
+    isNavalCapturer(u.kind) &&
     g?.cities.some((c) => c.tile === tile) &&
-    dist(tiles[course.at(-1) ?? nearest(u.x, u.z).id], tiles[tile]) > 1.85
+    dist(tiles[course.at(-1) ?? nearest(u.x, u.z).id], tiles[tile]) >
+      CAPTURE_REACH
   )
     return [];
   return course;

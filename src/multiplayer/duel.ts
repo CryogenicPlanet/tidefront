@@ -13,6 +13,7 @@ import {
   hasRadar,
   unitVision,
 } from "../game/emissions";
+import { isSupportAir } from "../game/unit-spec";
 import { inShallows } from "../game/matchups";
 import { defaults, type MapOptions } from "../game/archipelago-map";
 import {
@@ -335,7 +336,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
         home: f.home < 0 ? f.home : s.units.public(f.home),
         ready:
           own &&
-          (f.model === "awacs"
+          (isSupportAir(f.model)
             ? canPatrol(g, f, team)
             : f.model === "interceptor"
               ? !f.grounded && !f.transit && !f.scout

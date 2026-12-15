@@ -1,4 +1,10 @@
-import { droneSpec } from "../game/unit-spec";
+import {
+  droneSpec,
+  hasActiveSonar,
+  hasSurfaceWeapons,
+  isNavalCapturer,
+  isSupportAir,
+} from "../game/unit-spec";
 import {
   buoyRadius,
   buoyFixRadius,
@@ -101,7 +107,7 @@ import {
   survivalClock,
   zoneInterval,
 } from "../game/survival";
-import { isAirSlotJob } from "../schema";
+import { isAirSlotJob, isSupportAirJob } from "../schema";
 import {
   experiment,
   finishAt,
@@ -1937,7 +1943,7 @@ export function mountGame(
       if (typeof scouting === "string")
         return sendDrone(scouting, droneSlot, tile);
       const plane = g.air.fighters.find((f) => f.id === scouting);
-      if (plane?.model === "awacs") {
+      if (plane && isSupportAir(plane.model)) {
         const home = basePosition(g, plane.home);
         if (
           home &&
@@ -2020,7 +2026,7 @@ export function mountGame(
             "Mobile AA units cannot cross peaks. Try a lower pass.",
             true,
           );
-        if (dest && (u.kind === "destroyer" || u.kind === "frigate")) {
+        if (dest && isNavalCapturer(u.kind)) {
           const p = tiles[dest.tile];
           if (Math.hypot(p.x - u.x, p.z - u.z) < 1.85) {
             if (u.leader !== null) setLeader(g, u, null);
@@ -2897,14 +2903,14 @@ export function mountGame(
                 ? buildLock(c, kind, recoveryTurns(g, c))
                 : null;
               const duration = lock ?? durationLabel(seconds);
-              const airJob = kind === "awacs" || isAirSlotJob(kind);
+              const airJob = isSupportAirJob(kind) || isAirSlotJob(kind);
               const airSlotBlocked =
                 airJob &&
                 (!previewGuard.airfield(c.tile) ||
                   !previewGuard.canAcceptPlane(
                     cityBase(c.tile),
                     g,
-                    kind === "awacs",
+                    isSupportAirJob(kind),
                   ));
               const choice = command(
                 kind === "upgrade" && c.level === 2
@@ -3295,11 +3301,7 @@ export function mountGame(
               u.blockading === "area" ? "attacking" : "",
             );
           }
-          if (
-            !contest &&
-            g.op &&
-            (u.kind === "submarine" || u.kind === "destroyer")
-          ) {
+          if (!contest && g.op && hasActiveSonar(u.kind)) {
             const cooling = g.time < u.sonarUntil;
             add(
               u.sonar
@@ -3352,7 +3354,7 @@ export function mountGame(
               guarding(g, u) ? "defending" : undefined,
             );
           advanced = false;
-          const canAttack = u.kind !== "supply" && u.kind !== "armor";
+          const canAttack = hasSurfaceWeapons(u.kind);
           if (canAttack)
             add(
               special(u),
@@ -3570,7 +3572,7 @@ export function mountGame(
           u.hp === u.max &&
           u.remaining > 0
         ) {
-          if (u.kind === "destroyer" || u.kind === "frigate") {
+          if (isNavalCapturer(u.kind)) {
             const port = nearbyPort(u);
             if (port) {
               const p = tiles[port.tile];
@@ -6142,10 +6144,7 @@ export function mountGame(
             available(g, a.id).length ||
             interceptors(g, a.id).length)
         ) {
-          if (
-            g.op &&
-            (a.sonar || a.kind === "submarine" || a.kind === "destroyer")
-          ) {
+          if (g.op && (a.sonar || hasActiveSonar(a.kind))) {
             const radius = sonarRadius * Math.sqrt(3) * view.scale;
             svg += `<ellipse data-sonar="${a.sonar ? "active" : "passive"}" ${a.sonar ? "" : 'stroke-dasharray="4 6"'} cx="${v.x}" cy="${v.y}" rx="${radius}" ry="${radius * 0.8}" stroke="#76ffda" stroke-width="2" fill="#76ffda14"/>`;
           }

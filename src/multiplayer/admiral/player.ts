@@ -6,7 +6,12 @@ import {
 } from "../../game/air";
 import { portTargetId } from "../../game/port-combat";
 import { rushCost, unitOrder } from "../../game/production";
-import { surfaceThreatPower, surfaceUnits } from "../../game/unit-spec";
+import {
+  isNavalCapturer,
+  isSupportAir,
+  surfaceThreatPower,
+  surfaceUnits,
+} from "../../game/unit-spec";
 import { LegalBook } from "./orders";
 import { makeGrid } from "./chart";
 import type { Command, View } from "../duel";
@@ -448,7 +453,12 @@ export function createAdmiral(
       if (p.destination !== null || p.position !== null) continue;
       if (p.grounded && p.hp >= 65) {
         book.add({ kind: "ground", id: p.id, on: false });
-      } else if (!p.grounded && p.model !== "awacs" && p.hp <= 22 && p.ready) {
+      } else if (
+        !p.grounded &&
+        !isSupportAir(p.model) &&
+        p.hp <= 22 &&
+        p.ready
+      ) {
         const bp = basePos(p.home);
         const enemyInStrike =
           bp !== null &&
@@ -466,7 +476,8 @@ export function createAdmiral(
     // 2b. AWACS safe-standoff recon & surveillance.
     // AWACS sight = 13 hexes; enemy multirole air cover = 9 hexes (+4 hex carrier move = 13 hex threat envelope).
     for (const p of ownPlanes) {
-      if (p.model !== "awacs" || p.destination !== null || p.grounded) continue;
+      if (!isSupportAir(p.model) || p.destination !== null || p.grounded)
+        continue;
       const lastHp = prevPlaneHp.get(p.id) ?? 100;
       const tookHit = p.hp < lastHp;
 
@@ -879,7 +890,7 @@ export function createAdmiral(
     const readyFightersByBase = new Map<number, PlaneView[]>();
     for (const p of ownPlanes) {
       if (
-        p.model === "awacs" ||
+        isSupportAir(p.model) ||
         !p.ready ||
         p.grounded ||
         p.destination !== null ||
@@ -1171,9 +1182,7 @@ export function createAdmiral(
 
     const unsuppliedStar = ownStars.some((c) => !c.own?.supplied);
     const availDDForSweep = freeCapturers.filter(
-      (u) =>
-        (u.kind === "frigate" || u.kind === "destroyer") &&
-        !assignedCapturers.has(u.id),
+      (u) => isNavalCapturer(u.kind) && !assignedCapturers.has(u.id),
     );
     if (
       cutRouteTiles.length > 0 &&
@@ -1294,11 +1303,7 @@ export function createAdmiral(
       const side = Math.sign(homePos.x);
       const goal = { x: side * SQ3, z: -side * 1.5 };
       const scouts = freeCapturers
-        .filter(
-          (u) =>
-            (u.kind === "destroyer" || u.kind === "frigate") &&
-            !assignedCapturers.has(u.id),
-        )
+        .filter((u) => isNavalCapturer(u.kind) && !assignedCapturers.has(u.id))
         .sort((a, b) => dist(a, goal) - dist(b, goal))
         .slice(0, 2);
       for (const u of scouts) {
@@ -1307,9 +1312,7 @@ export function createAdmiral(
       }
     }
     const poolDDs = freeCapturers.filter(
-      (u) =>
-        (u.kind === "frigate" || u.kind === "destroyer") &&
-        !assignedCapturers.has(u.id),
+      (u) => isNavalCapturer(u.kind) && !assignedCapturers.has(u.id),
     );
     const poolArmors = freeCapturers.filter(
       (u) => u.kind === "armor" && !assignedCapturers.has(u.id),
@@ -1382,9 +1385,7 @@ export function createAdmiral(
     matchGroup(poolArmors, availableCities, takenCities, -18);
 
     const spareDDs = freeCapturers.filter(
-      (u) =>
-        (u.kind === "frigate" || u.kind === "destroyer") &&
-        !assignedCapturers.has(u.id),
+      (u) => isNavalCapturer(u.kind) && !assignedCapturers.has(u.id),
     );
     const maxCapForCity = (c: CityView): number => {
       if (c.star && c.team !== -1) {
@@ -1685,7 +1686,7 @@ export function createAdmiral(
           .slice()
           .sort((a, b) => dist(u, a) - dist(u, b))[0];
         const closestDD = enemyWarships
-          .filter((f) => f.kind === "destroyer" || f.kind === "frigate")
+          .filter((f) => isNavalCapturer(f.kind))
           .sort((a, b) => dist(u, a) - dist(u, b))[0];
 
         const evadeHeavyDist = pokeMode ? 13.9 * SQ3 : 10.5 * SQ3;
@@ -1854,7 +1855,7 @@ export function createAdmiral(
       if (u.kind in counts) counts[u.kind as keyof typeof counts]++;
     }
     for (const p of ownPlanes) {
-      if (p.model === "awacs") counts.awacs++;
+      if (isSupportAir(p.model)) counts.awacs++;
       else counts.fighter++;
     }
     for (const c of ownCities) {

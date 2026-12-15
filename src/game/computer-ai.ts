@@ -1,4 +1,5 @@
 import { directRaiders } from "./survival";
+import { isNavalCapturer } from "./unit-spec";
 import {
   airfieldCapacity,
   orderPortAttack,
@@ -473,9 +474,7 @@ function planPortPressure(g: State, fleet: Unit[]) {
 // Use trade income to fund simultaneous replacement orders. Avoid tying up
 // every yard when a fresh escort is needed or a home port is under pressure.
 function invest(g: State, d: Contest, ports: City[], fleet: Unit[]) {
-  const light = fleet.filter(
-    (u) => u.kind === "destroyer" || u.kind === "frigate",
-  ).length;
+  const light = fleet.filter((u) => isNavalCapturer(u.kind)).length;
   if (light < 3 || ports.length < 3) return;
   const home = d.capitals[1];
   if (ports.includes(home)) purchase(g, 1, home, "market");

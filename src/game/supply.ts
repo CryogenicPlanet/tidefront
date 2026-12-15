@@ -3,6 +3,7 @@ import { isolationTurns } from "./capture";
 import { relayRoutes, supplyNodes } from "./logistics";
 import { gateClosed } from "./grid";
 import { blockadeRadius, emissions } from "./emissions";
+import { isNavalCapturer } from "./unit-spec";
 import type { City, State, Team, Tile, Unit } from "./isles";
 
 export type Lane = {
@@ -615,7 +616,7 @@ export function updateSupply(
       if (
         !radius &&
         ((u.kind === "submarine" && !u.submerged && u.blockading) ||
-          ((u.kind === "destroyer" || u.kind === "frigate") &&
+          (isNavalCapturer(u.kind) &&
             (!network || (u.leader === null && emissions(g, u).total > 0)))) &&
         !contested(g, u)
       ) {

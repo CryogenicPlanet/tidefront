@@ -5,7 +5,7 @@ import {
   type Kind,
   type Specialty,
 } from "../schema";
-import { rankOf, surfaceUnits } from "./unit-spec";
+import { isNavalCapturer, rankOf, surfaceUnits } from "./unit-spec";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
 import {
@@ -1340,9 +1340,8 @@ function capture(g: State, c: City, i: number, dt: number) {
   const here = g.units.filter(
     (u) =>
       canCapture(u) &&
-      (u.kind === "destroyer" ||
-        u.kind === "frigate" ||
-        (u.kind === "armor" &&
+      (isNavalCapturer(u.kind) ||
+        (surfaceUnits[u.kind].type === "land" &&
           nearest(u.x, u.z).land &&
           (!u.crossing || dist(u, tiles[u.crossing.to]) < 1e-6))) &&
       dist(u, tiles[c.tile]) < 1.85,

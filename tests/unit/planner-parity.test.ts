@@ -166,3 +166,34 @@ test("LegalBook rejects buyDrone on a cratered runway identically to the server"
     "Rejected",
   );
 });
+
+test("seatState marks uncharted littoral submarine tiles shallow so cruiser attack parity holds", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const cruiser = g.units.find((u) => u.team === 0 && u.kind === "cruiser")!;
+  const shallow = g.grid.tiles.find(
+    (t) =>
+      !t.land &&
+      t.littoral &&
+      !g.op!.chart.has(t.id) &&
+      Math.hypot(t.x - cruiser.x, t.z - cruiser.z) < 12 * Math.sqrt(3),
+  )!;
+  spawn(g, 1, "submarine", shallow.id);
+  const sub = g.units.at(-1)!;
+  sub.revealedUntil = g.time + 10;
+  refresh(g);
+  const m = match(g);
+  const v = m.view(0);
+  const enemyView = v.units.find(
+    (u) => u.team === 1 && u.kind === "submarine" && u.depth === "shallow",
+  )!;
+  expect(enemyView).toBeDefined();
+  const cruiserView = v.units.find((u) => u.own && u.kind === "cruiser")!;
+  const attackCmd: Command = {
+    kind: "attack",
+    id: cruiserView.id,
+    target: enemyView.id,
+  };
+  expect(planOrders(seatState(v), 0, [attackCmd]).ok).toBeTrue();
+  expect(new LegalBook(v).add(attackCmd)).toBeTrue();
+  expect(m.submitPlan(0, 0, [attackCmd])._tag).toBe("Waiting");
+});

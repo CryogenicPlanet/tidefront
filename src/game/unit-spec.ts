@@ -608,6 +608,23 @@ export function canUnitCapture(kind: SurfaceKind): boolean {
   return surfaceUnits[kind].capture > 0;
 }
 
+export function isNavalCapturer(kind: SurfaceKind): boolean {
+  return surfaceUnits[kind].type === "ship" && surfaceUnits[kind].capture > 0;
+}
+
+export function hasActiveSonar(kind: SurfaceKind): boolean {
+  return surfaceUnits[kind].activeSonar;
+}
+
+export function hasDroneDeck(kind: SurfaceKind): boolean {
+  return surfaceUnits[kind].droneSlots !== null;
+}
+
+export function hasSurfaceWeapons(kind: SurfaceKind): boolean {
+  const w = surfaceUnits[kind].weapons;
+  return w.surface > 0 || w.land > 0 || w.submarine > 0;
+}
+
 export function surfaceThreatPower(kind: SurfaceKind): number {
   const { weapons, sam, aiRole } = surfaceUnits[kind];
   const weaponMax = Math.max(weapons.surface, weapons.land, weapons.submarine);

@@ -1,4 +1,4 @@
-import { aircraft, droneSpec, surfaceUnits } from "./unit-spec";
+import { aircraft, droneSpec, hasActiveSonar, surfaceUnits } from "./unit-spec";
 import { maneuver, type Policy } from "./tactics";
 import { buoyFixRadius, heliPosition } from "./ornithopter";
 import {
@@ -223,12 +223,18 @@ export function sources(g: State, team: Team) {
     for (const [key, flight] of g.air.flights) {
       for (let slot = 0; slot < flight.ids.length; slot++) {
         const id = flight.ids[slot];
-        const fighter = fighters.find((f) => f.id === id && f.team === team && f.hp > 0);
-        if (!fighter)
-          continue;
+        const fighter = fighters.find(
+          (f) => f.id === id && f.team === team && f.hp > 0,
+        );
+        if (!fighter) continue;
         const p = flightPosition(g, key, flight, slot, tCombat);
         if (!p) continue;
-        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * aircraft[fighter.model].flightSight });
+        list.push({
+          x: p.x,
+          z: p.z,
+          airborne: true,
+          radius: hex * aircraft[fighter.model].flightSight,
+        });
       }
     }
   }
@@ -297,7 +303,7 @@ export function passiveContact(g: State, listener: Unit) {
   if (g.remote && !listener.team) return g.remote.warnings.has(listener.id);
   return (
     !!g.op &&
-    (listener.kind === "submarine" || listener.kind === "destroyer") &&
+    hasActiveSonar(listener.kind) &&
     g.units.some(
       (v) =>
         v.team !== listener.team &&
@@ -378,12 +384,7 @@ export function setSensors(
 
 export function setSonar(g: State, id: number, on: boolean, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
-  if (
-    !u ||
-    u.sonar === on ||
-    (u.kind !== "destroyer" && u.kind !== "submarine")
-  )
-    return false;
+  if (!u || u.sonar === on || !hasActiveSonar(u.kind)) return false;
   if (!g.op?.contest && u.kind === "destroyer") {
     if (!g.op || g.winner !== null || u.hp <= 0 || g.time < u.sonarUntil)
       return false;
@@ -430,10 +431,19 @@ export function visible(
   )
     return true;
   // A close acoustic fix exposes the contact alone, never the surrounding terrain.
-  if (g.buoys?.length && u.hp > 0 && targetClass(u) !== "land" &&
-    g.buoys.some(b => b.team === team && b.expires > g.time &&
-      inRange(g.grid.tiles[b.tile], u, buoyFixRadius) &&
-      openWater(g.grid, g.grid.tiles[b.tile], u))) return true;
+  if (
+    g.buoys?.length &&
+    u.hp > 0 &&
+    targetClass(u) !== "land" &&
+    g.buoys.some(
+      (b) =>
+        b.team === team &&
+        b.expires > g.time &&
+        inRange(g.grid.tiles[b.tile], u, buoyFixRadius) &&
+        openWater(g.grid, g.grid.tiles[b.tile], u),
+    )
+  )
+    return true;
   if (g.op.contest && hasRadar(u)) {
     const range = contactRange(g, u) * hex;
     const rangeSq = range * range + 1e-6;
@@ -458,7 +468,11 @@ export function visible(
           (d.state.from === d.state.tile || g.time - d.state.start >= 3) &&
           inRange(g.grid.tiles[d.state.tile], u, droneSight),
       );
-    if (g.units.some((ship) => ship.team === team && ship.hp > 0 && nearbyDrone(ship)))
+    if (
+      g.units.some(
+        (ship) => ship.team === team && ship.hp > 0 && nearbyDrone(ship),
+      )
+    )
       return true;
     for (const c of g.cities) {
       if (c.team !== team) continue;
@@ -484,11 +498,7 @@ export function visible(
     g.units.some(
       (v) =>
         v.team === team &&
-        inRange(
-          v,
-          u,
-          v.kind === "submarine" || v.kind === "destroyer" ? signalRadius : 8,
-        ),
+        inRange(v, u, hasActiveSonar(v.kind) ? signalRadius : 8),
     )
   )
     return true;
@@ -499,7 +509,7 @@ export function visible(
           (v) =>
             v.team === team &&
             v.hp > 0 &&
-            (v.kind === "destroyer" || v.kind === "submarine") &&
+            hasActiveSonar(v.kind) &&
             inRange(v, u, 2),
         )) ||
       u.revealedUntil > g.time ||

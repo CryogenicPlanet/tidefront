@@ -5,6 +5,7 @@ import { grid } from "../game/grid";
 import { match, type Command } from "./duel";
 import { simulationScratch } from "../game/simulation-scratch";
 import { crownRules } from "../game/experiments";
+import { hasDroneDeck } from "../game/unit-spec";
 import type { State, Team } from "../game/isles";
 import { Order } from "../schema";
 
@@ -88,7 +89,7 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
       world.op.contest.rules ??= crownRules;
       // A room saved before the ASW update has no deck data.
       for (const u of units)
-        if (u.kind === "destroyer" || u.kind === "cruiser") {
+        if (hasDroneDeck(u.kind)) {
           u.drones ??= [newDrone(world)];
           if (u.kind === "destroyer" && u.drones.length > 1)
             u.drones.length = 1;

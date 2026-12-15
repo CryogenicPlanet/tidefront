@@ -16,11 +16,19 @@ import {
 import { missileTime } from "../../../game/air";
 import { clamp01, smooth } from "../../../game/motion";
 import { seen, visible } from "../../../game/missions";
+import { isNavalCapturer } from "../../../game/unit-spec";
 import type { State } from "../../../game/isles";
 import type { effects } from "./effects";
 
 type Spot = { x: number; y: number; z: number };
-type Track = { sounded?: boolean; bow?: Spot; start?: Spot; points: Spot[]; kind: ProjectileSample["kind"]; time: number };
+type Track = {
+  sounded?: boolean;
+  bow?: Spot;
+  start?: Spot;
+  points: Spot[];
+  kind: ProjectileSample["kind"];
+  time: number;
+};
 type Pose = { x: number; z: number; yaw: number };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const point = (a: Spot, b: Spot, t: number) => ({
@@ -77,7 +85,10 @@ export function action(
     return gChild;
   };
   // Keep each painted stroke on its original segment through camera and aircraft motion.
-  const bursts = new Map<number,{beat:number;from:Spot;to:Spot;at:number}>();
+  const bursts = new Map<
+    number,
+    { beat: number; from: Spot; to: Spot; at: number }
+  >();
   function defense(id: number, p: Spot, time: number) {
     const ship = objects.get("u" + id),
       pose = poses.get(id);
@@ -86,9 +97,7 @@ export function action(
     // otherwise superimpose tracers and a gun sound on the incoming strike.
     if (g.units.find((u) => u.id === id)?.kind === "armor") return;
     const guard = getGuard(ship);
-    const from = guard
-      ? guard.getWorldPosition(v0)
-      : s0;
+    const from = guard ? guard.getWorldPosition(v0) : s0;
     if (!guard) {
       s0.x = pose.x;
       s0.y = 0.35;
@@ -104,22 +113,29 @@ export function action(
       guard.rotation.y = yaw;
     }
     defending.add(id);
-    const beat = Math.floor(time * 2.8 + id * .13);
+    const beat = Math.floor(time * 2.8 + id * 0.13);
     let shot = bursts.get(id);
     if (!shot || shot.beat !== beat || time < shot.at) {
-      shot={beat,from:{x:from.x,y:from.y,z:from.z},to:{x:p.x,y:p.y,z:p.z},at:time};
-      bursts.set(id,shot);
+      shot = {
+        beat,
+        from: { x: from.x, y: from.y, z: from.z },
+        to: { x: p.x, y: p.y, z: p.z },
+        at: time,
+      };
+      bursts.set(id, shot);
       play?.("aa", from.x, from.z);
     }
-    const age=(time-shot.at)*2.8;
-    fx.flash(shot.from,shot.to,age,.30);
-    if(age>.295)fx.flash(shot.from,shot.to,(age-.295)/.705,.215);
+    const age = (time - shot.at) * 2.8;
+    fx.flash(shot.from, shot.to, age, 0.3);
+    if (age > 0.295) fx.flash(shot.from, shot.to, (age - 0.295) / 0.705, 0.215);
     const offsets = [0, 0.057, 0.153, 0.296, 0.367];
-    for(let j=0;j<5;j++){
-      const u=(age-offsets[j])/.57;
-      if(u<0||u>1)continue;
-      const a=j*2.4+beat*1.72;
-      const qx=shot.to.x+.24*Math.sin(a),qy=shot.to.y+.13*Math.cos(a),qz=shot.to.z+.19*Math.cos(a);
+    for (let j = 0; j < 5; j++) {
+      const u = (age - offsets[j]) / 0.57;
+      if (u < 0 || u > 1) continue;
+      const a = j * 2.4 + beat * 1.72;
+      const qx = shot.to.x + 0.24 * Math.sin(a),
+        qy = shot.to.y + 0.13 * Math.cos(a),
+        qz = shot.to.z + 0.19 * Math.cos(a);
       const u0 = Math.max(0, u - 0.101);
       s1.x = mix(shot.from.x, qx, u0);
       s1.y = mix(shot.from.y, qy, u0);
@@ -127,17 +143,17 @@ export function action(
       s2.x = mix(shot.from.x, qx, u);
       s2.y = mix(shot.from.y, qy, u);
       s2.z = mix(shot.from.z, qz, u);
-      fx.tracer(s1,s2,.105-.037*u,1-smooth((u-.78)/.22));
-      if(u>.18){
+      fx.tracer(s1, s2, 0.105 - 0.037 * u, 1 - smooth((u - 0.78) / 0.22));
+      if (u > 0.18) {
         const uPrev = u - 0.174;
         s2.x = mix(shot.from.x, qx, uPrev);
         s2.y = mix(shot.from.y, qy, uPrev);
         s2.z = mix(shot.from.z, qz, uPrev);
-        fx.tracer(s2,s1,.041,.59);
+        fx.tracer(s2, s1, 0.041, 0.59);
       }
-      if(j===2 && u>.76){
-        const f=(u-.76)/.24;
-        fx.stamp(qx,qy,qz,.23*f,.23*f,a,0,1,.53,.13,1-f);
+      if (j === 2 && u > 0.76) {
+        const f = (u - 0.76) / 0.24;
+        fx.stamp(qx, qy, qz, 0.23 * f, 0.23 * f, a, 0, 1, 0.53, 0.13, 1 - f);
       }
     }
   }
@@ -166,15 +182,18 @@ export function action(
       if (missile && g.remote && p.y < 0.46) {
         if (p.y <= 0.15) continue;
         emerge = smooth((p.y - 0.15) / 0.13);
-        fx.plume(p.x,0.15,p.z,smooth((p.y - 0.15) / 0.31));
+        fx.plume(p.x, 0.15, p.z, smooth((p.y - 0.15) / 0.31));
       }
       const round = !g.remote
         ? g.air.rounds.find((r) => id(r) === s.id)
         : undefined;
       const local =
-        round && (round.team === 0 ||
-          ((missile || torpedo) && g.units.some(u => u.id === round.from && visible(g,u))))
-          ? round : undefined;
+        round &&
+        (round.team === 0 ||
+          ((missile || torpedo) &&
+            g.units.some((u) => u.id === round.from && visible(g, u))))
+          ? round
+          : undefined;
       let track = tracks.get(s.id);
       if (!track) {
         track = { points: [], kind: s.kind, time: -10 };
@@ -194,11 +213,11 @@ export function action(
           // Freeze the visible bow at departure. Subsequent turns must
           // not drag the patch of water where the trail began.
           const reach = hulls.submarine!.length * 0.5;
-          const bow = track.bow ??= {
+          const bow = (track.bow ??= {
             x: pose.x + reach * Math.sin(pose.yaw),
             y: 0.008,
             z: pose.z + reach * Math.cos(pose.yaw),
-          };
+          });
           p.x += (bow.x - a.x) * (1 - t);
           p.z += (bow.z - a.z) * (1 - t);
         } else {
@@ -234,11 +253,19 @@ export function action(
           defense(owner.id, p, time);
       }
       if (torpedo) p.y = 0.008;
-      if (!track.sounded && (local || g.remote || s.kind === "coastal") && (!missile || p.y < .55))
+      if (
+        !track.sounded &&
+        (local || g.remote || s.kind === "coastal") &&
+        (!missile || p.y < 0.55)
+      )
         play?.(
-          missile ? unitAudio.cruiser.action.attack
-            : torpedo ? unitAudio.submarine.action.attack : unitAudio.destroyer.action.attack,
-          p.x, p.z,
+          missile
+            ? unitAudio.cruiser.action.attack
+            : torpedo
+              ? unitAudio.submarine.action.attack
+              : unitAudio.destroyer.action.attack,
+          p.x,
+          p.z,
         );
       track.sounded = true;
       // Never bridge a gap in visibility.
@@ -262,7 +289,7 @@ export function action(
       const prev = track.points.at(-2) ?? p;
       // Show a newly visible shell without fabricating a hidden launch point.
       if (!missile && track.points.length === 1)
-        fx.stamp(p.x,p.y,p.z,.16,.16,0,0,1,.53,.18,.93);
+        fx.stamp(p.x, p.y, p.z, 0.16, 0.16, 0, 0, 1, 0.53, 0.18, 0.93);
       for (let i = 1; i < track.points.length; i++) {
         const q = track.points[i],
           last = track.points[i - 1],
@@ -302,9 +329,10 @@ export function action(
       );
       const vehicle = aa && objects.get("u" + aa.id);
       const optics = vehicle?.visible && vehicle.getObjectByName("optics");
-      const height = optics && vehicle
-        ? vehicle.position.y + vehicle.scale.y * optics.position.y
-        : undefined;
+      const height =
+        optics && vehicle
+          ? vehicle.position.y + vehicle.scale.y * optics.position.y
+          : undefined;
       const curve = surfacePass(a, aim, time, height);
       if (!curve) return;
       if (flight) {
@@ -314,8 +342,11 @@ export function action(
       pass = { ...curve, aim };
       departure.set(key, pass);
       play?.(
-        a.userData.highWing ? unitAudio.bomber.action.attack : unitAudio.multirole.action.attack,
-        a.position.x, a.position.z,
+        a.userData.highWing
+          ? unitAudio.bomber.action.attack
+          : unitAudio.multirole.action.attack,
+        a.position.x,
+        a.position.z,
       );
     }
     pass.aim.x = point.x;
@@ -326,24 +357,29 @@ export function action(
     // head start without easing to a crawl before the damage event.
     const progress = heavy ? t : t + 0.48 * t * (1 - t);
     const head = pass.at(progress);
-    const tangent = pass.at(Math.min(1, progress + 0.005)).sub(pass.atInto(Math.max(0, progress - 0.005), v2));
+    const tangent = pass
+      .at(Math.min(1, progress + 0.005))
+      .sub(pass.atInto(Math.max(0, progress - 0.005), v2));
     fx.release(head, tangent, heavy);
     if (!heavy) {
       // Keep the exhaust on the aft end of the model during the bank.
       const dir = tangent.normalize();
-      const tail = v2.copy(head).addScaledVector(dir, -.077);
-      const power = smooth(t/.045);
-      v3.copy(tail).addScaledVector(dir, -.16 * power);
-      fx.tracer(v3, tail, .066, power);
-      fx.stamp(tail.x,tail.y,tail.z,.17,.17,0,0,1,.39,.08,power);
-      const prevPt = pass.atInto(Math.max(0, progress - .01), v3);
-      const stride = Math.min(.008,.00014/Math.max(.001,head.distanceTo(prevPt)));
-      for(let i=1;i<=32;i++){
-        const u=progress-i*stride;
-        if(u<=0)break;
-        const q=pass.atInto(u, v3).addScaledVector(dir,-.095);
-        const w=.041+.0018*i;
-        fx.stamp(q.x,q.y,q.z,w,w,0,14,0,.1,.86,.38*(1-i/33));
+      const tail = v2.copy(head).addScaledVector(dir, -0.077);
+      const power = smooth(t / 0.045);
+      v3.copy(tail).addScaledVector(dir, -0.16 * power);
+      fx.tracer(v3, tail, 0.066, power);
+      fx.stamp(tail.x, tail.y, tail.z, 0.17, 0.17, 0, 0, 1, 0.39, 0.08, power);
+      const prevPt = pass.atInto(Math.max(0, progress - 0.01), v3);
+      const stride = Math.min(
+        0.008,
+        0.00014 / Math.max(0.001, head.distanceTo(prevPt)),
+      );
+      for (let i = 1; i <= 32; i++) {
+        const u = progress - i * stride;
+        if (u <= 0) break;
+        const q = pass.atInto(u, v3).addScaledVector(dir, -0.095);
+        const w = 0.041 + 0.0018 * i;
+        fx.stamp(q.x, q.y, q.z, w, w, 0, 14, 0, 0.1, 0.86, 0.38 * (1 - i / 33));
       }
     }
   }
@@ -465,7 +501,12 @@ export function action(
               ) {
                 play?.(unitAudio.interceptor.action.strafe, start.x, start.z);
                 const q = (burst * 12) % 1;
-                fx.tracer(point(start,aim.position,Math.max(0,q-.22)),point(start,aim.position,q),.087,.98);
+                fx.tracer(
+                  point(start, aim.position, Math.max(0, q - 0.22)),
+                  point(start, aim.position, q),
+                  0.087,
+                  0.98,
+                );
               }
             }
           }
@@ -480,7 +521,11 @@ export function action(
             if (!released.has(f)) released.set(f, new Set());
             released.get(f)!.add(key);
             jetShots.set(key, shot);
-            play?.(unitAudio.interceptor.action.attack, a.position.x, a.position.z);
+            play?.(
+              unitAudio.interceptor.action.attack,
+              a.position.x,
+              a.position.z,
+            );
           }
           if (shot.finished) continue;
           if (advanceJetShot(shot, b.position, time)) {
@@ -503,7 +548,7 @@ export function action(
               escort.team === ship.team &&
               escort.id !== ship.id &&
               visible(g, escort) &&
-              (escort.kind === "destroyer" || escort.kind === "frigate") &&
+              isNavalCapturer(escort.kind) &&
               Math.hypot(escort.x - ship.x, escort.z - ship.z) < 1.85
             )
               defense(escort.id, a.position, time);
@@ -538,7 +583,8 @@ export function action(
     draw(time: number, displayTime: number) {
       clock = displayTime;
       defending.clear();
-      for(const [id,shot] of bursts)if(time-shot.at>.38 || time<shot.at)bursts.delete(id);
+      for (const [id, shot] of bursts)
+        if (time - shot.at > 0.38 || time < shot.at) bursts.delete(id);
       surface(time);
       air(time);
       for (const [id] of poses) {

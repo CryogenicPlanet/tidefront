@@ -9,7 +9,7 @@ import type { Participant } from "../game/damage-log";
 import { jobs, type View } from "./duel";
 import { buildQuote } from "../game/isles";
 import { droneCost, droneHP, type Drone } from "../game/ornithopter";
-import { droneSpec } from "../game/unit-spec";
+import { droneSpec, hasActiveSonar } from "../game/unit-spec";
 import { grid } from "../game/grid";
 
 export function formatRules(overrides?: {
@@ -265,10 +265,7 @@ export function brief(v: View, previous?: View) {
                 ...Object.entries(u.own)
                   .filter(
                     ([k, x]) =>
-                      x === true &&
-                      (k !== "canPing" ||
-                        u.kind === "destroyer" ||
-                        u.kind === "submarine"),
+                      x === true && (k !== "canPing" || hasActiveSonar(u.kind)),
                   )
                   .map(([k]) => (k === "boost" ? "boostReady" : k)),
               ].join(" ")

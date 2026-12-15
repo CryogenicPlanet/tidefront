@@ -13,6 +13,7 @@ import {
 } from "../game/air";
 import { seen, visible } from "../game/missions";
 import type { State, Team } from "../game/isles";
+import { isSupportAir } from "../game/unit-spec";
 import type { PlaneSample } from "../game/remote";
 
 export type { PlaneSample } from "../game/remote";
@@ -206,7 +207,7 @@ export function flightPoint(
       : active;
 
   const resting = berth(base, slot, time, home);
-  if (f.model === "awacs" && !travel && !f.orbit)
+  if (isSupportAir(f.model) && !travel && !f.orbit)
     return { ...resting, size: 0, lift: 0 };
   if (f.orbit) {
     const elapsed = Math.max(0, time - f.orbit.start);
@@ -374,7 +375,13 @@ export function flightHistory() {
 }
 type FlightHistory = ReturnType<typeof flightHistory>;
 // Losses use only the current seat's last visible sample of this turn.
-export function visibleLoss(g: State, f: Fighter, team: Team, time: number, history: FlightHistory) {
+export function visibleLoss(
+  g: State,
+  f: Fighter,
+  team: Team,
+  time: number,
+  history: FlightHistory,
+) {
   const last = history.lastPass.get(f);
   if (!last) return false;
   const { slot, flight } = last;
@@ -403,8 +410,9 @@ export function sampleFlights(
   const slots = new Map<number, number>();
   for (const f of g.air.fighters) {
     const base = f.transit?.to ?? f.home;
-    let slot = f.model === "awacs" ? 5 : (slots.get(base) ?? 0);
-    if (f.model !== "awacs") slots.set(base, slot + 1);
+    const support = isSupportAir(f.model);
+    let slot = support ? 5 : (slots.get(base) ?? 0);
+    if (!support) slots.set(base, slot + 1);
     const flight = flightFor(g, f);
     if (
       f.hp <= 0 ||

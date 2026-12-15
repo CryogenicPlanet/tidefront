@@ -14,6 +14,7 @@ import {
 } from "./mode-rules";
 import { atSea, clear, search } from "./pathfinding";
 import { contestPrices, debitGold, purchase } from "./production";
+import { isNavalCapturer } from "./unit-spec";
 
 export {
   activeZoneCount,
@@ -171,9 +172,7 @@ function clearApproach(g: State, home: Tile) {
   const nearby = g.units.filter(
     (u) => u.team === 1 && u.hp > 0 && atSea(u) && distance(u, home) <= 4,
   );
-  const capturers = nearby.filter(
-    (u) => u.kind === "destroyer" || u.kind === "frigate",
-  );
+  const capturers = nearby.filter((u) => isNavalCapturer(u.kind));
   const atPort = (p: Pick<Tile, "x" | "z">) =>
     Math.hypot(p.x - home.x, p.z - home.z) < captureDistance;
   if (

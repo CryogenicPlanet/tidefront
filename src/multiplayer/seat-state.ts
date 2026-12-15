@@ -12,7 +12,7 @@ import {
 } from "../game/isles";
 import { simulationScratch } from "../game/simulation-scratch";
 import { newSearch } from "../game/submarine-search";
-import { aircraft } from "../game/unit-spec";
+import { aircraft, isSupportAir } from "../game/unit-spec";
 import type { View } from "./duel";
 
 const noRemoteRng = (): number => {
@@ -82,6 +82,7 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
   const a = u.own;
   const search = u.kind === "submarine" ? newSearch() : null;
   if (search) search.lastNoise = a?.signature?.lastNoise ?? 0;
+  if (u.depth === "shallow") g.grid.nearest(u.x, u.z).littoral = true;
   return {
     id: u.id,
     team: side(v, u.team),
@@ -143,7 +144,7 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
         ? null
         : { to: f.destination, arrival: g.time + 10, from: origin },
     orbit:
-      position && f.model === "awacs"
+      position && isSupportAir(f.model)
         ? {
             start,
             origin,
@@ -152,7 +153,7 @@ function plane(g: State, v: View, f: View["planes"][number]): Fighter {
           }
         : null,
     scout:
-      position && aircraft[f.model].canScout && f.model !== "awacs"
+      position && aircraft[f.model].canScout && !isSupportAir(f.model)
         ? {
             ...position,
             start: g.time - 5,
