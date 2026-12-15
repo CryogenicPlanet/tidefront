@@ -19,8 +19,11 @@ function play(kind: "cruiser" | "carrier", roll: number) {
   const game = match(g, true);
   game.view(0);
   game.view(1);
-  expect(game.submit(0, 0, [])).toBe("waiting");
-  expect(game.submit(1, 0, [])).toEqual([[], []]);
+  expect(game.submitPlan(0, 0, [])).toEqual({ _tag: "Waiting" });
+  expect(game.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
   return game.replays;
 }
 test("both seats animate a late missile and receive the server outcome", () => {

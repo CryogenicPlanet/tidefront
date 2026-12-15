@@ -179,15 +179,17 @@ export function arenaServer(port = Number(process.env.TIDE_PORT ?? 4185)) {
     if (!decodeDuel(raw) || Buffer.byteLength(raw) > 8192)
       throw Error("Invalid orders or message over 8 KiB.");
     if (solo) {
-      const res = solo.submit(0, round, orders);
-      if (res !== "waiting") throw Error(String(res));
-      const done = solo.submit(1, round, []);
-      if (typeof done === "string") throw Error(done);
+      const res = solo.submitPlan(0, round, orders);
+      if (res._tag !== "Waiting")
+        throw Error(res._tag === "Rejected" ? res.message : res._tag);
+      const done = solo.submitPlan(1, round, []);
+      if (done._tag !== "Resolved")
+        throw Error(done._tag === "Rejected" ? done.message : done._tag);
       receive({
         type: "state",
         names: ["Player", "Computer"],
         view: solo.view(0),
-        failed: done[0],
+        failed: done.failed[0],
       });
     } else {
       error = undefined;

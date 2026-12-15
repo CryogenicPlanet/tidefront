@@ -189,14 +189,17 @@ test("patrol hops use current position, with a live 28-hex limit from the deck",
   const m = match(g),
     v = m.view(0);
   expect(
-    m.submit(0, v.round, [
+    m.submitPlan(0, v.round, [
       {
         kind: "patrol",
         id: v.planes.find((p) => p.model === "awacs")!.id,
         tile: target(29),
       },
     ]),
-  ).toContain("Invalid order");
+  ).toEqual({
+    _tag: "Rejected",
+    message: expect.stringContaining("Invalid order"),
+  });
   deck.x -= 3 * Math.sqrt(3);
   expect(scoutPosition(g, f)!.x).toBeCloseTo(g.grid.tiles[target(25)].x);
   expect(sources(g, 0).find((s) => s.airborne)!.x).toBeCloseTo(
@@ -232,10 +235,13 @@ test("lost home leaves the patrol visible to its owner but unavailable for new o
     p = v.planes.find((x) => x.model === "awacs")!;
   expect(p.ready).toBeFalse();
   expect(
-    m.submit(0, v.round, [
+    m.submitPlan(0, v.round, [
       { kind: "patrol", id: p.id, tile: g.cities[0].tile },
     ]),
-  ).toContain("Invalid order");
+  ).toEqual({
+    _tag: "Rejected",
+    message: expect.stringContaining("Invalid order"),
+  });
 });
 
 test("home orbit recall continues from the airborne pose and completes a landing", () => {

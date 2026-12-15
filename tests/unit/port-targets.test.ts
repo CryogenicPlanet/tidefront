@@ -51,8 +51,11 @@ for (const team of [0, 1] as const) {
       expect(orderPortAttack(after, ship, target)).toBeTrue();
       const plan = Result.getOrThrow(seatOrders(before, after, v));
       expect(plan).toContainEqual({ kind: "attack", id, target });
-      expect(m.submit(team, 0, plan)).toBe("waiting");
-      expect(m.submit(team ? 0 : 1, 0, [])).toEqual([[], []]);
+      expect(m.submitPlan(team, 0, plan)).toEqual({ _tag: "Waiting" });
+      expect(m.submitPlan(team ? 0 : 1, 0, [])).toEqual({
+        _tag: "Resolved",
+        failed: [[], []],
+      });
       expect(
         m.replays[team].shots.some((s) => s.kind === "missile"),
       ).toBeTrue();
@@ -95,7 +98,12 @@ test("a carrier strike reaches the opposing seat as a visible flight, never as a
   expect(opposing.planes.every((f) => f.team === 0)).toBeTrue();
   const id = v.units.find((u) => u.own && u.kind === "carrier")!.id;
   const target = portTargetId(city.tile, "walls");
-  expect(m.submit(1, 0, [{ kind: "attack", id, target }])).toBe("waiting");
-  expect(m.submit(0, 0, [])).toEqual([[], []]);
+  expect(m.submitPlan(1, 0, [{ kind: "attack", id, target }])).toEqual({
+    _tag: "Waiting",
+  });
+  expect(m.submitPlan(0, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
   expect(m.replays[0].flights.length).toBeGreaterThan(0);
 });

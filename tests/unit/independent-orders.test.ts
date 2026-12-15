@@ -62,10 +62,13 @@ for (const kind of ["cruiser", "submarine"] as const) {
         const plan = Result.getOrThrow(seatOrders(before, after, view));
         expect(plan).toContainEqual({ kind: "move", id, tile: goal });
         expect(plan).toContainEqual({ kind: "attack", id, target });
-        expect(m.submit(0, 0, first === "move" ? plan : plan.reverse())).toBe(
-          "waiting",
-        );
-        expect(m.submit(1, 0, [])).toEqual([[], []]);
+        expect(
+          m.submitPlan(0, 0, first === "move" ? plan : plan.reverse()),
+        ).toEqual({ _tag: "Waiting" });
+        expect(m.submitPlan(1, 0, [])).toEqual({
+          _tag: "Resolved",
+          failed: [[], []],
+        });
         expect(ship.x).toBeCloseTo(g.grid.tiles[goal].x);
         expect(ship.target).toBe(enemy.id);
         expect(m.replays[0].shots.length).toBeGreaterThan(0);

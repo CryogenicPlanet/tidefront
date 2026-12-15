@@ -1141,23 +1141,8 @@ export function match(g: State, record = false, saved?: Keys[]) {
     if (g.winner === null && d.round === round) return { _tag: "Timeout" };
     return { _tag: "Resolved", failed };
   };
-  /** @deprecated Prefer `submitPlan` for typed `PlanResult` handling. */
-  const submit = (team: Team, round: number, orders: readonly Command[]) => {
-    const result = submitPlan(team, round, orders);
-    switch (result._tag) {
-      case "Waiting":
-        return "waiting" as const;
-      case "Timeout":
-        return "timeout" as const;
-      case "Rejected":
-        return result.message;
-      case "Resolved":
-        return result.failed;
-    }
-  };
   return {
     view,
-    submit,
     submitPlan,
     tracks,
     replays,

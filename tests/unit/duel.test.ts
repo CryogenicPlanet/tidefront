@@ -23,8 +23,11 @@ test("idle humans receive only income, no purchases, movement, scouts or patrols
   const start = g.units.map((u) => [u.x, u.z]);
   for (let round = 0; round < 3; round++) {
     const cash = g.cash.map((n, t) => n + income(g, t ? 1 : 0));
-    expect(m.submit(1, round, [])).toBe("waiting");
-    expect(m.submit(0, round, [])).toEqual([[], []]);
+    expect(m.submitPlan(1, round, [])).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(0, round, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
     expect([...g.cash]).toEqual(cash);
     expect(g.units.map((u) => [u.x, u.z])).toEqual(start);
     expect(
@@ -108,10 +111,13 @@ test("atomic ownership, duplicate and stale checks; arrival-independent plans an
         { kind: "sonar", id: 3, on: true },
       ];
       expect(
-        m.submit(t, 0, [...plan, { kind: "move", id: 2, tile }]),
-      ).toContain("Invalid");
+        m.submitPlan(t, 0, [...plan, { kind: "move", id: 2, tile }]),
+      ).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
       expect(
-        m.submit(t, 0, [
+        m.submitPlan(t, 0, [
           ...plan,
           {
             kind: "buy",
@@ -119,25 +125,42 @@ test("atomic ownership, duplicate and stale checks; arrival-independent plans an
             job: "armor",
           },
         ]),
-      ).toContain("Invalid");
-      expect(m.submit(t, 0, [{ kind: "move", id: 99, tile }])).toContain(
-        "Invalid",
-      );
-      expect(m.submit(t, 0, [{ kind: "move", id: 2, tile: -1 }])).toContain(
-        "Invalid",
-      );
-      expect(m.submit(t, 0, [{ kind: "attack", id: 2, target: 99 }])).toContain(
-        "Invalid",
-      );
+      ).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
+      expect(m.submitPlan(t, 0, [{ kind: "move", id: 99, tile }])).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
+      expect(m.submitPlan(t, 0, [{ kind: "move", id: 2, tile: -1 }])).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
+      expect(
+        m.submitPlan(t, 0, [{ kind: "attack", id: 2, target: 99 }]),
+      ).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
       return plan;
     });
-    expect(m.submit(first, 0, plans[first])).toBe("waiting");
-    expect(m.submit(first, 0, [])).toBe("Turn unavailable");
+    expect(m.submitPlan(first, 0, plans[first])).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(first, 0, [])).toEqual({
+      _tag: "Rejected",
+      message: "Turn unavailable",
+    });
     expect(g.time).toBe(0);
     expect(g.cash).toEqual([32, 32]);
     const other = first ? 0 : 1;
-    expect(m.submit(other, 0, plans[other])).toEqual([[], []]);
-    expect(m.submit(other, 0, [])).toBe("Turn unavailable");
+    expect(m.submitPlan(other, 0, plans[other])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    expect(m.submitPlan(other, 0, [])).toEqual({
+      _tag: "Rejected",
+      message: "Turn unavailable",
+    });
     expect(g.cash).toEqual([12, 12]);
     expect(g.units[2].sonar && g.units[8].sonar).toBe(true);
     expect(g.units[1].x).toBeCloseTo(-g.units[7].x);
@@ -154,14 +177,19 @@ test("human submarines start and commission on hold for either seat, solo AI sta
     expect(
       view.units.find((u) => u.own && u.kind === "submarine")?.own?.hold,
     ).toBeTrue();
-    const result = m.submit(team, 0, [
+    const result = m.submitPlan(team, 0, [
       { kind: "buy", id: home.tile, job: "submarine" },
     ]);
-    expect(result).toEqual(team === 0 ? "waiting" : [[], []]);
+    expect(result).toEqual(
+      team === 0 ? { _tag: "Waiting" } : { _tag: "Resolved", failed: [[], []] },
+    );
   }
   for (let round = 1; round < 3; round++) {
-    expect(m.submit(0, round, [])).toBe("waiting");
-    expect(m.submit(1, round, [])).toEqual([[], []]);
+    expect(m.submitPlan(0, round, [])).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, round, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
   }
   for (const team of [0, 1] as const) {
     const subs = m
@@ -192,12 +220,18 @@ test("impossible attacks reject the whole plan without spending or locking eithe
     for (const kind of ["carrier", "cruiser"]) {
       const id = view.units.find((u) => u.own && u.kind === kind)!.id;
       expect(
-        m.submit(team, 0, [buy, { kind: "attack", id, target }]),
-      ).toContain("Invalid");
+        m.submitPlan(team, 0, [buy, { kind: "attack", id, target }]),
+      ).toEqual({
+        _tag: "Rejected",
+        message: expect.stringContaining("Invalid"),
+      });
       expect(m.view(team)).toEqual(view);
     }
-    expect(m.submit(team, 0, [buy])).toBe("waiting");
-    expect(m.submit(team === 0 ? 1 : 0, 0, [])).toEqual([[], []]);
+    expect(m.submitPlan(team, 0, [buy])).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(team === 0 ? 1 : 0, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
   }
 });
 test("collision priority alternates for mirrored human ships at a shared destination", () => {
@@ -237,26 +271,32 @@ test("final volley settles beyond tick 200, guest can engage and win, terminal p
   intel(g);
   const v = m.view(1);
   expect(
-    m.submit(1, 0, [
+    m.submitPlan(1, 0, [
       {
         kind: "attack",
         id: v.units.find((u) => u.own)!.id,
         target: v.units.find((u) => !u.own)!.id,
       },
     ]),
-  ).toBe("waiting");
-  expect(m.submit(0, 0, [])).toEqual([[], []]);
+  ).toEqual({ _tag: "Waiting" });
+  expect(m.submitPlan(0, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
   expect(target.hp).toBeLessThan(target.max);
   expect(g.time).toBe(10);
   expect(g.air.rounds).toHaveLength(0);
   expect(g.settling).toBeNull();
   g.op!.contest!.capitals[0].team = 1;
   g.op!.contest!.occupation[1] = 29.95;
-  m.submit(0, 1, []);
-  m.submit(1, 1, []);
+  m.submitPlan(0, 1, []);
+  m.submitPlan(1, 1, []);
   expect(m.view(1).winner).toBe(1);
   expect(m.view(0).winner).toBe(1);
-  expect(m.submit(1, 1, [])).toBe("Turn unavailable");
+  expect(m.submitPlan(1, 1, [])).toEqual({
+    _tag: "Rejected",
+    message: "Turn unavailable",
+  });
 });
 test("strict wire schema rejects malformed, forged and fractional fields", () => {
   for (const raw of [
@@ -369,7 +409,7 @@ test("mirrored expansion captures two ports, pays income and hides opposing rout
   for (let r = 0; r < 4; r++)
     for (const t of [0, 1] as const) {
       const v = m.view(t);
-      m.submit(
+      m.submitPlan(
         t,
         r,
         r
@@ -419,8 +459,11 @@ test("both seats can win from a fresh map with purchases and movement alone", ()
         orders.push({ kind: "move", id: unit.id, tile: goals[assigned.size] });
         assigned.add(unit.id);
       }
-      expect(m.submit(team, round, orders)).toBe("waiting");
-      expect(m.submit(other, round, [])).toEqual([[], []]);
+      expect(m.submitPlan(team, round, orders)).toEqual({ _tag: "Waiting" });
+      expect(m.submitPlan(other, round, [])).toEqual({
+        _tag: "Resolved",
+        failed: [[], []],
+      });
       const a = m.view(team),
         b = m.view(other);
       expect(a.round).toBe(round + 1);
@@ -432,7 +475,10 @@ test("both seats can win from a fresh map with purchases and movement alone", ()
     expect(end.controlled).toBe(3);
     expect(end.points[team]).toBe(100);
     expect(end.winner).toBe(team);
-    expect(m.submit(other, end.round, [])).toBe("Turn unavailable");
+    expect(m.submitPlan(other, end.round, [])).toEqual({
+      _tag: "Rejected",
+      message: "Turn unavailable",
+    });
   }
 });
 
@@ -476,8 +522,11 @@ test("both seats see their shallow depth and cannot commit an illegal dive", () 
       .units.find((u) => u.own && u.kind === "submarine")!;
     expect(own.depth).toBe("shallow");
     expect(
-      m.submit(team, 0, [{ kind: "dive", id: own.id, on: true }]),
-    ).toContain("Invalid order");
+      m.submitPlan(team, 0, [{ kind: "dive", id: own.id, on: true }]),
+    ).toEqual({
+      _tag: "Rejected",
+      message: expect.stringContaining("Invalid order"),
+    });
   }
 });
 

@@ -24,7 +24,7 @@ test("restart preserves seat IDs, random rolls and one locked production order a
         },
       ],
     } as const;
-    expect(game.submit(1, 0, pending.orders)).toBe("waiting");
+    expect(game.submitPlan(1, 0, pending.orders)).toEqual({ _tag: "Waiting" });
     db.save({
       game,
       active: 1,
@@ -37,9 +37,12 @@ test("restart preserves seat IDs, random rolls and one locked production order a
     const restored = db.load("x")!.game!;
     expect(restored.view(0)).toEqual(a);
     expect(restored.view(1)).toEqual(b);
-    expect(restored.submit(1, 0, [])).toBe("Turn unavailable");
+    expect(restored.submitPlan(1, 0, [])).toEqual({
+      _tag: "Rejected",
+      message: "Turn unavailable",
+    });
     expect(restored.checkpoint().state.air.roll()).toBe(state.air.roll());
-    expect(restored.submit(0, 0, [])).toEqual(game.submit(0, 0, []));
+    expect(restored.submitPlan(0, 0, [])).toEqual(game.submitPlan(0, 0, []));
     for (const team of [0, 1] as const)
       expect(restored.view(team)).toEqual(game.view(team));
     db.expire(1);

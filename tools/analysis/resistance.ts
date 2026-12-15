@@ -9,13 +9,14 @@ for (const plan of [opus, neon]) {
     let rejected = 0;
     while (g.winner === null && d.round < 60) {
       const commands = plan(m.view(0));
-      const reply = m.submit(0, d.round, commands);
-      if (reply !== "waiting") {
+      const reply = m.submitPlan(0, d.round, commands);
+      if (reply._tag !== "Waiting") {
         rejected++;
-        m.submit(0, d.round, []);
+        m.submitPlan(0, d.round, []);
       }
-      const result = m.submit(1, d.round, []);
-      if (typeof result === "string") throw Error(result);
+      const result = m.submitPlan(1, d.round, []);
+      if (result._tag !== "Resolved")
+        throw Error(result._tag === "Rejected" ? result.message : result._tag);
     }
     console.log(
       plan === neon ? "Neon" : "Opus",

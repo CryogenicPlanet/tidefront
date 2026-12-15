@@ -14,12 +14,13 @@ for (const trials of [false, true]) {
       pair = 0,
       rejected = 0;
     while (g.winner === null && d.round < 50) {
-      if (m.submit(0, d.round, plan(m.view(0))) !== "waiting") {
+      if (m.submitPlan(0, d.round, plan(m.view(0)))._tag !== "Waiting") {
         rejected++;
-        m.submit(0, d.round, []);
+        m.submitPlan(0, d.round, []);
       }
-      const result = m.submit(1, d.round, []);
-      if (typeof result === "string") throw Error(result);
+      const result = m.submitPlan(1, d.round, []);
+      if (result._tag !== "Resolved")
+        throw Error(result._tag === "Rejected" ? result.message : result._tag);
       const carrier = g.units.find((u) => u.team === 1 && u.kind === "carrier");
       if (!carrier) continue;
       afloat++;

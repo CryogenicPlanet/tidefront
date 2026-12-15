@@ -16,8 +16,8 @@ import type { State } from "../../src/game/isles";
 function decide(m: ReturnType<typeof match>, g: State, winner: 0 | 1) {
   g.op!.contest!.points[winner] = 100;
   const round = g.op!.contest!.round;
-  expect(m.submit(0, round, [])).toBe("waiting");
-  expect(m.submit(1, round, [])).toEqual([[], []]);
+  expect(m.submitPlan(0, round, [])).toEqual({ _tag: "Waiting" });
+  expect(m.submitPlan(1, round, [])).toEqual({ _tag: "Resolved", failed: [[], []] });
   expect(g.winner).toBe(winner);
 }
 
@@ -73,7 +73,10 @@ test("after victory each seat gets the whole board without renumbering its piece
   }
   // Handles stay stable for checkpoints and reconnects.
   expect(JSON.stringify(m.checkpoint().keys)).toBe(keys);
-  expect(m.submit(0, g.op!.contest!.round, [])).toBe("Turn unavailable");
+  expect(m.submitPlan(0, g.op!.contest!.round, [])).toEqual({
+    _tag: "Rejected",
+    message: "Turn unavailable",
+  });
 });
 
 test("a seat that reveals the final board keeps the same result and history", () => {

@@ -121,24 +121,27 @@ test("either seat can link, quiet and release escorts without exposing the priva
     const v = m.view(team);
     const sub = v.units.find((u) => u.kind === "submarine")!;
     expect(
-      m.submit(team, 0, [{ kind: "emcon", id: sub.id, on: true }]),
-    ).toContain("Invalid order");
-    const result = m.submit(team, 0, [
+      m.submitPlan(team, 0, [{ kind: "emcon", id: sub.id, on: true }]),
+    ).toEqual({
+      _tag: "Rejected",
+      message: expect.stringContaining("Invalid order"),
+    });
+    const result = m.submitPlan(team, 0, [
       { kind: "link", id: 2, base: 1 },
       { kind: "emcon", id: 2, on: true },
       { kind: "emcon", id: 1, on: true },
     ]);
     if (!team) {
-      expect(result).toBe("waiting");
+      expect(result).toEqual({ _tag: "Waiting" });
       expect(g.units[1].leader).toBeNull();
-    } else expect(result).toEqual([[], []]);
+    } else expect(result).toEqual({ _tag: "Resolved", failed: [[], []] });
   }
   for (const team of [0, 1] as const) {
     const v = m.view(team);
     expect(v.units.find((u) => u.id === 2)?.own?.leader).toBe(1);
     expect(v.units.find((u) => u.id === 1)?.own?.signal?.zone).toBe(0);
-    const result = m.submit(team, 1, [{ kind: "unlink", id: 2 }]);
-    if (team) expect(result).toEqual([[], []]);
+    const result = m.submitPlan(team, 1, [{ kind: "unlink", id: 2 }]);
+    if (team) expect(result).toEqual({ _tag: "Resolved", failed: [[], []] });
   }
   expect(g.units.every((u) => u.leader === null)).toBeTrue();
 });
@@ -203,10 +206,13 @@ for (const team of [0, 1] as const) {
           [quiet, other],
           [other, quiet],
         ]) {
-          expect(m.submit(team, 0, plan)).toContain("Invalid order 2");
+          expect(m.submitPlan(team, 0, plan)).toEqual({
+            _tag: "Rejected",
+            message: expect.stringContaining("Invalid order 2"),
+          });
         }
       }
-      expect(m.submit(team, 0, [quiet])).toBe("waiting");
+      expect(m.submitPlan(team, 0, [quiet])).toEqual({ _tag: "Waiting" });
     },
   );
 }

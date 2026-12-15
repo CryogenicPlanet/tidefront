@@ -61,8 +61,11 @@ for (const team of [0, 1] as const) {
     });
     expect(plan).toContainEqual({ kind: "cityGuard", id: home.tile, on: true });
     expect(plan).toHaveLength(7);
-    expect(m.submit(team, 0, plan)).toBe("waiting");
-    expect(m.submit(team ? 0 : 1, 0, [])).toEqual([[], []]);
+    expect(m.submitPlan(team, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(team ? 0 : 1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
     const next = m.view(team);
     expect(next.cities.find((c) => c.tile === home.tile)?.own?.guardOnly).toBe(
       true,
@@ -110,8 +113,11 @@ test("only final edits survive retargeting and cancelling local orders", () => {
     { kind: "scout", id: plane.id, tile: city.tile },
     { kind: "move", id: ship.id, tile: assigned.at(-1)! },
   ]);
-  expect(m.submit(0, 0, plan)).toBe("waiting");
-  expect(m.submit(1, 0, [])).toEqual([[], []]);
+  expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+  expect(m.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
 });
 
 test("a repair toggle cannot silently erase a conflicting flight order", () => {
@@ -180,8 +186,11 @@ test("quiet and active are single reversible orders across turns", () => {
     expect(setSensors(after, [ship], mode)).toBeTrue();
     const orders = Result.getOrThrow(seatOrders(before, after, v));
     expect(orders).toHaveLength(1);
-    expect(game.submit(1, round, orders)).toBe("waiting");
-    expect(game.submit(0, round, [])).toEqual([[], []]);
+    expect(game.submitPlan(1, round, orders)).toEqual({ _tag: "Waiting" });
+    expect(game.submitPlan(0, round, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
     const settled = game.view(1).units.find((u) => u.id === ship.id)!.own!;
     expect(settled.sonar).toBe(mode === "active");
     expect(settled.signal!.radar).toBe(mode === "active" ? 3 : 0);
@@ -241,8 +250,11 @@ for (const team of [0, 1] as const) {
         id: leader.id,
         tile: goal,
       });
-      expect(m.submit(team, 0, orders)).toBe("waiting");
-      expect(m.submit(team ? 0 : 1, 0, [])).toEqual([[], []]);
+      expect(m.submitPlan(team, 0, orders)).toEqual({ _tag: "Waiting" });
+      expect(m.submitPlan(team ? 0 : 1, 0, [])).toEqual({
+        _tag: "Resolved",
+        failed: [[], []],
+      });
       const replay = m.replays[team];
       expect(replay.shots.find((s) => s.kind === "missile")?.at).toBe(160);
       expect(

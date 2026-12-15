@@ -67,12 +67,15 @@ for (const team of [0, 1] as const) {
       const carrier = view.units.find((u) => u.id === f.home)!;
       const target = grid.nearest(carrier.x + (team ? -17 : 17), carrier.z);
       expect(
-        game.submit(team, 0, [
+        game.submitPlan(team, 0, [
           { kind: "patrol", id: f.id, tile: target.id },
           { kind: "buy", id: home, job: "destroyer" },
         ]),
-      ).toBe("waiting");
-      expect(game.submit(team ? 0 : 1, 0, [])).toEqual([[], []]);
+      ).toEqual({ _tag: "Waiting" });
+      expect(game.submitPlan(team ? 0 : 1, 0, [])).toEqual({
+        _tag: "Resolved",
+        failed: [[], []],
+      });
       const next = game.view(team);
       expect(next.chart.length).toBeGreaterThan(view.chart.length);
       syncSeat(g, next);

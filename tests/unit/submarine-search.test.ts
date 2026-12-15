@@ -150,10 +150,13 @@ test("a public declaration is controllable from either seat and does not disclos
       other = t ? 0 : 1;
     const sub = m.view(t).units.find((u) => u.own && u.kind === "submarine")!;
     const marker = g.grid.nearest(sub.x, sub.z).id;
-    expect(m.submit(t, 0, [{ kind: "area", id: sub.id, on: true }])).toBe(
-      "waiting",
-    );
-    expect(m.submit(other, 0, [])).toEqual([[], []]);
+    expect(
+      m.submitPlan(t, 0, [{ kind: "area", id: sub.id, on: true }]),
+    ).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(other, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
     const v = m.view(other);
     expect(v.units.some((u) => u.area && u.team === t)).toBeTrue();
     expect(v.chart).not.toContain(marker);

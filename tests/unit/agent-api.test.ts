@@ -20,9 +20,12 @@ async function withApi(
       if (room !== code || auth !== token)
         return { type: "error", message: "Room unavailable" };
       if (action.type === "submit") {
-        const result = game.submit(1, action.round, action.orders);
-        if (result !== "waiting")
-          return { type: "error", message: String(result) };
+        const result = game.submitPlan(1, action.round, action.orders);
+        if (result._tag !== "Waiting")
+          return {
+            type: "error",
+            message: result._tag === "Rejected" ? result.message : result._tag,
+          };
       }
       return {
         type: "state",

@@ -36,8 +36,8 @@ for (const team of [0, 1] as const) {
         arrival: 0,
         close: false,
       });
-      game.submit(0, 0, []);
-      game.submit(1, 0, []);
+      game.submitPlan(0, 0, []);
+      game.submitPlan(1, 0, []);
       const hit = game.view(team).damage.find((d) => d.destroyed)!;
       expect(hit).toMatchObject({
         amount: 3,
@@ -48,8 +48,8 @@ for (const team of [0, 1] as const) {
       expect(game.view(team ? 0 : 1).damage).toContainEqual(
         expect.objectContaining({ amount: 3, destroyed: true }),
       );
-      game.submit(0, 1, []);
-      game.submit(1, 1, []);
+      game.submitPlan(0, 1, []);
+      game.submitPlan(1, 1, []);
       expect(game.view(team).damage).toEqual([]);
     },
   );

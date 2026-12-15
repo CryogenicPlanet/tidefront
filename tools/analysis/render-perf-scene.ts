@@ -146,8 +146,8 @@ function setupNormalPlay(quality: BoardQuality) {
   while (g.winner === null && d.round < 10) {
     const r = d.round;
     const cmds = neon(m.view(0));
-    if (m.submit(0, r, cmds) !== "waiting") m.submit(0, r, []);
-    m.submit(1, r, []);
+    if (m.submitPlan(0, r, cmds)._tag !== "Waiting") m.submitPlan(0, r, []);
+    m.submitPlan(1, r, []);
   }
   // Ensure deterministic air roll and active movement for the benchmark window
   let dice = 178;
