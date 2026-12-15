@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Map as MapIcon } from "lucide-react";
 import type { Totals, TurnSample } from "../game/history";
+import { noteRoute } from "./analytics/capture";
 
 const allMetrics = [
   [
@@ -516,9 +517,11 @@ function Report({
             id="replay"
             type="button"
             className="rounded-[4px]! bg-brass! text-abyss! px-5! py-2! font-display! text-xl! font-semibold!"
-            onClick={() =>
-              multiplayer ? location.assign(menu) : location.reload()
-            }
+            onClick={() => {
+              if (multiplayer) return location.assign(menu);
+              noteRoute("rematch");
+              location.reload();
+            }}
           >
             {multiplayer ? "Back to menu" : "Play again"}
           </button>

@@ -1,5 +1,11 @@
 import { Data, Duration, Effect, Fiber, Option, Result } from "effect";
-import { connectRoom, readReply, sendJson, type Seat } from "./connection";
+import {
+  connectRoom,
+  matchKey,
+  readReply,
+  sendJson,
+  type Seat,
+} from "./connection";
 import { playbackFrame, type ShowEffect } from "./playback";
 import type { Reply } from "./duel";
 import { seatState, syncSeat } from "./seat-state";
@@ -335,6 +341,10 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
     },
     get view() {
       return snapshot.view;
+    },
+    matchKey: matchKey(seat.code),
+    get closed() {
+      return phase === "closed";
     },
     get locked() {
       return phase !== "planning";

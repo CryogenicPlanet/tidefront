@@ -6,6 +6,8 @@ import {
   writeStorage,
 } from "./storage";
 import { playtestLog } from "./playtest-log";
+import { noteRoute } from "./analytics/capture";
+import { trackMatch } from "./analytics/match";
 import { gameAudio } from "./game-audio";
 import { sampleMusicContext } from "./music-context";
 import { touchBoard } from "./touch-board";
@@ -280,6 +282,18 @@ export function mountGame(
   }
   const log = !match && !training && !finish ? playtestLog(g) : undefined;
   let logOpening = false;
+  const tracker = training
+    ? undefined
+    : trackMatch(
+        g,
+        mode,
+        match && {
+          matchKey: match.matchKey,
+          seat: match.view.team === 0 ? "host" : "guest",
+          closed: () => match.closed,
+        },
+        signal,
+      );
   const { tiles, nearest } = g.grid;
   const contest = g.op?.contest;
   const expedition = contest?.options.format === "expedition";
@@ -756,7 +770,14 @@ export function mountGame(
   const running = () => until !== null;
   const locked = () => match?.locked ?? running();
   let lastEchoTurn = -1;
-  el("reset").onclick = el("replay").onclick = () => location.reload();
+  el("reset").onclick = () => {
+    noteRoute("restart");
+    location.reload();
+  };
+  el("replay").onclick = () => {
+    noteRoute("rematch");
+    location.reload();
+  };
   function zoomMap(factor: number, x?: number, y?: number) {
     if (factor === 1) return;
     manualCamera();
@@ -5367,7 +5388,7 @@ export function mountGame(
     acc = 0,
     lastUi = -100;
   const lessonCoach = training
-    ? coach(training, marker, view, target, go, resolveTurn)
+    ? coach(training, marker, view, target, go, resolveTurn, signal)
     : null;
   function homeView() {
     manualCamera();
@@ -5874,6 +5895,7 @@ export function mountGame(
         locked: locked(),
       });
     }
+    tracker?.observe();
     if (g.winner !== null) {
       const dialog = document.querySelector("dialog")!;
       const result =
@@ -5938,11 +5960,13 @@ export function mountGame(
     },
     { signal },
   );
+  if (!match) back.addEventListener("click", () => noteRoute("menu"), { signal });
   if (match) {
     back.onclick = () => {
       if (g.winner !== null) return true;
       if (!confirm("Leave this match? This ends the game for both players."))
         return false;
+      tracker?.leave("forfeit");
       match.leave();
       return true;
     };

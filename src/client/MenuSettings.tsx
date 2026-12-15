@@ -3,11 +3,18 @@ import {
   Monitor,
   AudioLines,
   Video,
+  ChartNoAxesColumn,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { BattleMusic } from "./BattleMusic";
+import {
+  analyticsAvailable,
+  analyticsOn,
+  browserPage,
+  setAnalytics,
+} from "./analytics/capture";
 
 function Section({
   icon: Icon,
@@ -56,6 +63,45 @@ const track =
 const switchStyle =
   track +
   " m-0 cursor-pointer appearance-none border-0 p-0 checked:bg-brass checked:before:translate-x-[18px] checked:before:bg-abyss focus-visible:ring-2 focus-visible:ring-brass/70";
+
+// Hidden on local builds, where nothing is ever reported.
+function ShareStats() {
+  const [page] = useState(browserPage);
+  const [on, setOn] = useState(() => analyticsOn(page));
+  const [saved, setSaved] = useState(true);
+  if (!analyticsAvailable(page)) return null;
+  return (
+    <>
+      <div className="mx-2 my-2 h-px bg-rule" />
+      <Section icon={ChartNoAxesColumn}>Privacy</Section>
+      <label className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-foam hover:bg-deck phone:min-h-11">
+        Share anonymous play stats
+        <input
+          type="checkbox"
+          role="switch"
+          id="shareStats"
+          checked={on}
+          disabled={page.refused}
+          title={
+            page.refused
+              ? "Off because of your browser's privacy setting"
+              : undefined
+          }
+          onChange={(event) => {
+            setSaved(setAnalytics(event.target.checked, page));
+            setOn(analyticsOn(page));
+          }}
+          className={switchStyle}
+        />
+      </label>
+      {!saved && (
+        <p role="status" className="px-2 text-sm text-brass">
+          Sharing is off for this page. Your browser couldn’t save the setting.
+        </p>
+      )}
+    </>
+  );
+}
 
 export function MenuSettings() {
   return (
@@ -141,6 +187,7 @@ export function MenuSettings() {
         <option value="normal">Normal</option>
         <option value="slow">Slow moments</option>
       </Choice>
+      <ShareStats />
     </div>
   );
 }

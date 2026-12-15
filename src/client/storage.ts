@@ -53,6 +53,12 @@ export function readSessionStorage(key: string): Option.Option<string> {
   );
 }
 
+export function removeSessionStorage(key: string): boolean {
+  return Option.isSome(
+    Option.flatMap(defaultSessionStorage(), (store) => removeItem(store, key)),
+  );
+}
+
 export function writeSessionStorage(key: string, value: string): boolean {
   return Option.isSome(
     Option.flatMap(defaultSessionStorage(), (store) =>

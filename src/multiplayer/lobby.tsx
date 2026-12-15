@@ -1,5 +1,6 @@
 import { lessonURL, lessons } from "../game/tutorial";
 import { completedLessons } from "../client/Tutorial";
+import { noteRoute } from "../client/analytics/capture";
 import { Effect, Fiber, Option } from "effect";
 import { readStorage, writeStorage } from "../client/storage";
 import {
@@ -577,6 +578,7 @@ function LocalSetup({ onBack }: { onBack: () => void }) {
             params.set("trials", "1");
             params.set("layout", "atolls");
           }
+          noteRoute("lobby");
           location.search = params.toString();
         }}
       >
@@ -1020,7 +1022,10 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
               ? `Next: ${lessons[nextLesson]}`
               : "Six lessons and a practice match"
           }
-          onClick={() => location.assign(lessonURL(Math.max(0, nextLesson)))}
+          onClick={() => {
+            noteRoute("lobby");
+            location.assign(lessonURL(Math.max(0, nextLesson)));
+          }}
         >
           <LessonMarks progress={tutorialProgress} />
         </MenuRow>

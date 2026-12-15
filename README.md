@@ -108,6 +108,8 @@ The [live game](https://tidefront.slop.cryo.wtf/) runs on Cloudflare Workers. St
 
 Pushes to `main` run the [Cloudflare deployment workflow](.github/workflows/cloudflare.yml). It checks both TypeScript projects, runs the unit suite, builds the client and deploys the Worker and static assets together. The workflow checks the live revision and `/healthz` before reporting success. It requires the GitHub Actions secret `CLOUDFLARE_API_TOKEN`.
 
+The live game sends a few anonymous play statistics to PostHog once a project key is configured. Local builds never do. See [player analytics](docs/ANALYTICS.md) for the events, the opt-out and the dashboard setup.
+
 Use `bun run dev:worker` for local development. See the [migration checks](docs/CLOUDFLARE.md) for room recovery tests and manual deployment instructions.
 
 The [Bun server](src/multiplayer/duel-server.ts) remains available for local play. Railway is offline and disconnected from GitHub. Its volume is retained for rollback. It uses its own SQLite database. Switching backends does not transfer active rooms. Keep the Railway volume mounted at `/data` if using the [Dockerfile](Dockerfile).

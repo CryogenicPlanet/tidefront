@@ -21,6 +21,51 @@ export const lessons = [
   "Launch a strike",
   "Connect two stars",
 ];
+// The steps a player walks through, in order. Analytics reports progress by
+// these names, so keep them when only the wording of a step changes.
+export const lessonPath = [
+  [
+    "look_around",
+    "zoom",
+    "recenter",
+    "select_destroyer",
+    "plot_course",
+    "sail",
+  ],
+  [
+    "select_haven",
+    "upgrade",
+    "finish_upgrade",
+    "open_buildings",
+    "queue_shipyard",
+    "open_defense",
+    "queue_walls",
+    "build_both",
+    "open_units",
+    "queue_destroyer",
+    "queue_cruiser",
+    "launch_destroyer",
+    "rush_cruiser",
+    "finish_cruiser",
+  ],
+  ["select_carrier", "form_fleet", "move_fleet", "sail_fleet"],
+  ["select_carrier", "choose_patrol", "set_patrol", "fly_patrol"],
+  ["select_carrier", "order_strike", "choose_target", "resolve_strike"],
+  [
+    "select_carrier",
+    "choose_patrol",
+    "set_patrol",
+    "fly_patrol",
+    "select_destroyer",
+    "capture_atlas",
+    "sail_to_atlas",
+    "hold_atlas",
+    "score",
+  ],
+] as const;
+export type PathStep = (typeof lessonPath)[number][number];
+// A detour guides a player back after an order that is not part of the lesson.
+export type LessonStep = PathStep | "detour" | "watch_turn" | "complete";
 export const lessonURL = (index: number) =>
   `?mission=domination&tutorial=${index + 1}`;
 export function lessonIndex(query: URLSearchParams) {
@@ -138,6 +183,7 @@ export type Controls = {
   locked: boolean;
 };
 export type Guide = {
+  step: LessonStep;
   title: string;
   copy: string;
   camera?: "Pan map" | "Zoom in" | "Recenter";
@@ -149,20 +195,24 @@ export type Guide = {
 };
 export function guidance(t: Training, ui: Controls): Guide {
   const { g, index, haven, objective, ship, deck, rival, destination } = t;
-  const missingPatrol = {
+  const missingPatrol: Guide = {
+    step: "detour",
     title: "Bring your AWACS back",
     copy: "Transfer the AWACS back to the carrier and end the turn, or restart this lesson to restore the flight deck.",
   };
-  const finish = (title: string, copy: string) => ({
+  const finish = (title: string, copy: string): Guide => ({
+    step: "complete",
     title,
     copy,
     complete: true,
   });
   const end = (
+    step: LessonStep,
     title: string,
     copy = "Choose End turn or press Enter to carry out your orders.",
-  ) => ({ title, copy, end: true });
-  const select = (u: Unit, name: string) => ({
+  ): Guide => ({ step, title, copy, end: true });
+  const select = (u: Unit, name: string): Guide => ({
+    step: u.kind === "destroyer" ? "select_destroyer" : "select_carrier",
     title: "Select the " + name,
     copy:
       u.kind === "destroyer"
@@ -172,6 +222,7 @@ export function guidance(t: Training, ui: Controls): Guide {
   });
   if (ui.locked)
     return {
+      step: "watch_turn",
       title: "Watch the turn unfold",
       copy:
         index === 0
@@ -182,6 +233,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     const plane = g.air.fighters.find((f) => f.id === ui.scouting);
     if (plane?.model !== "awacs")
       return {
+        step: "detour",
         title: "Return to the lesson",
         copy: "Cancel the fighter scout or press Esc to continue.",
         action: "Cancel scout",
@@ -191,6 +243,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       plane.home === deck.id;
     if (!patrolStage)
       return {
+        step: "detour",
         title: "Return to the lesson",
         copy: "Cancel the patrol or press Esc to continue.",
         action: "Cancel patrol",
@@ -198,10 +251,12 @@ export function guidance(t: Training, ui: Controls): Guide {
     const start = plane.orbit ? patrolCenter(plane.orbit, deck, g.time) : deck;
     if (patrolIssue(start, deck, g.grid.tiles[destination]))
       return {
+        step: "detour",
         title: "Move back toward the fleet",
         copy: "The training waypoint is out of reach. Move your patrol closer to the carrier and end the turn, or restart this lesson.",
       };
     return {
+      step: "set_patrol",
       title: index === 5 ? "Search northeast" : "Choose a patrol point",
       copy:
         index === 5
@@ -220,15 +275,17 @@ export function guidance(t: Training, ui: Controls): Guide {
       awacs?.orbit?.patrol &&
       g.time < awacs.orbit.patrol.start + awacs.orbit.patrol.duration
     )
-      return end("Survey the coast");
+      return end("fly_patrol", "Survey the coast");
     if (ui.unit !== deck.id)
       return {
+        step: "select_carrier",
         title: "Find a second star",
         copy: "Open routes bring trade income and supply your stars. Reef alone earns no VP. Select the carrier to find a second star.",
         marker: "u" + deck.id,
       };
     const action = awacs?.orbit ? "Move" : "Patrol";
     return {
+      step: "choose_patrol",
       title: "Locate Atlas",
       copy:
         "Choose " +
@@ -247,35 +304,41 @@ export function guidance(t: Training, ui: Controls): Guide {
       );
     if (ship.path.length)
       return end(
+        "sail",
         "Carry out your move",
         "Course set. Choose End turn or press Enter to watch your destroyer sail.",
       );
     const { panned, zoomed, centered } = t.navigation;
     if (!panned)
       return {
+        step: "look_around",
         title: "Look around",
         copy: "Drag the water to pan the map, or use the arrow keys. Your ship stays put while you look around.",
         camera: "Pan map",
       };
     if (!zoomed)
       return {
+        step: "zoom",
         title: "Change your view",
         copy: "Scroll over the water to zoom, or press + or −.",
         camera: "Zoom in",
       };
     if (!centered)
       return {
+        step: "recenter",
         title: "Find your ship again",
         copy: "Press Home or choose Recenter below to bring your destroyer back into view.",
         camera: "Recenter",
       };
     if (ui.unit !== ship.id)
       return {
+        step: "select_destroyer",
         title: "Select your destroyer",
         copy: "Click the blue destroyer or its blue label (D). Move is already selected for you.",
         marker: "u" + ship.id,
       };
     return {
+      step: "plot_course",
       title: "Plot a course",
       copy: "Click the small ring or any open water hex. Your ship moves when you end the turn.",
       tile: destination,
@@ -285,6 +348,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     if (objective.team === 0) {
       if (!g.op!.contest!.points[0])
         return end(
+          "score",
           "Collect your first points",
           "A star must have supply to score. Check its route back to Haven, then end the turn.",
         );
@@ -295,22 +359,26 @@ export function guidance(t: Training, ui: Controls): Guide {
     }
     if (objective.progress > 0)
       return end(
+        "hold_atlas",
         "Stay alongside · " + Math.round(objective.progress * 100) + "%",
         "Leave the destroyer here and end the turn. A capture takes two full turns. Time spent sailing doesn’t count.",
       );
     if (ship.path.length && ship.waypoint === objective.tile)
       return end(
+        "sail_to_atlas",
         "Sail to " + objective.name,
         `Course set. ${ship.path.length} ${ship.path.length === 1 ? "hex" : "hexes"} left. End the turn to keep sailing.`,
       );
     if (ui.unit !== ship.id) return select(ship, "destroyer");
     if (ui.attacking)
       return {
+        step: "detour",
         title: "Switch to movement",
         copy: "Choose Move before setting a course to the port.",
         action: "Move",
       };
     return {
+      step: "capture_atlas",
       title: "Capture " + objective.name,
       copy: "Click Atlas. Moving this destroyer separately detaches it from the fleet. Keep it at Atlas until the port turns blue.",
       marker: "c" + objective.tile,
@@ -328,11 +396,13 @@ export function guidance(t: Training, ui: Controls): Guide {
       );
     if (queued("upgrade"))
       return end(
+        "finish_upgrade",
         "Finish the upgrade",
         "You paid when you queued the upgrade. End the turn to collect gold at the new rate and unlock two parallel jobs.",
       );
     if (haven.jobs.length === 2)
       return end(
+        queued("cruiser") ? "launch_destroyer" : "build_both",
         "Both slots are busy",
         queued("cruiser")
           ? "End the turn. The destroyer will be ready first. The cruiser needs one more turn."
@@ -340,12 +410,14 @@ export function guidance(t: Training, ui: Controls): Guide {
       );
     if (ui.city !== haven.tile)
       return {
+        step: "select_haven",
         title: "Select Haven",
         copy: "Click Haven. Your ports earn gold (◆) every turn. Top right shows your balance and income. You start with 250 practice gold.",
         marker: "c" + haven.tile,
       };
     if (haven.level < 3)
       return {
+        step: "upgrade",
         title: "Upgrade to level 3",
         copy: `Haven earns +${income(g, 0)} gold per turn. Choose Upgrade for ◆${quote(g, haven, "upgrade").paid}. Each port level adds 1 gold per turn and a building slot.`,
         action: "Upgrade",
@@ -355,6 +427,7 @@ export function guidance(t: Training, ui: Controls): Guide {
     if (!yard || !walls) {
       if (ui.production === "units")
         return {
+          step: "open_buildings",
           title: "Open Buildings",
           copy: `Haven now earns +${income(g, 0)} per turn. Your balance is ◆${g.cash[0]}. Open Buildings to put both production slots to work.`,
           action: "Buildings",
@@ -362,22 +435,26 @@ export function guidance(t: Training, ui: Controls): Guide {
       if (!yard)
         return ui.production === "defense"
           ? {
+              step: "detour",
               title: "Open Industry",
               copy: "Choose Industry to find the shipyard.",
               action: "Industry",
             }
           : {
+              step: "queue_shipyard",
               title: "Queue a shipyard",
               copy: "A shipyard takes one turn off ship builds. Put it in the first slot and keep the turn open.",
               action: "Shipyard",
             };
       return ui.production !== "defense"
         ? {
+            step: "open_defense",
             title: "Open Defense",
             copy: "The shipyard is queued. Switch to Defense to fill the second slot before ending the turn.",
             action: "Defense",
           }
         : {
+            step: "queue_walls",
             title: "Queue walls",
             copy: "Walls slow enemy capture and add coastal guns. Choose Walls to build alongside the shipyard.",
             action: "Walls",
@@ -385,13 +462,15 @@ export function guidance(t: Training, ui: Controls): Guide {
     }
     if (queued("shipyard") || queued("walls"))
       return end(
+        "detour",
         "Finish construction",
         "End the turn to finish the remaining building.",
       );
     if (built("destroyer") && queued("cruiser")) {
       if (g.op!.contest!.rushed.has(haven.tile))
-        return end("Finish the cruiser");
+        return end("finish_cruiser", "Finish the cruiser");
       return {
+        step: "rush_cruiser",
         title: "Rush the cruiser",
         copy: "The destroyer is in the water. Spend practice credits on Rush to finish the cruiser now. Each city can rush one job per turn.",
         action: "Rush",
@@ -399,23 +478,26 @@ export function guidance(t: Training, ui: Controls): Guide {
     }
     if (ui.production !== "units")
       return {
+        step: "open_units",
         title: "Return to Units",
         copy: "Choose Units to put the shipyard to work.",
         action: "Units",
       };
     if (!built("destroyer") && !queued("destroyer"))
       return {
+        step: "queue_destroyer",
         title: "Queue a destroyer",
         copy: "Destroyers are your all-round escorts. They capture ports and hunt submarines. Queue one now.",
         action: "Destroyer",
       };
     if (!built("cruiser") && !queued("cruiser"))
       return {
+        step: "queue_cruiser",
         title: "Add a cruiser",
         copy: "Cruisers strike from long range but can’t capture ports. Put one in the other slot to support your destroyer.",
         action: "Cruiser",
       };
-    return end("Launch your ships");
+    return end("detour", "Launch your ships");
   }
   if (index === 2) {
     if (
@@ -423,6 +505,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       Math.hypot(ship.x - deck.x, ship.z - deck.z) > 6 * Math.sqrt(3)
     )
       return {
+        step: "detour",
         title: "Bring the ships together",
         copy: "Move within six hexes of the carrier and end the turn, or restart to return to the rendezvous.",
       };
@@ -430,6 +513,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       t.deckOrigin = g.grid.nearest(deck.x, deck.z).id;
       if (ui.unit !== deck.id) return select(deck, "carrier");
       return {
+        step: "form_fleet",
         title: "Link your escort",
         copy: "Choose Form fleet. Ships within six hexes can join. The destroyer will take a station two hexes from the carrier.",
         action: "Form fleet",
@@ -441,15 +525,17 @@ export function guidance(t: Training, ui: Controls): Guide {
         "A nearby escort helps protect the group. Individual attacks keep the link. Moving the escort independently detaches it.",
       );
     if (deck.path.length)
-      return end("Move the formation");
+      return end("sail_fleet", "Move the formation");
     if (ui.unit !== deck.id) return select(deck, "carrier");
     if (ui.attacking)
       return {
+        step: "detour",
         title: "Switch to movement",
         copy: "Choose Move before setting the group’s course.",
         action: "Move",
       };
     return {
+      step: "move_fleet",
       title: "Move the carrier",
       copy: "Click the small ring or another water hex. Your escort follows the carrier.",
       tile: destination,
@@ -467,6 +553,7 @@ export function guidance(t: Training, ui: Controls): Guide {
           "AWACS stays on patrol. Each move can cover 14 hexes and must stay within 28 of home. Fighters can scout for a single turn instead.",
         );
       return end(
+        "fly_patrol",
         "Fly the patrol",
         "End the turn and watch the fog recede around the aircraft. A parked AWACS gives no extra vision.",
       );
@@ -474,6 +561,7 @@ export function guidance(t: Training, ui: Controls): Guide {
 
     if (ui.unit !== deck.id) return select(deck, "carrier");
     return {
+      step: "choose_patrol",
       title: "Send up your AWACS",
       copy:
         "Find AWACS on the flight deck and choose " +
@@ -489,28 +577,33 @@ export function guidance(t: Training, ui: Controls): Guide {
     );
   if (!available(g, deck.id).length)
     return {
+      step: "detour",
       title: "No fighters ready",
       copy: "End the turn to let scouts return or repairs finish. If you transferred your fighters away, restart to restore the flight deck.",
       end: true,
     };
   if (deck.target === rival.id)
     return end(
+      "resolve_strike",
       "Resolve the strike",
       "End the turn. Watch the fighters fly out, attack the practice ship and return.",
     );
   if (ui.unit !== deck.id) return select(deck, "carrier");
   if (!visible(g, rival))
     return {
+      step: "detour",
       title: "Find the practice ship",
       copy: "The target is east of your starting position. Restart this lesson to restore your patrol.",
     };
   if (!ui.attacking)
     return {
+      step: "order_strike",
       title: "Order an air strike",
       copy: "Multirole fighters can scout, defend or strike. Choose Air strike to launch the ready wing from your carrier.",
       action: "Air strike",
     };
   return {
+    step: "choose_target",
     title: "Choose the red ship",
     copy: "Click the red destroyer. This practice target holds fire so you can follow the flight.",
     marker: "u" + rival.id,

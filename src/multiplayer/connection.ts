@@ -93,6 +93,27 @@ const parse = Schema.decodeUnknownOption(
 );
 export const readReply = (data: unknown) => Option.getOrUndefined(parse(data));
 
+async function sha256(text: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return Array.from(new Uint8Array(digest), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+// Both seats derive the same id, so analytics can count one match once. The
+// prefix keeps it unrelated to the room's routing hash, and the 128-bit invite
+// cannot be recovered from it.
+export const matchKey = (
+  code: string,
+): Effect.Effect<string, ConnectionError> =>
+  Effect.tryPromise({
+    try: () => sha256("tidefront.analytics.match.v1:" + code),
+    catch: (cause) => new ConnectionError({ cause }),
+  }).pipe(Effect.map((hash) => hash.slice(0, 32)));
+
 async function createSocket(code?: string) {
   const url = new URL("/domination", location.href);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -100,17 +121,7 @@ async function createSocket(code?: string) {
   // seat: the invite and seat secret are still verified inside the room.
   let protocol = "tidefront.v1";
   if (code && !crypto.subtle) return new WebSocket(url);
-  if (code) {
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(code),
-    );
-    protocol +=
-      "." +
-      Array.from(new Uint8Array(digest), (x) =>
-        x.toString(16).padStart(2, "0"),
-      ).join("");
-  }
+  if (code) protocol += "." + (await sha256(code));
   return new WebSocket(url, protocol);
 }
 // Constructor failures and rejected digests happen before a socket exists,

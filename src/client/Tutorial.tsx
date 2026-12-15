@@ -1,5 +1,9 @@
 import { Option } from "effect";
 import { readStorage, writeStorage } from "./storage";
+import type { MouseEvent } from "react";
+import { noteRoute } from "./analytics/capture";
+import type { Route } from "./analytics/events";
+import { trackLesson } from "./analytics/lesson";
 import { createRoot } from "react-dom/client";
 import {
   guidance,
@@ -30,6 +34,10 @@ export function completedLessons() {
     onSome: (saved) => Number(saved) || 0,
   });
 }
+// Opening a lesson in another tab leaves this one running.
+const via = (route: Route) => (event: MouseEvent) => {
+  if (!event.metaKey && !event.ctrlKey && !event.shiftKey) noteRoute(route);
+};
 function touchHint(guide: Guide) {
   switch (guide.camera) {
     case "Pan map":
@@ -64,15 +72,20 @@ function Card({
           Training · {next} / {lessons.length}
         </strong>
         {index === 0 && lessons.every((_, i) => done & (1 << i)) && (
-          <a href={practice}>Practice match</a>
+          <a href={practice} onClick={via("practice")}>
+            Practice match
+          </a>
         )}
-        <a href="./">Exit</a>
+        <a href="./" onClick={via("menu")}>
+          Exit
+        </a>
       </div>
       <nav aria-label="Choose lesson">
         {lessons.map((name, i) => (
           <a
             key={name}
             href={lessonURL(i)}
+            onClick={via("jump")}
             aria-label={name}
             title={name}
             aria-current={i === index ? "step" : undefined}
@@ -90,7 +103,11 @@ function Card({
         </p>
       </div>
       {guide.complete ? (
-        <a className="lesson-next" href={last ? practice : lessonURL(next)}>
+        <a
+          className="lesson-next"
+          href={last ? practice : lessonURL(next)}
+          onClick={via(last ? "practice" : "next")}
+        >
           {last ? "Play practice match" : "Next · " + lessons[next]} →
         </a>
       ) : null}
@@ -98,8 +115,14 @@ function Card({
         <button type="button" onClick={center}>
           Recenter
         </button>
-        <a href={lessonURL(index)}>Restart</a>
-        {!guide.complete && !last ? <a href={lessonURL(next)}>Skip →</a> : null}
+        <a href={lessonURL(index)} onClick={via("restart")}>
+          Restart
+        </a>
+        {!guide.complete && !last ? (
+          <a href={lessonURL(next)} onClick={via("skip")}>
+            Skip →
+          </a>
+        ) : null}
       </footer>
     </aside>
   );
@@ -137,7 +160,9 @@ export function coach(
   target: (tile: number) => void,
   go: HTMLButtonElement,
   endTurn: () => void,
+  signal: AbortSignal,
 ) {
+  const tracker = trackLesson(t.index, completedLessons(), signal);
   const host = document.createElement("div");
   const ring = document.createElement("button");
   ring.id = "lesson-target";
@@ -200,6 +225,7 @@ export function coach(
       }
       root.render(<Card guide={guide} index={t.index} center={center} />);
     }
+    tracker.observe(guide.step, Math.ceil(t.g.time / 10), completedLessons);
     let control: HTMLElement | undefined;
     if (guide.marker) control = markers.get(guide.marker);
     if (guide.action) {

@@ -156,6 +156,7 @@ const auditedFiles = [
   ...collectFiles(join(root, "src/game")),
   ...collectFiles(join(root, "src/multiplayer")),
   ...collectFiles(join(root, "worker")),
+  ...collectFiles(join(root, "src/client/analytics")),
   join(root, "src/client/alerts.ts"),
   join(root, "src/client/auto-cinema.ts"),
   join(root, "src/client/combat-camera.ts"),
