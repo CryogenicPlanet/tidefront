@@ -84,7 +84,6 @@ export const supplied = (g: State, c: City) =>
 export const score = (g: State, team: Team) =>
   g.cities.filter((c) => c.team === team && supplied(g, c)).length;
 
-
 // Ports are land endpoints. Only the interior of a route can be blockaded.
 function channel(
   team: Team,
@@ -122,7 +121,13 @@ function channel(
 
 // Integer-cost Dijkstra. Entering coastal water costs four open-water
 // steps. Blockades are evaluated later, so a cut never silently reroutes.
-export function shippingLanes(team: Team, from: number, targets: Set<number>, tiles: Tile[], neighbors: number[][]) {
+export function shippingLanes(
+  team: Team,
+  from: number,
+  targets: Set<number>,
+  tiles: Tile[],
+  neighbors: number[][],
+) {
   const found = new Map<number, number[]>();
   const prev = new Int32Array(tiles.length).fill(-1);
   const buckets: number[][] = [[from]];
@@ -221,11 +226,7 @@ export function contested(g: State, u: Unit) {
 export function nearLane(g: State, u: Unit, ignoreSubmerged = false) {
   if (g.remote && !u.team)
     return (!u.submerged || ignoreSubmerged) && g.remote.canBlock.has(u.id);
-  if (
-    u.kind !== "submarine" ||
-    (!ignoreSubmerged && u.submerged) ||
-    !g.lanes
-  )
+  if (u.kind !== "submarine" || (!ignoreSubmerged && u.submerged) || !g.lanes)
     return false;
   const tiles = g.grid.tiles;
   const ux = u.x,
@@ -278,11 +279,10 @@ export function setBlockade(
   u.blockading = on ? mode : false;
   if (on) {
     u.path = [];
-    if (mode === "area" && u.target !== null) {
-      u.targetMode = "formation";
+    if (mode === "area") {
+      if (u.target !== null) u.targetMode = "formation";
     } else {
       u.target = null;
-      u.stance = "hold";
     }
     u.waypoint = null;
     u.blocked = false;
@@ -313,7 +313,6 @@ export type NetworkCache = {
   graphValid: boolean;
   lastConnectedSize: number;
 };
-
 
 function buildNetworkIndex(
   g: State,
@@ -507,8 +506,10 @@ export function updateSupply(
               const b = ports[j];
               if (a !== home && a.level < 2 && b.level < 2) continue;
               if (g.op?.contest?.options.format === "expedition") {
-                const p = tiles[a.tile], q = tiles[b.tile];
-                if (Math.hypot(p.x - q.x, p.z - q.z) > 44 * Math.sqrt(3)) continue;
+                const p = tiles[a.tile],
+                  q = tiles[b.tile];
+                if (Math.hypot(p.x - q.x, p.z - q.z) > 44 * Math.sqrt(3))
+                  continue;
               }
               pairs.push(b);
               if (!previous.has(team + ":" + a.tile + ":" + b.tile)) {
@@ -516,7 +517,17 @@ export function updateSupply(
               }
             }
             const found = missing.size
-              ? (g.op?.contest?.options.format === "trade" || g.op?.contest?.options.format === "expedition" ? shippingLanes : channelMany)(team, a.tile, missing, tiles, neighbors, traversal)
+              ? (g.op?.contest?.options.format === "trade" ||
+                  g.op?.contest?.options.format === "expedition"
+                  ? shippingLanes
+                  : channelMany)(
+                  team,
+                  a.tile,
+                  missing,
+                  tiles,
+                  neighbors,
+                  traversal,
+                )
               : undefined;
             for (let j = 0; j < pairs.length; j++) {
               const b = pairs[j];
@@ -800,7 +811,8 @@ export function updateSupply(
           team,
           source: home.tile,
           path:
-            direct?.path ?? channel(team, home.tile, c.tile, tiles, neighbors, traversal),
+            direct?.path ??
+            channel(team, home.tile, c.tile, tiles, neighbors, traversal),
           blockedAt: null,
           reserve: maxReserve,
         };

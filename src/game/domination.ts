@@ -264,7 +264,6 @@ function patrolRoutes(
       raiding = !!raider.blockading || setBlockade(g, raider.id, true, 1);
     if (!raiding) {
       if (raider.blockading) setBlockade(g, raider.id, false, 1);
-      raider.stance = "auto";
       raiding = stations
         .sort((a, b) => cost(a) - cost(b))
         .slice(0, 3)

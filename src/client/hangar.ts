@@ -34,6 +34,7 @@ import {
   slotCount,
   stationed,
   type Base,
+  type Fighter,
 } from "../game/air";
 import {
   droneHost,
@@ -55,6 +56,7 @@ import { isAirSlotJob } from "../schema";
 export type PreviewGuard = {
   readonly unit: (id: number) => boolean;
   readonly plane: (id: number) => boolean;
+  readonly planeGroundChanged: (f: Pick<Fighter, "id" | "grounded">) => boolean;
   readonly airfield: (tile: number) => boolean;
   readonly battery: (tile: number) => boolean;
   readonly base: (id: Base) => boolean;
@@ -66,6 +68,7 @@ export type PreviewGuard = {
 const allowAllPreview: PreviewGuard = {
   unit: () => true,
   plane: () => true,
+  planeGroundChanged: () => false,
   airfield: () => true,
   battery: () => true,
   base: () => true,
@@ -89,6 +92,12 @@ export function createPreviewGuard(
   const plane = (id: number) => {
     const view = getView();
     return !view || view.planes.some((v) => v.id === id);
+  };
+  const planeGroundChanged = (f: Pick<Fighter, "id" | "grounded">) => {
+    const view = getView();
+    if (!view) return false;
+    const prev = view.planes.find((p) => p.id === f.id);
+    return prev !== undefined && prev.grounded !== f.grounded;
   };
   const airfield = (tile: number) => {
     const view = getView();
@@ -173,6 +182,7 @@ export function createPreviewGuard(
   return {
     unit,
     plane,
+    planeGroundChanged,
     airfield,
     battery,
     base: (id) => (id < 0 ? airfield(-1 - id) : unit(id)),
@@ -821,6 +831,7 @@ export function hangar(
             !rate && !f.grounded,
           ).className = "repair";
         }
+        const flightLocked = active || guard.planeGroundChanged(f);
         const transfer = button(
           row,
           active
@@ -839,13 +850,13 @@ export function hangar(
             transferId = transferId === f.id ? null : f.id;
             update(base, locked, targets, mode);
           },
-          active,
+          flightLocked,
         );
-        if (!active) {
+        if (!flightLocked) {
           transfer.classList.add("transfer");
           transfer.setAttribute("aria-expanded", String(transferId === f.id));
         }
-        if (transferId === f.id) destinations(f.id);
+        if (transferId === f.id && !flightLocked) destinations(f.id);
       }
       if (wing.length)
         note(

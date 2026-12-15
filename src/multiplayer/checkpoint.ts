@@ -84,8 +84,13 @@ export function restore(data: Checkpoint): SavedRoom {
     }
     room.game = match(world, true, keys);
     const p = room.pending;
-    if (p && room.game.submitPlan(p.team, p.round, p.orders)._tag !== "Waiting")
-      throw Error("Pending plan incompatible");
+    if (
+      p &&
+      room.game.submitPlan(p.team, p.round, p.orders)._tag !== "Waiting"
+    ) {
+      // Drop stale or rule-incompatible pending plans so rooms recover instead of wedging.
+      room.pending = undefined;
+    }
   }
   return room;
 }

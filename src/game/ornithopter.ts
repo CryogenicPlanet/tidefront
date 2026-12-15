@@ -1,13 +1,8 @@
 import { droneSpec, surfaceDroneSlots } from "./unit-spec";
-import type { Command } from "../schema";
-type AssertTrue<T extends true> = T;
 export type DroneOrder =
   | { readonly kind: "patrol" | "buoy" | "torpedo"; readonly tile: number }
   | { readonly kind: "return" }
   | { readonly kind: "rebase"; readonly base: number };
-export type DroneOrderMatchesCommand = AssertTrue<
-  DroneOrder & { readonly id: number } extends Command ? true : false
->;
 import { targetClass } from "./matchups";
 import { openWater } from "./grid";
 import { airspaceAt, cityBase, repairRate, samRadius } from "./air";
@@ -625,9 +620,10 @@ export function updateDrones(g: State, before: number) {
         d.hp = Math.max(0, previousHP - damage);
         if (!aa)
           (g.air.droneImpacts ??= []).push({
+            kind: "drone",
             x: point.x,
             z: point.z,
-            id: u.id,
+            id: d.id,
             team: u.team,
             damage,
           });
@@ -700,6 +696,7 @@ export function updateDrones(g: State, before: number) {
             "Torpedo",
           );
           (g.air.droneImpacts ??= []).push({
+            kind: "unit",
             x: target.x,
             z: target.z,
             id: target.id,

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Result } from "effect";
 import {
+  canRebase,
   capacity,
   cityBase,
   guarding,
@@ -16,6 +17,7 @@ import {
   type Fighter,
 } from "../../src/game/air";
 import { defaults } from "../../src/game/archipelago-map";
+import { captureResistance } from "../../src/game/capture";
 import {
   cancelBuild,
   canRush,
@@ -36,7 +38,9 @@ import {
   canBuyDrone,
   droneCost,
   droneHost,
+  newDrone,
   updateDrones,
+  type DroneOrder,
 } from "../../src/game/ornithopter";
 import { availableGold, purchase } from "../../src/game/production";
 import { queueRail } from "../../src/game/rail";
@@ -61,7 +65,9 @@ import {
 import { LegalBook } from "../../src/multiplayer/admiral/orders";
 import { brief, formatRules, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
-import { commandPhase } from "../../src/schema";
+import { commandPhase, type Command, type Kind } from "../../src/schema";
+import type { SurfaceKind } from "../../src/game/unit-spec";
+import { checkpoint, restore } from "../../src/multiplayer/checkpoint";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { seatState, syncSeat } from "../../src/multiplayer/seat-state";
 import {
@@ -1111,4 +1117,135 @@ test("M-1: syncSeat clears omitted optional city fields to match fresh seatState
   expect(syncedPort.runwayCratered).toBeUndefined();
   expect(syncedPort.runwayHP).toBeUndefined();
   expect(syncedPort.wallHP).toBeUndefined();
+});
+
+// Compile-time schema/simulation contract locks (kept in tests rather than runtime src/).
+type AssertTrue<T extends true> = T;
+type AssertNever<T extends never> = T;
+type _ContractLocks = [
+  AssertNever<Exclude<SurfaceKind, Kind>>,
+  AssertNever<Exclude<Kind, SurfaceKind>>,
+  AssertTrue<
+    DroneOrder & { readonly id: number } extends Command ? true : false
+  >,
+];
+
+test("P0.1/P0.2/P0.3 & audit bugs 3-5 + checkpoint resilience", () => {
+  // P0.1: Port drone air-cover damage emits kind: "drone" (not a negative cityBase colliding with portTargetId)
+  const g1 = world(178, 37, "human", { ...defaults, trials: true });
+  const port1 = g1.cities.find((c) => c.team === 0)!;
+  port1.drones = [newDrone(g1)];
+  const droneTile = g1.grid.neighbors[port1.tile]
+    .map((id) => g1.grid.tiles[id])
+    .find((t) => !t.land)!;
+  port1.drones[0].state = { mode: "patrol", tile: droneTile.id, start: -10 };
+  const carrier1 = g1.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+  carrier1.x = droneTile.x + 5 * Math.sqrt(3);
+  carrier1.z = droneTile.z;
+  g1.units = [carrier1];
+  g1.time = 0.5;
+  updateDrones(g1, 0.45);
+  expect(g1.air.droneImpacts?.length).toBeGreaterThan(0);
+  expect(g1.air.droneImpacts?.[0].kind).toBe("drone");
+  expect(g1.air.droneImpacts?.[0].id).toBe(port1.drones[0].id);
+
+  // P0.2: View own.carriers exposes legal carrier joins for frigates/battleships/supply/landing
+  const g2 = world(178, 37, "human", { ...defaults, trials: true });
+  const m2 = match(g2);
+  const v2 = m2.view(0);
+  const frigate = v2.units.find((u) => u.own && u.kind === "frigate")!;
+  const carrierId = v2.units.find((u) => u.own && u.kind === "carrier")!.id;
+  expect(frigate.own?.carriers).toContain(carrierId);
+  expect(
+    m2.submitPlan(0, 0, [{ kind: "link", id: frigate.id, base: carrierId }])
+      ._tag,
+  ).toBe("Waiting");
+
+  // P0.3: LegalBook accepts ground off + air strike in the same plan (matching duel.ts)
+  const g3 = world(178, 37, "human", { ...defaults, trials: true });
+  const home3 = g3.cities.find((c) => c.team === 0)!;
+  const base3 = cityBase(home3.tile);
+  const plane3 = g3.air.fighters.find(
+    (f) => f.team === 0 && f.model === "multirole",
+  )!;
+  plane3.home = base3;
+  plane3.hp = 60;
+  plane3.grounded = true;
+  g3.air.fighters = [plane3];
+  const enemy3 = g3.units.find((u) => u.team === 1)!;
+  const nearWater = g3.grid.neighbors[home3.tile]
+    .map((id) => g3.grid.tiles[id])
+    .find((t) => !t.land)!;
+  enemy3.x = nearWater.x;
+  enemy3.z = nearWater.z;
+  refreshWorld(g3);
+  const m3 = match(g3);
+  const v3 = m3.view(0);
+  const pubPlane = v3.planes.find((p) => p.team === 0)!;
+  const pubEnemy = v3.units.find((u) => !u.own)!;
+  const book3 = new LegalBook(v3);
+  expect(book3.add({ kind: "ground", id: pubPlane.id, on: false })).toBeTrue();
+  expect(
+    book3.add({ kind: "air", id: home3.tile, target: pubEnemy.id }),
+  ).toBeTrue();
+  expect(m3.submitPlan(0, 0, book3.orders)._tag).toBe("Waiting");
+
+  // Bug #3: Changing repair status in multiplayer preview locks transfer for that turn
+  // (while already-grounded planes can still rebase in sim).
+  const guard3 = createPreviewGuard(() => v3);
+  expect(guard3.planeGroundChanged(pubPlane)).toBeFalse();
+  expect(
+    guard3.planeGroundChanged({
+      id: pubPlane.id,
+      grounded: !pubPlane.grounded,
+    }),
+  ).toBeTrue();
+  const otherPort = g3.cities.find((c) => c !== home3)!;
+  otherPort.team = 0;
+  otherPort.level = 2;
+  expect(canRebase(g3, plane3.id, cityBase(otherPort.tile), 0)).toBeTrue();
+
+  // Bug #4: Ending covert or area blockade preserves stance ("auto")
+  const g4 = world(178, 37, "human", { ...defaults, trials: true });
+  const sub4 = g4.units.find((u) => u.team === 0 && u.kind === "submarine")!;
+  sub4.stance = "auto";
+  sub4.submerged = false;
+  expect(setBlockade(g4, sub4.id, true, 0, "area")).toBeTrue();
+  expect(sub4.stance).toBe("auto");
+  expect(setBlockade(g4, sub4.id, false, 0, "area")).toBeTrue();
+  expect(sub4.stance).toBe("auto");
+
+  // Bug #5: Abandoned neutral port resistance (75 vs 150) syncs into seatState
+  const g5 = world(178, 37, "human", { ...defaults, trials: true });
+  const neutral = g5.cities.find((c) => c.team === -1)!;
+  neutral.abandonedFor = 10;
+  const scoutShip = g5.units.find((u) => u.team === 0)!;
+  const neutralTile = g5.grid.tiles[neutral.tile];
+  scoutShip.x = neutralTile.x;
+  scoutShip.z = neutralTile.z;
+  refreshWorld(g5);
+  const v5 = match(g5).view(0);
+  const clientNeutral = seatState(v5).cities.find(
+    (c) => c.tile === neutral.tile,
+  )!;
+  expect(clientNeutral.abandonedFor).toBe(10);
+  expect(captureResistance(clientNeutral)).toBe(75);
+
+  // Checkpoint resilience: incompatible pending plan is dropped on restore instead of throwing
+  const g6 = world(178, 37, "human", { ...defaults, trials: true });
+  const saved = checkpoint({
+    code: "0".repeat(32),
+    active: 1,
+    names: ["A", "B"],
+    proofs: ["a", "b"],
+    game: match(g6, true),
+    pending: {
+      team: 0,
+      round: 0,
+      orders: [{ kind: "move", id: 999999, tile: 0 }],
+    },
+    failed: [[], []],
+  });
+  const restored = restore(saved);
+  expect(restored.pending).toBeUndefined();
 });

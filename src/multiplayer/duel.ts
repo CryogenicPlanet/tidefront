@@ -241,16 +241,12 @@ function project(g: State, team: Team, s: Seat, final = false) {
             sonar: u.sonar,
             vision: unitVision(u),
             leader: u.leader === null ? null : s.units.public(u.leader),
-            carriers:
-              u.kind === "destroyer" || u.kind === "cruiser"
-                ? g.units
-                    .filter(
-                      (c) =>
-                        canJoin(u, c) &&
-                        formation(g, c).length < stations.length,
-                    )
-                    .map((c) => s.units.public(c.id))
-                : [],
+            carriers: g.units
+              .filter(
+                (c) =>
+                  canJoin(u, c) && formation(g, c).length < stations.length,
+              )
+              .map((c) => s.units.public(c.id)),
             signal: hasRadar(u)
               ? {
                   ...emissions(g, u),
@@ -308,6 +304,8 @@ function project(g: State, team: Team, s: Seat, final = false) {
         homeCapital: c === d.capitals[team],
         progress: live ? c.progress : null,
         claimant: live && c.progress > 0 ? g.claimants[i] : null,
+        abandonedFor:
+          live && c.team === -1 && c.abandonedFor ? c.abandonedFor : undefined,
         own:
           c.team === team
             ? {

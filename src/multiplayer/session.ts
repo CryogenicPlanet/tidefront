@@ -15,8 +15,46 @@ import { seatState, syncSeat } from "./seat-state";
 import { seatOrders } from "./seat-orders";
 
 type Snapshot = Extract<Reply, { type: "state" }>;
-type Phase =
-  "reconnecting" | "resolving" | "planning" | "waiting" | "closed" | "finished";
+
+type Presence =
+  | { readonly _tag: "Away" }
+  | { readonly _tag: "Here"; readonly ready: boolean };
+
+type ReplayClock = {
+  start: number;
+  last?: number;
+  previous: number;
+};
+
+type SessionState =
+  | {
+      readonly _tag: "Planning";
+      readonly snapshot: Snapshot;
+      readonly notice: string;
+    }
+  | { readonly _tag: "Waiting"; readonly snapshot: Snapshot }
+  | {
+      readonly _tag: "Resolving";
+      readonly snapshot: Snapshot;
+      readonly next: Snapshot;
+      readonly clock: ReplayClock;
+      connection: "open" | "lost";
+    }
+  | {
+      readonly _tag: "Reconnecting";
+      readonly snapshot: Snapshot;
+      readonly fiber: Fiber.Fiber<void>;
+    }
+  | {
+      readonly _tag: "Finished";
+      readonly snapshot: Snapshot;
+      readonly notice: string;
+    }
+  | {
+      readonly _tag: "Closed";
+      readonly snapshot: Snapshot;
+      readonly reason: string;
+    };
 
 class SendFailed extends Data.TaggedError("SendFailed")<{
   readonly message: string;
@@ -43,33 +81,29 @@ function awaitResume(
     const detach = () => {
       next.onopen = null;
       next.onclose = null;
+      next.onerror = null;
       next.onmessage = null;
     };
-    next.onopen = () => {
-      if (Option.isNone(sendJson(next, seat))) next.close();
-    };
-    next.onclose = () => {
-      detach();
-      resume(Effect.fail(new HandshakeLost({ reason: "closed" })));
-    };
-    next.onmessage = (event) => {
-      detach();
-      const result = readReply(event.data);
-      if (result?.type !== "state" || !sameMatch(result)) {
-        next.close();
-        resume(
-          Effect.fail(
-            new ResumeRejected({ message: "Could not resume this match." }),
-          ),
-        );
-        return;
-      }
-      resume(Effect.succeed(result));
-    };
-    return Effect.sync(() => {
+    const fail = (err: ResumeRejected | HandshakeLost) => {
       detach();
       next.close();
-    });
+      resume(Effect.fail(err));
+    };
+    next.onopen = () => sendJson(next, seat);
+    next.onerror = () => fail(new HandshakeLost({ reason: "error" }));
+    next.onclose = () => fail(new HandshakeLost({ reason: "closed" }));
+    next.onmessage = (event) => {
+      const reply = readReply(event.data);
+      if (!reply) return fail(new HandshakeLost({ reason: "invalid" }));
+      if (reply.type === "closed")
+        return fail(new ResumeRejected({ message: reply.message }));
+      if (reply.type !== "state" || !sameMatch(reply))
+        return fail(new HandshakeLost({ reason: "unexpected" }));
+      detach();
+      resume(Effect.succeed(reply));
+    };
+    if (next.readyState === WebSocket.OPEN) sendJson(next, seat);
+    return Effect.sync(detach);
   }).pipe(
     Effect.timeoutOption(handshakeTimeout),
     Effect.flatMap(
@@ -86,59 +120,74 @@ function awaitResume(
   );
 }
 
-export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
+function initialState(first: Snapshot): SessionState {
+  if (first.view.winner !== null)
+    return { _tag: "Finished", snapshot: first, notice: "" };
+  if (first.locked) return { _tag: "Waiting", snapshot: first };
+  return { _tag: "Planning", snapshot: first, notice: "" };
+}
+
+export type SessionSocket = {
+  readonly readyState: number;
+  onopen: ((ev: Event) => unknown) | null;
+  onclose: ((ev: CloseEvent) => unknown) | null;
+  onerror: ((ev: Event) => unknown) | null;
+  onmessage: ((ev: MessageEvent) => unknown) | null;
+  send(data: string): void;
+  close(): void;
+};
+
+export function createSession(
+  socket: SessionSocket,
+  first: Snapshot,
+  seat: Seat,
+) {
   const state = seatState(first.view);
-  let snapshot = first;
-  let phase: Phase =
-    first.view.winner !== null
-      ? "finished"
-      : first.locked
-        ? "waiting"
-        : "planning";
-  let message = first.peerReady ? "Opponent ready" : "";
+  let session: SessionState = initialState(first);
+  let peer: Presence = { _tag: "Here", ready: Boolean(first.peerReady) };
   let changed = (_reset: boolean) => {};
+
   const restore = () => {
-    syncSeat(state, snapshot.view);
+    syncSeat(state, session.snapshot.view);
     changed(true);
   };
-  let playback:
-    | { last?: number; start: number; previous: number; next: Snapshot }
-    | undefined;
-  let peerReady = false;
-  let reconnectFiber: Fiber.Fiber<void> | undefined;
 
   function stopReconnect() {
-    if (!reconnectFiber) return;
-    const fiber = reconnectFiber;
-    reconnectFiber = undefined;
-    Effect.runFork(Fiber.interrupt(fiber));
+    if (session._tag !== "Reconnecting") return;
+    Effect.runFork(Fiber.interrupt(session.fiber));
   }
 
-  function finish(next: Snapshot) {
-    playback = undefined;
-    snapshot = next;
-    phase =
-      next.view.winner !== null
-        ? "finished"
-        : next.locked
-          ? "waiting"
-          : "planning";
-    message = next.failed.length
+  function finish(next: Snapshot, connectionLost = false) {
+    const notice = next.failed.length
       ? "Orders unable to execute · " + next.failed.join(", ")
-      : peerReady || next.peerReady
-        ? "Opponent ready"
-        : "";
-    peerReady = false;
+      : "";
+    if (peer._tag === "Here") {
+      peer = {
+        _tag: "Here",
+        ready: peer.ready || Boolean(next.peerReady),
+      };
+    }
+    if (next.view.winner !== null) {
+      session = { _tag: "Finished", snapshot: next, notice };
+      restore();
+      return;
+    }
+    if (next.locked) {
+      session = { _tag: "Waiting", snapshot: next };
+    } else {
+      session = { _tag: "Planning", snapshot: next, notice };
+    }
     restore();
+    if (connectionLost) startReconnect();
   }
 
   function close(reason: string) {
-    if (playback && playback.next.view.winner !== null) return;
-    if (playback) finish(playback.next);
-    if (phase === "finished" || phase === "closed") return;
+    if (session._tag === "Resolving" && session.next.view.winner !== null)
+      return;
+    if (session._tag === "Resolving") finish(session.next);
+    if (session._tag === "Finished" || session._tag === "Closed") return;
     stopReconnect();
-    phase = "closed";
-    message = reason;
+    session = { _tag: "Closed", snapshot: session.snapshot, reason };
     changed(false);
   }
 
@@ -150,23 +199,25 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
     );
   }
 
-  function retry() {
-    if (playback) finish(playback.next);
-    if (phase === "finished" || phase === "closed" || reconnectFiber) return;
-    phase = "reconnecting";
-    message = "Reconnecting…";
-    changed(false);
+  function startReconnect() {
+    if (
+      session._tag === "Finished" ||
+      session._tag === "Closed" ||
+      session._tag === "Reconnecting"
+    )
+      return;
+    const baseSnapshot = session.snapshot;
 
     const loop = Effect.gen(function* () {
       let attempt = 0;
-      while (phase === "reconnecting") {
+      while (session._tag === "Reconnecting") {
         const delayMs = Math.min(maxBackoffMs, baseBackoffMs * 2 ** attempt++);
         yield* Effect.sleep(Duration.millis(delayMs));
-        if (phase !== "reconnecting") return;
+        if (session._tag !== "Reconnecting") return;
         const connected = yield* Effect.option(connectRoom(seat.code));
         if (Option.isNone(connected)) continue;
         const next = connected.value;
-        if (phase !== "reconnecting") {
+        if (session._tag !== "Reconnecting") {
           next.close();
           return;
         }
@@ -176,22 +227,26 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
         );
         if (Result.isFailure(outcome)) {
           if (outcome.failure._tag === "ResumeRejected") {
-            reconnectFiber = undefined;
-            close(outcome.failure.message);
+            session = {
+              _tag: "Closed",
+              snapshot: baseSnapshot,
+              reason: outcome.failure.message,
+            };
+            changed(false);
             return;
           }
           continue;
         }
         const result = outcome.success;
-        reconnectFiber = undefined;
-        if (phase !== "reconnecting") {
+        if (session._tag !== "Reconnecting") {
           next.close();
           return;
         }
         next.onclose = retry;
         next.onmessage = receive;
+        peer = { _tag: "Here", ready: Boolean(result.peerReady) };
         if (
-          result.view.round !== snapshot.view.round ||
+          result.view.round !== baseSnapshot.view.round ||
           result.locked ||
           result.view.winner !== null
         ) {
@@ -199,21 +254,24 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
           return;
         }
         // Still planning the same turn. Keep the editable local draft.
-        snapshot = result;
-        phase = "planning";
-        message = result.peerReady ? "Opponent ready" : "Reconnected";
+        session = { _tag: "Planning", snapshot: result, notice: "Reconnected" };
         changed(false);
         return;
       }
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          reconnectFiber = undefined;
-        }),
-      ),
-    );
+    });
 
-    reconnectFiber = Effect.runFork(loop);
+    const fiber = Effect.runFork(loop);
+    session = { _tag: "Reconnecting", snapshot: baseSnapshot, fiber };
+    changed(false);
+  }
+
+  function retry() {
+    if (session._tag === "Resolving") {
+      // Never cut off an active replay when the socket drops (including match end).
+      session.connection = "lost";
+      return;
+    }
+    startReconnect();
   }
 
   function receive(event: MessageEvent) {
@@ -229,29 +287,46 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
     }
     switch (reply.type) {
       case "state": {
-        if (document.hidden || !hasReplayActivity(reply.replay, reply.tracks))
+        if (peer._tag === "Here") {
+          peer = { _tag: "Here", ready: Boolean(reply.peerReady) };
+        }
+        const hidden = typeof document !== "undefined" && document.hidden;
+        if (hidden || !hasReplayActivity(reply.replay, reply.tracks))
           return finish(reply);
-        playback = { next: reply, previous: -1, start: performance.now() };
-        phase = "resolving";
-        message = "Resolving turn";
+        session = {
+          _tag: "Resolving",
+          snapshot: session.snapshot,
+          next: reply,
+          clock: { previous: -1, start: performance.now() },
+          connection: "open",
+        };
         changed(false);
         return;
       }
       case "closed":
         return close(reply.message);
       case "error":
-        phase = "planning";
-        message = reply.message;
+        session = {
+          _tag: "Planning",
+          snapshot: session.snapshot,
+          notice: reply.message,
+        };
         break;
       case "returned":
-        message = "Opponent reconnected";
+        peer = { _tag: "Here", ready: false };
+        if (session._tag === "Planning") {
+          session = {
+            _tag: "Planning",
+            snapshot: session.snapshot,
+            notice: "Opponent reconnected",
+          };
+        }
         break;
       case "away":
-        message = "Opponent disconnected · Waiting for return";
+        peer = { _tag: "Away" };
         break;
       case "ready":
-        if (phase === "planning") message = "Opponent ready";
-        if (phase === "resolving") peerReady = true;
+        peer = { _tag: "Here", ready: true };
         break;
     }
     changed(false);
@@ -263,14 +338,14 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
 
   return {
     leave() {
-      phase = "closed";
       stopReconnect();
+      session = { _tag: "Closed", snapshot: session.snapshot, reason: "" };
       if (socket.readyState === WebSocket.OPEN)
-        sendJson(socket, { type: "leave" });
+        socket.send(JSON.stringify({ type: "leave" }));
     },
     disconnect() {
-      phase = "closed";
       stopReconnect();
+      session = { _tag: "Closed", snapshot: session.snapshot, reason: "" };
       socket.onopen = null;
       socket.onclose = null;
       socket.onmessage = null;
@@ -278,15 +353,16 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
     },
     state,
     get replaying() {
-      return !!playback;
+      return session._tag === "Resolving";
     },
     frame(ms: number, show: ShowEffect, speed = 1) {
-      if (!playback) return;
+      if (session._tag !== "Resolving") return;
+      const { clock, next, snapshot } = session;
       // Stretch only the local replay clock, never the authoritative turn.
-      const elapsed = Math.max(0, ms - (playback.last ?? playback.start));
-      playback.start += elapsed * (1 - speed);
-      playback.last = ms;
-      const { start, next, previous } = playback;
+      const elapsed = Math.max(0, ms - (clock.last ?? clock.start));
+      clock.start += elapsed * (1 - speed);
+      clock.last = ms;
+      const { start, previous } = clock;
       const tick = Math.max(0, (ms - start) / 13.5);
       const lastPlanes = state.remote?.planes;
       for (const { at, tile, expires } of next.replay?.buoys ?? [])
@@ -300,9 +376,9 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
             ? state.cities.find((c) => c.team === 0 && cityBase(c.tile) === id)
             : state.units.find((u) => u.team === 0 && u.id === id);
         if (host && slot >= 0 && slot <= (host.drones?.length ?? 0)) {
-          const id = host.drones?.[slot]?.id ?? 0;
+          const droneId = host.drones?.[slot]?.id ?? 0;
           (host.drones ??= [])[slot] = {
-            id,
+            id: droneId,
             state: { ...drone },
             hp: droneHP({ state: drone, hp }),
             ...(mission ? { mission } : {}),
@@ -344,7 +420,7 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
           const plane = lastPlanes?.find((p) => p.id === loss.id);
           if (plane) plane.hp = 0;
         }
-      playback.previous = tick;
+      clock.previous = tick;
 
       const t = Math.min(1, tick / 200);
       state.time = snapshot.view.time + t * 10;
@@ -367,20 +443,39 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
         unit.z = a[1] + (b[1] - a[1]) * mix;
         unit.hp = a[2];
       }
-      if (tick >= (next.replay?.ticks ?? 200)) return finish(next);
+      if (tick >= (next.replay?.ticks ?? 200))
+        return finish(next, session.connection === "lost");
     },
     get view() {
-      return snapshot.view;
+      return session.snapshot.view;
     },
     matchKey: matchKey(seat.code),
     get closed() {
-      return phase === "closed";
+      return session._tag === "Closed";
     },
     get locked() {
-      return phase !== "planning";
+      return session._tag !== "Planning";
     },
     get status() {
-      return phase === "waiting" ? "Waiting for opponent" : message;
+      switch (session._tag) {
+        case "Closed":
+          return session.reason;
+        case "Reconnecting":
+          return "Reconnecting…";
+        case "Resolving":
+          return "Resolving turn";
+        case "Finished":
+          return session.notice;
+        case "Waiting":
+          return peer._tag === "Away"
+            ? "Opponent disconnected · Waiting for return"
+            : "Waiting for opponent";
+        case "Planning":
+          if (session.notice) return session.notice;
+          if (peer._tag === "Away")
+            return "Opponent disconnected · Waiting for return";
+          return peer.ready ? "Opponent ready" : "";
+      }
     },
     names: [first.names[first.view.team], first.names[1 - first.view.team]],
     listen(fn: typeof changed) {
@@ -390,15 +485,15 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
       };
     },
     reset() {
-      if (phase === "planning") {
-        message = "";
+      if (session._tag === "Planning") {
+        session = { _tag: "Planning", snapshot: session.snapshot, notice: "" };
         restore();
       }
     },
     submit() {
-      if (phase !== "planning") return;
+      if (session._tag !== "Planning") return;
       if (socket.readyState !== WebSocket.OPEN) return;
-      const view = snapshot.view;
+      const view = session.snapshot.view;
       const sent = Result.try({
         try: () => seatState(view),
         catch: () => new SendFailed({ message: "Could not submit orders" }),
@@ -414,10 +509,18 @@ export function createSession(socket: WebSocket, first: Snapshot, seat: Seat) {
           }),
         ),
       );
-      if (Result.isFailure(sent)) message = sent.failure.message;
-      else phase = "waiting";
+      if (Result.isFailure(sent)) {
+        session = {
+          _tag: "Planning",
+          snapshot: session.snapshot,
+          notice: sent.failure.message,
+        };
+      } else {
+        session = { _tag: "Waiting", snapshot: session.snapshot };
+      }
       changed(false);
     },
   };
 }
+
 export type Session = ReturnType<typeof createSession>;

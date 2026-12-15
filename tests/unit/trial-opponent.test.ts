@@ -258,7 +258,7 @@ test("a raider needs charted shipping and releases its hold when the route disap
   memory.chart.add(path[0]);
   plan();
   expect(sub.blockading).toBe("covert");
-  expect(sub.stance).toBe("hold");
+  expect(sub.stance).toBe("auto");
   d.network.routes = [];
   plan();
   expect(sub.blockading).toBeFalse();

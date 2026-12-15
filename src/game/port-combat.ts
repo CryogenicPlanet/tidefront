@@ -80,5 +80,5 @@ export function hitSite(
     if (!city.runwayHP) city.runwayCratered = true;
   }
   logHit(g, source, city, target, damage, before, method, site);
-  g.air.impacts.push({ id, x, z, team, damage, heavy: true });
+  g.air.impacts.push({ kind: "site", id, x, z, team, damage, heavy: true });
 }

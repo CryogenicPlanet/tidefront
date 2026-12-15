@@ -67,6 +67,7 @@ type Point = { x: number; z: number };
 // Carrier ids are non-negative. City keys stay stable across ownership changes.
 export type Base = number;
 export const cityBase = (tile: number): Base => -tile - 1;
+export const cityTileOfBase = (base: Base): number => -base - 1;
 export const airfieldCapacity = (level: number) =>
   level >= 4 ? 8 : level === 3 ? 6 : 5;
 export function capacity(base: Base, g?: State) {
@@ -148,6 +149,7 @@ type AirState = {
   saves: { target: Unit; threat: "missile" | "torpedo" }[];
   droneImpacts?: AirState["impacts"];
   impacts: {
+    kind: "unit" | "site" | "drone";
     x: number;
     z: number;
     damage: number;
@@ -1523,6 +1525,7 @@ function impact(
   }
   u.hp -= damage;
   g.air.impacts.push({
+    kind: "unit",
     x: u.x,
     z: u.z,
     id: u.id,
@@ -1554,6 +1557,7 @@ export function advanceAir(g: State) {
       if (s.arrival > now + 1e-6) return true;
       if (air.roll() * 100 < cityAA(site.city)) {
         air.impacts.push({
+          kind: "site",
           id: s.to,
           x: site.x,
           z: site.z,

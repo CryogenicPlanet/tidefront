@@ -31,6 +31,7 @@ export class LegalBook {
   readonly orders: Command[] = [];
   private readonly used = new Set<string>();
   private readonly departing = new Set<number>();
+  private readonly plannedReady = new Set<number>();
   private readonly cityWings = new Set<number>();
   private readonly bomberWings = new Set<number>();
   private readonly carrierStrikes = new Set<number>();
@@ -147,19 +148,17 @@ export class LegalBook {
       if (p.team !== view.team) continue;
       this.planeById.set(p.id, p);
       if (
-        p.ready &&
         p.model === "multirole" &&
-        !p.grounded &&
-        p.destination === null
+        p.destination === null &&
+        ((p.ready && !p.grounded) || p.grounded)
       ) {
         const list = this.planesByBase.get(p.home) ?? [];
         list.push(p);
         this.planesByBase.set(p.home, list);
       } else if (
-        p.ready &&
         p.model === "bomber" &&
-        !p.grounded &&
-        p.destination === null
+        p.destination === null &&
+        ((p.ready && !p.grounded) || p.grounded)
       ) {
         const list = this.bombersByBase.get(p.home) ?? [];
         list.push(p);
@@ -191,7 +190,11 @@ export class LegalBook {
         ? this.bombersByBase.get(base)
         : this.planesByBase.get(base);
     if (!list) return [];
-    return list.filter((p) => !this.departing.has(p.id));
+    return list.filter(
+      (p) =>
+        !this.departing.has(p.id) &&
+        (!p.grounded || this.plannedReady.has(p.id)),
+    );
   }
 
   hasAvailableWing(base: number, kind: "air" | "bomber" = "air"): boolean {
@@ -511,6 +514,7 @@ export class LegalBook {
       this.budget -= price;
     } else if (cmd.kind === "ground") {
       if (cmd.on) this.departing.add(cmd.id);
+      else this.plannedReady.add(cmd.id);
     } else if (cmd.kind === "rebase") {
       const p = this.planeById.get(cmd.id);
       if (p) {

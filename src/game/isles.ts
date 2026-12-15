@@ -5,12 +5,7 @@ import {
   type Kind,
   type Specialty,
 } from "../schema";
-import { surfaceUnits, type SurfaceKind } from "./unit-spec";
-type AssertNever<T extends never> = T;
-export type SurfaceKindMatchesSchema = [
-  AssertNever<Exclude<SurfaceKind, Kind>>,
-  AssertNever<Exclude<Kind, SurfaceKind>>,
-];
+import { surfaceUnits } from "./unit-spec";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
 import {
@@ -1065,6 +1060,7 @@ function volleyTarget(g: State, u: Unit, airReady: boolean) {
   for (const other of g.units) {
     if (
       u.stance === "hold" ||
+      u.blockading === "covert" ||
       embarked(u) ||
       transfer(u) ||
       (u.kind === "carrier" && (!airReady || !canLaunch(g, u)))

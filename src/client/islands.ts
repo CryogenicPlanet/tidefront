@@ -1988,11 +1988,20 @@ export function mountGame(
         return notify("Choose a highlighted enemy unit or press Esc.", true);
       if (scouting !== null) return sendScout(tile);
       if (focusedDrone !== null) {
+        if (locked())
+          return notify("Orders open at the end of this turn.", true);
+        const ship = selectedHost();
+        if (!ship) return;
+        const prevScouting = scouting;
         droneSlot = focusedDrone;
         riskTile = null;
         scouting = "patrol";
-        refresh();
-        return sendScout(tile);
+        sendScout(tile);
+        if (scouting === "patrol") {
+          scouting = prevScouting;
+          refresh();
+        }
+        return;
       }
       const u = unit();
       if (locked()) return notify("Orders open at the end of this turn.", true);
@@ -2317,13 +2326,20 @@ export function mountGame(
       }
       if (scouting !== null) return sendScout(nearest(u.x, u.z).id);
       if (focusedDrone !== null && u.team === 1) {
+        if (locked())
+          return notify("Orders open at the end of this turn.", true);
         if (!droneDamage(u))
           return notify("Choose a ship or submarine in the water.", true);
+        const prevScouting = scouting;
         scouting = "torpedo";
         droneSlot = focusedDrone;
         riskTile = null;
-        refresh();
-        return sendScout(nearest(u.x, u.z).id);
+        sendScout(nearest(u.x, u.z).id);
+        if (scouting === "torpedo") {
+          scouting = prevScouting;
+          refresh();
+        }
+        return;
       }
       if (u.team === 0) choose({ tag: "unit", id: u.id });
       else {
@@ -6756,7 +6772,7 @@ export function mountGame(
         for (const hit of g.air.impacts) {
           // A sinking friendly may have been our last sight source here.
           const lit = seen(g, hit);
-          if (hit.id < 0 && (lit || !hit.team)) {
+          if (hit.kind === "site" && (lit || !hit.team)) {
             const site = portTarget(g, hit.id);
             if (site)
               notify(

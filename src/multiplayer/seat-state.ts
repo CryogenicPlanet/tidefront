@@ -227,6 +227,7 @@ export function syncSeat(g: State, v: View): void {
       delete old.runwayHP;
       delete old.runwayCratered;
       delete old.recoveryUntil;
+      delete old.abandonedFor;
       return Object.assign(old, city);
     }
     return city;
@@ -247,6 +248,7 @@ export function syncSeat(g: State, v: View): void {
       team,
       star: c.star,
       progress: c.progress ?? 0,
+      ...(c.abandonedFor !== undefined ? { abandonedFor: c.abandonedFor } : {}),
       recoveryUntil: v.round + (c.own?.recovery ?? 0),
       buildings: [...(c.own?.buildings ?? c.infrastructure?.buildings ?? [])],
       ...(c.infrastructure?.wallHP !== undefined
