@@ -269,8 +269,17 @@ const phaseOrder: Record<CommandPhase, number> = {
 
 export function commandPhase(cmd: Command): CommandPhase {
   if (cmd.kind === "heli") {
-    if (cmd.order.kind === "buy") return "economy";
-    if (cmd.order.kind === "attack") return "attack";
+    switch (cmd.order.kind) {
+      case "buy":
+        return "economy";
+      case "attack":
+        return "attack";
+      case "patrol":
+      case "buoy":
+      case "return":
+      case "transfer":
+        return "order";
+    }
   }
   return commandRules[cmd.kind].phase;
 }

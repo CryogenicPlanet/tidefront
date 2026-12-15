@@ -140,7 +140,7 @@ import {
   setBlockade,
 } from "../game/supply";
 import { rangeKey } from "./rangeKey";
-import { hangar } from "./hangar";
+import { createPreviewGuard, hangar } from "./hangar";
 import {
   owner,
   airspaceAt, samPower, samRadius,
@@ -797,8 +797,8 @@ export function mountGame(
     p.tag === "unit" ? g.units.find((u) => u.id === p.id) : undefined;
   const city = (p = selected) =>
     p.tag === "city" ? g.cities.find((c) => c.tile === p.id) : undefined;
-  const previewOnlyUnit = (id: number) =>
-    !!match && !match.view.units.some((v) => v.id === id);
+  const previewGuard = createPreviewGuard(() => match?.view);
+  const previewOnlyUnit = (id: number) => !previewGuard.unit(id);
   const running = () => until !== null;
   const locked = () => match?.locked ?? running();
   let lastEchoTurn = -1;
@@ -885,6 +885,7 @@ export function mountGame(
       showReport(false);
       refresh();
     },
+    previewGuard,
   );
   let intent: "move" | "attack" | "fleet" | "rail" = "move";
   function atSea(u: Unit) {
@@ -1069,8 +1070,14 @@ export function mountGame(
         bomber: [],
         battery: [],
       };
-      for (const kind of strikeKinds)
-        if (cityReady(g, c, kind)) {
+      for (const kind of strikeKinds) {
+        const orderableStrike =
+          kind === "battery" ||
+          (previewGuard.airfield(c.tile) &&
+            available(g, cityBase(c.tile), kind).some((f) =>
+              previewGuard.plane(f.id),
+            ));
+        if (cityReady(g, c, kind) && orderableStrike) {
           targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
           // A port is one opportunity. Choose the actual site after inspecting it.
           for (const enemy of g.cities) {
@@ -1078,6 +1085,7 @@ export function mountGame(
             if (port) targets[kind].push(port);
           }
         }
+      }
       if (strikeKinds.some((kind) => targets[kind].length))
         openings.set(c.tile, targets);
     }
@@ -1149,9 +1157,7 @@ export function mountGame(
       );
       const droneSlotForCity =
         droneLostIndex >= 0 ? droneLostIndex : hostDrones.length;
-      const originalCity = match?.view.cities.find((port) => port.tile === c.tile);
-      const levelPreviewOnly =
-        !!originalCity && originalCity.level < 2 && c.level >= 2;
+      const levelPreviewOnly = c.level >= 2 && !previewGuard.airfield(c.tile);
       if (
         !skipped.has("city" + c.tile) &&
         ((c.jobs.length < buildSlots(c) &&
@@ -2649,9 +2655,7 @@ export function mountGame(
         }
       if (contest && !training && !buildings && branch === "air" && c.team === 0) {
         const host = droneHost(g, cityBase(c.tile));
-        const originalCity = match?.view.cities.find((port) => port.tile === c.tile);
-        const levelPreviewOnly =
-          !!originalCity && originalCity.level < 2 && c.level >= 2;
+        const levelPreviewOnly = c.level >= 2 && !previewGuard.airfield(c.tile);
         const drones = host?.drones ?? [];
         const lost = drones.findIndex((d) => d.state.mode === "lost");
         const slot = lost < 0 ? drones.length : lost;

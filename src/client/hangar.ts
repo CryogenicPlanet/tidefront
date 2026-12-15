@@ -48,6 +48,49 @@ import {
 } from "../game/ornithopter";
 import { droneSpec } from "../game/unit-spec";
 import type { State, Unit } from "../game/isles";
+import type { View } from "../multiplayer/duel";
+
+export type PreviewGuard = {
+  readonly unit: (id: number) => boolean;
+  readonly plane: (id: number) => boolean;
+  readonly airfield: (tile: number) => boolean;
+  readonly base: (id: Base) => boolean;
+};
+
+const allowAllPreview: PreviewGuard = {
+  unit: () => true,
+  plane: () => true,
+  airfield: () => true,
+  base: () => true,
+};
+
+// Entities created only in a local rush preview do not exist on the server
+// until the turn resolves. Gate all client/hangar interactions through one
+// predicate backed by the authoritative SeatView.
+export function createPreviewGuard(
+  getView: () => View | undefined,
+): PreviewGuard {
+  const unit = (id: number) => {
+    const view = getView();
+    return !view || view.units.some((v) => v.id === id);
+  };
+  const plane = (id: number) => {
+    const view = getView();
+    return !view || view.planes.some((v) => v.id === id);
+  };
+  const airfield = (tile: number) => {
+    const view = getView();
+    return (
+      !view || (view.cities.find((port) => port.tile === tile)?.level ?? 0) >= 2
+    );
+  };
+  return {
+    unit,
+    plane,
+    airfield,
+    base: (id) => (id < 0 ? airfield(-1 - id) : unit(id)),
+  };
+}
 
 export function hangar(
   g: State,
@@ -56,6 +99,7 @@ export function hangar(
   chooseScout: (id: number) => void,
   aim: (kind: CityStrike) => void,
   aimDrone: (slot: number, kind: "patrol" | "buoy" | "attack") => void,
+  guard: PreviewGuard = allowAllPreview,
 ) {
   let transferId: number | null = null;
   let movingDrone: number | null = null;
@@ -100,10 +144,10 @@ export function hangar(
     const hasInterceptors = wing.some((f) => f.model === "interceptor");
     const bases = [
       ...g.cities
-        .filter((c) => c.level >= 2 && c.team === 0)
+        .filter((c) => c.level >= 2 && c.team === 0 && guard.airfield(c.tile))
         .map((c) => cityBase(c.tile)),
       ...g.units
-        .filter((u) => u.kind === "carrier" && u.team === 0)
+        .filter((u) => u.kind === "carrier" && u.team === 0 && guard.unit(u.id))
         .map((u) => u.id),
     ].filter((id) => id !== base);
     const legs = g.air.fighters.filter(
@@ -122,14 +166,16 @@ export function hangar(
       host && (shipDeck || host.drones?.length || host.buyDrone !== undefined);
     const destinations =
       movingDrone !== null && host
-        ? droneHosts(g).filter((v) =>
-            canOrderHeli(
-              g,
-              host,
-              { kind: "transfer", base: v.id },
-              0,
-              movingDrone!,
-            ),
+        ? droneHosts(g).filter(
+            (v) =>
+              guard.base(v.id) &&
+              canOrderHeli(
+                g,
+                host,
+                { kind: "transfer", base: v.id },
+                0,
+                movingDrone!,
+              ),
           )
         : [];
     const orders = d?.cityOrders.get(base);
@@ -140,6 +186,9 @@ export function hangar(
       focusedDrone,
       movingDrone,
       destinations.map((v) => [v.id, droneCount(v)]),
+      bases,
+      port ? guard.airfield(port.tile) : true,
+      wing.map((f) => guard.plane(f.id)),
       orders,
       mode,
       targets?.air.length,
@@ -446,7 +495,20 @@ export function hangar(
               f.model === (kind === "bomber" ? "bomber" : "multirole") &&
               flightFor(g, f),
           );
-          const ready = cityReady(g, port, kind);
+          const strikeOrderable =
+            kind === "battery" ||
+            (guard.airfield(port.tile) &&
+              wing.some(
+                (f) =>
+                  guard.plane(f.id) &&
+                  f.model === (kind === "bomber" ? "bomber" : "multirole") &&
+                  !f.grounded &&
+                  !f.scout &&
+                  !f.attacked &&
+                  !flightFor(g, f),
+              ));
+          const baseReady = cityReady(g, port, kind);
+          const ready = baseReady && strikeOrderable;
           const count = targets?.[kind].length ?? 0;
           const site = queued && portTarget(g, queued.target);
           const status = queued
@@ -457,13 +519,15 @@ export function hangar(
               ? "Runway closed"
               : !supplied(g, port)
                 ? "Cut off"
-                : !ready
-                  ? flying
-                    ? "Busy"
-                    : "No strike wing"
-                  : count
-                    ? count + (count === 1 ? " target" : " targets")
-                    : cityRange(g, kind, base) + " hexes";
+                : baseReady && !strikeOrderable
+                  ? "Ready next turn"
+                  : !ready
+                    ? flying
+                      ? "Busy"
+                      : "No strike wing"
+                    : count
+                      ? count + (count === 1 ? " target" : " targets")
+                      : cityRange(g, kind, base) + " hexes";
           const b = button(
             row,
             label + " · " + status,
@@ -542,6 +606,10 @@ export function hangar(
                   : "✈ ") + String(f.id).padStart(2, "0"),
           f.hp,
         );
+        if (!guard.plane(f.id)) {
+          button(row, "Ready next turn", () => {}, true);
+          continue;
+        }
         if (
           !active &&
           f.model === "interceptor" &&
@@ -644,7 +712,10 @@ export function hangar(
             chooseScout(f.id);
           }).className = "scout";
         if (!active && f.hp < aircraftHP) {
-          planeStatus(label, repairStatus(f.hp, f.grounded, f.flew, aircraftHP));
+          planeStatus(
+            label,
+            repairStatus(f.hp, f.grounded, f.flew, aircraftHP),
+          );
           button(
             row,
             f.grounded ? "Resume" : "Repair",
@@ -755,12 +826,12 @@ export function hangar(
               : Math.ceil(f.transit!.arrival - g.time) + "s"),
         );
       if (d && base < 0 && (!trials || hasFighters || hasBombers)) {
-        const guard = d.guardOnly.has(base);
+        const guardOnly = d.guardOnly.has(base);
         line(
           "baseNote baseState",
           trials && (orders?.air || orders?.bomber)
             ? "Only the selected wings will launch. Other fighters can defend."
-            : guard
+            : guardOnly
               ? orders?.air || orders?.bomber
                 ? "Defense resumes after this strike"
                 : "Defense only · " + coverHexes(g, base) + " hexes"
@@ -775,13 +846,14 @@ export function hangar(
         );
         button(
           panel,
-          guard ? "Enable auto strikes" : "Defend only",
+          guardOnly ? "Enable auto strikes" : "Defend only",
           () => {
-            if (guard) d.guardOnly.delete(base);
+            if (guardOnly) d.guardOnly.delete(base);
             else d.guardOnly.add(base);
             update(base, locked, targets, mode);
           },
-          !!(orders?.air || orders?.bomber),
+          !!(orders?.air || orders?.bomber) ||
+            (!!port && !guard.airfield(port.tile)),
         );
         return;
       }

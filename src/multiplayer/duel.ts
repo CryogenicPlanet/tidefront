@@ -535,10 +535,19 @@ type PreparedStep = {
   readonly run: () => boolean;
 };
 
-// Validate against the frozen planning state. No probes of uncharted terrain,
-// no mutations or visibility changes until both plans have been sealed.
-function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
-  if (orders.length > maxOrders) return;
+type PrepareResult =
+  | { readonly ok: true; readonly steps: PreparedStep[] }
+  | { readonly ok: false; readonly failedIndex: number };
+
+// Validate against the frozen planning state in canonical phase order so
+// refunds and state changes precede spends and attacks for every client.
+function prepare(
+  g: State,
+  t: Team,
+  s: Seat,
+  orders: readonly Command[],
+): PrepareResult {
+  if (orders.length > maxOrders) return { ok: false, failedIndex: maxOrders };
   const used = new Set<string>();
   let budget = availableGold(g, t);
   const planned: PreparedStep[] = [];
@@ -584,10 +593,12 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   const plannedBlockade = new Map<number, boolean>();
   const plannedMode = new Map<number, SensorMode>();
   const plannedDepth = new Map<number, boolean>();
-  for (let index = 0; index < orders.length; index++) {
-    const m = orders[index];
-    const schedule = (run: () => boolean) =>
-      planned.push({ index, command: m, run });
+  const plannedGuard = new Set<number>();
+  const validate = (m: Command): (() => boolean) | undefined => {
+    let scheduled: (() => boolean) | undefined;
+    const schedule = (run: () => boolean) => {
+      scheduled = run;
+    };
     const u = g.units.find(
       (v) => v.id === s.units.internal(m.id) && v.team === t,
     );
@@ -841,7 +852,8 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
               if (
                 m.kind !== "attack" ||
                 !canPortAttack(g, u, m.target) ||
-                (u.kind === "carrier" && !hasWing(u.id))
+                (u.kind === "carrier" &&
+                  (plannedGuard.has(u.id) || !hasWing(u.id)))
               )
                 return;
               if (u.kind === "carrier") carrierStrikes.add(u.id);
@@ -856,7 +868,8 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
                   : u,
                 target,
               ) ||
-              (u.kind === "carrier" && !hasWing(u.id))
+              (u.kind === "carrier" &&
+                (plannedGuard.has(u.id) || !hasWing(u.id)))
             )
               return;
             if (u.kind === "carrier") carrierStrikes.add(u.id);
@@ -895,6 +908,8 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
             break;
           case "guard":
             if (u.kind !== "carrier") return;
+            if (m.on) plannedGuard.add(u.id);
+            else plannedGuard.delete(u.id);
             schedule(() => setDefense(g, u, m.on, t));
             break;
           case "emcon":
@@ -963,10 +978,18 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
           }
         }
     }
+    return scheduled;
+  };
+  const indexed = orderCommandsByPhase(
+    orders.map((command, index) => ({ command, index })),
+    (entry) => entry.command,
+  );
+  for (const { command, index } of indexed) {
+    const run = validate(command);
+    if (!run) return { ok: false, failedIndex: index };
+    planned.push({ index, command, run });
   }
-  // Refunds and freed slots run first; orders precede economy and attacks,
-  // preserving original submission indices for failure reporting.
-  return orderCommandsByPhase(planned, (step) => step.command);
+  return { ok: true, steps: planned };
 }
 // Solo playback advances through the normal client ticks. Seal seat orders
 // before local edits, then apply the prepared actions without advancing time.
@@ -982,16 +1005,16 @@ export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
     if (g.winner !== null || plannedRound === contest.round) return;
     const commands = plan(project(g, 1, rival));
     const prepared = prepare(g, 1, rival, commands);
-    if (prepared) actions = prepared;
+    if (prepared.ok) actions = prepared.steps;
     else {
       // A rejected command must not stall playback or discard unrelated orders.
       const valid: Command[] = [];
       actions = [];
       for (const command of commands) {
         const next = prepare(g, 1, rival, [...valid, command]);
-        if (next) {
+        if (next.ok) {
           valid.push(command);
-          actions = next;
+          actions = next.steps;
         }
       }
     }
@@ -1038,33 +1061,24 @@ export function match(g: State, record = false, saved?: Keys[]) {
     const d = g.op?.contest;
     if (!d || g.winner !== null || round !== d.round || plans[team])
       return { _tag: "Rejected", message: "Turn unavailable" };
+    if (orders.length > maxOrders)
+      return {
+        _tag: "Rejected",
+        message: `Invalid plan. Maximum ${maxOrders} orders.`,
+      };
     const plan = prepare(g, team, seats[team], orders);
-    if (!plan) {
-      if (orders.length > maxOrders)
-        return {
-          _tag: "Rejected",
-          message: `Invalid plan. Maximum ${maxOrders} orders.`,
-        };
-      // Planning only appends actions. The first invalid prefix identifies
-      // the offending order without executing or probing the opposing plan.
-      let lo = 1,
-        hi = orders.length;
-      while (lo < hi) {
-        const n = Math.floor((lo + hi) / 2);
-        if (prepare(g, team, seats[team], orders.slice(0, n))) lo = n + 1;
-        else hi = n;
-      }
+    if (!plan.ok) {
       return {
         _tag: "Rejected",
         message:
           "Invalid order " +
-          lo +
+          (plan.failedIndex + 1) +
           " (" +
-          orders[lo - 1].kind +
+          orders[plan.failedIndex].kind +
           "). Check duplicate orders, range, availability, funds and ownership. Nothing committed.",
       };
     }
-    plans[team] = plan;
+    plans[team] = plan.steps;
     if (!plans[0] || !plans[1]) return { _tag: "Waiting" };
     g.damageLog = [[], []];
     const following = record
@@ -1090,6 +1104,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
       for (const step of seatPlan) {
         if (!step.run()) failed[t].push(step.index + 1);
       }
+      failed[t].sort((a, b) => a - b);
     }
     plans.length = 0;
     const cameras = record

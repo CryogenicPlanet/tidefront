@@ -2,7 +2,7 @@ import { cityBase, commission, setOrbit } from "./air";
 import type { Contest } from "./domination";
 import { setLeader, spawn, type State, type Tile, type Unit } from "./isles";
 import { atSea, clear, search } from "./pathfinding";
-import { contestPrices, purchase } from "./production";
+import { contestPrices, debitGold, purchase } from "./production";
 
 export const zoneInterval = 60;
 export const defenderIncomeMultiplier = (seconds: number) =>
@@ -352,7 +352,7 @@ export function advancePressure(g: State, d: Contest, before: number) {
       if (free === undefined) continue;
       spawn(g, 1, kind, free);
       advance(g, d, g.units[g.units.length - 1]);
-      g.cash[1] -= price;
+      debitGold(g, 1, price);
       state.arrivals++;
       state.nextZone = (i + 1) % maxZones;
       state.nextLaunch = s + Math.max(1, 4 - Math.floor(s / 60));

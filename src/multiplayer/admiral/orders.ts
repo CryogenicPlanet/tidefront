@@ -8,7 +8,13 @@ import {
 import type { View } from "../duel";
 import { airfieldCapacity, cityBase } from "../../game/air";
 import { droneCost } from "../../game/ornithopter";
-import { unitOrder } from "../../game/production";
+import {
+  buildQuote,
+  costs,
+  rushCost,
+  unitOrder,
+  wallHPPerCredit,
+} from "../../game/production";
 import {
   aircraft,
   droneSpec,
@@ -50,12 +56,19 @@ export class LegalBook {
   private readonly unitById = new Map<number, UnitView>();
   private readonly planeById = new Map<number, PlaneView>();
   private readonly viewTime: number;
+  private readonly trials: boolean;
   budget: number;
 
-  constructor(view: View, trials = false) {
+  constructor(view: View, trials = view.trials) {
     this.viewTime = view.time;
+    this.trials = trials;
     this.budget = view.cash;
-    const countIncoming = (drones?: readonly { order?: { kind: string; base?: number }; state: { mode: string; transfer?: number } }[]) => {
+    const countIncoming = (
+      drones?: readonly {
+        order?: { kind: string; base?: number };
+        state: { mode: string; transfer?: number };
+      }[],
+    ) => {
       for (const d of drones ?? []) {
         const dest =
           d.order?.kind === "transfer"
@@ -64,7 +77,10 @@ export class LegalBook {
               ? d.state.transfer
               : undefined;
         if (dest !== undefined)
-          this.droneUsedByHost.set(dest, (this.droneUsedByHost.get(dest) ?? 0) + 1);
+          this.droneUsedByHost.set(
+            dest,
+            (this.droneUsedByHost.get(dest) ?? 0) + 1,
+          );
       }
     };
     for (const c of view.cities) {
@@ -240,7 +256,7 @@ export class LegalBook {
     return "quiet";
   }
 
-  add(cmd: Command, cost = 0): boolean {
+  add(cmd: Command, cost?: number): boolean {
     if (this.orders.length >= maxOrders) return false;
     const key = this.slotKey(cmd);
     if (this.used.has(key)) return false;
@@ -249,6 +265,7 @@ export class LegalBook {
     const otherKey = orderPairedKey(cmd, u?.kind);
     if (otherKey && this.used.has(otherKey)) return false;
 
+    let price = cost ?? 0;
     switch (cmd.kind) {
       case "heli": {
         if (cmd.order.kind === "buy") {
@@ -266,7 +283,25 @@ export class LegalBook {
         break;
       }
       case "buy": {
-        if (cost > this.budget) return false;
+        const c = this.cityByTile.get(cmd.id);
+        if (!c?.own) return false;
+        price =
+          cost ??
+          c.own.offers.find((o) => o.job === cmd.job)?.paid ??
+          (cmd.job === "repairWalls"
+            ? Math.min(
+                costs.repairWalls,
+                Math.ceil(
+                  (100 - (c.infrastructure?.wallHP ?? 100)) / wallHPPerCredit,
+                ),
+              )
+            : buildQuote(
+                { level: c.level, buildings: c.own.buildings },
+                cmd.job,
+                true,
+                c.own.recovery,
+              ).paid);
+        if (price > this.budget) return false;
         const air = Object.values(aircraft).find((s) => s.jobKind === cmd.job);
         if (air) {
           if (!this.canReserveAir(cityBase(cmd.id), air.jobKind === "awacs")) {
@@ -278,11 +313,11 @@ export class LegalBook {
       case "rush": {
         const c = this.cityByTile.get(cmd.id);
         const job = c?.own?.jobs[cmd.index];
+        if (!c?.own || !job?.remaining) return false;
+        price = cost ?? rushCost(job);
         if (
-          cost > this.budget ||
-          !c?.own ||
+          price > this.budget ||
           !c.own.supplied ||
-          !job?.remaining ||
           (job.kind === "repairWalls" && (c.progress ?? 0) > 0) ||
           (unitOrder(job.kind) && c.own.recovery > 0)
         )
@@ -296,7 +331,15 @@ export class LegalBook {
       }
       case "escort": {
         const p = this.planeById.get(cmd.id);
-        if (!p || p.model !== "interceptor" || p.grounded || this.departing.has(p.id))
+        if (
+          !this.trials ||
+          !p ||
+          p.model !== "interceptor" ||
+          p.grounded ||
+          p.destination !== null ||
+          p.position !== null ||
+          this.departing.has(p.id)
+        )
           return false;
         break;
       }
@@ -388,14 +431,17 @@ export class LegalBook {
     if (cmd.kind === "heli" && cmd.order.kind === "buy") {
       this.used.add(`buyDrone:${cmd.id}`);
       this.budget -= droneCost;
-      this.incomingDrones.set(cmd.id, (this.incomingDrones.get(cmd.id) ?? 0) + 1);
+      this.incomingDrones.set(
+        cmd.id,
+        (this.incomingDrones.get(cmd.id) ?? 0) + 1,
+      );
     } else if (cmd.kind === "heli" && cmd.order.kind === "transfer") {
       this.incomingDrones.set(
         cmd.order.base,
         (this.incomingDrones.get(cmd.order.base) ?? 0) + 1,
       );
     } else if (cmd.kind === "buy") {
-      this.budget -= cost;
+      this.budget -= price;
       const air = Object.values(aircraft).find((s) => s.jobKind === cmd.job);
       if (air) {
         if (air.jobKind === "awacs") {
@@ -416,7 +462,7 @@ export class LegalBook {
           this.freedAirSlots.set(b, (this.freedAirSlots.get(b) ?? 0) + 1);
       }
     } else if (cmd.kind === "rush") {
-      this.budget -= cost;
+      this.budget -= price;
     } else if (cmd.kind === "ground") {
       if (cmd.on) this.departing.add(cmd.id);
     } else if (cmd.kind === "rebase") {

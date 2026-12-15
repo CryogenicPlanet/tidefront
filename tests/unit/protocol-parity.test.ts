@@ -44,10 +44,12 @@ import {
   tradeRoutes,
   updateSupply,
 } from "../../src/game/supply";
+import { createPreviewGuard } from "../../src/client/hangar";
 import { rangeRingLabel } from "../../src/client/rangeKey";
 import { LegalBook } from "../../src/multiplayer/admiral/orders";
-import { brief } from "../../src/multiplayer/agent-brief";
+import { brief, rules } from "../../src/multiplayer/agent-brief";
 import { match, world } from "../../src/multiplayer/duel";
+import { commandPhase } from "../../src/multiplayer/protocol";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { seatState } from "../../src/multiplayer/seat-state";
 import {
@@ -625,4 +627,226 @@ test("hasReplayActivity, rangeRingLabel, and agent-brief cover drone, buoy, SAM,
   expect(text).toContain("runway");
   expect(text).toContain("drone 1");
   expect(text).toContain("lost drones 1");
+  expect(rules).toContain(`for ${droneCost}`);
+  expect(
+    commandPhase({ kind: "heli", id: -1, slot: 0, order: { kind: "buy" } }),
+  ).toBe("economy");
+  expect(
+    commandPhase({
+      kind: "heli",
+      id: -1,
+      slot: 0,
+      order: { kind: "attack", tile: 0 },
+    }),
+  ).toBe("attack");
+  expect(
+    commandPhase({ kind: "heli", id: -1, slot: 0, order: { kind: "return" } }),
+  ).toBe("order");
+});
+
+for (const team of [0, 1] as const) {
+  test(`seat ${team}: raw submitPlan validates in phase order for cancel+buy and cancel+heli:buy permutations`, () => {
+    for (const purchaseKind of ["buy", "heli"] as const) {
+      for (const reversed of [false, true]) {
+        const g = world(178, 37, "human", { ...defaults, trials: true });
+        const home = g.cities.find((c) => c.team === team)!;
+        const other = g.cities.find((c) => c.team === -1)!;
+        other.team = team;
+        other.level = 2;
+        refreshWorld(g);
+
+        const armorPrice = quote(g, home, "armor").paid;
+        g.cash[team] = armorPrice;
+        expect(purchase(g, team, home, "armor")).toBeTrue();
+        expect(g.cash[team]).toBe(0);
+
+        const m = match(g);
+        const cancelCmd = { kind: "cancel", id: home.tile, index: 0 } as const;
+        const spendCmd =
+          purchaseKind === "heli"
+            ? ({
+                kind: "heli",
+                id: cityBase(other.tile),
+                slot: 0,
+                order: { kind: "buy" },
+              } as const)
+            : ({ kind: "buy", id: other.tile, job: "armor" } as const);
+        const plan = reversed ? [spendCmd, cancelCmd] : [cancelCmd, spendCmd];
+
+        const armorBefore = g.units.filter(
+          (u) => u.team === team && u.kind === "armor",
+        ).length;
+        expect(m.submitPlan(team, 0, plan)).toEqual({ _tag: "Waiting" });
+        expect(m.submitPlan(team === 0 ? 1 : 0, 0, [])).toEqual({
+          _tag: "Resolved",
+          failed: [[], []],
+        });
+        expect(home.jobs).toHaveLength(0);
+        if (purchaseKind === "heli") {
+          expect(other.drones?.[0].state.mode).toBe("deck");
+        } else {
+          expect(
+            g.units.filter((u) => u.team === team && u.kind === "armor").length,
+          ).toBe(armorBefore + 1);
+        }
+      }
+    }
+  });
+}
+
+test("raw submitPlan rejects [attack, dive on] and [attack, guard on] at validation with original 1-based index", () => {
+  // 1) [attack, dive on] on submarine against surface target
+  const g1 = world(178, 37, "human", { ...defaults, trials: true });
+  const sub = g1.units.find((u) => u.team === 0 && u.kind === "submarine")!;
+  const enemy = g1.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const deep = g1.grid.tiles.find((t) => !t.land && !t.littoral)!;
+  sub.x = deep.x;
+  sub.z = deep.z;
+  sub.submerged = false;
+  const near = waterNear(g1, sub.x, sub.z, 2, 4);
+  enemy.x = near.x;
+  enemy.z = near.z;
+  intel(g1);
+
+  const m1 = match(g1);
+  const v1 = m1.view(0);
+  const pubSub = v1.units.find((u) => u.own && u.kind === "submarine")!;
+  const pubEnemy1 = v1.units.find((u) => !u.own)!;
+  const subAttack = {
+    kind: "attack",
+    id: pubSub.id,
+    target: pubEnemy1.id,
+  } as const;
+  const subDive = { kind: "dive", id: pubSub.id, on: true } as const;
+  const res1 = m1.submitPlan(0, 0, [subAttack, subDive]);
+  expect(res1._tag).toBe("Rejected");
+  if (res1._tag === "Rejected")
+    expect(res1.message).toContain("Invalid order 1 (attack)");
+
+  // 2) [attack, guard on] on carrier
+  const g2 = world(178, 37, "human", { ...defaults, trials: true });
+  const carrier = g2.units.find((u) => u.team === 0 && u.kind === "carrier")!;
+  const enemy2 = g2.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const near2 = waterNear(g2, carrier.x, carrier.z, 2, 5);
+  enemy2.x = near2.x;
+  enemy2.z = near2.z;
+  addFighter(g2, carrier.id, "interceptor", 0);
+  intel(g2);
+
+  const m2 = match(g2);
+  const v2 = m2.view(0);
+  const pubCarrier = v2.units.find((u) => u.own && u.kind === "carrier")!;
+  const pubEnemy2 = v2.units.find((u) => !u.own)!;
+  const carrierAttack = {
+    kind: "attack",
+    id: pubCarrier.id,
+    target: pubEnemy2.id,
+  } as const;
+  const carrierGuard = { kind: "guard", id: pubCarrier.id, on: true } as const;
+  const res2 = m2.submitPlan(0, 0, [carrierAttack, carrierGuard]);
+  expect(res2._tag).toBe("Rejected");
+  if (res2._tag === "Rejected")
+    expect(res2.message).toContain("Invalid order 1 (attack)");
+});
+
+test("LegalBook defaults trials from view, computes buy/rush costs when omitted, and enforces escort checks", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const home = g.cities.find((c) => c.team === 0)!;
+  // Trials carrier has 2 slots (2 multiroles already aboard), so rebasing a 3rd must fail
+  addFighter(g, cityBase(home.tile), "multirole", 0);
+  const scoutingInterceptor = addFighter(
+    g,
+    cityBase(home.tile),
+    "interceptor",
+    0,
+  );
+  const origin = g.grid.tiles[home.tile];
+  const scoutTile = g.grid.tiles.find((t) => {
+    const hexes = Math.hypot(t.x - origin.x, t.z - origin.z) / Math.sqrt(3);
+    return hexes >= 5 && hexes <= 10;
+  })!;
+  expect(scout(g, scoutingInterceptor.id, scoutTile.id, 0)).toBeTrue();
+  g.cash[0] = 5;
+
+  const m = match(g);
+  const v = m.view(0);
+  const book = new LegalBook(v);
+  const pubCarrier = v.units.find((u) => u.own && u.kind === "carrier")!;
+  const pubBasePlane = v.planes.find(
+    (p) => p.home === cityBase(home.tile) && p.model === "multirole",
+  )!;
+  const pubScouting = v.planes.find((p) => p.model === "interceptor")!;
+
+  // Carrier trials capacity = 2 -> cannot rebase 3rd fighter
+  expect(
+    book.add({ kind: "rebase", id: pubBasePlane.id, base: pubCarrier.id }),
+  ).toBeFalse();
+  // Omitted cost must not be free when budget is 5
+  expect(book.add({ kind: "buy", id: home.tile, job: "armor" })).toBeFalse();
+  // Scouting interceptor cannot be assigned escort
+  expect(
+    book.add({ kind: "escort", id: pubScouting.id, role: "air" }),
+  ).toBeFalse();
+
+  // Non-trials view rejects escort even on idle interceptor
+  const gStd = world(178, 37, "human", { ...defaults, trials: false });
+  const stdHome = gStd.cities.find((c) => c.team === 0)!;
+  addFighter(gStd, cityBase(stdHome.tile), "interceptor", 0);
+  const vStd = match(gStd).view(0);
+  const stdInterceptor = vStd.planes.find((p) => p.model === "interceptor")!;
+  expect(
+    new LegalBook(vStd).add({
+      kind: "escort",
+      id: stdInterceptor.id,
+      role: "air",
+    }),
+  ).toBeFalse();
+});
+
+test("createPreviewGuard blocks hangar & unit orders on entities rushed only in multiplayer preview", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const home = g.cities.find((c) => c.team === 0)!;
+  home.level = 3;
+  const lv1 = g.cities.find((c) => c.team === -1)!;
+  lv1.team = 0;
+  lv1.level = 1;
+  refreshWorld(g);
+  g.cash[0] = 400;
+  expect(purchase(g, 0, lv1, "upgrade")).toBeTrue();
+  expect(purchase(g, 0, home, "cruiser")).toBeTrue();
+  expect(purchase(g, 0, home, "fighter")).toBeTrue();
+
+  const m = match(g);
+  const v = m.view(0);
+  const preview = seatState(v);
+  const guard = createPreviewGuard(() => v);
+
+  const previewLv1 = preview.cities.find((c) => c.tile === lv1.tile)!;
+  const previewHome = preview.cities.find((c) => c.tile === home.tile)!;
+
+  expect(rush(preview, previewLv1, 0)).toBeTrue();
+  expect(previewLv1.level).toBe(2);
+  // Rushed Lv 1 -> Lv 2 port is not orderable as airfield/base until next turn
+  expect(guard.airfield(lv1.tile)).toBeFalse();
+  expect(guard.base(cityBase(lv1.tile))).toBeFalse();
+
+  const unitCountBefore = preview.units.length;
+  expect(rush(preview, previewHome, 0)).toBeTrue();
+  const rushedCruiser = preview.units[unitCountBefore];
+  expect(rushedCruiser?.kind).toBe("cruiser");
+  expect(guard.unit(rushedCruiser.id)).toBeFalse();
+  expect(guard.base(rushedCruiser.id)).toBeFalse();
+
+  const planeCountBefore = preview.air.fighters.length;
+  // Reset rushed set to simulate rushing a fighter in a second port / preview
+  preview.op!.contest!.rushed.delete(previewHome.tile);
+  expect(rush(preview, previewHome, 0)).toBeTrue();
+  const rushedFighter = preview.air.fighters[planeCountBefore];
+  expect(rushedFighter).toBeDefined();
+  expect(guard.plane(rushedFighter.id)).toBeFalse();
+
+  // Existing authoritative entities remain orderable
+  expect(guard.airfield(home.tile)).toBeTrue();
+  expect(guard.unit(v.units[0].id)).toBeTrue();
+  expect(guard.plane(v.planes[0].id)).toBeTrue();
 });

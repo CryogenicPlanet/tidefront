@@ -98,7 +98,7 @@ test("a buy and transfer cannot reserve the same last spot in either order", () 
     { kind: "buy", job: "fighter", id: city.tile },
   ] as const;
   expect(m.submit(1, 0, orders)).toContain("Invalid order 2");
-  expect(m.submit(1, 0, [...orders].reverse())).toContain("Invalid order 2");
+  expect(m.submit(1, 0, [...orders].reverse())).toContain("Invalid order 1");
   expect(
     m.submit(1, 0, [
       { ...orders[0], base: cityBase(g.op!.contest!.capitals[0].tile) },
@@ -124,7 +124,7 @@ test("a city strike and transfer cannot claim the same fighter", () => {
     base: fighter.bases[0],
   } as const;
   const air = { kind: "air", id: city.tile, target: target.id } as const;
-  expect(m.submit(0, 0, [air, rebase])).toContain("Invalid order 2");
+  expect(m.submit(0, 0, [air, rebase])).toContain("Invalid order 1");
   expect(m.submit(0, 0, [rebase, air])).toContain("Invalid order 2");
   expect(m.submit(0, 0, [air])).toBe("waiting");
 });
