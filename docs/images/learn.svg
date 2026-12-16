@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 76" width="280" height="76" color="#ffce71">
+  <title>Learn how to play</title>
+  <rect width="280" height="76" fill="#0c212c"/>
+  <path d="M20 3H3v17M3 56v17h17M260 3h17v17M277 56v17h-17" stroke="#ffce71" stroke-width="3" fill="none"/>
+  <path d="M36 28q-8-5-17-3v25q9-2 17 3 8-5 17-3V25q-9-2-17 3v25" fill="none" stroke="currentColor" stroke-width="3"/>
+  <text x="161.5" y="46" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#fff3d9">Learn how to play</text>
+</svg>

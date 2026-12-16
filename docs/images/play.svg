@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 76" width="220" height="76" color="#503e28">
+  <title>Play Tidefront</title>
+  <rect width="220" height="76" fill="#ffce71"/>
+  <path d="M20 3H3v17M3 56v17h17M200 3h17v17M217 56v17h-17" stroke="#503e28" stroke-width="3" fill="none"/>
+  <path d="M24 23v30l24-15Z" fill="currentColor"/>
+  <text x="131.5" y="46" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#0c212c">Play Tidefront</text>
+</svg>
