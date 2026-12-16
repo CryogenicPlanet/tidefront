@@ -1,5 +1,4 @@
 import { droneHP } from "../game/ornithopter";
-import { cityBase } from "../game/air";
 import { Data, Duration, Effect, Fiber, Option, Result } from "effect";
 import {
   connectRoom,
@@ -367,21 +366,29 @@ export function createSession(
       for (const { at, tile, expires } of next.replay?.buoys ?? [])
         if (previous < at && at <= tick)
           (state.buoys ??= []).push({ tile, expires, team: 0 });
-      for (const { at, id, slot, state: drone, mission, hp } of next.replay
-        ?.drones ?? []) {
+      for (const { at, droneId, home, state: droneState, mission, hp } of next
+        .replay?.drones ?? []) {
         if (previous >= at || at > tick) continue;
-        const host =
-          id < 0
-            ? state.cities.find((c) => c.team === 0 && cityBase(c.tile) === id)
-            : state.units.find((u) => u.team === 0 && u.id === id);
-        if (host && slot >= 0 && slot <= (host.drones?.length ?? 0)) {
-          const droneId = host.drones?.[slot]?.id ?? 0;
-          (host.drones ??= [])[slot] = {
+        if (droneState.mode === "lost") {
+          state.air.drones = state.air.drones.filter((d) => d.id !== droneId);
+          continue;
+        }
+        const existing = state.air.drones.find((d) => d.id === droneId);
+        if (existing) {
+          existing.home = home;
+          existing.state = { ...droneState };
+          existing.hp = droneHP({ state: droneState, hp });
+          if (mission) existing.mission = mission;
+          else delete existing.mission;
+        } else {
+          state.air.drones.push({
             id: droneId,
-            state: { ...drone },
-            hp: droneHP({ state: drone, hp }),
+            home,
+            team: 0,
+            state: { ...droneState },
+            hp: droneHP({ state: droneState, hp }),
             ...(mission ? { mission } : {}),
-          };
+          });
         }
       }
       for (const { at, ...effect } of next.replay?.sam ?? [])

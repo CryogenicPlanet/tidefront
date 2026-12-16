@@ -14,7 +14,8 @@ import {
   droneHosts,
   droneHost,
   droneHP,
-  heliPosition,
+  dronePosition,
+  dronesAt,
   droneReleaseTime,
 } from "../../../game/ornithopter";
 import { droneSpec } from "../../../game/unit-spec";
@@ -366,6 +367,7 @@ export function droneDisplay(
       body,
       wings,
       hp: droneSpec.hp,
+      droneId: undefined as number | undefined,
       airborne: false,
       cycleTime: 0,
       unfolded: false,
@@ -554,16 +556,17 @@ export function droneDisplay(
       const flying = T.MathUtils.lerp(0.265, 0.132, smooth(scale, 40, 170));
       const hosts = droneHosts(g, true);
       receiving.clear();
-      for (const host of hosts)
-        for (const { state } of host.drones ?? [])
-          if (
-            state.mode === "patrol" &&
-            state.transfer !== undefined &&
-            clock - state.start > 2
-          )
-            receiving.add(state.transfer);
+      for (const { state } of g.air.drones)
+        if (
+          state.mode === "patrol" &&
+          state.transfer !== undefined &&
+          clock - state.start > 2
+        )
+          receiving.add(state.transfer);
+      const aliveDroneIds = new Set(g.air.drones.map((d) => d.id));
       for (const u of hosts) {
-        if (!u.drones?.length) continue;
+        const drones = dronesAt(g, u.id);
+        if (!drones.length) continue;
         const hull = objects.get("u" + u.id);
         const deck =
           decks.get(u.id) ??
@@ -584,7 +587,7 @@ export function droneDisplay(
         // operate the hangar, even when retasking to a different station.
         if (cruiser && hull) {
           let opening = 0;
-          for (const { state } of u.drones) {
+          for (const { state } of drones) {
             if (
               (state.mode !== "patrol" && state.mode !== "return") ||
               state.from !== undefined
@@ -603,29 +606,16 @@ export function droneDisplay(
               leaf.position.x = 0.038 * opening;
           }
         }
-        let occupied = u.drones.some(
+        let occupied = drones.some(
           ({ state }) =>
             (state.mode === "patrol" &&
               state.from === undefined &&
               clock - state.start < 0.95) ||
             (state.mode === "return" && clock - state.start > 2.05),
         );
-        for (const [slot, drone] of u.drones.entries()) {
+        for (const [slot, drone] of drones.entries()) {
           const state = drone.state;
-          if (state.mode === "lost") {
-            const last = craft.get(slot);
-            if (last?.airborne && state.transferred) {
-              last.airborne = false;
-              play?.(unitAudio.drone.action.landing, last.last.x, last.last.z);
-            } else if (last?.airborne) {
-              last.body.visible = true;
-              onLoss?.(last.body, last.velocity);
-              last.body.visible = false;
-              last.airborne = false;
-            }
-            continue;
-          }
-          const p = heliPosition(g, u, slot, clock);
+          const p = dronePosition(g, drone, clock);
           if (p && u.team && !seen(g, p)) continue;
           if (!p) {
             if (port && craft.get(slot)?.airborne)
@@ -825,11 +815,27 @@ export function droneDisplay(
           if (!cruiser && !p && rig.airborne)
             play?.(unitAudio.drone.action.landing, u.x, u.z);
           rig.hp = droneHP(drone);
+          rig.droneId = drone.id;
           rig.unfolded = spread > 0.1;
           rig.cycleTime = phase / 8.6;
           rig.airborne = !!p;
           const load = smooth(leg, 2.06, 2.6) * (1 - smooth(leg, 2.6, 2.99));
           droneAnimation.motion(wings, phase, spread, load);
+        }
+        for (const [slot, rig] of craft.entries()) {
+          if (slot < drones.length) continue;
+          if (rig.airborne) {
+            if (rig.droneId !== undefined && aliveDroneIds.has(rig.droneId)) {
+              play?.(unitAudio.drone.action.landing, rig.last.x, rig.last.z);
+            } else {
+              rig.body.visible = true;
+              onLoss?.(rig.body, rig.velocity);
+              rig.body.visible = false;
+            }
+            rig.airborne = false;
+          }
+          scene.remove(rig.body);
+          craft.delete(slot);
         }
       }
       drops.finish();
@@ -876,16 +882,16 @@ export function droneDisplay(
         }
       for (const [id, deck] of decks) {
         if (seenDecks.has(id)) continue;
-        const portLost =
-          deck.portTile !== undefined &&
-          g.cities.find((c) => c.tile === deck.portTile)?.team !== deck.team;
-        const ownerLost = (deck.owner && deck.owner.hp <= 0) || portLost;
-        for (const { body, airborne, velocity } of deck.craft.values()) {
-          if (airborne && ownerLost) {
-            body.visible = true;
-            onLoss?.(body, velocity);
+        for (const rig of deck.craft.values()) {
+          if (rig.airborne) {
+            if (rig.droneId !== undefined && aliveDroneIds.has(rig.droneId)) {
+              play?.(unitAudio.drone.action.landing, rig.last.x, rig.last.z);
+            } else {
+              rig.body.visible = true;
+              onLoss?.(rig.body, rig.velocity);
+            }
           }
-          scene.remove(body);
+          scene.remove(rig.body);
         }
         decks.delete(id);
       }

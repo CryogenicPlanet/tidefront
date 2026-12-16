@@ -335,14 +335,16 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
     if (!c || !canRush(g, c, cmd.index, t)) return false;
     const prevUnits = g.units.length;
     const prevFighters = g.air.fighters.length;
+    const prevDrones = g.air.drones.length;
     if (!rush(g, c, cmd.index, t)) return false;
     for (let i = prevUnits; i < g.units.length; i++) {
-      const spawned = g.units[i];
-      ids.registerUnit?.(spawned.id);
-      for (const d of spawned.drones ?? []) ids.registerPlane?.(d.id);
+      ids.registerUnit?.(g.units[i].id);
     }
     for (let i = prevFighters; i < g.air.fighters.length; i++) {
       ids.registerPlane?.(g.air.fighters[i].id);
+    }
+    for (let i = prevDrones; i < g.air.drones.length; i++) {
+      ids.registerPlane?.(g.air.drones[i].id);
     }
     return true;
   },

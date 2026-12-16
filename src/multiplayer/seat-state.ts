@@ -1,5 +1,5 @@
-import { seatDrones } from "./drone-replay";
 import { basePosition, cityBase, createAir, type Fighter } from "../game/air";
+import { droneHP, type Drone } from "../game/ornithopter";
 import { defaults } from "../game/archipelago-map";
 import { createContest } from "../game/domination";
 import { matchRules } from "../game/mode-rules";
@@ -93,7 +93,6 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     ...(u.jammedUntil !== undefined ? { jammedUntil: u.jammedUntil } : {}),
     ...(a?.resumeSonar !== undefined ? { resumeSonar: a.resumeSonar } : {}),
     ...(a?.railTarget !== undefined ? { railTarget: a.railTarget } : {}),
-    ...(a ? seatDrones(a, (id) => id) : {}),
     x: u.x,
     z: u.z,
     hp: u.hp,
@@ -220,7 +219,6 @@ export function syncSeat(g: State, v: View): void {
   const refresh = (city: City) => {
     const old = previous.get(city.tile);
     if (old) {
-      delete old.drones;
       delete old.buyDrone;
       delete old.canal;
       delete old.crownHold;
@@ -240,7 +238,7 @@ export function syncSeat(g: State, v: View): void {
     const team = c.team === -1 ? -1 : side(v, c.team);
     op.ports.set(c.tile, { team, level: c.level });
     return refresh({
-      ...(c.own ? seatDrones(c.own, (id) => id) : {}),
+      ...(c.own?.buyDrone ? { buyDrone: true } : {}),
       name: c.name,
       ...(c.canal !== undefined ? { canal: c.canal } : {}),
       ...(c.crownHold !== undefined ? { crownHold: c.crownHold } : {}),
@@ -329,12 +327,42 @@ export function syncSeat(g: State, v: View): void {
   }
   g.air = createAir(noRemoteRng);
   g.air.fighters = v.planes.map((f) => plane(g, v, f));
-  const droneIds = [
-    ...g.units.flatMap((u) => (u.drones ?? []).map((d) => d.id)),
-    ...g.cities.flatMap((c) => (c.drones ?? []).map((d) => d.id)),
-  ];
+  const drones: Drone[] = [];
+  for (const u of v.units) {
+    if (!u.own?.drones) continue;
+    for (const d of u.own.drones) {
+      if (d.state.mode === "lost") continue;
+      drones.push({
+        id: d.id,
+        home: u.id,
+        team: 0,
+        hp: droneHP(d),
+        state: { ...d.state },
+        ...(d.mission ? { mission: d.mission } : {}),
+        ...(d.order ? { order: { ...d.order } } : {}),
+      });
+    }
+  }
+  for (const c of ports) {
+    if (!c.own?.drones) continue;
+    const base = cityBase(c.tile);
+    for (const d of c.own.drones) {
+      if (d.state.mode === "lost") continue;
+      drones.push({
+        id: d.id,
+        home: base,
+        team: 0,
+        hp: droneHP(d),
+        state: { ...d.state },
+        ...(d.mission ? { mission: d.mission } : {}),
+        ...(d.order ? { order: { ...d.order } } : {}),
+      });
+    }
+  }
+  g.air.drones = drones;
   g.air.nextId =
-    v.nextPlaneId ?? Math.max(0, ...v.planes.map((f) => f.id), ...droneIds) + 1;
+    v.nextPlaneId ??
+    Math.max(0, ...v.planes.map((f) => f.id), ...drones.map((d) => d.id)) + 1;
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
 
   const network = contest.network;

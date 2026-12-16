@@ -11,7 +11,11 @@ import {
   type Team,
 } from "../../src/game/isles";
 import { intel, scout } from "../../src/game/missions";
-import { droneHost, newDrone, orderDrone } from "../../src/game/ornithopter";
+import {
+  commissionDrone,
+  droneHost,
+  orderDrone,
+} from "../../src/game/ornithopter";
 import { queueRail } from "../../src/game/rail";
 import {
   airKinds,
@@ -153,12 +157,9 @@ export function buildStudioWorld(
     for (const model of airKinds) commission(g, team, base, model);
     const host = droneHost(g, base);
     if (host && water[0]) {
-      host.drones = [
-        {
-          ...newDrone(g),
-          state: { mode: "patrol", tile: water[0].id, start: 0 },
-        },
-      ];
+      commissionDrone(g, team, base, {
+        state: { mode: "patrol", tile: water[0].id, start: 0 },
+      });
     }
     revealAll(g);
     return {
@@ -229,14 +230,13 @@ export function buildStudioWorld(
       const ddTile = water[0]!;
       const dd = placeUnit(g, "destroyer", team, ddTile.id);
       const patrolTile = water[2] ?? ddTile;
-      const host = droneHost(g, dd.id);
-      if (host) {
-        host.drones = [
-          {
-            ...newDrone(g),
-            state: { mode: "patrol", tile: patrolTile.id, start: 0 },
-          },
-        ];
+      const existing = g.air.drones.find((d) => d.home === dd.id);
+      if (existing) {
+        existing.state = { mode: "patrol", tile: patrolTile.id, start: 0 };
+      } else {
+        commissionDrone(g, team, dd.id, {
+          state: { mode: "patrol", tile: patrolTile.id, start: 0 },
+        });
       }
       revealAll(g);
       return {

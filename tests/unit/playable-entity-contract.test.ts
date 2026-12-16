@@ -22,9 +22,10 @@ import {
 } from "../../src/game/isles";
 import { matchups } from "../../src/game/matchups";
 import {
+  commissionDrone,
   droneCost,
   droneHP,
-  newDrone,
+  dronesAt,
   recoverDrones,
   updateDrones,
 } from "../../src/game/ornithopter";
@@ -200,9 +201,7 @@ test("every surface, air and drone unit repairs when idle and records losses + b
   }
 
   // 3. Drones repair when idle on deck, emit impact VFX under hostile air cover without SAM/ship AA, and record combat + host losses.
-  home.drones = [newDrone(g)];
-  const drone = home.drones[0];
-  drone.hp = 40;
+  const drone = commissionDrone(g, 0, cityBase(home.tile), { hp: 40 });
   recoverDrones(g);
   expect(drone.hp).toBeGreaterThan(40);
   expect(g.op!.contest!.survival!.bountyCents).toBeGreaterThan(startBounty);
@@ -223,9 +222,10 @@ test("every surface, air and drone unit repairs when idle and records losses + b
   const enemyCarrier = dGame.units[1];
   enemyCarrier.x += 5 * Math.sqrt(3); // > 2 hexes (no shipCover), <= 9 hexes (air cover)
   commission(dGame, 1, enemyCarrier.id, "multirole");
-  cruiser.drones![0].state = { mode: "patrol", tile: water.id, start: -10 };
-  const lossesBefore = dGame.op!.contest!.history.losses[0];
-  const killsBefore = dGame.op!.contest!.history.kills[1];
+  const cruiserDrone = dronesAt(dGame, cruiser.id)[0];
+  cruiserDrone.state = { mode: "patrol", tile: water.id, start: -10 };
+  const lossesBefore = dGame.op.contest.history.losses[0];
+  const killsBefore = dGame.op.contest.history.kills[1];
   dGame.time = 0.5;
   updateDrones(dGame, 0.45);
   expect(dGame.air.droneImpacts?.length).toBeGreaterThan(0);
@@ -233,22 +233,23 @@ test("every surface, air and drone unit repairs when idle and records losses + b
   expect(dGame.damageLog[0][0].method).toBe("Air cover");
   dGame.time = 1.0;
   updateDrones(dGame, 0.95);
-  expect(droneHP(cruiser.drones![0])).toBe(0);
-  expect<string>(cruiser.drones![0].state.mode).toBe("lost");
-  expect(dGame.op!.contest!.history.losses[0]).toBe(lossesBefore + 1);
-  expect(dGame.op!.contest!.history.kills[1]).toBe(killsBefore + 1);
+  expect(droneHP(cruiserDrone)).toBe(0);
+  expect(dronesAt(dGame, cruiser.id)).toHaveLength(0);
+  expect(dGame.op.contest.history.losses[0]).toBe(lossesBefore + 1);
+  expect(dGame.op.contest.history.kills[1]).toBe(killsBefore + 1);
 
   // Turn stats keep ships/aircraft counts consistent with unitSpecs.countsAs.
   const statsGame = world(178, 37, "human", { ...defaults, trials: true });
-  recordTurnStats(statsGame, statsGame.op!.contest!, income);
-  const sample = statsGame.op!.contest!.history.turns.at(-1)!.sides[0];
+  recordTurnStats(statsGame, statsGame.op.contest, income);
+  const sample = statsGame.op.contest.history.turns.at(-1)!.sides[0];
   expect(sample.ships).toBe(
     statsGame.units.filter(
       (u) => u.team === 0 && surfaceUnits[u.kind].countsAs === "ship",
     ).length,
   );
   expect(sample.aircraft).toBe(
-    statsGame.air.fighters.filter((f) => f.team === 0).length,
+    statsGame.air.fighters.filter((f) => f.team === 0).length +
+      statsGame.air.drones.filter((d) => d.team === 0).length,
   );
 });
 
@@ -256,17 +257,17 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const home = g.cities.find((c) => c.team === 0)!;
   home.level = 2;
-  delete home.drones;
-  home.buyDrone = 0;
+  g.air.drones = g.air.drones.filter((d) => d.home !== cityBase(home.tile));
+  home.buyDrone = true;
 
-  // seatDrones must preserve buyDrone even when drones is undefined.
-  expect(seatDrones(home, (id) => id).buyDrone).toBe(0);
+  // seatDrones must preserve buyDrone even when no drones are stationed yet.
+  expect(seatDrones(g, cityBase(home.tile), (id) => id).buyDrone).toBeTrue();
 
   // Checkpoint round-trip preserves queued buyDrone and drone HP.
   const destroyer = g.units.find(
     (u) => u.team === 0 && u.kind === "destroyer",
   )!;
-  destroyer.drones![0].hp = 65;
+  dronesAt(g, destroyer.id)[0].hp = 65;
   const saved = checkpoint({
     code: "0".repeat(32),
     active: 1,
@@ -278,7 +279,7 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
   const restored = restore(saved);
   const restoredView = restored.game!.view(0);
   const restoredHome = restoredView.cities.find((c) => c.tile === home.tile)!;
-  expect(restoredHome.own?.buyDrone).toBe(0);
+  expect(restoredHome.own?.buyDrone).toBeTrue();
   const restoredDD = restoredView.units.find(
     (u) => u.own && u.kind === "destroyer",
   )!;
@@ -289,9 +290,9 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
   const dd = recapGame.units.find(
     (u) => u.team === 0 && u.kind === "destroyer",
   )!;
-  dd.drones![0].hp = 50;
+  dronesAt(recapGame, dd.id)[0].hp = 50;
   const before = captureTurnSnapshot(recapGame);
-  dd.drones![0].hp = 70;
+  dronesAt(recapGame, dd.id)[0].hp = 70;
   const names = Object.fromEntries(
     Object.keys(costs).map((k) => [k, k]),
   ) as Record<keyof typeof costs, string>;
@@ -326,7 +327,11 @@ test("multiplayer replay, seatDrones, checkpoint, recap, playtest-log and agent-
   spawn(duelGame, 1, "cruiser", tile.id);
   const redCruiser = duelGame.units[1];
   redCruiser.x += 5 * Math.sqrt(3);
-  redCruiser.drones![0].state = { mode: "patrol", tile: tile.id, start: -10 };
+  dronesAt(duelGame, redCruiser.id)[0].state = {
+    mode: "patrol",
+    tile: tile.id,
+    start: -10,
+  };
   const m = match(duelGame, true);
   const prevBriefView = m.view(1);
   // Seat 0 sees enemy drone before tick in brief.
@@ -356,12 +361,13 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
   const water = g.grid.neighbors[redPort.tile]
     .map((id) => g.grid.tiles[id])
     .find((t) => !t.land)!;
-  redPort.drones = [newDrone(g)];
-  redPort.drones[0].hp = 45;
-  redPort.drones[0].state = { mode: "patrol", tile: water.id, start: 0 };
+  const redPortDrone = commissionDrone(g, 1, cityBase(redPort.tile), {
+    hp: 45,
+    state: { mode: "patrol", tile: water.id, start: 0 },
+  });
   g.time = 10.05;
   updateDrones(g, 10);
-  expect(redPort.drones[0].state.mode).toBe("return");
+  expect(redPortDrone.state.mode).toBe("return");
 
   // 2. Computer AI considers port drone purchase and Mobile AA when facing enemy air.
   const aiGame = create("domination", 13, {
@@ -396,8 +402,7 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
   const rawCruiser = duelWorld.units.find(
     (u) => u.team === 0 && u.kind === "cruiser",
   );
-  if (rawCruiser)
-    rawCruiser.drones = [newDrone(duelWorld), newDrone(duelWorld)];
+  if (rawCruiser) commissionDrone(duelWorld, 0, rawCruiser.id);
   const m = match(duelWorld);
   const view = m.view(0);
   const book = new LegalBook(view, true);
@@ -450,8 +455,9 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
 test("host ship sink with airborne drone records stranded drone loss without double-counting kills", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const dd = g.units.find((u) => u.team === 0 && u.kind === "destroyer")!;
-  expect(dd.drones?.length).toBe(1);
-  dd.drones![0].state = {
+  const ddDrones = dronesAt(g, dd.id);
+  expect(ddDrones.length).toBe(1);
+  ddDrones[0].state = {
     mode: "patrol",
     tile: g.grid.nearest(dd.x, dd.z).id,
     start: -10,

@@ -6,6 +6,7 @@ import {
   cancelDronePurchase,
   droneCost,
   droneHost,
+  dronesAt,
   updateDrones,
 } from "../../src/game/ornithopter";
 import {
@@ -48,7 +49,7 @@ test("Drone purchases immediately spend gold across ports and refund once on can
   expect(availableGold(g, 0)).toBe(0);
   updateDrones(g, 0);
   expect(g.cash[0]).toBe(0);
-  expect(base.drones?.[0].state.mode).toBe("deck");
+  expect(dronesAt(g, base.id)[0]?.state.mode).toBe("deck");
   expect(cancelDronePurchase(g, base)).toBeFalse();
   expect(g.cash[0]).toBe(0);
 });
@@ -64,7 +65,7 @@ test("A runway closed before delivery refunds a paid drone once", () => {
   updateDrones(g, 0);
   expect(g.cash[0]).toBe(droneCost);
   expect(home.buyDrone).toBeUndefined();
-  expect(home.drones?.length ?? 0).toBe(0);
+  expect(dronesAt(g, cityBase(home.tile)).length).toBe(0);
   updateDrones(g, 10);
   expect(g.cash[0]).toBe(droneCost);
 });
@@ -100,6 +101,6 @@ for (const kind of ["buy", "rush"] as const)
         _tag: "Resolved",
         failed: [[], []],
       });
-      expect(home.drones?.[0].state.mode).toBe("deck");
+      expect(dronesAt(g, cityBase(home.tile))[0]?.state.mode).toBe("deck");
       expect(frigates()).toBe(initial + 1);
     });

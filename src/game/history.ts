@@ -44,7 +44,9 @@ export function recordTurnStats(
       ships: g.units.filter(
         (u) => u.team === team && surfaceUnits[u.kind].countsAs === "ship",
       ).length,
-      aircraft: g.air.fighters.filter((f) => f.team === team).length,
+      aircraft:
+        g.air.fighters.filter((f) => f.team === team).length +
+        g.air.drones.filter((d) => d.team === team).length,
     };
   };
   d.history.turns.push({

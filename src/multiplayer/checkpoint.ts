@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
-import { droneHP, newDrone } from "../game/ornithopter";
+import { cityBase } from "../game/air";
+import { commissionDrone, droneHP, type Drone } from "../game/ornithopter";
 import { nextRoll } from "../game/air";
 import { grid } from "../game/grid";
 import { match, type Command } from "./duel";
@@ -82,24 +83,45 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
       scratch: simulationScratch(),
       grid: board,
       units,
-      air: { ...state.air, roll: () => nextRoll(world) },
+      air: {
+        ...state.air,
+        drones: state.air.drones ?? [],
+        roll: () => nextRoll(world),
+      },
     };
     if (world.dice === undefined) throw Error("Missing random state");
-    if (world.op?.contest) {
-      world.op.contest.rules ??= crownRules;
-      // A room saved before the ASW update has no deck data.
-      for (const u of units)
-        if (hasDroneDeck(u.kind)) {
-          u.drones ??= [newDrone(world)];
-          if (u.kind === "destroyer" && u.drones.length > 1)
-            u.drones.length = 1;
-        }
-      // Pre-damage checkpoints have active and lost slots with no health or id field.
-      for (const host of [...units, ...world.cities])
-        for (const d of host.drones ?? []) {
-          d.hp = droneHP(d);
-          if (d.id === undefined) d.id = world.air.nextId++;
-        }
+    world.op.contest.rules ??= crownRules;
+    // Migrate any pre-flat checkpoints that stored drones on units/cities.
+    const migrateHost = (host: object, home: number, team: Team): boolean => {
+      const rec = host as Record<string, unknown>;
+      if (typeof rec.buyDrone === "number") rec.buyDrone = true;
+      if (!Array.isArray(rec.drones)) return false;
+      for (const item of rec.drones as Array<
+        Omit<Drone, "home" | "team"> & Partial<Pick<Drone, "home" | "team">>
+      >) {
+        if (item.state.mode === "lost") continue;
+        world.air.drones.push({
+          ...item,
+          id: item.id ?? world.air.nextId++,
+          home,
+          team,
+          hp: droneHP(item),
+        });
+      }
+      delete rec.drones;
+      return true;
+    };
+    for (const u of units) {
+      const hadLegacy = migrateHost(u, u.id, u.team);
+      if (hasDroneDeck(u.kind) && !hadLegacy && !state.air.drones)
+        commissionDrone(world, u.team, u.id);
+    }
+    for (const c of world.cities) {
+      if (c.team !== -1) migrateHost(c, cityBase(c.tile), c.team);
+    }
+    for (const d of world.air.drones) {
+      d.hp = droneHP(d);
+      if (d.id === undefined) d.id = world.air.nextId++;
     }
     room.game = match(world, true, keys);
     if (pending) {

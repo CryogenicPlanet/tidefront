@@ -36,9 +36,10 @@ import { intel, scout, setDive } from "../../src/game/missions";
 import {
   buyDrone,
   canBuyDrone,
+  commissionDrone,
   droneCost,
   droneHost,
-  newDrone,
+  dronesAt,
   updateDrones,
   type DroneOrder,
 } from "../../src/game/ornithopter";
@@ -152,7 +153,7 @@ for (const team of [0, 1] as const) {
       failed: [[], []],
     });
     expect(home.jobs).toHaveLength(0);
-    expect(other.drones?.[0].state.mode).toBe("deck");
+    expect(dronesAt(g, cityBase(other.tile))[0]?.state.mode).toBe("deck");
   });
 }
 
@@ -267,7 +268,7 @@ test("cut-off port cannot buy an ASW drone and refunds if cut off before deliver
   updateDrones(g, 0);
   expect(g.cash[0]).toBe(droneCost);
   expect(port.buyDrone).toBeUndefined();
-  expect(port.drones?.length ?? 0).toBe(0);
+  expect(dronesAt(g, cityBase(port.tile)).length).toBe(0);
 });
 
 test("seatState preserves Lv 2 runwayHP and interceptor scout missions at 16-18 hexes", () => {
@@ -577,7 +578,9 @@ test("hasReplayActivity, rangeRingLabel, and agent-brief cover drone, buoy, SAM,
     hasReplayActivity(
       {
         ...empty,
-        drones: [{ at: 1, id: -1, slot: 0, state: { mode: "deck" }, hp: 50 }],
+        drones: [
+          { at: 1, droneId: 1, home: -1, state: { mode: "deck" }, hp: 50 },
+        ],
       },
       [],
     ),
@@ -669,7 +672,7 @@ for (const team of [0, 1] as const) {
         });
         expect(home.jobs).toHaveLength(0);
         if (purchaseKind === "buyDrone") {
-          expect(other.drones?.[0].state.mode).toBe("deck");
+          expect(dronesAt(g, cityBase(other.tile))[0]?.state.mode).toBe("deck");
         } else {
           expect(
             g.units.filter((u) => u.team === team && u.kind === "armor").length,
@@ -1127,11 +1130,12 @@ test("P0.1/P0.2/P0.3 & audit bugs 3-5 + checkpoint resilience", () => {
   // P0.1: Port drone air-cover damage emits kind: "drone" (not a negative cityBase colliding with portTargetId)
   const g1 = world(178, 37, "human", { ...defaults, trials: true });
   const port1 = g1.cities.find((c) => c.team === 0)!;
-  port1.drones = [newDrone(g1)];
   const droneTile = g1.grid.neighbors[port1.tile]
     .map((id) => g1.grid.tiles[id])
     .find((t) => !t.land)!;
-  port1.drones[0].state = { mode: "patrol", tile: droneTile.id, start: -10 };
+  const port1Drone = commissionDrone(g1, 0, cityBase(port1.tile), {
+    state: { mode: "patrol", tile: droneTile.id, start: -10 },
+  });
   const carrier1 = g1.units.find((u) => u.team === 1 && u.kind === "carrier")!;
   carrier1.x = droneTile.x + 5 * Math.sqrt(3);
   carrier1.z = droneTile.z;
@@ -1140,7 +1144,7 @@ test("P0.1/P0.2/P0.3 & audit bugs 3-5 + checkpoint resilience", () => {
   updateDrones(g1, 0.45);
   expect(g1.air.droneImpacts?.length).toBeGreaterThan(0);
   expect(g1.air.droneImpacts?.[0].kind).toBe("drone");
-  expect(g1.air.droneImpacts?.[0].id).toBe(port1.drones[0].id);
+  expect(g1.air.droneImpacts?.[0].id).toBe(port1Drone.id);
 
   // P0.2: View own.carriers exposes legal carrier joins for frigates/battleships/supply/landing
   const g2 = world(178, 37, "human", { ...defaults, trials: true });

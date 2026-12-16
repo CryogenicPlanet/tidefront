@@ -1,6 +1,7 @@
 import { turnIncome } from "../game/domination";
 import type { State } from "../game/isles";
-import { droneHP, type Drone } from "../game/ornithopter";
+import { cityBase } from "../game/air";
+import { droneHP, dronesAt, type Drone } from "../game/ornithopter";
 
 type Phase = "start" | "orders" | "opening" | "resolved";
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -61,7 +62,7 @@ export function playtestSnapshot(g: State, phase: Phase) {
         ? c.jobs.map((j) => [j.kind, round(j.remaining)])
         : undefined,
       built: c.buildings.length ? c.buildings : undefined,
-      drones: droneSummary(c.drones),
+      drones: droneSummary(dronesAt(g, cityBase(c.tile))),
       buyDrone: c.buyDrone,
     })),
     fleet: g.units.map((u) => ({
@@ -80,7 +81,7 @@ export function playtestSnapshot(g: State, phase: Phase) {
       blockade: u.blockading || undefined,
       deep: u.submerged || undefined,
       blocked: u.blocked || undefined,
-      drones: droneSummary(u.drones),
+      drones: droneSummary(dronesAt(g, u.id)),
     })),
     buoys: g.buoys?.length
       ? g.buoys.map((b) => ({

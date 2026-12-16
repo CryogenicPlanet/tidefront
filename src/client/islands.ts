@@ -22,6 +22,7 @@ import {
   droneCost,
   droneLimit,
   droneRange,
+  dronesAt,
   droneSpace,
   droneTorpedoRange,
   heliPosition,
@@ -2178,7 +2179,11 @@ export function mountGame(
         const id = Number(drone.dataset.drone),
           slot = Number(drone.dataset.slot);
         const host = droneHost(g, id);
-        if (!host || host.team || host.drones?.[slot]?.state.mode !== "patrol")
+        if (
+          !host ||
+          host.team ||
+          dronesAt(g, host.id)[slot]?.state.mode !== "patrol"
+        )
           return;
         choose(
           id < 0
@@ -2448,7 +2453,7 @@ export function mountGame(
         c &&
           branch === "air" &&
           JSON.stringify([
-            c.drones,
+            dronesAt(g, cityBase(c.tile)),
             c.runwayCratered,
             g.cities.map((v) => v.buyDrone),
           ]),
@@ -2928,8 +2933,8 @@ export function mountGame(
             c.team === 0
           ) {
             const host = droneHost(g, cityBase(c.tile));
-            const drones = host?.drones ?? [];
-            const queued = c.buyDrone !== undefined;
+            const drones = host ? dronesAt(g, host.id) : [];
+            const queued = !!c.buyDrone;
             const spaces = host ? droneCapacity(host) : 4;
             const item = command(
               queued ? "Cancel drone" : "ASW drone",
@@ -4114,9 +4119,11 @@ export function mountGame(
       if (intent === "rail" && (!unit() || locked())) intent = "move";
       const selectedUnit = unit(),
         c = city();
+      const activeHost = selectedHost();
       if (
         focusedDrone !== null &&
-        selectedHost()?.drones?.[focusedDrone]?.state.mode !== "patrol"
+        (!activeHost ||
+          dronesAt(g, activeHost.id)[focusedDrone]?.state.mode !== "patrol")
       )
         focusedDrone = null;
       if (aiming && (!c || !cityReady(g, c, aiming))) aiming = null;
@@ -4157,14 +4164,18 @@ export function mountGame(
         : c
           ? "Open airfield and view ranges"
           : "Show ranges, sensors, fleet and aircraft controls";
+      const selectedUnitDrones = selectedUnit
+        ? dronesAt(g, selectedUnit.id)
+        : [];
+      const selectedCityDrones = c ? dronesAt(g, cityBase(c.tile)) : [];
       renderHangar(
         // Phones keep the deck one tap away in the sheet even in simple controls.
         (compact &&
           !touch.matches &&
-          !selectedUnit?.drones &&
+          !selectedUnitDrones.length &&
           !(
             c &&
-            (hasStrike(c.tile) || c.drones?.length || c.buyDrone !== undefined)
+            (hasStrike(c.tile) || selectedCityDrones.length || c.buyDrone)
           )) ||
           (training &&
             (training.index < 3 ||
@@ -4179,7 +4190,7 @@ export function mountGame(
             ? cityBase(c.tile)
             : selectedUnit &&
                 (selectedUnit.kind === "carrier" ||
-                  (!training && selectedUnit.drones?.length))
+                  (!training && selectedUnitDrones.length))
               ? selectedUnit.id
               : null,
         locked(),
@@ -4192,7 +4203,7 @@ export function mountGame(
         planesButton.hidden = el("hangar").hidden;
         const caption = planesButton.querySelector("span");
         if (caption)
-          caption.textContent = selectedUnit?.drones
+          caption.textContent = selectedUnitDrones.length
             ? "Drones"
             : c && c.level < 2
               ? "Battery"
@@ -4331,9 +4342,9 @@ export function mountGame(
       const lead = u?.kind === "carrier" ? u : fleet?.[0];
       const zone = lead ? blockadeRadius(g, lead) : 0;
       const drone =
-        focusedDrone === null
+        focusedDrone === null || !activeHost
           ? undefined
-          : selectedHost()?.drones?.[focusedDrone];
+          : dronesAt(g, activeHost.id)[focusedDrone];
       const selectionHtml =
         drone && focusedDrone !== null
           ? `<div class="unitOverview">${hullBar("ASW drone " + (focusedDrone + 1), droneHP(drone), aircraftHP)}<small>Vision ${droneSight} · Flight ${droneRange} · Torpedo ${droneTorpedoRange}</small></div>`
@@ -5426,8 +5437,8 @@ export function mountGame(
         // A drone's order belongs to its slot, not the host ship's surface target.
         if (!revealing && !locked()) {
           for (const base of droneHosts(g, true)) {
-            if (base.team !== 0 || !base.drones) continue;
-            for (const [slot, drone] of base.drones.entries()) {
+            if (base.team !== 0) continue;
+            for (const [slot, drone] of dronesAt(g, base.id).entries()) {
               const preview =
                 host?.id === base.id &&
                 droneSlot === slot &&
@@ -5477,8 +5488,7 @@ export function mountGame(
           intent === "move"
         ) {
           for (const base of droneHosts(g, true)) {
-            if (!base.drones) continue;
-            for (const [slot, d] of base.drones.entries()) {
+            for (const [slot, d] of dronesAt(g, base.id).entries()) {
               if (d.state.mode !== "patrol" && d.state.mode !== "return")
                 continue;
               const pos = view.dronePosition(base.id, slot);
@@ -5508,8 +5518,9 @@ export function mountGame(
             svg += `<g data-enemy-drone="" data-hp="${hpText}" style="pointer-events:auto;cursor:pointer" transform="translate(${p.x} ${p.y})"><circle r="${touch.matches ? 20 : 13}" fill="transparent"/><text y="-16" text-anchor="middle" fill="#ff9e85" font-family="B" font-size="12" stroke="#082135" stroke-width="3" paint-order="stroke">ASW · ${hpText}</text></g>`;
           }
         }
-        if (host?.drones) {
-          for (const [i, d] of host.drones.entries()) {
+        const hostDrones = host ? dronesAt(g, host.id) : [];
+        if (host && hostDrones.length) {
+          for (const [i, d] of hostDrones.entries()) {
             const pos = heliPosition(g, host, i);
             if (pos && d.state.mode === "patrol")
               svg += ellipse(

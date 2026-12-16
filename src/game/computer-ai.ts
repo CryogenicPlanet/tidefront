@@ -53,7 +53,13 @@ import {
   reservedBuilding,
 } from "./production";
 import { supplied, tradePartners } from "./supply";
-import { buyDrone, droneCapacity, droneCost, droneHost } from "./ornithopter";
+import {
+  buyDrone,
+  droneCapacity,
+  droneCost,
+  droneHost,
+  dronesAt,
+} from "./ornithopter";
 import { airKinds, aircraft, surfaceKinds, surfaceUnits } from "./unit-spec";
 
 type Point = Pick<Tile, "x" | "z">;
@@ -524,12 +530,10 @@ function considerSpecUnits(
     availableGold(g, 1) >= droneCost + 16
   ) {
     for (const c of front) {
-      if (c.level < 2 || runwayClosed(c) || c.buyDrone !== undefined) continue;
+      if (c.level < 2 || runwayClosed(c) || c.buyDrone) continue;
       const host = droneHost(g, cityBase(c.tile));
       if (!host) continue;
-      const living = (host.drones ?? []).filter(
-        (d) => d.state.mode !== "lost",
-      ).length;
+      const living = dronesAt(g, host.id).length;
       if (living >= (subThreat ? 2 : 1) || living >= droneCapacity(host))
         continue;
       if (buyDrone(g, host, 1)) break;

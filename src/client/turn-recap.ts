@@ -2,7 +2,7 @@ import { basePosition, cityBase, cityTileOfBase } from "../game/air";
 import { crownContested } from "../game/capture";
 import type { Participant } from "../game/damage-log";
 import type { City, JobKind, State, Unit } from "../game/isles";
-import { droneHosts, droneHP } from "../game/ornithopter";
+import { droneHost, droneHP, dronesAt } from "../game/ornithopter";
 import { supplied } from "../game/supply";
 
 export type RecapPick =
@@ -30,6 +30,7 @@ export type TurnSnapshot = {
     readonly home: { readonly x: number; readonly z: number } | undefined;
   }>;
   readonly drones?: ReadonlyArray<{
+    readonly id: number;
     readonly host: number;
     readonly slot: number;
     readonly hp: number;
@@ -65,22 +66,22 @@ export function captureTurnSnapshot(g: State): TurnSnapshot {
         destination: f.transit?.to,
         home: basePosition(g, f.home),
       })),
-    drones: droneHosts(g, true)
-      .filter((h) => h.team === 0)
-      .flatMap((h) =>
-        (h.drones ?? []).flatMap((d, slot) =>
-          d.state.mode === "lost"
-            ? []
-            : [
-                {
-                  host: h.id,
-                  slot,
-                  hp: droneHP(d),
-                  point: { x: h.x, z: h.z },
-                },
-              ],
-        ),
-      ),
+    drones: g.air.drones
+      .filter((d) => d.team === 0)
+      .flatMap((d) => {
+        const host = droneHost(g, d.home);
+        if (!host) return [];
+        const slot = dronesAt(g, d.home).indexOf(d);
+        return [
+          {
+            id: d.id,
+            host: d.home,
+            slot,
+            hp: droneHP(d),
+            point: { x: host.x, z: host.z },
+          },
+        ];
+      }),
   };
 }
 
@@ -225,12 +226,10 @@ export function buildTurnRecapEntries(params: {
     }
   }
   if (before.drones) {
-    const currentHosts = new Map(
-      droneHosts(g, true)
-        .filter((h) => h.team === 0)
-        .map((h) => [h.id, h]),
+    const currentById = new Map(
+      g.air.drones.filter((d) => d.team === 0).map((d) => [d.id, d]),
     );
-    const prevKeys = new Set<string>();
+    const prevIds = new Set<number>();
     const lost = new Set<string>();
     for (const { target, destroyed, lostDrones } of hits) {
       if (!destroyed || !target.own) continue;
@@ -248,18 +247,12 @@ export function buildTurnRecapEntries(params: {
       return (ship ? names[ship.kind] : "Ship") + " #" + id;
     }
     for (const prev of before.drones) {
-      prevKeys.add(prev.host + ":" + prev.slot);
-      const host = currentHosts.get(prev.host);
-      const current = host?.drones?.[prev.slot];
-      const pick: RecapPick =
-        prev.host < 0
-          ? { tag: "city", id: cityTileOfBase(prev.host) }
-          : { tag: "unit", id: prev.host };
-      if (!host || !current || current.state.mode === "lost") {
-        if (current?.state.mode === "lost" && current.state.transferred)
-          continue;
+      prevIds.add(prev.id);
+      const current = currentById.get(prev.id);
+      if (!current) {
         if (lost.has(prev.host + ":" + prev.slot)) continue;
-        const cause = !host
+        const hostAlive = !!droneHost(g, prev.host);
+        const cause = !hostAlive
           ? prev.host < 0
             ? "port lost"
             : "ship sunk"
@@ -272,28 +265,28 @@ export function buildTurnRecapEntries(params: {
       }
       const hp = droneHP(current);
       if (hp > prev.hp) {
+        const currentHost = droneHost(g, current.home);
+        const pick: RecapPick =
+          current.home < 0
+            ? { tag: "city", id: cityTileOfBase(current.home) }
+            : { tag: "unit", id: current.home };
         push(
           "ASW drone repaired +" + Math.round(hp - prev.hp) + " HP",
-          { x: host.x, z: host.z },
+          currentHost ? { x: currentHost.x, z: currentHost.z } : prev.point,
           pick,
         );
       }
     }
-    for (const host of currentHosts.values()) {
-      const pick: RecapPick =
-        host.id < 0
-          ? { tag: "city", id: cityTileOfBase(host.id) }
-          : { tag: "unit", id: host.id };
-      for (const [slot, d] of (host.drones ?? []).entries()) {
-        if (d.state.mode === "lost" || prevKeys.has(host.id + ":" + slot))
-          continue;
-        if (host.id < 0)
-          push(
-            `ASW drone ${slot + 1} ready · ${baseName(host.id)}`,
-            { x: host.x, z: host.z },
-            pick,
-          );
-      }
+    for (const d of currentById.values()) {
+      if (prevIds.has(d.id) || d.home >= 0) continue;
+      const host = droneHost(g, d.home);
+      if (!host) continue;
+      const slot = dronesAt(g, d.home).indexOf(d);
+      push(
+        `ASW drone ${slot + 1} ready · ${baseName(d.home)}`,
+        { x: host.x, z: host.z },
+        { tag: "city", id: cityTileOfBase(d.home) },
+      );
     }
   }
   for (const u of g.units) {

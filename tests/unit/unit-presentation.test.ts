@@ -1,5 +1,5 @@
 import { cityBase } from "../../src/game/air";
-import { newDrone } from "../../src/game/ornithopter";
+import { commissionDrone, dronesAt } from "../../src/game/ornithopter";
 import { districtsFor } from "../../src/client/render/chart-room/districts";
 import { expect, test } from "bun:test";
 import { Mesh, MeshBasicMaterial, Scene, Vector3 } from "three";
@@ -108,8 +108,7 @@ test("a drone-only port renders the runway before landing and after takeoff", ()
     districtsFor(g, city, city.level).find((d) => d.use === "strip");
   expect(strip()).toBeUndefined();
   const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
-  const drone = newDrone(g);
-  ship.drones = [drone];
+  const drone = dronesAt(g, ship.id)[0] ?? commissionDrone(g, 0, ship.id);
   drone.state = {
     mode: "patrol",
     tile: city.tile,
@@ -118,10 +117,10 @@ test("a drone-only port renders the runway before landing and after takeoff", ()
   };
   const incoming = strip();
   expect(incoming).toBeDefined();
-  drone.state = { mode: "lost", transferred: true };
-  city.drones = [newDrone(g)];
+  drone.home = cityBase(city.tile);
+  drone.state = { mode: "deck" };
   expect(strip()).toEqual(incoming);
-  city.drones[0].state = { mode: "patrol", tile: city.tile, start: 10 };
+  drone.state = { mode: "patrol", tile: city.tile, start: 10 };
   expect(strip()).toEqual(incoming);
 });
 

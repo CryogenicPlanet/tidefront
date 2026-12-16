@@ -190,7 +190,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
             targetMode: u.targetMode,
             xp: u.xp,
             railTarget: u.railTarget,
-            ...seatDrones(u, s.units.public, s.planes.public),
+            ...seatDrones(g, u.id, s.units.public, s.planes.public),
             resumeSonar: u.resumeSonar,
             crossing: u.crossing && { ...u.crossing },
             station: u.station,
@@ -272,7 +272,12 @@ function project(g: State, team: Team, s: Seat, final = false) {
         own:
           c.team === team
             ? {
-                ...seatDrones(c, s.units.public, s.planes.public),
+                ...seatDrones(
+                  g,
+                  cityBase(c.tile),
+                  s.units.public,
+                  s.planes.public,
+                ),
                 supplied: supplied(g, c),
                 connected: d.network.connected.has(c.tile),
                 guardOnly: d.guardOnly.has(cityBase(c.tile)),

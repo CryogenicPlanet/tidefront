@@ -5,11 +5,12 @@ import { defaults } from "../../src/game/archipelago-map";
 import {
   buyDrone,
   cancelDronePurchase,
+  commissionDrone,
   droneHP,
   recoverDrones,
-  newDrone,
   droneHost,
   droneHosts,
+  dronesAt,
   orderDrone,
   updateDrones,
   heliPosition,
@@ -32,6 +33,7 @@ function setup() {
   g.cash[0] = 40;
   g.units = [];
   g.air.fighters = [];
+  g.air.drones = [];
   return { g, host, port, water };
 }
 
@@ -40,19 +42,19 @@ test("A working runway can buy four drones independently of aircraft", () => {
   expect(host.kind).toBe("port");
   expect(host).not.toHaveProperty("hp");
   expect(host).not.toHaveProperty("xp");
-  expect(port.drones).toBeUndefined();
+  expect(dronesAt(g, host.id)).toHaveLength(0);
   expect(g.units).toHaveLength(0);
   port.runwayHP = 0;
   expect(buyDrone(g, host)).toBeFalse();
   port.runwayHP = 100;
   for (let i = 0; i < 4; i++) {
     expect(buyDrone(g, host)).toBeTrue();
-    expect(port.buyDrone).toBe(i);
+    expect(port.buyDrone).toBeTrue();
     expect(buyDrone(g, host)).toBeFalse();
     g.time = i * 10 + 0.05;
     updateDrones(g, i * 10);
     expect(port.buyDrone).toBeUndefined();
-    expect(port.drones?.length).toBe(i + 1);
+    expect(dronesAt(g, host.id)).toHaveLength(i + 1);
     expect(g.cash[0]).toBe(40 - 8 * (i + 1));
   }
   expect(buyDrone(g, host)).toBeFalse();
@@ -64,8 +66,9 @@ test("A working runway can buy four drones independently of aircraft", () => {
 });
 
 test("Port drones launch, give airborne sight and transfer to a ship with room", () => {
-  const { g, host, port, water } = setup();
-  port.drones = [newDrone(g), newDrone(g)];
+  const { g, host, water } = setup();
+  const d0 = commissionDrone(g, 0, host.id);
+  commissionDrone(g, 0, host.id);
   spawn(g, 0, "cruiser", water.id);
   const cruiser = g.units[0];
   expect(orderDrone(g, host, { kind: "patrol", tile: water.id })).toBeTrue();
@@ -81,21 +84,25 @@ test("Port drones launch, give airborne sight and transfer to a ship with room",
   ).toBeFalse();
   g.time = 10.5;
   updateDrones(g, 10);
-  expect(port.drones[0].state).toMatchObject({
+  expect(d0.state).toMatchObject({
     mode: "patrol",
     transfer: cruiser.id,
   });
   g.time = 13;
   updateDrones(g, 12.95);
-  expect(cruiser.drones?.[1].state.mode).toBe("deck");
-  expect(port.drones[0].state).toEqual({ mode: "lost", transferred: true });
+  expect(d0.home).toBe(cruiser.id);
+  expect(d0.state.mode).toBe("deck");
+  expect(dronesAt(g, host.id)).toHaveLength(1);
+  const d0Slot = dronesAt(g, cruiser.id).indexOf(d0);
   expect(
-    orderDrone(g, cruiser, { kind: "rebase", base: host.id }, 0, 1),
+    orderDrone(g, cruiser, { kind: "rebase", base: host.id }, 0, d0Slot),
   ).toBeTrue();
   g.time = 23;
   updateDrones(g, 20);
-  expect(port.drones[0].state.mode).toBe("deck");
-  expect(cruiser.drones?.[1].state.mode).toBe("lost");
+  expect(dronesAt(g, host.id)).toHaveLength(2);
+  expect(d0.home).toBe(host.id);
+  expect(d0.state.mode).toBe("deck");
+  expect(dronesAt(g, cruiser.id)).toHaveLength(1);
 });
 
 test("Transfers cannot steal slots at full, damaged, hostile, or distant bases", () => {
@@ -109,7 +116,7 @@ test("Transfers cannot steal slots at full, damaged, hostile, or distant bases",
   port.team = 1;
   expect(send()).toBeFalse();
   port.team = 0;
-  port.drones = Array.from({ length: 3 }, () => newDrone(g));
+  for (let i = 0; i < 3; i++) commissionDrone(g, 0, host.id);
   expect(buyDrone(g, host)).toBeTrue();
   expect(send()).toBeFalse();
   expect(cancelDronePurchase(g, host)).toBeTrue();
@@ -124,8 +131,8 @@ test("Transfers cannot steal slots at full, damaged, hostile, or distant bases",
   port.team = 1;
   g.time = 3;
   updateDrones(g, 2.95);
-  expect(ship.drones?.[0].state.mode).toBe("return");
-  expect(port.drones).toHaveLength(3);
+  expect(dronesAt(g, ship.id)[0]?.state.mode).toBe("return");
+  expect(dronesAt(g, host.id)).toHaveLength(3);
 });
 
 test("Port launches move offshore before resolving an attack", () => {
@@ -137,26 +144,26 @@ test("Port launches move offshore before resolving an attack", () => {
   const sub = g.units[0];
   sub.submerged = false;
   const before = sub.hp;
-  port.drones = [newDrone(g)];
+  const d = commissionDrone(g, 0, host.id);
   expect(orderDrone(g, host, { kind: "torpedo", tile: water.id })).toBeTrue();
   g.time = 3;
   updateDrones(g, 0);
   expect(sub.hp).toBeLessThan(before);
-  expect(port.drones[0].state).toMatchObject({
+  expect(d.state).toMatchObject({
     mode: "patrol",
     tile: water.id,
   });
 });
 
 test("Damaged drones must sit out a whole turn to repair, including transfers", () => {
-  const { g, host, port, water } = setup();
+  const { g, host, water } = setup();
   spawn(g, 0, "cruiser", water.id);
   const cruiser = g.units[0];
-  port.drones = [{ ...newDrone(g), hp: 25 }];
+  commissionDrone(g, 0, host.id, { hp: 25 });
   expect(orderDrone(g, host, { kind: "rebase", base: cruiser.id })).toBeTrue();
   g.time = 3;
   updateDrones(g, 0);
-  const d = cruiser.drones![1];
+  const d = dronesAt(g, cruiser.id)[1];
   expect(droneHP(d)).toBe(25);
   recoverDrones(g);
   expect(droneHP(d)).toBe(25);
@@ -180,11 +187,10 @@ test("Damaged drones must sit out a whole turn to repair, including transfers", 
 });
 
 test("Port drone repairs match runway facilities and restore healthy legacy drones", () => {
-  const { g, port } = setup();
+  const { g, host, port } = setup();
   expect(droneHP({ state: { mode: "deck" } })).toBe(100);
   expect(droneHP({ state: { mode: "lost" } })).toBe(0);
-  const d = { ...newDrone(g), hp: 10 };
-  port.drones = [d];
+  const d = commissionDrone(g, 0, host.id, { hp: 10 });
   recoverDrones(g);
   expect(droneHP(d)).toBe(50);
   port.level = 4;
@@ -194,10 +200,10 @@ test("Port drone repairs match runway facilities and restore healthy legacy dron
 });
 
 test("A short exposure damages a drone while sustained hostile air destroys it", () => {
-  const { g, port, water } = setup();
-  const d = newDrone(g);
-  port.drones = [d];
-  d.state = { mode: "patrol", tile: water.id, start: 0 };
+  const { g, host, port, water } = setup();
+  const d = commissionDrone(g, 0, host.id, {
+    state: { mode: "patrol", tile: water.id, start: 0 },
+  });
   spawn(g, 1, "armor", port.tile);
   g.time = 3.5;
   updateDrones(g, 3.45);
@@ -205,6 +211,6 @@ test("A short exposure damages a drone while sustained hostile air destroys it",
   expect(d.state.mode).toBe("patrol");
   g.time = 4;
   updateDrones(g, 3.95);
-  expect(port.drones[0].state.mode).toBe("lost");
+  expect(dronesAt(g, host.id)).toHaveLength(0);
   expect(droneHP(d)).toBe(0);
 });

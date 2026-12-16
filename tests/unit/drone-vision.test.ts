@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { defaults } from "../../src/game/archipelago-map";
 import { intel, liveChart, seen, visible } from "../../src/game/missions";
+import { dronesAt } from "../../src/game/ornithopter";
 import { match, world } from "../../src/multiplayer/duel";
 
 for (const owner of [0, 1] as const) {
@@ -13,7 +14,7 @@ for (const owner of [0, 1] as const) {
     const rival = g.units.find(
       (u) => u.team === other && u.kind === "cruiser",
     )!;
-    const drone = host.drones![0];
+    const drone = dronesAt(g, host.id)[0];
     const { tiles } = g.grid;
     const station = tiles.find(
       (t) =>

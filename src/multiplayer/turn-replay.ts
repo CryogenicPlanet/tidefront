@@ -1,6 +1,6 @@
 import { droneWear, sampleEnemyDrones, seatDroneState } from "./drone-replay";
 import {
-  droneHosts,
+  droneHost,
   type Heli,
   type Drone,
   type Buoy,
@@ -57,8 +57,8 @@ export type TurnReplay = {
   }[];
   drones?: {
     at: number;
-    id: number;
-    slot: number;
+    droneId: number;
+    home: number;
     state: Heli;
     hp: number;
     mission?: Drone["mission"];
@@ -135,7 +135,10 @@ export function recordTurn(
   const tracks = new WeakMap<Drone, DroneTrack>();
   const activeTracks = new Map<Drone, DroneTrack>();
   const buoys = new WeakSet<Buoy>();
-  const droneStates = new WeakMap<Heli, number>();
+  const droneStates = new Map<
+    number,
+    { state: Heli; home: number; hp: number }
+  >();
   const recordedBeams = new WeakSet<object>();
   function id(round: object) {
     if (!ids.has(round)) ids.set(round, ids.size + 1);
@@ -181,24 +184,45 @@ export function recordTurn(
     }
     // Only own transitions are private replay data. A rival's destination and
     // slot count must never be sent, even if their destroyer is visible.
-    if (unitId)
-      for (const u of droneHosts(g, true)) {
-        if (u.team !== team || !u.drones) continue;
-        for (const [slot, { state, mission, hp }] of u.drones.entries()) {
-          // Damage and repairs can change HP without changing the flight phase.
-          if (droneStates.get(state) === hp) continue;
-          droneStates.set(state, hp);
-          if (at)
-            (replay.drones ??= []).push({
-              at,
-              id: u.id < 0 ? u.id : unitId(u.id),
-              slot,
-              state: seatDroneState(state, unitId),
-              hp,
-              ...(mission ? { mission } : {}),
-            });
-        }
+    if (unitId) {
+      const liveIds = new Set<number>();
+      for (const d of g.air.drones) {
+        if (d.team !== team || !droneHost(g, d.home)) continue;
+        liveIds.add(d.id);
+        const pubHome = d.home < 0 ? d.home : unitId(d.home);
+        const prev = droneStates.get(d.id);
+        // Damage, repairs, or rebasing can change HP/home without changing state identity.
+        if (
+          prev &&
+          prev.state === d.state &&
+          prev.home === pubHome &&
+          prev.hp === d.hp
+        )
+          continue;
+        droneStates.set(d.id, { state: d.state, home: pubHome, hp: d.hp });
+        if (at)
+          (replay.drones ??= []).push({
+            at,
+            droneId: planeId(d.id),
+            home: pubHome,
+            state: seatDroneState(d.state, unitId),
+            hp: d.hp,
+            ...(d.mission ? { mission: d.mission } : {}),
+          });
       }
+      for (const [idKey, prev] of droneStates.entries()) {
+        if (liveIds.has(idKey)) continue;
+        droneStates.delete(idKey);
+        if (at)
+          (replay.drones ??= []).push({
+            at,
+            droneId: planeId(idKey),
+            home: prev.home,
+            state: { mode: "lost" },
+            hp: 0,
+          });
+      }
+    }
     // Emit once at release. Never serialize world IDs, hidden hits or terrain cells.
     if (unitId && at > 0)
       for (const flash of g.flashes ?? []) {

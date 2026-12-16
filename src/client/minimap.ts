@@ -3,7 +3,7 @@ import type { State } from "../game/isles";
 import { activeZoneCount } from "../game/survival";
 import { echoes } from "../game/submarine-search";
 import { scoutPosition, seen, visible } from "../game/missions";
-import { droneHosts, heliPosition } from "../game/ornithopter";
+import { dronePosition } from "../game/ornithopter";
 import type { UnitAlerts } from "./alerts";
 
 export function minimap(
@@ -155,13 +155,11 @@ export function minimap(
       ctx.strokeStyle = "#041926";
       ctx.stroke();
     };
-    for (const host of droneHosts(g, true)) {
-      for (const [slot, d] of (host.drones ?? []).entries()) {
-        if (d.state.mode === "deck" || d.state.mode === "lost") continue;
-        const p = heliPosition(g, host, slot);
-        if (!p || (host.team && !seen(g, p))) continue;
-        drawDiamond(x(p.x), y(p.z), host.team ? "#ff9e85" : "#95ffef");
-      }
+    for (const d of g.air.drones) {
+      if (d.state.mode === "deck" || d.state.mode === "lost") continue;
+      const p = dronePosition(g, d);
+      if (!p || (d.team && !seen(g, p))) continue;
+      drawDiamond(x(p.x), y(p.z), d.team ? "#ff9e85" : "#95ffef");
     }
     for (const sample of g.remote?.enemyDrones ?? []) {
       if (sample.lost) continue;

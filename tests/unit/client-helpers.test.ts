@@ -1,6 +1,7 @@
 import { logHit, seatDamage } from "../../src/game/damage-log";
 import { tick } from "../../src/game/isles";
-import { newDrone } from "../../src/game/ornithopter";
+import { cityBase } from "../../src/game/air";
+import { commissionDrone } from "../../src/game/ornithopter";
 import { defaults } from "../../src/game/archipelago-map";
 import { describe, expect, test } from "bun:test";
 import { parseOnOff, parseSkyMode } from "../../src/client/preferences";
@@ -127,7 +128,7 @@ test("a sinking and a runway delivery produce one entry each, with the right cau
   logHit(g, attacker, ship, ship, ship.hp, ship.hp, "Guns");
   ship.hp = 0;
   tick(g, 0.05, "turn");
-  port.drones = [newDrone(g)];
+  commissionDrone(g, 0, cityBase(port.tile));
   const fatal = g.damageLog[0].find(
     (h) => h.destroyed && h.target.kind === "unit" && h.target.id === ship.id,
   )!;
@@ -147,6 +148,29 @@ test("a sinking and a runway delivery produce one entry each, with the right cau
   expect(
     entries.filter((e) => e.label.startsWith("ASW drone")).map((e) => e.label),
   ).toEqual(["ASW drone 1 ready · " + port.name]);
+});
+
+test("swapping two drones between hosts never reports a fake repair or loss", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const port = g.cities.find((c) => c.team === 0)!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const portBase = cityBase(port.tile);
+  const a = g.air.drones.find((d) => d.home === cruiser.id)!;
+  const b = commissionDrone(g, 0, portBase, { hp: 30 });
+  a.hp = 100;
+  const before = captureTurnSnapshot(g);
+  // Swap homes between cruiser and port without healing either drone.
+  a.home = portBase;
+  b.home = cruiser.id;
+  const entries = buildTurnRecapEntries({
+    g,
+    before,
+    crown: undefined,
+    crownLabel: () => "",
+    names: unitNames,
+    pendingAlerts: new Map(),
+  });
+  expect(entries.filter((e) => e.label.includes("ASW drone"))).toEqual([]);
 });
 
 test("a drone shootdown names its berth only to its owner and remaps private ship IDs", () => {

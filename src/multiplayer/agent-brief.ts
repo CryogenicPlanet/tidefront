@@ -58,7 +58,7 @@ function participant(p: Participant | null) {
   return side + id + p.model;
 }
 
-function describeDrone(d: Drone) {
+function describeDrone(d: Pick<Drone, "id" | "state" | "hp">) {
   const location = "tile" in d.state ? "@" + d.state.tile : "";
   const hp = d.state.mode === "lost" ? "" : " hp" + droneHP(d);
   return `drone#${d.id}:${d.state.mode}${location}${hp}`;
@@ -66,33 +66,24 @@ function describeDrone(d: Drone) {
 export function brief(v: View, previous?: View) {
   const lostDrones = (previous?: View) => {
     if (!previous) return [];
+    const aliveIds = new Set<number>();
+    for (const u of v.units)
+      for (const d of u.own?.drones ?? [])
+        if (d.state.mode !== "lost") aliveIds.add(d.id);
+    for (const c of v.cities)
+      for (const d of c.own?.drones ?? [])
+        if (d.state.mode !== "lost") aliveIds.add(d.id);
     const out: string[] = [];
     for (const u of previous.units) {
-      if (!u.own?.drones?.length) continue;
-      const cur = v.units.find((n) => n.own && n.id === u.id);
-      for (const [slot, d] of u.own.drones.entries()) {
+      for (const [slot, d] of (u.own?.drones ?? []).entries()) {
         if (d.state.mode === "lost") continue;
-        const next = cur?.own?.drones?.[slot];
-        if (
-          !cur ||
-          !next ||
-          (next.state.mode === "lost" && !next.state.transferred)
-        )
-          out.push(`u${u.id} drone${slot}`);
+        if (!aliveIds.has(d.id)) out.push(`u${u.id} drone${slot}`);
       }
     }
     for (const c of previous.cities) {
-      if (!c.own?.drones?.length) continue;
-      const cur = v.cities.find((n) => n.own && n.tile === c.tile);
-      for (const [slot, d] of c.own.drones.entries()) {
+      for (const [slot, d] of (c.own?.drones ?? []).entries()) {
         if (d.state.mode === "lost") continue;
-        const next = cur?.own?.drones?.[slot];
-        if (
-          !cur ||
-          !next ||
-          (next.state.mode === "lost" && !next.state.transferred)
-        )
-          out.push(`${c.name} drone${slot}`);
+        if (!aliveIds.has(d.id)) out.push(`${c.name} drone${slot}`);
       }
     }
     return out;

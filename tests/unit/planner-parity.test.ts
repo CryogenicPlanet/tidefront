@@ -3,7 +3,7 @@ import { cityBase, commission } from "../../src/game/air";
 import { defaults } from "../../src/game/archipelago-map";
 import { spawn, type State } from "../../src/game/isles";
 import { intel } from "../../src/game/missions";
-import { newDrone } from "../../src/game/ornithopter";
+import { commissionDrone, dronesAt } from "../../src/game/ornithopter";
 import { planOrders } from "../../src/game/planner";
 import { purchase } from "../../src/game/production";
 import { updateSupply } from "../../src/game/supply";
@@ -55,9 +55,10 @@ function buildParityFixture() {
   )!;
   cityFighter.hp = 60;
 
-  home.drones = [newDrone(g)];
-  home.drones[0].state = { mode: "patrol", tile: w0.id, start: -10 };
-  dd.drones![0].state = { mode: "deck" };
+  commissionDrone(g, 0, base, {
+    state: { mode: "patrol", tile: w0.id, start: -10 },
+  });
+  dronesAt(g, dd.id)[0].state = { mode: "deck" };
 
   g.cash[0] = 60;
   expect(purchase(g, 0, home, "armor")).toBeTrue();

@@ -8,6 +8,7 @@ import {
   heliPosition,
   droneCost,
   droneHost,
+  dronesAt,
   orderDrone,
   updateDrones,
 } from "../../src/game/ornithopter";
@@ -36,17 +37,17 @@ for (const team of [0, 1] as const)
       expect(m.replays[team].drones).toEqual([
         {
           at: 1,
-          id: u.id,
+          droneId,
+          home: u.id,
           hp: 100,
-          slot: 0,
           mission: "buoy",
           state: { mode: "patrol", tile, start: 0 },
         },
         {
           at: 60,
-          id: u.id,
+          droneId,
+          home: u.id,
           hp: 100,
-          slot: 0,
           state: { mode: "patrol", tile, start: 0 },
         },
       ]);
@@ -120,8 +121,8 @@ test("ASW strike prioritizes the clicked contact over a nearby one", () => {
   g.time = 10;
   updateDrones(g, 9.95);
   expect(target.hp).toBe(after);
-  expect(u.drones![0].state.mode).toBe("patrol");
-  expect(u.drones![0].mission).toBeUndefined();
+  expect(dronesAt(g, u.id)[0]?.state.mode).toBe("patrol");
+  expect(dronesAt(g, u.id)[0]?.mission).toBeUndefined();
 });
 test("One drone budget cannot be booked twice across runways", () => {
   const g = setup();
@@ -136,10 +137,6 @@ test("One drone budget cannot be booked twice across runways", () => {
 });
 test("Missing legacy decks are restored without refilling lost drones", () => {
   const g = setup();
-  for (const ship of g.units.filter((u) => u.kind === "destroyer")) {
-    if (ship.team === 0) delete ship.drones;
-    else ship.drones = [{ id: g.air.nextId++, hp: 0, state: { mode: "lost" } }];
-  }
   const saved = checkpoint({
     game: match(g),
     code: "AA",
@@ -148,12 +145,26 @@ test("Missing legacy decks are restored without refilling lost drones", () => {
     proofs: [],
     failed: [],
   });
-  const room = restore(structuredClone(saved));
-  for (const t of [0, 1] as const)
-    expect(
-      room.game?.view(t).units.find((u) => u.own && u.kind === "destroyer")?.own
-        ?.drones?.[0]?.state.mode,
-    ).toBe(t === 0 ? "deck" : "lost");
+  // Simulate a pre-flat checkpoint where state.air.drones didn't exist and team 1's destroyer had a lost drone.
+  const legacy = structuredClone(saved);
+  delete (legacy.state!.air as Record<string, unknown>).drones;
+  for (const ship of legacy.state!.units.filter(
+    (u) => u.kind === "destroyer",
+  )) {
+    if (ship.team === 1)
+      (ship as Record<string, unknown>).drones = [
+        { id: legacy.state!.air.nextId++, hp: 0, state: { mode: "lost" } },
+      ];
+  }
+  const room = restore(legacy);
+  expect(
+    room.game?.view(0).units.find((u) => u.own && u.kind === "destroyer")?.own
+      ?.drones?.[0]?.state.mode,
+  ).toBe("deck");
+  expect(
+    room.game?.view(1).units.find((u) => u.own && u.kind === "destroyer")?.own
+      ?.drones ?? [],
+  ).toHaveLength(0);
 });
 
 for (const side of [0, 1] as const)
@@ -173,7 +184,7 @@ for (const side of [0, 1] as const)
       const lit = g.grid.nearest(observer.x, observer.z);
       const dark = g.grid.nearest(host.x, host.z);
       g.time = 4;
-      const d = host.drones![0];
+      const d = dronesAt(g, host.id)[0];
       d.state = { mode: "patrol", tile: lit.id, start: 0 };
       d.mission = "torpedo";
       const view = m.view(side);
@@ -184,10 +195,11 @@ for (const side of [0, 1] as const)
         { id: 1, x: lit.x, z: lit.z, lift: 1, yaw: 0 },
       ]);
       expect(seatState(view).remote?.enemyDrones).toEqual(view.enemyDrones);
-      const own = seatState(m.view(owner)).units.find(
+      const ownerSeat = seatState(m.view(owner));
+      const own = ownerSeat.units.find(
         (u) => !u.team && u.kind === "destroyer",
       )!;
-      expect(own.drones?.[0].mission).toBe("torpedo");
+      expect(dronesAt(ownerSeat, own.id)[0]?.mission).toBe("torpedo");
       const camera = recordTurn(
         g,
         side,
@@ -220,7 +232,7 @@ test("Destroyers stay at one drone while cruisers expand and neither can buy", (
   for (const kind of ["cruiser", "destroyer"] as const) {
     spawn(g, 0, kind, port.tile);
     const u = g.units.at(-1)!;
-    expect(u.drones).toHaveLength(1);
+    expect(dronesAt(g, u.id)).toHaveLength(1);
     for (const [xp, slots] of [
       [0, 2],
       [100, 3],
@@ -261,7 +273,7 @@ test("Buoy expires while its drone holds station, retasks from there, then recal
   g.time = 40;
   updateDrones(g, 39.95);
   expect(g.buoys).toHaveLength(0);
-  expect(u.drones![0].state.mode).toBe("patrol");
+  expect(dronesAt(g, u.id)[0]?.state.mode).toBe("patrol");
   expect(orderDrone(g, u, { kind: "patrol", tile: tile(12) })).toBeTrue();
   g.time = 41.5;
   updateDrones(g, 40);
@@ -272,7 +284,7 @@ test("Buoy expires while its drone holds station, retasks from there, then recal
   expect(orderDrone(g, u, { kind: "return" })).toBeTrue();
   g.time = 53;
   updateDrones(g, 50);
-  expect(u.drones![0].state.mode).toBe("deck");
+  expect(dronesAt(g, u.id)[0]?.state.mode).toBe("deck");
 });
 
 for (const kind of ["frigate", "destroyer", "cruiser", "battleship"] as const)
@@ -282,25 +294,26 @@ for (const kind of ["frigate", "destroyer", "cruiser", "battleship"] as const)
     g.units = [u];
     g.air.fighters = [];
     const tile = g.grid.nearest(u.x, u.z);
-    u.drones![0].state = { mode: "patrol", tile: tile.id, start: 0 };
+    const d = dronesAt(g, u.id)[0];
+    d.state = { mode: "patrol", tile: tile.id, start: 0 };
     spawn(g, 1, kind, tile.id);
     const v = g.units.at(-1)!;
     v.x = tile.x + 2.1 * Math.sqrt(3);
     v.z = tile.z;
     g.time = 4;
     updateDrones(g, 3.95);
-    expect(u.drones![0].state.mode).toBe("patrol");
+    expect(d.state.mode).toBe("patrol");
     v.x = tile.x + 2 * Math.sqrt(3);
     g.time = 4.5;
     updateDrones(g, 4.45);
-    expect(droneHP(u.drones![0])).toBe(65);
+    expect(droneHP(d)).toBe(65);
     g.time = 5;
     updateDrones(g, 4.95);
-    expect(droneHP(u.drones![0])).toBe(30);
+    expect(droneHP(d)).toBe(30);
     g.time = 5.5;
     updateDrones(g, 5.45);
-    expect(droneHP(u.drones![0])).toBe(0);
-    expect(u.drones!.at(0)?.state.mode).toBe("lost");
+    expect(droneHP(d)).toBe(0);
+    expect(dronesAt(g, u.id)).toHaveLength(0);
     expect(g.samEffects?.at(-1)?.gun).toBeTrue();
   });
 
@@ -319,7 +332,7 @@ test("Drone torpedoes reach eight hexes from station without moving the drone", 
   u.z = base.z;
   g.units = [u];
   g.air.fighters = [];
-  u.drones![0].state = { mode: "patrol", tile: p.id, start: 0 };
+  dronesAt(g, u.id)[0].state = { mode: "patrol", tile: p.id, start: 0 };
   g.time = 10;
   spawn(g, 1, "submarine", p.id + 9);
   const sub = g.units.at(-1)!;

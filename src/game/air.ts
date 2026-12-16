@@ -1,4 +1,5 @@
 import { isAirSlotJob, type Command } from "../schema";
+import type { Drone } from "./ornithopter";
 type EscortTarget = Exclude<
   Extract<Command, { kind: "escort" }>["role"],
   "defense"
@@ -142,6 +143,7 @@ type AirState = {
   outcomes?: Map<AirState["rounds"][number], "hit" | "miss" | "blocked">;
   roll: () => number;
   fighters: Fighter[];
+  drones: Drone[];
   nextId: number;
   losses: Fighter[];
   rounds: {
@@ -192,6 +194,7 @@ export function createAir(roll: () => number): AirState {
   return {
     roll,
     fighters: [],
+    drones: [],
     nextId: 1,
     losses: [],
     rounds: [],

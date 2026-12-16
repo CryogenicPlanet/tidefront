@@ -4,6 +4,7 @@ import { create, spawn, type Team } from "../../src/game/isles";
 import { visible } from "../../src/game/missions";
 import {
   canOrderDrone,
+  dronesAt,
   orderDrone,
   updateDrones,
 } from "../../src/game/ornithopter";
@@ -38,7 +39,7 @@ function setup(team: Team, island = false) {
   ship.x -= 7 * Math.sqrt(3);
   sub.submerged = true;
   sub.sonar = false;
-  const d = ship.drones![0];
+  const d = dronesAt(g, ship.id)[0];
   return { g, t, ship, sub, d, enemy };
 }
 

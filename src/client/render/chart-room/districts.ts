@@ -1,5 +1,4 @@
 import { cityBase, cityTileOfBase } from "../../../game/air";
-import type { Drone } from "../../../game/ornithopter";
 import { airfield } from "./airfield";
 import type { State, Tile, City } from "../../../game/isles";
 import { SculptKit } from "./palette";
@@ -36,21 +35,16 @@ export type DistrictLayout = { lots: District[]; compact: Use[] };
 // Incoming transfers need their destination drawn before touchdown.
 export function droneStrips(g: State, active = new Set<number>()) {
   active.clear();
-  function record(drones: Drone[], home?: number) {
-    for (const { state } of drones) {
-      if (state.mode === "lost") continue;
-      if (home !== undefined) active.add(home);
-      if (
-        state.mode === "patrol" &&
-        state.transfer !== undefined &&
-        state.transfer < 0
-      )
-        active.add(cityTileOfBase(state.transfer));
-    }
+  for (const { team, home, state } of g.air.drones) {
+    if (team !== 0 || state.mode === "lost") continue;
+    if (home < 0) active.add(cityTileOfBase(home));
+    if (
+      state.mode === "patrol" &&
+      state.transfer !== undefined &&
+      state.transfer < 0
+    )
+      active.add(cityTileOfBase(state.transfer));
   }
-  for (const c of g.cities)
-    if (c.team === 0 && c.drones) record(c.drones, c.tile);
-  for (const u of g.units) if (u.team === 0 && u.drones) record(u.drones);
   return active;
 }
 

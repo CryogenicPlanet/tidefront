@@ -76,7 +76,7 @@ function diffCityProduction(
 }
 
 function freshUnitBaseline(u: Unit): Unit {
-  const { railTarget: _rail, drones, ...rest } = u;
+  const { railTarget: _rail, ...rest } = u;
   return {
     ...rest,
     path: [],
@@ -90,11 +90,6 @@ function freshUnitBaseline(u: Unit): Unit {
     submerged: false,
     blockading: false,
     screenReady: 0,
-    ...(drones
-      ? {
-          drones: drones.map(({ order: _order, ...d }) => d),
-        }
-      : {}),
   };
 }
 
@@ -166,19 +161,17 @@ export function seatOrders(
       }
     }
 
-    function droneOrders(old: Pick<City, "drones">, u: Pick<City, "drones">) {
-      for (const [slot, drone] of (u.drones ?? []).entries()) {
-        const order = drone.order;
-        if (!order) continue;
-        const prev = old.drones?.[slot]?.order;
-        if (
-          !prev ||
-          order.kind !== prev.kind ||
-          ("base" in order && "base" in prev && order.base !== prev.base) ||
-          ("tile" in order && "tile" in prev && order.tile !== prev.tile)
-        )
-          commands.push({ ...order, id: drone.id });
-      }
+    for (const drone of after.air.drones) {
+      if (drone.team !== 0 || !drone.order) continue;
+      const order = drone.order;
+      const prev = before.air.drones.find((d) => d.id === drone.id)?.order;
+      if (
+        !prev ||
+        order.kind !== prev.kind ||
+        ("base" in order && "base" in prev && order.base !== prev.base) ||
+        ("tile" in order && "tile" in prev && order.tile !== prev.tile)
+      )
+        commands.push({ ...order, id: drone.id });
     }
 
     // Include both start-of-turn units and units rushed during this turn.
@@ -187,7 +180,6 @@ export function seatOrders(
       const old =
         before.units.find((v) => v.id === u.id) ?? freshUnitBaseline(u);
       const id = u.id;
-      droneOrders(old, u);
       if (old.sonar !== u.sonar && !u.radarOff)
         commands.push({ kind: "sonar", id, on: u.sonar });
       else if (old.radarOff !== u.radarOff)
@@ -270,9 +262,7 @@ export function seatOrders(
         commands.push(...changes);
       }
       const base = cityBase(id);
-      if (c.buyDrone !== undefined && c.buyDrone !== old.buyDrone)
-        commands.push({ kind: "buyDrone", id });
-      droneOrders(old, c);
+      if (c.buyDrone && !old.buyDrone) commands.push({ kind: "buyDrone", id });
       if (
         contest.guardOnly.has(base) !== before.op?.contest?.guardOnly.has(base)
       )

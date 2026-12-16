@@ -38,6 +38,7 @@ import {
 import {
   droneHost,
   droneHosts,
+  dronesAt,
   droneCapacity,
   droneHP,
   droneRange,
@@ -48,7 +49,7 @@ import {
   orderDrone,
 } from "../game/ornithopter";
 import { aircraft, droneSpec, isSupportAir } from "../game/unit-spec";
-import type { State, Unit } from "../game/isles";
+import type { State } from "../game/isles";
 
 type HangarPicker =
   | { readonly kind: "none" }
@@ -78,8 +79,7 @@ export function hangar(
       : (g.units.find((u) => u.id === base)?.kind === "cruiser"
           ? "Cruiser "
           : "Destroyer ") + base;
-  const droneCount = (host: Pick<Unit, "drones">) =>
-    host.drones?.filter((d) => d.state.mode !== "lost").length ?? 0;
+  const droneCount = (base: Base) => dronesAt(g, base).length;
   function update(
     base: Base | null,
     locked: boolean,
@@ -126,9 +126,10 @@ export function hangar(
         ? g.cities.find((c) => cityBase(c.tile) === base)
         : undefined;
     const host = droneHost(g, base);
+    const hostDrones = host ? dronesAt(g, host.id) : [];
+    const hostBuyDrone = host?.kind === "port" ? host.city.buyDrone : undefined;
     const shipDeck = host && base >= 0;
-    const showDrones =
-      host && (shipDeck || host.drones?.length || host.buyDrone !== undefined);
+    const showDrones = host && (shipDeck || hostDrones.length || hostBuyDrone);
     const droneSlot = picker.kind === "drone" ? picker.slot : null;
     const destinations =
       droneSlot !== null && host
@@ -144,12 +145,12 @@ export function hangar(
         : [];
     const orders = d?.cityOrders.get(base);
     const key = JSON.stringify([
-      host?.drones,
-      host?.buyDrone,
+      hostDrones,
+      hostBuyDrone,
       host && droneCapacity(host),
       focusedDrone,
       picker,
-      destinations.map((v) => [v.id, droneCount(v)]),
+      destinations.map((v) => [v.id, droneCount(v.id)]),
       wing.map((f) => planeGroundChanged(f)),
       orders,
       mode,
@@ -256,12 +257,12 @@ export function hangar(
       return `${state} · +${Math.min(max - hp, rate)} ${grounded ? "HP this turn" : "HP if idle"}`;
     }
     function droneRows() {
-      if (!host?.drones) return;
-      const drones = host.drones;
-      const count = droneCount(host);
+      if (!host) return;
+      const drones = hostDrones;
+      const count = drones.length;
       line(
         "baseStats",
-        `${count} / ${droneCapacity(host)} ASW drones${host.buyDrone !== undefined ? " · 1 queued" : ""}`,
+        `${count} / ${droneCapacity(host)} ASW drones${hostBuyDrone ? " · 1 queued" : ""}`,
       );
       for (const [slot, drone] of drones.entries()) {
         const { state, order } = drone;
@@ -360,7 +361,7 @@ export function hangar(
         for (const dest of destinations)
           button(
             panel,
-            `${hostName(dest.id)}   ${droneCount(dest)}/${droneCapacity(dest)}`,
+            `${hostName(dest.id)}   ${droneCount(dest.id)}/${droneCapacity(dest)}`,
             () => {
               if (
                 !orderDrone(g, host, { kind: "rebase", base: dest.id }, 0, slot)
@@ -373,9 +374,9 @@ export function hangar(
             },
           ).className = "dest";
       }
-      if (host.buyDrone !== undefined && focusedDrone === null) {
+      if (hostBuyDrone && focusedDrone === null) {
         const row = line("planeRow droneRow", "");
-        const title = "Drone " + String(host.buyDrone + 1).padStart(2, "0");
+        const title = "Drone " + String(count + 1).padStart(2, "0");
         const label = planeLabel(row, title, droneSpec.hp, droneSpec.hp);
         planeStatus(label, "Queued · Purchase · Ready next turn");
         button(row, "Cancel purchase", () => {

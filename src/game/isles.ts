@@ -159,8 +159,7 @@ export type Tile = {
   lock?: City;
 };
 export type City = {
-  drones?: Drone[];
-  buyDrone?: number | undefined;
+  buyDrone?: boolean | undefined;
   crownHold?: number;
   crownVacant?: number;
   isolation?: number;
@@ -182,15 +181,13 @@ export type City = {
 };
 export { specialties, isSpecialty, type Specialty, type JobKind, type Kind };
 import {
-  newDrone,
+  commissionDrone,
+  dronesAt,
   recoverDrones,
   updateDrones,
-  type Drone,
   type Buoy,
 } from "./ornithopter";
 export type Unit = {
-  drones?: Drone[];
-  buyDrone?: number | undefined;
   railTarget?: number;
   jammedUntil?: number;
   disruptedAt?: number;
@@ -347,8 +344,8 @@ export const startingHP = (kind: Kind, trials: boolean) =>
 export function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
     max = startingHP(kind, g.rules.trials);
+  const id = g.nextId++;
   g.units.push({
-    ...(surfaceUnits[kind].droneSlots ? { drones: [newDrone(g)] } : {}),
     radarOff: false,
     radarReady: 0,
     screenReady: 0,
@@ -363,7 +360,7 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
     revealedUntil: 0,
     warningUntil: 0,
     grid: g.grid,
-    id: g.nextId++,
+    id,
     team: t,
     kind,
     x,
@@ -382,6 +379,7 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
     target: null,
     targetMode: "pursue",
   });
+  if (surfaceUnits[kind].droneSlots) commissionDrone(g, t, id);
 }
 export function create(
   mode: Mission = "domination",
@@ -1084,26 +1082,29 @@ export function repairForecast(g: State, u: Unit) {
   return { amount: Math.min(amount, u.max - u.hp), site, reason: "" };
 }
 function resolveLosses(g: State) {
-  if (g.op)
-    for (const u of g.units)
-      if (u.hp <= 0) {
-        recordLoss(g, u.team, true, u.kind);
-        if (u.drones?.length) {
-          const fatal = g.damageLog?.[u.team].find(
-            (hit) =>
-              hit.destroyed &&
-              hit.target.kind === "unit" &&
-              hit.target.own &&
-              hit.target.id === u.id,
-          );
-          for (const [slot, d] of u.drones.entries()) {
-            if (d.state.mode === "lost") continue;
-            if (fatal) (fatal.lostDrones ??= []).push(slot);
-            if (d.state.mode !== "deck") recordLoss(g, u.team, false, "drone");
-          }
+  const sunkBases = new Set<number>();
+  for (const u of g.units)
+    if (u.hp <= 0) {
+      recordLoss(g, u.team, true, u.kind);
+      const hosted = dronesAt(g, u.id);
+      if (hosted.length) {
+        sunkBases.add(u.id);
+        const fatal = g.damageLog?.[u.team].find(
+          (hit) =>
+            hit.destroyed &&
+            hit.target.kind === "unit" &&
+            hit.target.own &&
+            hit.target.id === u.id,
+        );
+        for (const [slot, d] of hosted.entries()) {
+          if (fatal) (fatal.lostDrones ??= []).push(slot);
+          if (d.state.mode !== "deck") recordLoss(g, u.team, false, "drone");
         }
-        if (visible(g, u)) g.op.contacts.delete(u.id);
       }
+      if (visible(g, u)) g.op.contacts.delete(u.id);
+    }
+  if (sunkBases.size)
+    g.air.drones = g.air.drones.filter((d) => !sunkBases.has(d.home));
   g.units = g.units.filter((u) => u.hp > 0);
   for (const u of g.units)
     if (u.leader !== null && !g.units.some((v) => v.id === u.leader))
@@ -1124,12 +1125,14 @@ export function canCapture(u: Unit) {
 }
 function transferPort(g: State, c: City, t: City["team"]) {
   c.jobs = [];
-  if (c.team !== -1)
-    for (const d of c.drones ?? [])
-      if (d.state.mode !== "lost") recordLoss(g, c.team, false, "drone");
-  delete c.drones;
-  delete c.buyDrone;
   const base = cityBase(c.tile);
+  const hosted = dronesAt(g, base);
+  if (c.team !== -1 && hosted.length) {
+    for (let i = 0; i < hosted.length; i++)
+      recordLoss(g, c.team, false, "drone");
+  }
+  if (hosted.length) g.air.drones = g.air.drones.filter((d) => d.home !== base);
+  delete c.buyDrone;
   g.op?.contest?.guardOnly.delete(base);
   g.op?.contest?.cityOrders.delete(base);
   // refreshBases uses the flight position to route evacuating planes.

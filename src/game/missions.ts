@@ -1,6 +1,6 @@
 import { aircraft, droneSpec, hasActiveSonar, surfaceUnits } from "./unit-spec";
 import { maneuver, type Policy } from "./tactics";
-import { buoyFixRadius, heliPosition } from "./ornithopter";
+import { buoyFixRadius, dronePosition } from "./ornithopter";
 import {
   canSetSensors,
   modeForShip,
@@ -150,27 +150,16 @@ export type Source = Point & {
 };
 export function sources(g: State, team: Team) {
   const list: Source[] = [];
-  const contest = !!g.op?.contest;
   const tiles = g.grid.tiles;
-  function addDrones(host: Pick<Unit, "x" | "z" | "drones">) {
-    if (!host.drones) return;
-    for (let slot = 0; slot < host.drones.length; slot++) {
-      const p = heliPosition(g, host, slot);
-      if (p)
-        list.push({ x: p.x, z: p.z, airborne: true, radius: hex * droneSight });
-    }
-  }
   for (let i = 0; i < g.cities.length; i++) {
     const c = g.cities[i];
     if (c.team === team) {
       const t = tiles[c.tile];
-      if (c.drones?.length && c.level >= 2)
-        addDrones({ x: t.x, z: t.z, drones: c.drones });
       list.push({
         x: t.x,
         z: t.z,
         tile: t,
-        radius: hex * cityVision(c, contest),
+        radius: hex * cityVision(c, true),
       });
     }
   }
@@ -183,7 +172,14 @@ export function sources(g: State, team: Team) {
       radius: hex * unitVision(u),
       ship: !u.jammedUntil && u.kind !== "armor",
     });
-    if (u.hp > 0 && u.drones) addDrones(u);
+  }
+  const drones = g.air.drones;
+  for (let i = 0; i < drones.length; i++) {
+    const d = drones[i];
+    if (d.team !== team) continue;
+    const p = dronePosition(g, d);
+    if (p)
+      list.push({ x: p.x, z: p.z, airborne: true, radius: hex * droneSight });
   }
   const fighters = g.air.fighters;
   for (let i = 0; i < fighters.length; i++) {
@@ -432,24 +428,20 @@ export function visible(
     }
     return false;
   }
-  if (u.kind === "submarine" && g.op.contest) {
-    const nearbyDrone = (host: City | Unit) =>
-      host.drones?.some(
+  if (u.kind === "submarine") {
+    if (
+      g.air.drones.some(
         (d) =>
+          d.team === team &&
           d.state.mode === "patrol" &&
           d.state.transfer === undefined &&
           (d.state.from === d.state.tile || g.time - d.state.start >= 3) &&
           inRange(g.grid.tiles[d.state.tile], u, droneSight),
-      );
-    if (
-      g.units.some(
-        (ship) => ship.team === team && ship.hp > 0 && nearbyDrone(ship),
       )
     )
       return true;
     for (const c of g.cities) {
       if (c.team !== team) continue;
-      if (c.level >= 2 && nearbyDrone(c)) return true;
       const radius = portSonar(c);
       if (radius && inRange(g.grid.tiles[c.tile], u, radius)) return true;
     }
