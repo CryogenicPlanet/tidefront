@@ -52,7 +52,7 @@ import {
   visible,
   outcome,
 } from "./missions";
-import { ridgeRange, openWater, grid, createStraits, type Grid } from "./grid";
+import { ridgeRange, openWater, type Grid } from "./grid";
 import {
   score,
   supplied,
@@ -286,41 +286,6 @@ const dist = (a: Point, b: Point) => {
   return Math.sqrt(x * x + z * z);
 };
 const dx = Math.sqrt(3);
-// Rows describe the two continental coastlines and the islands between them.
-const west = [-1, 2, 4, 3, 5, 5, 7, 5, 6, 5, 6, 7, 6, 4, 4, 2, 3, 1, -1];
-const archipelago = [
-  [],
-  [14, 15],
-  [13, 17],
-  [12, 16],
-  [14, 16],
-  [],
-  [],
-  [15, 16],
-  [14, 18],
-  [13, 16],
-  [15, 19],
-  [15, 17],
-  [],
-  [],
-  [16, 18],
-  [15, 19],
-  [15, 19],
-  [16, 17],
-  [],
-];
-function createClassicGrid(): Grid {
-  const classic = grid(33, 19, (col, row) => {
-    const [lo, hi] = archipelago[row];
-    return (
-      col <= west[row] ||
-      32 - col - (row % 2) <= west[18 - row] ||
-      (col >= lo && col <= hi)
-    );
-  });
-  classic.classic = true;
-  return classic;
-}
 export const stats = surfaceUnits;
 export function attackRange(
   g: State,
@@ -444,14 +409,14 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
   });
 }
 export function create(
-  mode: "classic" | "navy" | Mission = "classic",
+  mode: Mission = "domination",
   approach = 13,
   options = defaults,
   opponent: "computer" | "human" = "computer",
 ): State {
-  const survival = mode === "domination" && options.format === "survival";
+  const survival = options.format === "survival";
   if (survival) options = { ...options, trials: true, markers: false };
-  const expedition = mode === "domination" && options.format === "expedition";
+  const expedition = options.format === "expedition";
   if (expedition)
     options = {
       ...options,
@@ -460,64 +425,18 @@ export function create(
       layout: "atolls",
       grand: false,
     };
-  const classic = createClassicGrid();
-  const id = classic.id;
+  const generated = generateMap(options);
+  const pos = generated.map.id;
   const g: State = {
     scratch: simulationScratch(),
     op: null,
-    grid: classic,
-    lanes: mode === "navy" ? new Map() : null,
+    grid: generated.map,
+    lanes: new Map(),
     dice: options.seed,
     air: createAir(() => nextRoll(g)),
-    cities: [
-      {
-        tile: id(5, 9),
-        name: "Port Azure",
-        team: 0,
-        level: 2,
-        progress: 0,
-        buildings: [],
-        jobs: [],
-      },
-      {
-        tile: id(15, 4),
-        name: "Northstar",
-        team: -1,
-        level: 1,
-        progress: 0,
-        buildings: [],
-        jobs: [],
-      },
-      {
-        tile: id(16, 9),
-        name: "Crown Bay",
-        team: -1,
-        level: 1,
-        progress: 0,
-        buildings: [],
-        jobs: [],
-      },
-      {
-        tile: id(17, 14),
-        name: "Solana",
-        team: -1,
-        level: 1,
-        progress: 0,
-        buildings: [],
-        jobs: [],
-      },
-      {
-        tile: id(26, 9),
-        name: "Ember Point",
-        team: 1,
-        level: 2,
-        progress: 0,
-        buildings: [],
-        jobs: [],
-      },
-    ],
+    cities: generated.cities,
     units: [],
-    cash: [12, 12],
+    cash: [32, 32],
     time: 0,
     settling: null,
     hold: [0, 0],
@@ -525,131 +444,61 @@ export function create(
     shots: [],
     strikes: [],
     nextId: 0,
-    claimants: Array(5).fill(null),
+    claimants: generated.cities.map(() => null),
   };
-  if (mode !== "classic" && mode !== "navy") {
-    const sandbox = mode === "domination";
-    const generated = sandbox ? generateMap(options) : null;
-    g.grid = generated?.map ?? createStraits();
-    const pos = g.grid.id;
-    const port = (
-      name: string,
-      col: number,
-      row: number,
-      team: City["team"],
-      level = 1,
-    ): City => ({
-      name,
-      tile: pos(col, row),
-      team,
-      level,
-      progress: 0,
-      buildings: [],
-      jobs: [],
-    });
-    g.cities = generated
-      ? generated.cities
-      : [
-          port("Haven", 4, 19, 0, 2),
-          port("Kestrel", 20, 7, -1),
-          port("Meridian", 32, 19, mode === "hunt" ? -1 : 1),
-          port("Orchid", 44, 31, -1),
-          port("Caldera", 60, 19, 1, 2),
-        ];
-    if (survival) prepareDefense(g, options.seed);
-    g.claimants = g.cities.map(() => null);
-    if (sandbox) g.cash = [32, 32];
-    const op: Operation = {
-      contest: sandbox ? createContest(g.cities, options) : null,
-      ...(sandbox && opponent !== "human"
-        ? {
-            computerIntel: {
-              chart: new Set(),
-              ports: new Map(),
-              contacts: new Map(),
-            },
-          }
-        : {}),
-      ...(sandbox && opponent === "human"
-        ? {
-            eastIntel: {
-              chart: new Set(),
-              ports: new Map(),
-              contacts: new Map(),
-            },
-          }
-        : {}),
-      visionVersion: 0,
-      mode,
-      flagships: [0, 0],
-      progress: 0,
-      target: g.cities[2].tile,
-      contacts: new Map(),
-      chart: new Set(),
-      ports: new Map(),
-      approach,
-    };
-    g.op = op;
-    g.lanes = new Map();
-    if (survival && op.contest) startDefense(g, op.contest);
-    else
-      for (const t of [0, 1] as const) {
-        const fleet = (kind: Kind, col: number, row: number) =>
-          spawn(g, t, kind, pos(col, row));
-        const deck = g.nextId;
-        g.op.flagships[t] = deck;
-        if (generated) {
-          const trials = options.trials;
-          for (const [kind, col, row] of generated.deployment(t))
-            fleet(
-              kind === "frigate" && !trials && !expedition ? "destroyer" : kind,
-              col,
-              row,
-            );
-          for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-          // Keep plane IDs stable for old seeds and replays.
-          if (expedition) commission(g, t, deck, "awacs");
-          commission(
-            g,
-            t,
-            cityBase(g.cities[t ? g.cities.length - 1 : 0].tile),
-          );
-          if (!expedition) commission(g, t, deck, "awacs");
-          continue;
+  if (survival) prepareDefense(g, options.seed);
+  const contest = createContest(g.cities, options);
+  const op: Operation = {
+    contest,
+    ...(opponent !== "human"
+      ? {
+          computerIntel: {
+            chart: new Set(),
+            ports: new Map(),
+            contacts: new Map(),
+          },
         }
-        const x = t ? 50 : 13,
-          y = t ? approach : 19;
-        fleet("carrier", x, y);
-        for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
-        commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
-        fleet("destroyer", x + (t ? -3 : 2), y - 4);
-        fleet("destroyer", x + (t ? -3 : 2), y + 4);
-        if (!t && mode === "blockade") fleet("submarine", 53, 20);
-        else fleet("submarine", t ? 40 : 19, t ? 23 : 17);
-        fleet("cruiser", t ? 52 : 9, t ? 17 : 23);
-        if (mode === "invasion" && !t) fleet("armor", 4, 20);
-      }
-    updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-    intel(g);
-    if (g.op.contest) recordTurnStats(g, g.op.contest, income);
-    return g;
-  }
-  for (const t of [0, 1] as const) {
-    spawn(g, t, "armor", t ? id(26, 10) : id(6, 8));
-    spawn(g, t, "carrier", t ? id(23, 7) : id(8, 11));
-    const deck = g.units.at(-1)!.id;
-    commission(g, t, deck);
-    commission(g, t, deck);
-    commission(g, t, cityBase(g.cities.find((c) => c.team === t)!.tile));
-    spawn(g, t, "destroyer", t ? id(22, 11) : id(9, mode === "navy" ? 8 : 7));
-  }
-  if (g.lanes) {
-    g.cities[1].team = 0;
-    g.cities[3].team = 1;
-    spawn(g, 0, "destroyer", id(12, 13));
-    spawn(g, 1, "destroyer", id(20, 5));
-    updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  }
+      : {
+          eastIntel: {
+            chart: new Set(),
+            ports: new Map(),
+            contacts: new Map(),
+          },
+        }),
+    visionVersion: 0,
+    mode,
+    flagships: [0, 0],
+    progress: 0,
+    target: g.cities[2].tile,
+    contacts: new Map(),
+    chart: new Set(),
+    ports: new Map(),
+    approach,
+  };
+  g.op = op;
+  if (survival) startDefense(g, contest);
+  else
+    for (const t of [0, 1] as const) {
+      const fleet = (kind: Kind, col: number, row: number) =>
+        spawn(g, t, kind, pos(col, row));
+      const deck = g.nextId;
+      op.flagships[t] = deck;
+      const trials = options.trials;
+      for (const [kind, col, row] of generated.deployment(t))
+        fleet(
+          kind === "frigate" && !trials && !expedition ? "destroyer" : kind,
+          col,
+          row,
+        );
+      for (let n = 0; n < capacity(deck, g); n++) commission(g, t, deck);
+      // Keep plane IDs stable for old seeds and replays.
+      if (expedition) commission(g, t, deck, "awacs");
+      commission(g, t, cityBase(g.cities[t ? g.cities.length - 1 : 0].tile));
+      if (!expedition) commission(g, t, deck, "awacs");
+    }
+  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  intel(g);
+  recordTurnStats(g, contest, income);
   return g;
 }
 

@@ -13,14 +13,37 @@ import {
   type Unit,
 } from "../../src/game/isles";
 import { protection, deploy } from "../../src/game/fleet";
-import { generateMap, defaults, optionsFrom, mirror, portCounts, startingMap } from "../../src/game/archipelago-map";
-import { resolveDomination, controlled, payout } from "../../src/game/domination";
+import {
+  generateMap,
+  defaults,
+  optionsFrom,
+  mirror,
+  portCounts,
+  startingMap,
+} from "../../src/game/archipelago-map";
+import {
+  resolveDomination,
+  controlled,
+  payout,
+} from "../../src/game/domination";
 import { passiveContact, visible, setSonar } from "../../src/game/missions";
 import { advanceAir, launchSurface } from "../../src/game/air";
 import { updateSupply } from "../../src/game/supply";
 
 function run(g: State, seconds: number) {
   for (let i = 0; i < 20 * seconds; i++) tick(g, 0.05);
+}
+function openWaterRow(g: State, minLen = 20): { col: number; row: number } {
+  for (let row = 4; row < g.grid.height - 4; row++) {
+    let runLen = 0;
+    for (let col = 4; col < g.grid.width - 4; col++) {
+      const t = g.grid.tiles[g.grid.id(col, row)];
+      if (!t.land && !t.littoral) {
+        if (++runLen >= minLen) return { col: col - minLen + 1, row };
+      } else runLen = 0;
+    }
+  }
+  throw new Error("No open-water strip found");
 }
 function place(u: Unit, col: number, row = 17) {
   const p = u.grid.tiles[u.grid.id(col, row)];
@@ -59,11 +82,17 @@ test("all map sizes and densities generate a shared sea and exactly one capital 
 });
 test("compact games keep five objectives, even with fewer ports", () => {
   for (const ports of ["", "13", "35", "43"]) {
-    const options = optionsFrom(new URLSearchParams("size=compact&ports=" + ports));
+    const options = optionsFrom(
+      new URLSearchParams("size=compact&ports=" + ports),
+    );
     expect(options).toMatchObject(startingMap);
   }
   for (const layout of [undefined, "atolls", "fjords", "canal"] as const) {
-    const { map, cities } = generateMap({ ...defaults, ...startingMap, layout });
+    const { map, cities } = generateMap({
+      ...defaults,
+      ...startingMap,
+      layout,
+    });
     expect([map.width, map.height]).toEqual([73, 45]);
     expect(cities).toHaveLength(13);
     expect(cities.filter((c) => c.star)).toHaveLength(5);
@@ -171,17 +200,19 @@ test("four distinct buildings, two construction jobs and both ends of trade", ()
   expect(g.lanes!.get(port.tile)?.reserve).toBe(40);
 });
 test("escort bubbles stack with a cap, fall off with distance and recharge", () => {
-  const g = create("hunt"),
-    [deck, a, b] = g.units;
-  place(deck, 27);
-  place(a, 23);
-  place(b, 31);
+  const g = create("domination");
+  const { col, row } = openWaterRow(g, 14);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const [a, b] = g.units.filter((u) => !u.team && u.kind === "destroyer");
+  place(deck, col + 7, row);
+  place(a, col + 3, row);
+  place(b, col + 11, row);
   expect(protection(g, deck).missile).toBe(25);
-  place(a, 24);
+  place(a, col + 4, row);
   const one = protection(g, deck);
   expect(one.missile).toBe(59);
   expect(one.aa).toBe(21);
-  place(b, 30);
+  place(b, col + 10, row);
   expect(protection(g, deck).missile).toBe(77);
   expect(deploy(g, a)).toBeTrue();
   expect(protection(g, deck).missile).toBe(85);
@@ -193,15 +224,17 @@ test("escort bubbles stack with a cap, fall off with distance and recharge", () 
   expect(deploy(g, a)).toBeTrue();
 });
 test("same incoming attack roll hits a lone carrier and is blocked with an escort", () => {
-  for (const source of [8, 9])
+  for (const enemyKind of ["submarine", "cruiser"] as const)
     for (const escort of [true, false]) {
-      const g = create("hunt"),
-        [deck, ship] = g.units,
-        enemy = g.units[source];
+      const g = create("domination");
+      const { col, row } = openWaterRow(g, 16);
+      const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+      const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+      const enemy = g.units.find((u) => u.team === 1 && u.kind === enemyKind)!;
       g.units = [deck, ship, enemy];
-      place(deck, 27);
-      place(ship, escort ? 25 : 19);
-      place(enemy, 31);
+      place(deck, col + 10, row);
+      place(ship, escort ? col + 8 : col + 2, row);
+      place(enemy, col + 14, row);
       g.air.roll = () => 0.4;
       launchSurface(g, enemy, deck);
       expect(g.air.rounds.length).toBe(1);
@@ -209,34 +242,35 @@ test("same incoming attack roll hits a lone carrier and is blocked with an escor
       advanceAir(g);
       expect(g.air.saves.length).toBe(escort ? 1 : 0);
       expect(deck.hp).toBe(
-        escort ? deck.max : deck.max - (source === 8 ? 110 : 85),
+        escort ? deck.max : deck.max - (enemyKind === "submarine" ? 110 : 85),
       );
     }
 });
 test("destroyers get passive warnings, active exposure is shared, close attacks stay visible through the next turn", () => {
-  const g = create("hunt"),
-    ship = g.units[1],
-    sub = g.units[8],
-    cruiser = g.units[4];
+  const g = create("domination");
+  const { col, row } = openWaterRow(g, 20);
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
   g.units = [ship, sub, cruiser];
-  place(ship, 25);
-  place(sub, 29);
-  place(cruiser, 20);
+  place(ship, col + 10, row);
+  place(sub, col + 14, row);
+  place(cruiser, col + 5, row);
   expect(passiveContact(g, ship)).toBeTrue();
   expect(visible(g, sub)).toBeFalse();
   sub.sonar = true;
-  place(ship, 17);
+  place(ship, col + 2, row);
   expect(visible(g, sub)).toBeTrue();
-  place(ship, 16);
+  place(ship, col + 1, row);
   expect(visible(g, sub)).toBeFalse();
-  place(cruiser, 21);
+  place(cruiser, col + 6, row);
   expect(visible(g, sub)).toBeTrue();
   sub.sonar = false;
-  place(ship, 25);
+  place(ship, col + 10, row);
   expect(setSonar(g, ship.id, true)).toBeTrue();
   expect(engage(g, ship.id, sub.id)).toBeTrue();
   ship.sonar = false;
-  place(ship, 26);
+  place(ship, col + 14, row);
   ship.stance = "hold";
   sub.stance = "auto";
   g.time = 1.95;
@@ -326,10 +360,6 @@ test("walls add a turn of occupation and are exclusive to Domination", () => {
   expect(port.team).toBe(-1);
   run(g, 10);
   expect(port.team).toBe(0);
-  const h = create("hunt");
-  h.cash[0] = 100;
-  expect(buy(h, h.cities[0].tile, "walls")).toBeFalse();
-  expect(quote(h, h.cities[0], "carrier").paid).toBe(15);
 });
 
 import { orderCityStrike, canRebase, setGrounded } from "../../src/game/air";

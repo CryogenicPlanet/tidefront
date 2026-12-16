@@ -171,9 +171,6 @@ test("both Domination flagships open with a stowed AWACS and a full wing", () =>
       expect(moveAwacs(g, planes[0], tile.id, team)).toBeTrue();
     }
   }
-  expect(
-    create("hunt").air.fighters.some((f) => f.model === "awacs"),
-  ).toBeFalse();
 });
 
 test("patrol hops use current position, with a live 28-hex limit from the deck", () => {

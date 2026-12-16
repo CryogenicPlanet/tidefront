@@ -645,7 +645,6 @@ export function runOperationComputerTurn(
   assign: (g: State, u: Unit, tile: number) => boolean,
 ) {
   const { tiles } = g.grid;
-  const base = g.cities.at(-1);
   const fleet = g.units.filter((u) => u.team === 1);
   let saving = false;
   if (op.contest) {
@@ -749,26 +748,6 @@ export function runOperationComputerTurn(
     }
     if (!saving) {
       considerSpecUnits(g, op, contest, fleet, front);
-    }
-  } else if (base) {
-    if (base.team === 1 && canSpecialize(base) && fleet.length >= 5)
-      purchase(g, 1, base, op.mode === "hunt" ? "aviation" : "shipyard");
-    for (const port of g.cities)
-      if (
-        port !== base &&
-        port.team === 1 &&
-        canSpecialize(port) &&
-        g.cash[1] >= 16
-      )
-        purchase(g, 1, port, "factory");
-    if (base.team === 1 && fleet.length < 5) {
-      const kind =
-        fleet.filter((u) => u.kind === "destroyer").length < 2
-          ? "destroyer"
-          : fleet.some((u) => u.kind === "cruiser")
-            ? "submarine"
-            : "cruiser";
-      purchase(g, 1, base, kind);
     }
   }
   const airfield = resupply(g);

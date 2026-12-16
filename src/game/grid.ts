@@ -76,38 +76,6 @@ export function grid(
   };
 }
 export type Grid = ReturnType<typeof grid>;
-const islands = [
-  [4, 21, 4, 2],
-  [60, 21, 4, 2],
-  [32, 21, 4, 2],
-  [20, 9, 3, 2],
-  [44, 33, 3, 2],
-  [12, 32, 4, 2],
-  [52, 6, 4, 2],
-  [31, 4, 2, 2],
-  [32, 34, 2, 2],
-  [42, 14, 2, 3],
-  [22, 26, 2, 3],
-  [13, 14, 1, 2],
-  [51, 24, 1, 2],
-  [37, 28, 2, 1],
-  [27, 10, 2, 1],
-  [9, 6, 2, 1],
-  [55, 32, 2, 1],
-  [17, 19, 1, 1],
-  [47, 19, 1, 1],
-  [25, 32, 1, 1],
-  [39, 6, 1, 1],
-  [6, 27, 1, 1],
-  [58, 11, 1, 1],
-];
-export function createStraits() {
-  return grid(65, 39, (x, y) =>
-    islands.some(
-      ([a, b, w, h]) => ((x - a) / w) ** 2 + ((y - b) / h) ** 2 <= 1.01,
-    ),
-  );
-}
 
 // Clip the segment against the three pairs of parallel sides of each land hex.
 const halfDx = dx / 2;

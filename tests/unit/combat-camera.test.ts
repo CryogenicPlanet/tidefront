@@ -6,7 +6,7 @@ import { create } from "../../src/game/isles";
 import { match, world } from "../../src/multiplayer/duel";
 import { seatState } from "../../src/multiplayer/seat-state";
 
-function scene(g = create("classic", 13)) {
+function scene(g = create("domination", 13)) {
   const director = combatCamera();
   const settings = {
     active: true,

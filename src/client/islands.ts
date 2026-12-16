@@ -284,7 +284,6 @@ import {
 import type { SheetController } from "./mobile-sheet";
 
 export function mountGame(
-  mode: NonNullable<Parameters<typeof create>[0]>,
   match?: Session,
   getSheet?: () => SheetController | null,
 ): () => void {
@@ -307,10 +306,9 @@ export function mountGame(
       if (!disposed) rafId = requestAnimationFrame(frame);
     };
     const matchStarted = Date.now();
-    const lesson =
-      !match && mode === "domination"
-        ? lessonIndex(new URLSearchParams(location.search))
-        : null;
+    const lesson = !match
+      ? lessonIndex(new URLSearchParams(location.search))
+      : null;
     const training = lesson === null ? null : trainingGame(lesson);
     const finish = match
       ? null
@@ -320,7 +318,7 @@ export function mountGame(
     const g =
       training?.g ??
       match?.state ??
-      create(mode, mode !== "domination" && Math.random() < 0.5 ? 25 : 13, {
+      create("domination", 13, {
         ...optionsFrom(new URLSearchParams(location.search)),
         ...experiment(new URLSearchParams(location.search), location.hostname),
       });
@@ -342,7 +340,7 @@ export function mountGame(
       ? undefined
       : trackMatch(
           g,
-          mode,
+          "domination",
           match && {
             matchKey: match.matchKey,
             seat: match.view.team === 0 ? "host" : "guest",
@@ -534,22 +532,8 @@ export function mountGame(
       expires = 0;
       refresh();
     };
-    const menu = el("missions") as HTMLSelectElement;
-    menu.hidden = !!contest;
-    menu.onchange = () => {
-      if (menu.value)
-        location.href =
-          location.pathname +
-          (menu.value === "classic"
-            ? "?mission=classic"
-            : menu.value === "navy"
-              ? "?navy"
-              : "?mission=" + menu.value);
-    };
     if (g.op) {
       document.body.classList.add("operation");
-      el("scenario").hidden = true;
-      menu.value = g.op.mode;
       const rows: [string, Record<TargetClass, number>, number][] = [
         ["Cruiser", matchups.cruiser, 8],
         ["Destroyer", matchups.destroyer, 2],
@@ -680,11 +664,6 @@ export function mountGame(
       document.title =
         "Tidefront · " +
         (survival ? formats.survival.title : missions[g.op.mode].title);
-    } else if (g.lanes) {
-      el("scenario").textContent = "Play Classic ↗";
-      el("scenario").setAttribute("href", "?mission=classic");
-      el("objective").textContent = "Supply 3 ports for 30s";
-      el("logo").querySelector("span")!.textContent = "Sea Lanes";
     }
     const benefits = {
       tower: `+${towerBonus} vision · Sonar radius 4`,
@@ -4040,34 +4019,6 @@ export function mountGame(
           (i ? "Red " : "Blue ") +
           score(g, i === 0 ? 0 : 1) +
           (g.hold[i] > 0 ? " · " + durationLabel(30 - g.hold[i]) : "");
-      if (!contest) {
-        const goal = g.op
-          ? missions[g.op.mode].goal
-          : g.lanes
-            ? "Supply 3 ports for 30s"
-            : "Hold 3 cities for 30s";
-        el("objective").textContent = goal.replace("30s", "3 turns");
-      }
-      if (g.op) {
-        const op = g.op;
-        el("blue").textContent =
-          op.mode === "hunt"
-            ? "CV " +
-              Math.ceil(
-                g.units.find((u) => u.id === op.flagships[0])?.hp ?? 0,
-              ) +
-              " HP"
-            : Math.floor(op.progress / 10) + " / 3 turns";
-        const flag = g.units.find((u) => u.id === op.flagships[1]);
-        el("red").textContent =
-          op.mode === "hunt"
-            ? flag && visible(g, flag)
-              ? "Spotted"
-              : op.contacts.has(op.flagships[1])
-                ? "Lost contact"
-                : "Unseen"
-            : "Meridian";
-      }
       if (contest) {
         for (const t of [0, 1] as const) {
           const n =
@@ -5404,10 +5355,6 @@ export function mountGame(
             const q = view.project(p.x, p.z, p.y);
             svg += `<text x="${q.x}" y="${q.y}" text-anchor="middle" font-size="17" fill="${friendly ? "#b9f6ff" : "#ff896e"}">✈</text>`;
           }
-        }
-        if (!contest && g.op.mode !== "hunt" && !g.op.ports.has(g.op.target)) {
-          const p = view.project(tiles[g.op.target].x, tiles[g.op.target].z);
-          svg += `<g data-objective="" transform="translate(${p.x} ${p.y})"><circle r="22" fill="#ffdb6915" stroke="#ffda66" stroke-dasharray="5 4" stroke-width="2"/><path d="M0 -9L7 0L0 9L-7 0Z" fill="#ffda66"/><text y="41" text-anchor="middle" font-family="B" font-size="17" fill="#ffdf91">Meridian</text></g>`;
         }
         for (const ship of visibleById.values())
           if (ship.team && !(g.remote ? seen(g, ship) : inView(ship))) {
@@ -6940,28 +6887,7 @@ export function mountGame(
           return;
         }
         dialog.querySelector("h1")!.textContent = result;
-        dialog.querySelector("p")!.textContent =
-          g.time >= 300
-            ? g.lanes
-              ? "Time is up. Only supplied ports count."
-              : "Time is up."
-            : g.lanes
-              ? "Three ports supplied for 30 seconds."
-              : "Three cities held for 30 seconds.";
-        if (g.op)
-          dialog.querySelector("p")!.textContent =
-            g.time >= 300
-              ? "Mission time expired."
-              : g.op.mode === "hunt"
-                ? g.winner === 0
-                  ? "Red flagship sunk."
-                  : g.winner === 1
-                    ? "Your flagship was lost."
-                    : "Both flagships were lost."
-                : g.winner === 0
-                  ? "Meridian secured."
-                  : "Haven fell.";
-        if (contest) dialog.querySelector("p")!.textContent = contest.reason;
+        dialog.querySelector("p")!.textContent = contest?.reason ?? "";
         dialog
           .querySelector("p")!
           .append(" · " + matchDuration(Date.now() - matchStarted));
@@ -6970,8 +6896,8 @@ export function mountGame(
       }
       scheduleFrame();
     }
-    const nav = menu.parentElement!;
     const back = el("backToMenu") as HTMLAnchorElement;
+    const nav = back.closest("nav")!;
     nav.addEventListener(
       "click",
       (e) => {

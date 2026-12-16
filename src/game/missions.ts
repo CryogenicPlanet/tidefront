@@ -14,7 +14,7 @@ import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows, targetClass } from "./matchups";
 import type { City, State, Team, Tile, Unit, Kind } from "./isles";
-import { supplied, nearLane, updateSupply } from "./supply";
+import { nearLane, updateSupply } from "./supply";
 import {
   flightFor,
   combatTime,
@@ -38,21 +38,6 @@ export const missions = {
     title: "Archipelago Domination",
     goal: "First to 100 VP",
     hint: "",
-  },
-  hunt: {
-    title: "Carrier Hunt",
-    goal: "Sink the red flagship",
-    hint: "Scout the straits with a fighter. Find the red carrier and keep yours afloat.",
-  },
-  invasion: {
-    title: "Island Invasion",
-    goal: "Supply Meridian for 30s",
-    hint: "Take Meridian with a destroyer or landed mobile AA unit. Keep its supply route open.",
-  },
-  blockade: {
-    title: "Blockade",
-    goal: "Deny supply for 30s",
-    hint: "Move the eastern submarine to the orange route. Select Blockade to cut supply. Nearby patrols can spot you.",
   },
 };
 export type Mission = keyof typeof missions;
@@ -703,26 +688,8 @@ function recordContacts(
   }
 }
 export function outcome(g: State, dt: number) {
-  const op = g.op!;
-  if (op.contest) return resolveDomination(g, op.contest, dt);
-  const [blue, red] = op.flagships.map((id) =>
-    g.units.some((u) => u.id === id),
-  );
-  const target = g.cities.find((c) => c.tile === op.target)!;
-  if (op.mode === "hunt") {
-    if (!blue || !red) g.winner = blue ? 0 : red ? 1 : -1;
-  } else {
-    const holding =
-      op.mode === "invasion"
-        ? target.team === 0 && supplied(g, target)
-        : target.team === 0 ||
-          g.cities.at(-1)?.team === 0 ||
-          g.lanes?.get(target.tile)?.blockedAt != null;
-    op.progress = holding ? Math.round((op.progress + dt) * 1e6) / 1e6 : 0;
-    if (op.progress >= 30) g.winner = 0;
-    else if (g.cities[0].team !== 0) g.winner = 1;
-  }
-  if (g.time >= 300 && g.winner === null) g.winner = 1;
+  const contest = g.op?.contest;
+  if (contest) return resolveDomination(g, contest, dt);
 }
 // Compare legal patrol circles by how much uncharted water or land they cover.
 // Sample the chart on a coarse lattice, without consulting hidden terrain.
@@ -764,14 +731,10 @@ export function patrol(
   g: State,
   move: (u: Unit, tile: number) => boolean | void,
 ) {
-  const op = g.op!,
-    id = g.grid.id;
+  const op = g.op!;
 
-  const lane = g.lanes?.get(op.target);
   const red = g.units.filter((u) => u.team);
-  const hunt = op.mode === "hunt";
   const phase = Math.floor(g.time / 10);
-  const y = op.approach;
   const alarm = (
     op.contest?.network.routes ?? [...(g.lanes?.values() ?? [])]
   ).some((l) => l.team === 1 && l.blockedAt !== null);
@@ -839,8 +802,8 @@ export function patrol(
   if (op.contest) expand(g, op.contest, red, move);
   if (op.contest && op.policy && op.policy !== "rules")
     maneuver(g, red, foes, op.policy, move);
-  for (const [i, u] of red.entries()) {
-    if (!op.contest && u.kind === "submarine" && nearLane(g, u)) {
+  for (const u of red) {
+    if (u.kind === "submarine" && nearLane(g, u) && !op.contest) {
       u.blockading = "covert";
       u.path = [];
       continue;
@@ -893,47 +856,6 @@ export function patrol(
       !g.cities.some((c) => c.team === 0)
     ) {
       move(u, g.grid.nearest(close.x, close.z).id);
-      continue;
     }
-    if (op.contest) continue;
-    if (close) {
-      if (
-        Math.hypot(close.x - u.x, close.z - u.z) <
-        hex *
-          (u.kind === "cruiser"
-            ? 18
-            : u.kind === "submarine"
-              ? 15
-              : u.kind === "carrier"
-                ? strikeHexes(g)
-                : 2.8)
-      )
-        u.path = [];
-      else move(u, g.grid.nearest(close.x, close.z).id);
-      continue;
-    }
-    if (
-      !hunt &&
-      lane?.team === 1 &&
-      lane.blockedAt != null &&
-      u.kind === "destroyer"
-    ) {
-      move(u, lane.path[Math.floor(lane.path.length / 2)]);
-      continue;
-    }
-    if (!hunt && u.kind === "submarine" && lane?.team === 0) {
-      move(u, lane.path[Math.floor(lane.path.length / 2)]);
-      continue;
-    }
-    if (u.path.length && !u.blocked) continue;
-    const route = [id(33, y), id(18, 18), id(8, 19), id(19, 29), id(35, 16)];
-    move(
-      u,
-      hunt
-        ? route[(Math.floor(phase / 6) + (i === 2 ? 1 : 0)) % route.length]
-        : u.kind === "destroyer" && (op.mode === "invasion" || lane?.team === 0)
-          ? op.target
-          : id(32 + i * 3, 15 + (i % 2) * 3),
-    );
   }
 }

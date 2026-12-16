@@ -1,31 +1,21 @@
 import { experiment } from "../game/experiments";
 import { useLayoutEffect, useRef, useState } from "react";
-import { missions, type Mission } from "../game/missions";
 import { Lobby } from "../multiplayer/lobby";
 import { createSession } from "../multiplayer/session";
 import { GameHud } from "./GameHud";
 import { mountGame } from "./islands";
 import type { SheetController } from "./mobile-sheet";
 
-type Mode = Mission | "navy" | "classic";
 type Connection = Parameters<typeof createSession>;
 type Screen =
   | { kind: "lobby"; failure?: string }
-  | { kind: "game"; mode: Mode; connection?: Connection };
+  | { kind: "game"; connection?: Connection };
 
 function initialScreen(): Screen {
   const query = new URLSearchParams(location.search);
   if (query.has("duel")) return { kind: "lobby" };
-  const mode = query.get("mission");
-  if (mode && isMission(mode)) return { kind: "game", mode };
-  if (query.has("navy")) return { kind: "game", mode: "navy" };
-  if (mode === "classic" || location.pathname === "/islands.html")
-    return { kind: "game", mode: "classic" };
+  if (query.get("mission") === "domination") return { kind: "game" };
   return { kind: "lobby" };
-}
-
-function isMission(value: string): value is Mission {
-  return Object.hasOwn(missions, value);
 }
 
 export function App() {
@@ -36,10 +26,9 @@ export function App() {
   useLayoutEffect(() => {
     document.body.classList.toggle("duel", screen.kind === "lobby");
     if (screen.kind !== "game") return;
-    const { mode, connection } = screen;
+    const { connection } = screen;
     try {
       return mountGame(
-        mode,
         connection && createSession(...connection),
         () => sheetRef.current,
       );
@@ -68,7 +57,7 @@ export function App() {
     return (
       <GameHud
         format={options.format ?? "domination"}
-        trials={screen.mode === "domination" && !!options.trials}
+        trials={!!options.trials}
         onSheet={(controller) => {
           sheetRef.current = controller;
         }}
@@ -79,9 +68,7 @@ export function App() {
     <Lobby
       code={location.hash.slice(1)}
       {...(screen.failure !== undefined ? { failure: screen.failure } : {})}
-      onStart={(...connection) =>
-        setScreen({ kind: "game", mode: "domination", connection })
-      }
+      onStart={(...connection) => setScreen({ kind: "game", connection })}
     />
   );
 }

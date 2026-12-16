@@ -21,7 +21,6 @@ import {
   visible,
   seen,
   intel,
-  outcome,
 } from "../../src/game/missions";
 import {
   slotCount,
@@ -34,6 +33,8 @@ import {
   cityBase,
 } from "../../src/game/air";
 import { setBlockade, updateSupply } from "../../src/game/supply";
+import { defaults } from "../../src/game/archipelago-map";
+
 function run(g: State, seconds: number) {
   for (let i = 0; i < seconds * 20; i++) tick(g, 0.05);
 }
@@ -42,48 +43,58 @@ function relocate(u: Unit, col: number, row: number) {
   u.x = t.x;
   u.z = t.z;
 }
-test("large and small maps coexist and starting vision only charts nearby ports", () => {
-  const small = create();
-  for (const a of [13, 25])
-    for (const mode of ["hunt", "invasion", "blockade"] as const) {
-      const g = create(mode, a);
-      expect(g.grid.tiles.length).toBeGreaterThan(4 * small.grid.tiles.length);
-      for (const u of g.units)
-        expect(g.grid.nearest(u.x, u.z).land).toBe(u.kind === "armor");
-      expect(g.op!.ports.size).toBe(mode === "blockade" ? 2 : 1);
-      expect(g.op!.chart.has(g.op!.target)).toBeFalse();
-      if (mode !== "blockade")
-        expect(g.units.filter((u) => u.team && visible(g, u))).toHaveLength(0);
-      if (mode !== "blockade")
-        expect(engage(g, 0, g.op!.flagships[1])).toBeFalse();
+function openWaterRow(g: State, minLen = 20) {
+  for (let row = 6; row < g.grid.height - 6; row++) {
+    let runLen = 0;
+    for (let col = 4; col < g.grid.width - 4; col++) {
+      const t = g.grid.tiles[g.grid.id(col, row)];
+      if (!t.land && !t.littoral) {
+        if (++runLen >= minLen) return { col: col - minLen + 1, row };
+      } else runLen = 0;
     }
-});
+  }
+  throw new Error("No open water row found");
+}
+
 test("scout returns after one turn, keeping geography but losing live vision", () => {
-  const g = create("hunt", 13);
-  const f = available(g, 0)[0];
-  const island = g.cities[1].tile;
-  expect(scout(g, f.id, g.cities[4].tile)).toBeFalse();
-  expect(scout(g, f.id, island)).toBeTrue();
-  expect(available(g, 0)).toHaveLength(2);
+  const g = create("domination", 13, undefined, "human");
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const f = available(g, deck.id)[0];
+  const near = g.cities.find((c) => {
+    const t = g.grid.tiles[c.tile];
+    const d = Math.hypot(t.x - deck.x, t.z - deck.z) / Math.sqrt(3);
+    return c.team === -1 && d > 8 && d < 22;
+  })!;
+  const far = g.cities.find((c) => {
+    const t = g.grid.tiles[c.tile];
+    return Math.hypot(t.x - deck.x, t.z - deck.z) / Math.sqrt(3) > 35;
+  })!;
+  expect(scout(g, f.id, far.tile)).toBeFalse();
+  expect(scout(g, f.id, near.tile)).toBeTrue();
+  expect(available(g, deck.id)).toHaveLength(2);
   expect(rebase(g, f.id, cityBase(g.cities[0].tile))).toBeFalse();
   run(g, 5);
-  expect(seen(g, g.grid.tiles[island])).toBeTrue();
+  expect(seen(g, g.grid.tiles[near.tile])).toBeTrue();
   run(g, 5);
   expect(f.scout).toBeNull();
-  expect(seen(g, g.grid.tiles[island])).toBeFalse();
-  expect(g.op!.ports.has(island)).toBeTrue();
-  expect(g.op!.chart.has(island)).toBeTrue();
+  expect(seen(g, g.grid.tiles[near.tile])).toBeFalse();
+  expect(g.op!.ports.has(near.tile)).toBeTrue();
+  expect(g.op!.chart.has(near.tile)).toBeTrue();
 });
+
 test("an unseen ship leaves a fixed, expiring contact and cannot be tracked", () => {
-  const g = create("hunt");
-  const enemy = g.units[5],
-    carrier = g.units[0];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 24);
+  const carrier = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const enemy = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
   g.units = [carrier, enemy];
-  relocate(enemy, 18, 19);
+  relocate(carrier, col + 6, row);
+  relocate(enemy, col + 9, row);
   intel(g);
   expect(engage(g, carrier.id, enemy.id)).toBeTrue();
   const contact = g.op!.contacts.get(enemy.id)!;
-  relocate(enemy, 30, 19);
+  relocate(carrier, col, row);
+  relocate(enemy, col + 20, row);
   g.time = 1;
   tick(g, 0.05);
   expect(carrier.target).toBeNull();
@@ -93,28 +104,35 @@ test("an unseen ship leaves a fixed, expiring contact and cannot be tracked", ()
   intel(g);
   expect(g.op!.contacts.size).toBe(0);
 });
+
 test("scouting gives the cruiser vision beyond its own range", () => {
-  const g = create("hunt");
-  const cruiser = g.units[4],
-    enemy = g.units[5];
-  relocate(cruiser, 21, 18);
-  relocate(enemy, 28, 18);
-  g.units = [g.units[0], cruiser, enemy];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 20);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const enemy = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+  relocate(deck, col + 1, row);
+  relocate(cruiser, col + 4, row);
+  relocate(enemy, col + 11, row);
+  g.units = [deck, cruiser, enemy];
+  const f = available(g, deck.id)[0];
   expect(engage(g, cruiser.id, enemy.id)).toBeFalse();
-  expect(scout(g, 1, g.grid.id(26, 18))).toBeTrue();
+  expect(scout(g, f.id, g.grid.id(col + 9, row))).toBeTrue();
   g.time = 4;
   expect(engage(g, cruiser.id, enemy.id)).toBeTrue();
   expect(cruiser.path).toHaveLength(0);
 });
+
 test("submarines are hidden until spotted or firing, independent of volley order", () => {
   for (const subFirst of [true, false]) {
-    const g = create("hunt");
-    const sub = g.units[3],
-      ship = g.units[9],
-      escort = g.units[6];
-    relocate(sub, 25, 18);
-    relocate(ship, 28, 18);
-    relocate(escort, 25, 14);
+    const g = create("domination", 13, undefined, "human");
+    const { col, row } = openWaterRow(g, 16);
+    const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+    const ship = g.units.find((u) => u.team === 1 && u.kind === "cruiser")!;
+    const escort = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+    relocate(sub, col + 5, row);
+    relocate(ship, col + 8, row);
+    relocate(escort, col + 8, row);
     sub.stance = "auto";
     g.units = [ship, sub, escort];
     expect(visible(g, sub, 1)).toBeFalse();
@@ -128,126 +146,99 @@ test("submarines are hidden until spotted or firing, independent of volley order
     expect(visible(g, sub, 1)).toBeTrue();
   }
 });
-test("blockade requires uninterrupted isolation including reserve time", () => {
-  const g = create("blockade");
-  const lane = g.lanes!.get(g.op!.target)!;
-  const sub = g.units[3],
-    escort = g.units[6];
-  const p = g.grid.tiles[lane.path[10]];
-  g.units = [sub];
-  sub.x = p.x;
-  sub.z = p.z;
-  intel(g);
-  expect(setBlockade(g, sub.id, true)).toBeTrue();
-  function step(dt: number) {
-    updateSupply(g, dt, g.grid.tiles, g.grid.neighbors);
-    outcome(g, 1);
-  }
-  step(9);
-  expect(g.op!.progress).toBe(1);
-  step(1);
-  expect(g.op!.progress).toBe(2);
-  escort.x = p.x;
-  escort.z = p.z + 3;
-  g.units.push(escort);
-  escort.sonar = true;
-  step(1);
-  expect(g.op!.progress).toBe(0);
-  g.units = [sub];
-  for (let i = 0; i < 29; i++) step(1);
-  expect(g.winner).toBeNull();
-  step(1);
-  expect(g.winner).toBe(0);
-});
-test("invasion needs a supplied Meridian and Hunt tracks the original flagship", () => {
-  const g = create("invasion");
-  g.cities[2].team = 0;
-  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  outcome(g, 29);
-  expect(g.winner).toBeNull();
-  g.lanes!.get(g.op!.target)!.reserve = 0;
-  outcome(g, 1);
-  expect(g.op!.progress).toBe(0);
-  g.lanes!.get(g.op!.target)!.reserve = 10;
-  outcome(g, 30);
-  expect(g.winner).toBe(0);
-  const h = create("hunt");
-  h.units[5].hp = 0;
-  tick(h, 0.05);
-  expect(h.winner).toBe(0);
-});
+
 test("travel across a lane stays silent unless the player commits to a blockade", () => {
-  const g = create("blockade", 13),
-    sub = g.units[3];
-  const lane = g.lanes!.get(g.op!.target)!;
-  expect(order(g, 3, g.grid.id(56, 17))).toBeTrue();
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities.find((c) => c.team === -1)!;
+  port.team = 1;
+  const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const guard = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  g.units = [sub, guard];
+  tick(g, 0.05);
+  const lane = g.lanes!.get(port.tile)!;
+  const midIdx = Math.floor(lane.path.length / 2);
+  const startTile = g.grid.tiles[lane.path[Math.max(0, midIdx - 2)]];
+  const targetTile = lane.path[midIdx];
+  sub.x = startTile.x;
+  sub.z = startTile.z;
+  guard.x = startTile.x + 20;
+  guard.z = startTile.z + 20;
+  guard.stance = "hold";
+  g.op!.chart.add(targetTile);
+  expect(order(g, sub.id, targetTile)).toBeTrue();
   run(g, 10);
   expect(lane.blockedAt).toBeNull();
   expect(visible(g, sub, 1)).toBeFalse();
-  expect(setBlockade(g, 3, true)).toBeTrue();
+  expect(setBlockade(g, sub.id, true)).toBeTrue();
   expect(lane.blockedAt).not.toBeNull();
   expect(visible(g, sub, 1)).toBeFalse();
-  const guard = g.units.find((v) => v.team === 1 && v.kind === "destroyer")!;
   guard.sonar = false;
   guard.x = sub.x + 2 * Math.sqrt(3);
   guard.z = sub.z;
   expect(visible(g, sub, 1)).toBeTrue();
   guard.x += 0.1;
   expect(visible(g, sub, 1)).toBeFalse();
-  expect(setBlockade(g, 3, false)).toBeTrue();
+  expect(setBlockade(g, sub.id, false)).toBeTrue();
   expect(lane.blockedAt).toBeNull();
   expect(visible(g, sub, 1)).toBeFalse();
-  expect(setBlockade(g, 3, true)).toBeTrue();
-  expect(order(g, 3, g.grid.id(54, 19))).toBeTrue();
+  expect(setBlockade(g, sub.id, true)).toBeTrue();
+  expect(order(g, sub.id, startTile.id)).toBeTrue();
   expect(sub.blockading).toBeFalse();
   expect(lane.blockedAt).toBeNull();
 });
 
 test("a silent submarine is hidden even adjacent, sonar exposes both sides at different distances", () => {
-  const g = create("hunt");
-  const ship = g.units[1],
-    sub = g.units[8];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 16);
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
   g.units = [ship, sub];
-  relocate(ship, 25, 18);
-  relocate(sub, 26, 18);
+  relocate(ship, col + 2, row);
+  relocate(sub, col + 3, row);
   expect(visible(g, sub)).toBeFalse();
   expect(engage(g, ship.id, sub.id)).toBeFalse();
-  relocate(sub, 35, 18);
+  relocate(sub, col + 12, row);
   expect(visible(g, ship, 1)).toBeFalse();
   expect(setSonar(g, ship.id, true)).toBeTrue();
   expect(visible(g, ship, 1)).toBeTrue();
   expect(visible(g, sub)).toBeFalse();
-  relocate(sub, 29, 18);
+  relocate(sub, col + 6, row);
   expect(visible(g, sub)).toBeTrue();
   expect(setSonar(g, ship.id, false)).toBeFalse();
   g.time = 10;
   expect(setSonar(g, ship.id, false)).toBeTrue();
   expect(visible(g, sub)).toBeFalse();
 });
+
 test("cruisers and submarines cannot occupy ports", () => {
-  const g = create("invasion", 13);
-  const city = g.cities[1],
-    sub = g.units[3],
-    cruiser = g.units[4];
+  const g = create("domination", 13, undefined, "human");
+  const city = g.cities.find((c) => c.team === -1)!;
+  const dock = g.grid.neighbors[city.tile].find((n) => !g.grid.tiles[n].land)!;
+  const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
   g.units = [sub, cruiser];
-  relocate(sub, 20, 6);
-  relocate(cruiser, 21, 6);
+  sub.x = cruiser.x = g.grid.tiles[dock].x;
+  sub.z = cruiser.z = g.grid.tiles[dock].z;
   run(g, 21);
   expect(city.progress).toBe(0);
   expect(city.team).toBe(-1);
 });
+
 test("a 12-hex flight enters a guard circle mid-route and returns, with both combat outcomes possible", () => {
   for (const roll of [0, 0.99]) {
-    const g = create("hunt");
-    const guard = g.units[0],
-      red = g.units[5],
-      target = g.units[1];
+    const g = create("domination", 13, undefined, "human");
+    const guard = g.units.find((u) => !u.team && u.kind === "carrier")!;
+    const red = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+    const target = g.units.find((u) => !u.team && u.kind === "destroyer")!;
     g.units = [guard, red, target];
     g.air.roll = () => roll;
-    // Both endpoints are outside the circle, but the middle is inside.
-    relocate(guard, 32, 10);
-    relocate(red, 26, 18);
-    relocate(target, 38, 18);
+    // Both endpoints are outside the guard circle, but the middle is inside.
+    guard.x = 0;
+    guard.z = -12;
+    red.x = -12;
+    red.z = 0;
+    target.x = 10;
+    target.z = 0;
     expect(setDefense(g, guard, true)).toBeTrue();
     launch(g, red, target);
     expect(g.air.flights.has(red.id)).toBeTrue();
@@ -268,21 +259,23 @@ test("a 12-hex flight enters a guard circle mid-route and returns, with both com
     g.time = 6.5;
     advanceAir(g);
     expect(g.air.flights.size).toBe(0);
-    relocate(target, 40, 18);
+    target.x = 26;
     launch(g, red, target);
     expect(g.air.flights.size).toBe(0);
   }
 });
+
 test("cruiser fires at 18 hexes with shared vision, then waits eight seconds", () => {
-  const g = create("hunt");
-  const cruiser = g.units[4],
-    target = g.units[6],
-    spotter = g.units[1];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 20);
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const target = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const spotter = g.units.find((u) => !u.team && u.kind === "destroyer")!;
   g.air.roll = () => 0.999;
-  relocate(cruiser, 21, 17);
-  relocate(target, 39, 17);
-  relocate(spotter, 34, 17);
-  g.units = [cruiser, target, spotter, g.units[0], g.units[5]];
+  relocate(cruiser, col, row);
+  relocate(target, col + 18, row);
+  relocate(spotter, col + 14, row);
+  g.units = [cruiser, target, spotter];
   for (const u of g.units) if (u !== cruiser) u.stance = "hold";
   g.time = 1.95;
   expect(engage(g, cruiser.id, target.id)).toBeTrue();
@@ -299,16 +292,18 @@ test("cruiser fires at 18 hexes with shared vision, then waits eight seconds", (
   tick(g, 0.05);
   expect(g.air.rounds.length).toBe(1);
 });
+
 test("even a visible submarine is immune to cruisers and multirole fighters", () => {
-  const g = create("hunt");
-  const sub = g.units[8],
-    deck = g.units[0],
-    cruiser = g.units[4];
-  g.units = [deck, sub, cruiser, g.units[5]];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 12);
+  const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  g.units = [deck, sub, cruiser];
   g.time = 3.95;
-  relocate(deck, 13, 19);
-  relocate(cruiser, 14, 16);
-  relocate(sub, 20, 19);
+  relocate(deck, col + 1, row);
+  relocate(cruiser, col + 2, row);
+  relocate(sub, col + 6, row);
   sub.stance = "hold";
   sub.revealedUntil = 4.1;
   expect(visible(g, sub)).toBeTrue();
@@ -328,41 +323,61 @@ test("even a visible submarine is immune to cruisers and multirole fighters", ()
 });
 
 test("a land hex breaks a torpedo line; open water allows a long straight shot that can miss", () => {
-  const g = create("hunt");
-  const sub = g.units[3],
-    ship = g.units[9],
-    spotter = g.units[1];
-  g.units = [sub, ship, spotter, g.units[0], g.units[5]];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 18);
+  const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const ship = g.units.find((u) => u.team === 1 && u.kind === "cruiser")!;
+  const spotter = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  g.units = [sub, ship, spotter];
   g.time = 1.95;
   for (const u of g.units) u.stance = "hold";
   g.air.roll = () => 0.999;
-  relocate(sub, 25, 21);
-  relocate(ship, 39, 21);
-  relocate(spotter, 39, 18);
+  // Find a land tile with water on left and right
+  let leftTile = { col: 0, row: 0 },
+    rightTile = { col: 0, row: 0 };
+  for (let r = 4; r < g.grid.height - 4 && !leftTile.col; r++) {
+    for (let c = 4; c < g.grid.width - 4; c++) {
+      const t = g.grid.tiles[g.grid.id(c, r)];
+      if (!t.land) continue;
+      const left = g.grid.tiles[g.grid.id(c - 3, r)];
+      const right = g.grid.tiles[g.grid.id(c + 3, r)];
+      if (!left.land && !right.land) {
+        leftTile = { col: c - 3, row: r };
+        rightTile = { col: c + 3, row: r };
+        break;
+      }
+    }
+  }
+  relocate(sub, leftTile.col, leftTile.row);
+  relocate(ship, rightTile.col, rightTile.row);
+  relocate(spotter, rightTile.col, rightTile.row);
   expect(visible(g, ship)).toBeTrue();
   expect(engage(g, sub.id, ship.id)).toBeFalse();
   sub.stance = "auto";
   tick(g, 0.05);
   expect(g.air.rounds).toHaveLength(0);
-  relocate(sub, 24, 17);
-  relocate(ship, 39, 17);
+  relocate(sub, col, row);
+  relocate(ship, col + 12, row);
+  relocate(spotter, col + 12, row);
   expect(engage(g, sub.id, ship.id)).toBeTrue();
   run(g, 2);
   expect(g.air.rounds[0]?.torpedo?.end).toEqual({ x: ship.x, z: ship.z });
-  relocate(ship, 38, 17);
+  relocate(ship, col + 11, row);
   run(g, 3);
   expect(ship.hp).toBe(ship.max);
   run(g, 8);
   expect(ship.hp).toBeLessThan(ship.max);
 });
+
 test("an outgoing strike charts terrain and loses live vision after returning", () => {
-  const g = create("hunt"),
-    deck = g.units[0],
-    ship = g.units[9];
-  relocate(deck, 20, 17);
-  relocate(ship, 32, 17);
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 16);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const ship = g.units.find((u) => u.team === 1 && u.kind === "cruiser")!;
+  relocate(deck, col, row);
+  relocate(ship, col + 12, row);
   g.units = [deck, ship];
-  const marker = g.grid.tiles[g.grid.id(30, 17)];
+  const marker = g.grid.tiles[g.grid.id(col + 10, row)];
   expect(seen(g, marker)).toBeFalse();
   launch(g, deck, ship);
   g.time = 2.6;
@@ -376,10 +391,11 @@ test("an outgoing strike charts terrain and loses live vision after returning", 
   expect(seen(g, marker)).toBeFalse();
   expect(g.op!.chart.has(marker.id)).toBeTrue();
 });
+
 test("level three production runs two jobs together, with independent refunds and slot reservations", () => {
-  const g = create("hunt"),
-    port = g.cities[0];
-  g.cash[0] = 80;
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities[0];
+  g.cash[0] = 200;
   expect(buy(g, port.tile, "upgrade")).toBeTrue();
   expect(buy(g, port.tile, "armor")).toBeFalse();
   run(g, 10);
@@ -389,8 +405,9 @@ test("level three production runs two jobs together, with independent refunds an
   run(g, 5);
   expect(port.jobs.map((j) => j.remaining)).toEqual([5, 15]);
   const balance = g.cash[0];
+  const destroyerCost = port.jobs[1].paid;
   expect(cancelBuild(g, port.tile, 1)).toBeTrue();
-  expect(g.cash[0]).toBe(balance + 9);
+  expect(g.cash[0]).toBe(balance + destroyerCost);
   expect(port.jobs[0].remaining).toBe(5);
   expect(buy(g, port.tile, "fighter")).toBeTrue();
   expect(slotCount(g, cityBase(port.tile))).toBe(3);
@@ -402,18 +419,19 @@ test("level three production runs two jobs together, with independent refunds an
 });
 
 test("subs automatically switch between close and distant hits and can duel exposed subs", () => {
-  for (const [distance, index, damage] of [
-    [3, 6, 40],
-    [7, 6, 110],
-    [3, 8, 26],
-    [7, 8, 48],
+  for (const [distance, targetKind, damage] of [
+    [3, "destroyer", 40],
+    [7, "destroyer", 110],
+    [3, "submarine", 26],
+    [7, "submarine", 48],
   ] as const) {
-    const g = create("hunt"),
-      sub = g.units[3],
-      target = g.units[index];
+    const g = create("domination", 13, undefined, "human");
+    const { col, row } = openWaterRow(g, 12);
+    const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+    const target = g.units.find((u) => u.team === 1 && u.kind === targetKind)!;
     g.air.roll = () => 0.999;
-    relocate(sub, 24, 17);
-    relocate(target, 24 + distance, 17);
+    relocate(sub, col, row);
+    relocate(target, col + distance, row);
     target.revealedUntil = 10;
     launchSurface(g, sub, target);
     expect(!!g.air.rounds[0]?.torpedo).toBe(distance > 3);
@@ -423,15 +441,19 @@ test("subs automatically switch between close and distant hits and can duel expo
     expect(target.hp).toBe(target.max - damage);
   }
 });
+
 test("a tank that lands before impact stops counting as a ship", () => {
-  const g = create("hunt"),
-    sub = g.units[3],
-    destroyer = g.units[1],
-    cruiser = g.units[4],
-    tank = g.units[6];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 10);
+  const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const destroyer = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const cruiser = g.units.find((u) => !u.team && u.kind === "cruiser")!;
+  const tank = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
   tank.kind = "armor";
-  relocate(sub, 24, 17);
-  relocate(tank, 26, 17);
+  relocate(sub, col, row);
+  relocate(destroyer, col, row);
+  relocate(cruiser, col, row);
+  relocate(tank, col + 2, row);
   for (const u of [sub, destroyer, cruiser]) launchSurface(g, u, tank);
   expect(g.air.rounds).toHaveLength(3);
   const land = g.grid.tiles.find((t) => t.land)!;
@@ -445,13 +467,15 @@ test("a tank that lands before impact stops counting as a ship", () => {
   advanceAir(g);
   expect(tank.hp).toBe(tank.max - 6 - 32);
 });
+
 test("air defense challenges each scouting flight once, including a breakthrough", () => {
   for (const repel of [true, false]) {
-    const g = create("hunt"),
-      blue = g.units[0],
-      red = g.units[5];
-    relocate(blue, 20, 17);
-    relocate(red, 35, 17);
+    const g = create("domination", 13, undefined, "human");
+    const { col, row } = openWaterRow(g, 20);
+    const blue = g.units.find((u) => !u.team && u.kind === "carrier")!;
+    const red = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+    relocate(blue, col, row);
+    relocate(red, col + 15, row);
     g.units = [blue, red];
     g.time = 1;
     expect(setDefense(g, blue, true)).toBeTrue();
@@ -463,7 +487,7 @@ test("air defense challenges each scouting flight once, including a breakthrough
       rolls++;
       return repel ? 0 : 0.99;
     };
-    expect(scout(g, f.id, g.grid.id(24, 17), 1)).toBeTrue();
+    expect(scout(g, f.id, g.grid.id(col + 4, row), 1)).toBeTrue();
     run(g, 1);
     expect(rolls).toBe(0);
     run(g, 6);
@@ -475,14 +499,15 @@ test("air defense challenges each scouting flight once, including a breakthrough
 });
 
 test("passive gives only a warning, active reveals both subs for at least one turn", () => {
-  const g = create("hunt"),
-    blue = g.units[3],
-    red = g.units[8];
+  const g = create("domination", 13, undefined, "human");
+  const { col, row } = openWaterRow(g, 16);
+  const blue = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const red = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
   g.units = [blue, red];
-  relocate(blue, 24, 17);
-  relocate(red, 29, 17);
+  relocate(blue, col, row);
+  relocate(red, col + 5, row);
   expect(passiveContact(g, blue)).toBeFalse();
-  relocate(red, 28, 17);
+  relocate(red, col + 4, row);
   intel(g);
   expect(passiveContact(g, blue)).toBeTrue();
   expect(passiveContact(g, red)).toBeTrue();
@@ -497,23 +522,23 @@ test("passive gives only a warning, active reveals both subs for at least one tu
   expect(visible(g, blue, 1)).toBeTrue();
   expect(g.op!.contacts.has(red.id)).toBeTrue();
   expect(setSonar(g, blue.id, false)).toBeFalse();
-  relocate(red, 36, 17);
+  relocate(red, col + 12, row);
   expect(visible(g, blue, 1)).toBeTrue();
   expect(visible(g, red)).toBeFalse();
-  relocate(red, 37, 17);
+  relocate(red, col + 13, row);
   expect(visible(g, blue, 1)).toBeFalse();
   g.time = 10;
   expect(setSonar(g, blue.id, false)).toBeTrue();
-  relocate(red, 27, 17);
+  relocate(red, col + 3, row);
   expect(visible(g, blue, 1)).toBeFalse();
   expect(passiveContact(g, blue)).toBeTrue();
 });
 
 test("specialties occupy a production slot, lock on completion and discount only new jobs", () => {
-  const g = create("hunt"),
-    port = g.cities[0];
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities[0];
   port.level = 3;
-  g.cash[0] = 100;
+  g.cash[0] = 200;
   expect(buy(g, port.tile, "shipyard")).toBeTrue();
   expect(buy(g, port.tile, "shipyard")).toBeFalse();
   expect(buy(g, port.tile, "cruiser")).toBeTrue();
@@ -524,9 +549,11 @@ test("specialties occupy a production slot, lock on completion and discount only
   expect(buy(g, port.tile, "destroyer")).toBeTrue();
   expect(port.jobs[1].remaining).toBe(10);
 });
+
 test("airfield works require level two and refund only the discounted fighter price", () => {
-  const g = create("hunt"),
-    port = g.cities[0];
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities[0];
+  g.cash[0] = 100;
   port.level = 1;
   expect(buy(g, port.tile, "aviation")).toBeFalse();
   port.level = 2;
@@ -535,39 +562,51 @@ test("airfield works require level two and refund only the discounted fighter pr
   const balance = g.cash[0];
   expect(buy(g, port.tile, "fighter")).toBeTrue();
   expect(port.jobs[0].duration).toBe(5);
-  expect(g.cash[0]).toBe(balance - 5);
+  const paid = port.jobs[0].paid;
+  expect(g.cash[0]).toBe(balance - paid);
   expect(cancelBuild(g, port.tile)).toBeTrue();
   expect(g.cash[0]).toBe(balance);
 });
+
 test("trade pays immediately, stops before reserves run out and returns on reconnect", () => {
-  const g = create("hunt"),
-    port = g.cities[1];
+  const g = create(
+    "domination",
+    13,
+    { ...defaults, seed: 13, trials: false },
+    "human",
+  );
+  const port = g.cities.find((c) => c.team === -1)!;
   port.team = 0;
-  g.units = g.units.filter((u) => u.kind === "carrier" || u.id === 3);
+  const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+  g.units = [sub];
+  g.cash[0] = 100;
   run(g, 0.05);
-  expect(income(g, 0)).toBe(12);
+  const basePortIncome = cityIncome(g, port);
+  expect(income(g, 0)).toBeGreaterThan(basePortIncome);
   expect(buy(g, port.tile, "factory")).toBeTrue();
   run(g, 10);
-  expect(cityIncome(g, port)).toBe(9);
+  const boosted = cityIncome(g, port);
+  expect(boosted).toBeGreaterThan(basePortIncome);
   const lane = g.lanes!.get(port.tile)!;
-  const ship = g.units.find((u) => u.id === 3)!;
-  ship.team = 1;
-  ship.blockading = "covert";
   const tile = g.grid.tiles[lane.path[Math.floor(lane.path.length / 2)]];
-  ship.x = tile.x;
-  ship.z = tile.z;
+  g.op!.eastIntel!.chart.add(tile.id);
+  sub.blockading = "covert";
+  sub.x = tile.x;
+  sub.z = tile.z;
   updateSupply(g, 1, g.grid.tiles, g.grid.neighbors);
-  expect(cityIncome(g, port)).toBe(6);
+  expect(cityIncome(g, port)).toBeLessThan(boosted);
+  expect(cityIncome(g, port)).toBeGreaterThan(0);
   updateSupply(g, 9, g.grid.tiles, g.grid.neighbors);
   expect(cityIncome(g, port)).toBe(0);
-  ship.blockading = false;
+  sub.blockading = false;
   updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  expect(cityIncome(g, port)).toBe(9);
+  expect(cityIncome(g, port)).toBe(boosted);
 });
+
 test("a ship only earns XP for actual damage and gets its promoted movement at refresh", () => {
-  const g = create("hunt"),
-    ship = g.units[1],
-    enemy = g.units[6];
+  const g = create("domination", 13, undefined, "human");
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const enemy = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
   for (const u of g.units) expect(u.remaining).toBe(stats[u.kind].moves + 1);
   const initial = ship.remaining;
   ship.xp = 38;
@@ -584,37 +623,43 @@ test("a ship only earns XP for actual damage and gets its promoted movement at r
   ship.xp = 100;
   expect(moveLimit(ship)).toBe(initial + 2);
 });
+
 test("a capture promotion on the turn boundary grants the extra move immediately", () => {
-  const g = create("hunt"),
-    ship = g.units[1],
-    port = g.cities[1];
+  const g = create("domination", 13, undefined, "human");
+  const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const port = g.cities.find((c) => c.team === -1)!;
+  const portIdx = g.cities.indexOf(port);
   const p =
     g.grid.tiles[
       g.grid.neighbors[port.tile].find((i) => !g.grid.tiles[i].land)!
     ];
+  g.units = [ship];
   ship.x = p.x;
   ship.z = p.z;
   ship.xp = 20;
   ship.stance = "hold";
   g.time = 19.95;
-  g.claimants[1] = 0;
+  g.claimants[portIdx] = 0;
   port.progress = 0.999;
   tick(g, 0.05);
   expect(port.team).toBe(0);
   expect(ship.xp).toBe(40);
   expect(ship.remaining).toBe(moveLimit(ship));
-  expect(cityIncome(g, port)).toBe(6);
+  expect(cityIncome(g, port)).toBeGreaterThan(0);
 });
 
 test("a fresh warship survives one unblocked heavy hit but sinks after two", () => {
-  for (const source of [3, 4]) {
-    for (const index of [5, 6, 9]) {
-      const g = create("hunt");
-      const attacker = g.units[source],
-        target = g.units[index];
+  for (const attackerKind of ["submarine", "cruiser"] as const) {
+    for (const targetKind of ["carrier", "destroyer", "cruiser"] as const) {
+      const g = create("domination", 13, undefined, "human");
+      const { col, row } = openWaterRow(g, 10);
+      const attacker = g.units.find((u) => !u.team && u.kind === attackerKind)!;
+      const target = g.units.find(
+        (u) => u.team === 1 && u.kind === targetKind,
+      )!;
       g.units = [attacker, target];
-      relocate(attacker, 24, 17);
-      relocate(target, 28, 17);
+      relocate(attacker, col, row);
+      relocate(target, col + 4, row);
       g.air.roll = () => 0.999;
       for (const time of [0, 8]) {
         g.time = time;

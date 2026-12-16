@@ -1,13 +1,39 @@
 import { expect, test } from "bun:test";
 import { create, engage, tick, order } from "../../src/game/isles";
-import { passiveContact, patrol, setDive, visible } from "../../src/game/missions";
+import {
+  passiveContact,
+  patrol,
+  setDive,
+  visible,
+} from "../../src/game/missions";
 import { canHit } from "../../src/game/matchups";
 import { setBlockade } from "../../src/game/supply";
-import { advanceAir, autoCities, coastalGuns, launchSurface } from "../../src/game/air";
+import {
+  advanceAir,
+  autoCities,
+  coastalGuns,
+  launchSurface,
+} from "../../src/game/air";
+function openWaterStart(g: ReturnType<typeof create>, minLen = 10) {
+  for (let row = 4; row < g.grid.height - 4; row++) {
+    let runLen = 0;
+    for (let col = 4; col < g.grid.width - 4; col++) {
+      const t = g.grid.tiles[g.grid.id(col, row)];
+      if (!t.land && !t.littoral) {
+        if (++runLen >= minLen)
+          return g.grid.tiles[g.grid.id(col - minLen + 1, row)];
+      } else runLen = 0;
+    }
+  }
+  throw new Error("No open water strip");
+}
 function encounter() {
-  const g = create("hunt"),
-    [, ally, , sub, , , ship, , hunter] = g.units;
-  const p = g.grid.tiles[g.grid.id(25, 18)];
+  const g = create("domination");
+  const ally = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  const sub = g.units.find((u) => !u.team && u.kind === "submarine")!;
+  const ship = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const hunter = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+  const p = openWaterStart(g, 10);
   const flagships = g.units.filter((u) => u.kind === "carrier");
   g.units = [ally, sub, ship, hunter];
   for (const [i, u] of g.units.entries()) {
@@ -63,13 +89,19 @@ test("distant destroyers cannot spot or attack deep contacts even when shared", 
   expect(visible(g, sub, 1)).toBeTrue();
 });
 test("deep subs cannot blockade, and an active blockade prevents diving", () => {
-  const g = create("blockade"),
-    sub = g.units[3],
-    lane = g.lanes!.get(g.op!.target)!;
-  const p = g.grid.tiles[lane.path[10]];
+  const g = create("domination");
+  const enemyPort = g.cities.find((c) => c.team === -1)!;
+  enemyPort.team = 1;
+  g.units = g.units.filter((u) => !u.team && u.kind === "submarine");
+  const sub = g.units[0]!;
+  tick(g, 0.05);
+  const lane = [...g.lanes!.values()].find(
+    (l) => l.team === 1 && l.path.some((id) => !g.grid.tiles[id].littoral),
+  )!;
+  const tileId = lane.path.find((id) => !g.grid.tiles[id].littoral)!;
+  const p = g.grid.tiles[tileId];
   sub.x = p.x;
   sub.z = p.z;
-  g.units = [sub];
   g.op!.chart.add(p.id);
   expect(setDive(g, sub.id, true)).toBeTrue();
   expect(setBlockade(g, sub.id, true)).toBeFalse();
@@ -125,18 +157,24 @@ test("walls automatically hit one nearby surface ship and stop without supply", 
 });
 test("distant carrier hits give a temporary warning without a target or map pin", () => {
   for (const distance of [4, 5, 7]) {
-    const g = create("hunt"),
-      sub = g.units[8],
-      deck = g.units[0],
-      escort = g.units[1];
-    g.units = [sub, deck, escort, g.units[5]];
-    const p = g.grid.tiles[g.grid.id(24, 17)];
+    const g = create("domination", undefined, undefined, "human");
+    const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+    const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+    const escort = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+    const enemyCarrier = g.units.find(
+      (u) => u.team === 1 && u.kind === "carrier",
+    )!;
+    g.units = [sub, deck, escort, enemyCarrier];
+    const p = openWaterStart(g, 12);
     sub.x = p.x;
     sub.z = p.z;
     deck.z = escort.z = p.z;
     deck.x = p.x + Math.sqrt(3) * distance;
     escort.x = p.x + Math.sqrt(3) * 5;
-    escort.stance = deck.stance = "hold";
+    enemyCarrier.x = deck.x;
+    enemyCarrier.z = p.z + Math.sqrt(3) * 3;
+    escort.stance = deck.stance = enemyCarrier.stance = "hold";
+    sub.stance = "auto";
     sub.target = deck.id;
     g.time = 1.95;
     g.air.roll = () => 0.99;

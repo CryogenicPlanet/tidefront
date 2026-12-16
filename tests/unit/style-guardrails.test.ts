@@ -77,8 +77,6 @@ const statefulFactories = new Set([
   "traversalBuffers",
   "flightHistory",
   "simulationScratch",
-  "createStraits",
-  "createClassicGrid",
   "grid",
   "createAir",
   "createContest",

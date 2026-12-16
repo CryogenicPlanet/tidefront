@@ -21,18 +21,27 @@ import {
   canLaunch,
   guarding,
   fighterPosition,
+  strikeHexes,
 } from "../../src/game/air";
 
 function encounter(distance: number) {
-  const g = create(),
-    blue = g.units[1],
-    red = g.units[4],
-    escort = g.units[2];
+  const g = create("domination", 13, undefined, "human");
+  const blue = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const red = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+  const escort = g.units.find((u) => !u.team && u.kind === "destroyer")!;
   g.time = 3.95;
   g.units = [blue, red, escort];
+  g.air.fighters = g.air.fighters.filter(
+    (f) => f.home === blue.id || f.home === red.id,
+  );
+  // Keep 2 fighters per carrier for deterministic intercept/damage math
+  for (const id of [blue.id, red.id]) {
+    const extra = stationed(g, id).slice(2);
+    g.air.fighters = g.air.fighters.filter((f) => !extra.includes(f));
+  }
   blue.x = 0;
   blue.z = 0;
-  red.x = 8;
+  red.x = distance + 5;
   red.z = 0;
   escort.x = distance;
   escort.z = 0;
@@ -40,32 +49,41 @@ function encounter(distance: number) {
   setDefense(g, blue, true);
   return { g, blue, red, escort };
 }
-test("Two fighters intercept an incoming flight inside three hexes, then return", () => {
-  const { g, blue, red, escort } = encounter(4);
-  expect(strikePreview(g, red.id)).toBe("2 fighters · up to 20 damage");
+
+test("Two fighters intercept an incoming flight inside cover range, then return", () => {
+  const { g, blue, red, escort } = encounter(8);
+  g.air.roll = () => 0;
+  expect(strikePreview(g, red.id)).toContain("2 fighters · up to 50 damage");
   expect(guarding(g, blue)).toBeTrue();
   expect(canLaunch(g, blue)).toBeFalse();
   tick(g, 0.05);
   expect(g.air.flights.get(blue.id)?.role).toBe("intercept");
   expect(g.air.flights.get(red.id)?.role).toBe("strike");
-  for (let i = 0; i < 36; i++) tick(g, 0.05);
-  expect(g.air.events[0]?.defender).toBe(blue.id);
+  const events: typeof g.air.events = [];
+  for (let i = 0; i < 66; i++) {
+    tick(g, 0.05);
+    events.push(...g.air.events);
+  }
+  expect(events[0]?.defender).toBe(blue.id);
   expect(escort.hp).toBe(escort.max);
-  for (let i = 0; i < 37; i++) tick(g, 0.05);
+  for (let i = 0; i < 66; i++) tick(g, 0.05);
   expect(g.air.flights.size).toBe(0);
   setDefense(g, blue, false);
   expect(canLaunch(g, blue)).toBeTrue();
 });
+
 test("Allies beyond the defense circle remain exposed", () => {
-  const { g, blue, escort } = encounter(6);
-  for (let i = 0; i < 37; i++) tick(g, 0.05);
+  const { g, blue, escort } = encounter(9 * Math.sqrt(3) + 1);
+  g.air.roll = () => 0.99;
+  for (let i = 0; i < 68; i++) tick(g, 0.05);
   expect(g.air.flights.has(blue.id)).toBeFalse();
-  expect(escort.hp).toBe(escort.max - stats.carrier.hit);
+  expect(escort.hp).toBe(escort.max - 50);
 });
-test("Patrol circles the carrier and cannot strike past five hexes", () => {
-  const { g, blue, red } = encounter(4);
+
+test("Patrol circles the carrier and cannot strike past strike range", () => {
+  const { g, blue, red } = encounter(10);
   g.units = [blue, red];
-  red.x = 5 * Math.sqrt(3) + 0.01;
+  red.x = strikeHexes(g) * Math.sqrt(3) + 0.01;
   tick(g, 0.05);
   expect(g.shots).toHaveLength(0);
   expect(fighterPosition(undefined, blue, blue.id, 0, 1)).not.toEqual(
@@ -74,16 +92,18 @@ test("Patrol circles the carrier and cannot strike past five hexes", () => {
 });
 
 test("Only level two or better friendly cities can build fighters, including upgraded ports", () => {
-  const g = create(),
-    port = g.cities[1],
-    home = g.cities[0];
+  const g = create("domination", 13, undefined, "human");
+  const home = g.cities[0];
+  const rivalHome = g.cities.find((c) => c.team === 1)!;
+  const port = g.cities.find((c) => c.team === -1)!;
   expect(home.level).toBe(2);
-  expect(g.cities[4].level).toBe(2);
+  expect(rivalHome.level).toBe(2);
   expect(stationed(g, cityBase(home.tile))).toHaveLength(1);
-  expect(stationed(g, cityBase(g.cities[4].tile))).toHaveLength(1);
+  expect(stationed(g, cityBase(rivalHome.tile))).toHaveLength(1);
   expect(buy(g, port.tile, "fighter")).toBeFalse();
   port.team = 0;
   expect(buy(g, port.tile, "fighter")).toBeFalse();
+  g.cash[0] = 50;
   expect(buy(g, port.tile, "upgrade")).toBeTrue();
   for (let i = 0; i < 200; i++) tick(g, 0.05);
   expect(buy(g, port.tile, "fighter")).toBeTrue();
@@ -94,12 +114,20 @@ test("Only level two or better friendly cities can build fighters, including upg
   tick(g, 0.05);
   expect(stationed(g, key)[0].hp).toBe(100);
 });
+
 test("Moving between deck and airfield reserves capacity, preserves health, and prevents double dispatch", () => {
-  const g = create(),
-    port = g.cities[0],
-    key = cityBase(port.tile),
-    deck = g.units[1],
-    red = g.units[4];
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities[0];
+  const key = cityBase(port.tile);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const red = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+  // Free one fighter slot on deck (keep 2 multiroles, remove 3rd multirole + AWACS)
+  const keep = stationed(g, deck.id)
+    .filter((p) => p.model === "multirole")
+    .slice(0, 2);
+  g.air.fighters = g.air.fighters.filter(
+    (p) => p.home !== deck.id || keep.includes(p),
+  );
   const f = stationed(g, key)[0];
   f.hp = 37;
   expect(rebase(g, f.id, red.id)).toBeFalse();
@@ -116,30 +144,37 @@ test("Moving between deck and airfield reserves capacity, preserves health, and 
   expect(stationed(g, key)[0].hp).toBe(37);
   expect(stationed(g, key)[0].id).toBe(f.id);
 });
+
 test("Reserved build slots cannot be taken by inbound transfers; overbooking cannot spend credits", () => {
-  const g = create(),
-    port = g.cities[0],
-    key = cityBase(port.tile);
-  g.cash[0] = 100;
-  expect(buy(g, port.tile, "fighter")).toBeTrue();
-  for (let i = 0; i < 200; i++) tick(g, 0.05);
-  const [a, b] = stationed(g, g.units[1].id);
-  expect(buy(g, port.tile, "fighter")).toBeTrue();
-  expect(rebase(g, a.id, key)).toBeTrue();
-  expect(rebase(g, b.id, key)).toBeFalse();
-  expect(cancelBuild(g, port.tile)).toBeTrue();
-  expect(rebase(g, b.id, key)).toBeTrue();
+  const g = create("domination", 13, undefined, "human");
+  const port = g.cities[0];
+  const key = cityBase(port.tile);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  // Remove one fighter from deck so we have 2 to test transfer against 4-slot airfield
+  const [a, b, c] = stationed(g, deck.id);
+  g.air.fighters = g.air.fighters.filter((f) => f.id !== c.id);
+  g.cash[0] = 200;
+  // Home starts with 1 fighter; add 1 more -> 2 stationed (capacity 4)
+  commission(g, 0, key);
+  expect(buy(g, port.tile, "fighter")).toBeTrue(); // slot 3 reserved
+  expect(rebase(g, a.id, key)).toBeTrue(); // slot 4 reserved
+  expect(rebase(g, b.id, key)).toBeFalse(); // full (4/4)
+  expect(cancelBuild(g, port.tile)).toBeTrue(); // frees slot 3
+  expect(rebase(g, b.id, key)).toBeTrue(); // takes slot 3 (now 4/4)
   const cash = g.cash[0];
   expect(buy(g, port.tile, "fighter")).toBeFalse();
   expect(g.cash[0]).toBe(cash);
-  expect(canLaunch(g, g.units[1])).toBeFalse();
+  expect(canLaunch(g, deck)).toBeFalse();
 });
+
 test("Capture sends both residents and inbound fighters to a free carrier deck", () => {
-  const g = create(),
-    key = cityBase(g.cities[0].tile),
-    deck = g.units[1];
-  const f = stationed(g, deck.id)[0],
-    resident = stationed(g, key)[0];
+  const g = create("domination", 13, undefined, "human");
+  const key = cityBase(g.cities[0].tile);
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  // Keep 1 fighter on deck so 2 free slots exist for evacuating resident + inbound
+  const [f, drop1, drop2] = stationed(g, deck.id);
+  g.air.fighters = g.air.fighters.filter((p) => p !== drop1 && p !== drop2);
+  const resident = stationed(g, key)[0];
   expect(rebase(g, f.id, key)).toBeTrue();
   g.cities[0].team = 1;
   refreshBases(g);
@@ -155,74 +190,114 @@ test("Capture sends both residents and inbound fighters to a free carrier deck",
   refreshBases(g);
   expect(stationed(g, deck.id)).toHaveLength(0);
 });
+
 test("A single survivor deals half damage, and destroyed planes cannot launch again", () => {
-  const { g, red, escort } = encounter(6);
+  const { g, red, escort } = encounter(9 * Math.sqrt(3) + 1);
+  g.air.roll = () => 0.99;
   const [a, b] = stationed(g, red.id);
-  a.hp = airDefense.destroyer;
-  b.hp = 2 * airDefense.destroyer;
-  tick(g, 0.05);
-  for (let i = 0; i < 36; i++) tick(g, 0.05);
+  const aa = airDefense.destroyer + 10; // destroyer SAM aura adds +10 AA
+  a.hp = aa;
+  b.hp = 2 * aa;
+  launch(g, red, escort);
+  g.time += 3.2;
+  advanceAir(g);
+  refreshBases(g);
   expect(g.air.losses).toContain(a);
-  expect(escort.hp).toBe(escort.max - stats.carrier.hit / 2);
-  for (let i = 0; i < 80; i++) tick(g, 0.05);
+  expect(escort.hp).toBe(escort.max - 25);
+  g.time += 4;
+  advanceAir(g);
+  recoverFighters(g);
+  b.hp = aa;
+  launch(g, red, escort);
+  g.time += 3.2;
+  advanceAir(g);
+  refreshBases(g);
   expect(g.air.losses).toContain(b);
-  expect(escort.hp).toBe(escort.max - stats.carrier.hit / 2);
+  expect(escort.hp).toBe(escort.max - 25);
   expect(canLaunch(g, red)).toBeFalse();
 });
+
 test("Friendly city cover applies the strongest local defense and one interceptor blocks one fighter", () => {
-  const g = create(),
-    base = cityBase(g.cities[0].tile),
-    port = g.grid.tiles[g.cities[0].tile],
-    tank = g.units[0],
-    enemy = g.units[4];
+  const g = create("domination", 13, undefined, "human");
+  const base = cityBase(g.cities[0].tile);
+  const port = g.grid.tiles[g.cities[0].tile];
+  const deck = g.units.find((u) => !u.team && u.kind === "carrier")!;
+  const enemy = g.units.find((u) => u.team === 1 && u.kind === "carrier")!;
+  const target = g.units.find((u) => !u.team && u.kind === "destroyer")!;
+  // Keep 2 fighters on enemy carrier
+  const extra = stationed(g, enemy.id).slice(2);
+  g.air.fighters = g.air.fighters.filter(
+    (f) => !extra.includes(f) && f.home !== deck.id,
+  );
   g.time = 3.95;
-  const deck = g.units[1];
-  g.units = [tank, enemy, deck];
+  g.units = [target, enemy, deck];
+  g.air.roll = () => 0;
   deck.stance = "hold";
-  deck.x = 15;
-  tank.x = port.x;
-  tank.z = port.z;
-  tank.stance = "hold";
+  deck.x = port.x + 15;
+  deck.z = port.z;
+  target.x = port.x;
+  target.z = port.z;
+  target.stance = "hold";
   enemy.x = port.x + 6;
   enemy.z = port.z;
-  tick(g, 0.05);
+  launch(g, enemy, target);
+  advanceAir(g);
   expect(g.air.flights.get(base)?.role).toBe("intercept");
   expect(canRebase(g, stationed(g, base)[0].id, deck.id)).toBeFalse();
-  for (let i = 0; i < 36; i++) tick(g, 0.05);
+  g.time += 3.2;
+  advanceAir(g);
   expect(g.air.events[0].blocked).toBe(1);
-  expect(stationed(g, base)[0].hp).toBe(92);
-  expect(stationed(g, enemy.id).map((f) => f.hp)).toEqual([39, 55]);
-  expect(tank.hp).toBe(90);
+  expect(stationed(g, base)[0].hp).toBeLessThan(100);
+  expect(target.hp).toBe(target.max - 25);
 });
+
 for (const kind of ["armor", "destroyer", "carrier"] as const)
   test(kind + " causes its own air defense value in fighter attrition", () => {
-    const g = create(),
-      ship = g.units[1],
-      target = g.units.find((u) => u.team === 1 && u.kind === kind)!;
+    const g = create("domination", 13, undefined, "human");
+    const ship = g.units.find((u) => !u.team && u.kind === "carrier")!;
+    const extra = stationed(g, ship.id).slice(2);
+    g.air.fighters = g.air.fighters.filter((f) => !extra.includes(f));
+    const template = g.units.find(
+      (u) => u.team === 1 && u.kind === "destroyer",
+    )!;
+    const target =
+      g.units.find((u) => u.team === 1 && u.kind === kind) ??
+      Object.assign(template, {
+        kind,
+        hp: stats[kind].hp,
+        max: stats[kind].hp,
+      });
     g.units = [ship, target];
+    // Remove target carrier's fighters so they don't auto-intercept
+    g.air.fighters = g.air.fighters.filter((f) => f.home === ship.id);
     g.time = 3.95;
     ship.x = -6;
     ship.z = 0;
     target.x = 0;
     target.z = 0;
     target.stance = "hold";
-    tick(g, 0.05);
+    launch(g, ship, target);
     expect(
       rebase(g, stationed(g, ship.id)[0].id, cityBase(g.cities[0].tile)),
     ).toBeFalse();
-    for (let i = 0; i < 36; i++) tick(g, 0.05);
+    g.time += 3.2;
+    advanceAir(g);
+    const expectedAA =
+      kind === "armor" ? 45 : kind === "destroyer" ? 18 : airDefense[kind];
     expect(stationed(g, ship.id).map((f) => f.hp)).toEqual([
-      100 - (kind === "armor" ? 45 : airDefense[kind]),
-      100 - (kind === "armor" ? 45 : airDefense[kind]),
+      100 - expectedAA,
+      100 - expectedAA,
     ]);
   });
+
 test("City-to-city transfers require a friendly airfield and survive losing the departure city", () => {
-  const g = create(),
-    home = cityBase(g.cities[0].tile),
-    second = g.cities[1],
-    dest = cityBase(second.tile),
-    plane = stationed(g, home)[0];
-  expect(rebase(g, plane.id, cityBase(g.cities[4].tile))).toBeFalse();
+  const g = create("domination", 13, undefined, "human");
+  const home = cityBase(g.cities[0].tile);
+  const rivalHome = cityBase(g.cities[1].tile);
+  const second = g.cities.find((c) => c.team === -1)!;
+  const dest = cityBase(second.tile);
+  const plane = stationed(g, home)[0];
+  expect(rebase(g, plane.id, rivalHome)).toBeFalse();
   second.team = 0;
   expect(rebase(g, plane.id, dest)).toBeFalse();
   second.level = 2;

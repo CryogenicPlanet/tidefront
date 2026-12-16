@@ -1,4 +1,15 @@
-import { Bell, ChartNoAxesColumn, ChevronLeft, ChevronUp, Ellipsis, Expand, House, Map as MapIcon, Plane, X } from "lucide-react";
+import {
+  Bell,
+  ChartNoAxesColumn,
+  ChevronLeft,
+  ChevronUp,
+  Ellipsis,
+  Expand,
+  House,
+  Map as MapIcon,
+  Plane,
+  X,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { formats, victoryTarget, type Format } from "../game/experiments";
 import "./illustrated.css";
@@ -7,10 +18,7 @@ import "./reveal.css";
 import { Button } from "../components/ui/button";
 import { MenuSettings } from "./MenuSettings";
 import { RotateCcw, LogOut } from "lucide-react";
-import {
-  createSheetController,
-  type SheetController,
-} from "./mobile-sheet";
+import { createSheetController, type SheetController } from "./mobile-sheet";
 
 function MapLayers() {
   return (
@@ -87,7 +95,10 @@ function Scoreboard({ format }: Pick<Ruleset, "format">) {
           </kbd>
           <span hidden></span>
         </button>
-        <div data-format={format} className="goal hud-panel rounded-none! pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden">
+        <div
+          data-format={format}
+          className="goal hud-panel rounded-none! pointer-events-auto absolute top-0 left-1/2 flex h-12 -translate-x-1/2 items-stretch overflow-hidden"
+        >
           <b
             id="blue"
             className="flex max-w-[24vw] items-center gap-2 px-4 font-display text-[15px] font-semibold whitespace-nowrap text-foam"
@@ -191,22 +202,6 @@ function GameMenu() {
           Simple controls
         </Button>
         <MenuSettings />
-        <a id="scenario" href="?navy" className="hud-item col-span-2">
-          Play Sea Lanes ↗
-        </a>
-        <select
-          id="missions"
-          aria-label="Choose mission"
-          className="hud-item col-span-2 appearance-auto [color-scheme:dark]"
-        >
-          <option value="">Missions</option>
-          <option value="domination">Archipelago Domination</option>
-          <option value="hunt">Carrier Hunt</option>
-          <option value="invasion">Island Invasion</option>
-          <option value="blockade">Blockade</option>
-          <option value="navy">Sea Lanes</option>
-          <option value="classic">Classic</option>
-        </select>
         <div className="col-span-2 mx-2 my-1 h-px bg-rule" />
         <Button id="reset" variant="outline" className={action}>
           <RotateCcw /> Restart
@@ -238,7 +233,13 @@ function GameMenu() {
       >
         <div className="flex items-center justify-between gap-2">
           <span id="portStrikeName" className="font-serif text-2xl" />
-          <Button variant="ghost" aria-label="Close port details" popoverTarget="portStrike" popoverTargetAction="hide" className="size-11">
+          <Button
+            variant="ghost"
+            aria-label="Close port details"
+            popoverTarget="portStrike"
+            popoverTargetAction="hide"
+            className="size-11"
+          >
             <X />
           </Button>
         </div>
@@ -248,13 +249,20 @@ function GameMenu() {
         </div>
         <div id="portInstruction" className="text-sm" />
         {(["runway", "walls"] as const).map((site) => (
-          <Button key={site} id={"strike-" + site} variant="outline" className="grid h-auto min-h-12 justify-items-start justify-stretch gap-1 whitespace-normal p-3 text-left disabled:opacity-70">
+          <Button
+            key={site}
+            id={"strike-" + site}
+            variant="outline"
+            className="grid h-auto min-h-12 justify-items-start justify-stretch gap-1 whitespace-normal p-3 text-left disabled:opacity-70"
+          >
             <span className="flex w-full justify-between gap-2">
               {site === "runway" ? "Runway" : "Walls"}
               <span className="text-brass" id={"hp-" + site} />
             </span>
             <span className="text-xs font-normal text-mist">
-              {site === "runway" ? "At 0 HP flights stop. Supplied runways repair 10 HP per turn and reopen at 40 HP." : "Damage reduces air defense and makes the port easier to capture."}
+              {site === "runway"
+                ? "At 0 HP flights stop. Supplied runways repair 10 HP per turn and reopen at 40 HP."
+                : "Damage reduces air defense and makes the port easier to capture."}
             </span>
           </Button>
         ))}
@@ -273,7 +281,8 @@ type Ruleset = { format: Format; trials: boolean };
 
 function Briefing({ format, trials }: Ruleset) {
   const survival = format === "survival";
-  const campaign = survival || format === "expedition" || format === "annihilation";
+  const campaign =
+    survival || format === "expedition" || format === "annihilation";
   return (
     <>
       <section
@@ -299,11 +308,15 @@ function Briefing({ format, trials }: Ruleset) {
         >
           <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] whitespace-nowrap border border-brass bg-brass/15 px-2.5 font-sans text-[14px] font-semibold text-brass-soft shadow-[0_0_0_3px_#ffd27a1f]">
             <span className="size-[7px] rounded-full bg-haze"></span>
-            {survival ? "♛ Capital" : campaign ? "Orders" : format === "trade"
-              ? "Port"
-              : format === "crown"
-                ? "★ Central port"
-                : "★ Star port"}
+            {survival
+              ? "♛ Capital"
+              : campaign
+                ? "Orders"
+                : format === "trade"
+                  ? "Port"
+                  : format === "crown"
+                    ? "★ Central port"
+                    : "★ Star port"}
           </span>
           <span
             id="briefingFog"
@@ -322,14 +335,17 @@ function Briefing({ format, trials }: Ruleset) {
               Give your first order
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {survival ? "Select the zone count up top to find the red diamonds. Send ships between these entry points and your capital."
-                : format === "expedition" ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
-                : format === "annihilation" ? "Expand for income and reinforcements. Keep a destroyer or landed mobile AA unit available to take the last enemy port."
-                : format === "crown"
-                ? "Send a destroyer, frigate or landed mobile AA unit to the Crown. Leave one there to keep it."
-                : trials
-                ? "Select a destroyer or frigate, then choose a neutral port. End turn to sail. Stay beside the port to capture it."
-                : "Select a destroyer, then choose a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
+              {survival
+                ? "Select the zone count up top to find the red diamonds. Send ships between these entry points and your capital."
+                : format === "expedition"
+                  ? "Take Meridian with your carrier group’s escorts. Your rear guard protects the capital, and a lone submarine starts beyond Meridian on the rival side."
+                  : format === "annihilation"
+                    ? "Expand for income and reinforcements. Keep a destroyer or landed mobile AA unit available to take the last enemy port."
+                    : format === "crown"
+                      ? "Send a destroyer, frigate or landed mobile AA unit to the Crown. Leave one there to keep it."
+                      : trials
+                        ? "Select a destroyer or frigate, then choose a neutral port. End turn to sail. Stay beside the port to capture it."
+                        : "Select a destroyer, then choose a neutral port. End turn to sail. Stay beside it for 2 full turns to capture it."}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -337,10 +353,18 @@ function Briefing({ format, trials }: Ruleset) {
               2
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              {survival ? "Hold the capital" : campaign ? "Victory condition" : "Keep them supplied"}
+              {survival
+                ? "Hold the capital"
+                : campaign
+                  ? "Victory condition"
+                  : "Keep them supplied"}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {survival ? "The clock stops as soon as raiders take your capital. Keep a ship close to interrupt their capture." : <span data-format-rule>{formats[format].rule}</span>}
+              {survival ? (
+                "The clock stops as soon as raiders take your capital. Keep a ship close to interrupt their capture."
+              ) : (
+                <span data-format-rule>{formats[format].rule}</span>
+              )}
             </p>
           </li>
           <li className="grid grid-cols-[28px_1fr] gap-x-3 gap-y-1">
@@ -348,10 +372,25 @@ function Briefing({ format, trials }: Ruleset) {
               3
             </b>
             <strong className="font-display text-[19px] leading-7 font-semibold text-foam">
-              {survival ? "Count every second" : campaign ? "Watch the top bar" : <>First to <span data-vp-target>{victoryTarget(format)}</span> VP wins</>}
+              {survival ? (
+                "Count every second"
+              ) : campaign ? (
+                "Watch the top bar"
+              ) : (
+                <>
+                  First to <span data-vp-target>{victoryTarget(format)}</span>{" "}
+                  VP wins
+                </>
+              )}
             </strong>
             <p className="m-0 font-sans text-[13.5px] leading-relaxed text-mist">
-              {survival ? "Each turn adds 10 seconds. Carriers arrive at 4:00, battleships at 6:00, multiple carrier groups at 8:00 and armadas at 10:00." : format === "expedition" ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18." : format === "annihilation" ? "The counters show surviving units. Holding a capital alone cannot win." : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
+              {survival
+                ? "Each turn adds 10 seconds. Carriers arrive at 4:00, battleships at 6:00, multiple carrier groups at 8:00 and armadas at 10:00."
+                : format === "expedition"
+                  ? "The timer shows uninterrupted control. Level 2 ports relay across gaps of up to 44 hexes. Supply ships bridge up to 18."
+                  : format === "annihilation"
+                    ? "The counters show surviving units. Holding a capital alone cannot win."
+                    : "Scores appear at the top of the screen. Holding the enemy ♛ capital for 3 turns also wins."}
             </p>
           </li>
         </ol>
@@ -434,28 +473,70 @@ function Rules({ format, trials }: Ruleset) {
               )}
               <ul>
                 <li>
-                  <span data-format-rule>{formats[format].rule}</span> {format !== "survival" && format !== "expedition" && format !== "annihilation" && <><b>First to <span data-vp-target>{victoryTarget(format)}</span> VP</b> wins.</>}
+                  <span data-format-rule>{formats[format].rule}</span>{" "}
+                  {format !== "survival" &&
+                    format !== "expedition" &&
+                    format !== "annihilation" && (
+                      <>
+                        <b>
+                          First to{" "}
+                          <span data-vp-target>{victoryTarget(format)}</span> VP
+                        </b>{" "}
+                        wins.
+                      </>
+                    )}
                 </li>
                 {format === "survival" ? (
                   <>
-                    <li>Each full turn lasts <b>10 seconds</b> of game time. Planning and playback speed do not affect your score.</li>
-                    <li>Raider fleets grow continuously. Red diamonds mark active sea zones. Raiders start without cities, but can take ports and build reinforcements there.</li>
-                    <li>Capture neutral ports to fund your defense. Keep your capital guarded even when you expand.</li>
+                    <li>
+                      Each full turn lasts <b>10 seconds</b> of game time.
+                      Planning and playback speed do not affect your score.
+                    </li>
+                    <li>
+                      Raider fleets grow continuously. Red diamonds mark active
+                      sea zones. Raiders start without cities, but can take
+                      ports and build reinforcements there.
+                    </li>
+                    <li>
+                      Capture neutral ports to fund your defense. Keep your
+                      capital guarded even when you expand.
+                    </li>
                   </>
-                ) : format === "expedition" ? <li>Upgrade outposts to level 2 to relay supply across gaps up to 44 hexes. Supply ships relay up to 18 sea steps. Eliminating all rival ports and units also wins.</li> : format !== "annihilation" && <li>Or capture the enemy capital ♛ and <b>keep it for three more turns</b>.</li>}
+                ) : format === "expedition" ? (
+                  <li>
+                    Upgrade outposts to level 2 to relay supply across gaps up
+                    to 44 hexes. Supply ships relay up to 18 sea steps.
+                    Eliminating all rival ports and units also wins.
+                  </li>
+                ) : (
+                  format !== "annihilation" && (
+                    <li>
+                      Or capture the enemy capital ♛ and{" "}
+                      <b>keep it for three more turns</b>.
+                    </li>
+                  )
+                )}
                 <li>Losing a flagship alone never ends this match.</li>
               </ul>
             </section>
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
               <h3>Capturing ports</h3>
               {format === "crown" && (
-                <p>At the Crown, one capture unit from each side stops scoring and resets the takeover. Extra units, walls and experience do not change its timer. Upgrade a port to level 2 to open more routes. Cyan lines count toward the bonus, amber lines are blocked, and grey lines add no VP. The usual rules below apply to other ports.</p>
+                <p>
+                  At the Crown, one capture unit from each side stops scoring
+                  and resets the takeover. Extra units, walls and experience do
+                  not change its timer. Upgrade a port to level 2 to open more
+                  routes. Cyan lines count toward the bonus, amber lines are
+                  blocked, and grey lines add no VP. The usual rules below apply
+                  to other ports.
+                </p>
               )}
               <ul>
                 <li>
                   {trials ? (
                     <>
-                      Bring <b>frigates, destroyers or landed mobile AA units</b>{" "}
+                      Bring{" "}
+                      <b>frigates, destroyers or landed mobile AA units</b>{" "}
                       alongside. A fresh destroyer takes two turns for a neutral
                       port, three for a supplied enemy port or five against
                       intact walls. Reinforcements and veteran crews speed
@@ -464,9 +545,9 @@ function Rules({ format, trials }: Ruleset) {
                     </>
                   ) : (
                     <>
-                      Send a <b>destroyer or landed mobile AA unit</b> to a port. Stay
-                      uncontested for <b>two turns</b> to capture it, or three
-                      with walls.
+                      Send a <b>destroyer or landed mobile AA unit</b> to a
+                      port. Stay uncontested for <b>two turns</b> to capture it,
+                      or three with walls.
                     </>
                   )}
                 </li>
@@ -521,9 +602,10 @@ function Rules({ format, trials }: Ruleset) {
                   per turn up to Veteran).
                 </li>
                 <li>
-                  Airfield works give 5, 6 and 8 combat slots at levels 2, 3 and 4, cut aircraft costs by
-                  a third and halve build time. Idle aircraft repair 50 HP per
-                  turn at level 2, 60 at level 3 and fully at level 4.
+                  Airfield works give 5, 6 and 8 combat slots at levels 2, 3 and
+                  4, cut aircraft costs by a third and halve build time. Idle
+                  aircraft repair 50 HP per turn at level 2, 60 at level 3 and
+                  fully at level 4.
                 </li>
                 <li>
                   In Fleet trials, level 4 ports need a Shipyard for battleships
@@ -583,10 +665,14 @@ function Rules({ format, trials }: Ruleset) {
               <h3>Submarines and blockades</h3>
               <ul>
                 <li>
-                  Independent frigates close only their own route hex. Destroyers cover radius 1. Both need active signals. A defending destroyer within 2 hexes contests the raid.
+                  Independent frigates close only their own route hex.
+                  Destroyers cover radius 1. Both need active signals. A
+                  defending destroyer within 2 hexes contests the raid.
                 </li>
                 <li>
-                  Port sonar spots surfaced and submerged subs. Level 2 or higher gives radius 1, a shipyard gives 2 and an observation tower gives 4. Only the longest range applies.
+                  Port sonar spots surfaced and submerged subs. Level 2 or
+                  higher gives radius 1, a shipyard gives 2 and an observation
+                  tower gives 4. Only the longest range applies.
                 </li>
                 <li>
                   <b>Covert blockade</b> covers radius 1. <b>Area blockade</b>{" "}
@@ -615,9 +701,18 @@ function Rules({ format, trials }: Ruleset) {
             <section className="static mb-6 grid break-inside-avoid content-start gap-2.5">
               <h3>Controls</h3>
               <ul className="touchControls">
-                <li>Drag to pan and pinch to zoom. Tap the house to return to your capital.</li>
-                <li>Tap a unit and then a destination. Tap Orders to fold the panel for a clear view, or × to cancel or deselect.</li>
-                <li>Use the gold button to visit ready units and cities. End turn sends your orders.</li>
+                <li>
+                  Drag to pan and pinch to zoom. Tap the house to return to your
+                  capital.
+                </li>
+                <li>
+                  Tap a unit and then a destination. Tap Orders to fold the
+                  panel for a clear view, or × to cancel or deselect.
+                </li>
+                <li>
+                  Use the gold button to visit ready units and cities. End turn
+                  sends your orders.
+                </li>
               </ul>
               <dl className="m-0 grid pointer-coarse:hidden grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-2 [&_dd]:m-0 [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-rule-strong [&_kbd]:bg-deck [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-sans [&_kbd]:text-[11.5px] [&_kbd]:whitespace-nowrap [&_kbd]:text-foam">
                 <div className="contents">
@@ -665,8 +760,8 @@ function Rules({ format, trials }: Ruleset) {
               </dl>
               <p className="m-0 text-[12.5px] text-haze">
                 Alerted units leave the ready queue until they spot a new enemy
-                or come under attack. Passing a unit leaves its
-                orders unchanged.
+                or come under attack. Passing a unit leaves its orders
+                unchanged.
               </p>
             </section>
           </div>
@@ -753,7 +848,11 @@ function MapControls({ touch }: { touch: boolean }) {
             id="overview"
             hidden={touch}
             aria-label="Move the camera"
-            title={touch ? "Tap or drag to pan" : "Click or drag to pan · Scroll to zoom"}
+            title={
+              touch
+                ? "Tap or drag to pan"
+                : "Click or drag to pan · Scroll to zoom"
+            }
             className="static block w-full cursor-crosshair"
           ></canvas>
           <i className="absolute rounded-[2px] border border-brass shadow-[0_0_0_500px_#03111e30]"></i>
@@ -765,7 +864,13 @@ function MapControls({ touch }: { touch: boolean }) {
 
 /** On phones the name and hull stay put while the orders and the flight
  * deck scroll beneath them, so no control floats over the list. */
-function SheetBody({ touch, children }: { touch: boolean; children: ReactNode }) {
+function SheetBody({
+  touch,
+  children,
+}: {
+  touch: boolean;
+  children: ReactNode;
+}) {
   return touch ? <div className="sheetBody">{children}</div> : <>{children}</>;
 }
 
@@ -798,11 +903,7 @@ function CommandDock({
         >
           {touch && (
             <div className="sheetHeader">
-              <button
-                id="sheetBack"
-                hidden
-                aria-label="Back to orders"
-              >
+              <button id="sheetBack" hidden aria-label="Back to orders">
                 <ChevronLeft aria-hidden className="sheetGlyph" />
                 <span>Orders</span>
               </button>
@@ -826,66 +927,63 @@ function CommandDock({
               </button>
             </div>
           )}
-          <div
-            id="selection"
-            className="empty:hidden"
-          ></div>
+          <div id="selection" className="empty:hidden"></div>
           <SheetBody touch={touch}>
-          <div id="actionBar" className="has-[#actions:empty]:hidden">
-            <div id="actions"></div>
-            <div className="cmd-window-foot">
-              <button
-                id="orderDetails"
-                className="hud-action"
-                hidden
-                aria-expanded="false"
-              >
-                <Ellipsis className="orderGlyph" aria-hidden />
-                <span id="orderCaption">More orders</span>
-              </button>
-              {touch && (
+            <div id="actionBar" className="has-[#actions:empty]:hidden">
+              <div id="actions"></div>
+              <div className="cmd-window-foot">
                 <button
-                  id="planesButton"
+                  id="orderDetails"
                   className="hud-action"
                   hidden
                   aria-expanded="false"
-                  aria-controls="hangar"
                 >
-                  <Plane className="orderGlyph" aria-hidden />
-                  <span>Planes</span>
+                  <Ellipsis className="orderGlyph" aria-hidden />
+                  <span id="orderCaption">More orders</span>
                 </button>
-              )}
-              <button
-                id="unitAlert"
-                aria-keyshortcuts="A"
-                hidden
-                aria-pressed="false"
-                title="Skip this unit until it spots a new enemy or comes under attack"
-                className="hud-action"
-              >
-                <Bell className="orderGlyph" aria-hidden />
-                <span id="alertCaption">Alert</span>
-              </button>
-              <button
-                type="button"
-                className="hud-action cmd-details"
-                aria-expanded="false"
-                onClick={(event) => {
-                  const open = event.currentTarget
-                    .closest("#unitWindow")
-                    ?.classList.toggle("details");
-                  event.currentTarget.setAttribute(
-                    "aria-expanded",
-                    String(!!open),
-                  );
-                }}
-              >
-                <ChartNoAxesColumn className="orderGlyph" aria-hidden />
-                <span>Stats</span>
-              </button>
+                {touch && (
+                  <button
+                    id="planesButton"
+                    className="hud-action"
+                    hidden
+                    aria-expanded="false"
+                    aria-controls="hangar"
+                  >
+                    <Plane className="orderGlyph" aria-hidden />
+                    <span>Planes</span>
+                  </button>
+                )}
+                <button
+                  id="unitAlert"
+                  aria-keyshortcuts="A"
+                  hidden
+                  aria-pressed="false"
+                  title="Skip this unit until it spots a new enemy or comes under attack"
+                  className="hud-action"
+                >
+                  <Bell className="orderGlyph" aria-hidden />
+                  <span id="alertCaption">Alert</span>
+                </button>
+                <button
+                  type="button"
+                  className="hud-action cmd-details"
+                  aria-expanded="false"
+                  onClick={(event) => {
+                    const open = event.currentTarget
+                      .closest("#unitWindow")
+                      ?.classList.toggle("details");
+                    event.currentTarget.setAttribute(
+                      "aria-expanded",
+                      String(!!open),
+                    );
+                  }}
+                >
+                  <ChartNoAxesColumn className="orderGlyph" aria-hidden />
+                  <span>Stats</span>
+                </button>
+              </div>
             </div>
-          </div>
-          {touch && <MapInfo touch />}
+            {touch && <MapInfo touch />}
           </SheetBody>
         </div>
         <div
@@ -898,10 +996,7 @@ function CommandDock({
             className="flex items-baseline justify-between px-1 font-display text-[17px] font-semibold text-foam [&_small]:font-sans [&_small]:text-[12px] [&_small]:font-normal [&_small]:text-mist"
           ></div>
           <div id="turnControls" className="grid gap-1">
-            <button
-              id="go"
-              className="cmd cmd-lit h-12 w-full"
-            ></button>
+            <button id="go" className="cmd cmd-lit h-12 w-full"></button>
             <button
               id="endEarly"
               hidden
@@ -967,9 +1062,15 @@ function RevealBar() {
           </button>
         </div>
         <ul className="revealKey col-span-2 m-0 flex list-none flex-wrap gap-x-4 gap-y-1 border-0 border-t border-solid border-rule p-0 pt-2">
-          <li data-team="0"><i /> <span id="revealYours"></span></li>
-          <li data-team="1"><i /> <span id="revealRival"></span></li>
-          <li data-team="-1"><i /> <span id="revealNeutral"></span></li>
+          <li data-team="0">
+            <i /> <span id="revealYours"></span>
+          </li>
+          <li data-team="1">
+            <i /> <span id="revealRival"></span>
+          </li>
+          <li data-team="-1">
+            <i /> <span id="revealNeutral"></span>
+          </li>
           <li className="revealHint">Select a port or ship for details</li>
         </ul>
       </section>

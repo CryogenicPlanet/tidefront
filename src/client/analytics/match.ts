@@ -92,7 +92,7 @@ export function matchRecorder(
 
 export function matchContext(
   g: State,
-  mode: "domination" | "hunt" | "invasion" | "blockade" | "navy" | "classic",
+  mode: "domination",
   matchId: string,
   seat: MatchContext["seat"],
 ): MatchContext {
