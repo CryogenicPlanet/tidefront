@@ -36,7 +36,7 @@ const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function navigate(g: State, center: Point) {
   const { tiles, nearest } = g.grid;
-  const ports = g.op!.ports;
+  const ports = g.op.seats[0].intel.ports;
   const targets = g.cities.filter(
     (c) => ports.has(c.tile) && ports.get(c.tile)?.team !== 0,
   );

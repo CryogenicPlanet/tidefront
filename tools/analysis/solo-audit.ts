@@ -1,7 +1,13 @@
 // bun tools/analysis/solo-audit.ts [# maps=128] [# games=16] [turn cap=50]
 // Pass leaves standard auto fire enabled. This is a pacing baseline, not a
 // player win-rate estimate. Run on the default Domination layout settings.
-import { create, income, tick, type Team, type State } from "../../src/game/isles";
+import {
+  create,
+  income,
+  tick,
+  type Team,
+  type State,
+} from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
 import { controlled } from "../../src/game/domination";
 import { seen } from "../../src/game/missions";
@@ -72,7 +78,7 @@ function discovery(seed: number, action: "pass" | "launch" | "patrol") {
     if (step > 1200) throw Error("Unsettled exploration");
     tick(g, 0.05, "turn");
   }
-  const chart = g.op!.ports;
+  const chart = g.op.seats[0].intel.ports;
   return {
     ports: g.cities.filter((c) => c.team === -1 && chart.has(c.tile)).length,
     stars: g.op!.contest!.objectives.filter((c) => chart.has(c.tile)).length,

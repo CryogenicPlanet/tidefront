@@ -9,7 +9,14 @@
 import { fullCinema } from "../../src/client/render/chart-room/cinematic";
 import * as T from "three";
 import { board } from "../../src/client/render/archipelago";
-import { create, order, stats, tick, type Kind, type Unit } from "../../src/game/isles";
+import {
+  create,
+  order,
+  stats,
+  tick,
+  type Kind,
+  type Unit,
+} from "../../src/game/isles";
 import { defaults } from "../../src/game/archipelago-map";
 import { aircraftHP } from "../../src/game/air";
 import { intel } from "../../src/game/missions";
@@ -99,7 +106,9 @@ function makeRng(seed: number) {
 }
 
 function heapMB(): number | null {
-  const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  const mem = (
+    performance as unknown as { memory?: { usedJSHeapSize: number } }
+  ).memory;
   return mem ? mem.usedJSHeapSize / (1024 * 1024) : null;
 }
 
@@ -154,7 +163,7 @@ function setupNormalPlay(quality: BoardQuality) {
   g.air.roll = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
 
   // Give units fresh move paths across nearby charted tiles so wakes/sailing run
-  const chartTiles = [...g.op!.chart];
+  const chartTiles = [...g.op.seats[0].intel.chart];
   const seaChart = chartTiles
     .map((id) => g.grid.tiles[id])
     .filter((t) => !t.land);
@@ -168,7 +177,8 @@ function setupNormalPlay(quality: BoardQuality) {
   intel(g);
 
   const view = board(g, quality);
-  const anchor = g.units.find((u) => u.team === 0) ?? g.grid.tiles[g.cities[0].tile];
+  const anchor =
+    g.units.find((u) => u.team === 0) ?? g.grid.tiles[g.cities[0].tile];
   view.center(anchor.x, anchor.z);
   const baseScale = 38;
   view.magnify(baseScale / view.scale);
@@ -194,7 +204,11 @@ function setupNormalPlay(quality: BoardQuality) {
   };
 }
 
-function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = false) {
+function setupLargeFleetCombat(
+  quality: BoardQuality,
+  dense = false,
+  close = false,
+) {
   const g = create("domination", 13, {
     ...defaults,
     size: "vast",
@@ -208,10 +222,13 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
   const tiles = g.grid.tiles;
 
   // Reveal a huge central battle theater (and keep fog edges outside)
-  const center = tiles[g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))];
+  const center =
+    tiles[
+      g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))
+    ];
   for (const t of tiles) {
     if (Math.hypot(t.x - center.x, t.z - center.z) < 42) {
-      g.op!.chart.add(t.id);
+      g.op.seats[0].intel.chart.add(t.id);
     }
   }
 
@@ -223,9 +240,7 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
   );
   const landTiles = tiles.filter(
     (t) =>
-      t.land &&
-      !t.mountain &&
-      Math.hypot(t.x - center.x, t.z - center.z) < 22,
+      t.land && !t.mountain && Math.hypot(t.x - center.x, t.z - center.z) < 22,
   );
 
   // Build two large opposing fleets (~80 units total)
@@ -331,7 +346,8 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
       size: model === "awacs" ? 0.92 : 0.72,
       lift: 1,
       orbitR,
-      orbitSpeed: model === "interceptor" ? 1.45 : model === "awacs" ? 0.45 : 0.95,
+      orbitSpeed:
+        model === "interceptor" ? 1.45 : model === "awacs" ? 0.45 : 0.95,
       angle0,
       cx,
       cz,
@@ -342,14 +358,14 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
 
   // Upgrade visible cities near center so ports + beacons + industrial vapor draw
   for (const c of g.cities) {
-    if (g.op!.chart.has(c.tile)) {
+    if (g.op.seats[0].intel.chart.has(c.tile)) {
       c.team = 0;
       c.level = 3;
-      g.op!.ports.set(c.tile, { team: 0, level: 3 });
+      g.op.seats[0].intel.ports.set(c.tile, { team: 0, level: 3 });
     }
   }
 
-  const litSet = new Set(g.op!.chart);
+  const litSet = new Set(g.op.seats[0].intel.chart);
   g.remote = {
     planes: activePlanes,
     projectiles: [],
@@ -396,7 +412,11 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
         const a = s.phase + t * s.speed;
         const nx = s.x0 + Math.cos(a) * s.radius;
         const nz = s.z0 + Math.sin(a) * s.radius * 0.7;
-        if (s.u.kind === "armor" ? g.grid.nearest(nx, nz).land : !g.grid.nearest(nx, nz).land) {
+        if (
+          s.u.kind === "armor"
+            ? g.grid.nearest(nx, nz).land
+            : !g.grid.nearest(nx, nz).land
+        ) {
           s.u.x = nx;
           s.u.z = nz;
         }
@@ -427,8 +447,10 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
       const projs: NonNullable<typeof g.remote>["projectiles"] = [];
       for (let i = 0; i < 8; i++) {
         const shooter = cruisers[i % cruisers.length];
-        const victim = (shooter.team === 0 ? enemyShips : friendlyShips)[(i * 3) % 10];
-        const phase = ((t * 0.65 + i * 0.13) % 1);
+        const victim = (shooter.team === 0 ? enemyShips : friendlyShips)[
+          (i * 3) % 10
+        ];
+        const phase = (t * 0.65 + i * 0.13) % 1;
         const arcY = 0.16 + Math.sin(Math.PI * phase) * 3.1;
         projs.push({
           id: 9000 + i,
@@ -436,13 +458,17 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
           x: shooter.x + (victim.x - shooter.x) * phase,
           y: arcY,
           z: shooter.z + (victim.z - shooter.z) * phase,
-          ...(victim.team === 0 ? { warning: [victim.x, victim.z] as [number, number] } : {}),
+          ...(victim.team === 0
+            ? { warning: [victim.x, victim.z] as [number, number] }
+            : {}),
         });
       }
       for (let i = 0; i < 6; i++) {
         const shooter = subs[i % subs.length];
-        const victim = (shooter.team === 0 ? enemyShips : friendlyShips)[(i * 2 + 1) % 10];
-        const phase = ((t * 0.45 + i * 0.17) % 1);
+        const victim = (shooter.team === 0 ? enemyShips : friendlyShips)[
+          (i * 2 + 1) % 10
+        ];
+        const phase = (t * 0.45 + i * 0.17) % 1;
         projs.push({
           id: 9100 + i,
           kind: "torpedo",
@@ -456,12 +482,16 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
       // Periodic surface gun shots, railgun lances, and impact bursts
       if (frame % 12 === 0 && destroyers.length) {
         const a = destroyers[(frame / 12) % destroyers.length];
-        const b = (a.team === 0 ? enemyShips : friendlyShips)[(frame / 12) % 10];
+        const b = (a.team === 0 ? enemyShips : friendlyShips)[
+          (frame / 12) % 10
+        ];
         view.shot(a, b);
       }
       if (frame % 45 === 10 && battleships.length) {
         const bs = battleships[Math.floor(frame / 45) % battleships.length];
-        const target = (bs.team === 0 ? enemyShips : friendlyShips)[Math.floor(frame / 45) % 8];
+        const target = (bs.team === 0 ? enemyShips : friendlyShips)[
+          Math.floor(frame / 45) % 8
+        ];
         const fromTile = g.grid.nearest(bs.x, bs.z);
         const toTile = g.grid.nearest(target.x, target.z);
         g.flashes = g.flashes ?? [];
@@ -483,7 +513,11 @@ function setupLargeFleetCombat(quality: BoardQuality, dense = false, close = fal
       }
 
       // Smooth pan + slight zoom across the battle theater
-      const targetScale = close ? 140 + 15 * Math.sin(t) : dense ? 21 + 3 * Math.sin(t * 0.8) : 44 + 14 * Math.sin(t * 0.8);
+      const targetScale = close
+        ? 140 + 15 * Math.sin(t)
+        : dense
+          ? 21 + 3 * Math.sin(t * 0.8)
+          : 44 + 14 * Math.sin(t * 0.8);
       view.magnify(targetScale / view.scale);
       view.recenter(
         center.x + 7 * Math.sin(t * 0.55),
@@ -503,8 +537,11 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
   });
   const rng = makeRng(9001);
   const tiles = g.grid.tiles;
-  const center = tiles[g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))];
-  for (const t of tiles) g.op!.chart.add(t.id);
+  const center =
+    tiles[
+      g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))
+    ];
+  for (const t of tiles) g.op.seats[0].intel.chart.add(t.id);
 
   const seaTiles = tiles.filter(
     (t) =>
@@ -514,9 +551,7 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
   );
   const landTiles = tiles.filter(
     (t) =>
-      t.land &&
-      !t.mountain &&
-      Math.hypot(t.x - center.x, t.z - center.z) < 12,
+      t.land && !t.mountain && Math.hypot(t.x - center.x, t.z - center.z) < 12,
   );
 
   // 24 damaged persistent units (including submerged subs + land armor)
@@ -536,19 +571,33 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
     const tile = seaTiles[(i * 7) % seaTiles.length];
     const kind = kinds[i % kinds.length];
     const deep = kind === "submarine" && i % 2 === 1;
-    const u = makeUnit(g, nextId++, kind, (i % 2) as 0 | 1, tile.x, tile.z, deep);
+    const u = makeUnit(
+      g,
+      nextId++,
+      kind,
+      (i % 2) as 0 | 1,
+      tile.x,
+      tile.z,
+      deep,
+    );
     u.hp = Math.max(1, Math.round(u.max * 0.32));
     persistentUnits.push(u);
   }
   for (let i = 0; i < 4; i++) {
-    const tile = landTiles[(i * 5) % Math.max(1, landTiles.length)] ?? seaTiles[i];
+    const tile =
+      landTiles[(i * 5) % Math.max(1, landTiles.length)] ?? seaTiles[i];
     const u = makeUnit(g, nextId++, "armor", (i % 2) as 0 | 1, tile.x, tile.z);
     u.hp = Math.max(1, Math.round(u.max * 0.3));
     persistentUnits.push(u);
   }
 
   // 14 damaged persistent aircraft trailing dense smoke + fire
-  const models: PlaneSample["model"][] = ["multirole", "interceptor", "bomber", "awacs"];
+  const models: PlaneSample["model"][] = [
+    "multirole",
+    "interceptor",
+    "bomber",
+    "awacs",
+  ];
   const persistentPlanes: (PlaneSample & {
     angle0: number;
     r: number;
@@ -575,8 +624,14 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
   }
 
   // Staging pool for doomed ships/tanks/planes that enter for 2 frames then die via real casualty path!
-  const doomedUnits: { u: Unit; vx: number; vz: number; ageFrames: number }[] = [];
-  const doomedPlanes: { p: PlaneSample; vx: number; vz: number; ageFrames: number }[] = [];
+  const doomedUnits: { u: Unit; vx: number; vz: number; ageFrames: number }[] =
+    [];
+  const doomedPlanes: {
+    p: PlaneSample;
+    vx: number;
+    vz: number;
+    ageFrames: number;
+  }[] = [];
 
   g.units = [...persistentUnits];
   g.air.fighters = [];
@@ -611,10 +666,16 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
       // Periodically deal fresh hits to persistent units & planes to keep active flames + heat high
       if (frame % 25 === 0) {
         for (const u of persistentUnits) {
-          u.hp = u.hp > u.max * 0.2 ? Math.max(1, u.hp - Math.ceil(u.max * 0.08)) : Math.round(u.max * 0.45);
+          u.hp =
+            u.hp > u.max * 0.2
+              ? Math.max(1, u.hp - Math.ceil(u.max * 0.08))
+              : Math.round(u.max * 0.45);
         }
         for (const p of persistentPlanes) {
-          p.hp = (p.hp ?? aircraftHP) > 20 ? (p.hp ?? aircraftHP) - 10 : Math.round(aircraftHP * 0.5);
+          p.hp =
+            (p.hp ?? aircraftHP) > 20
+              ? (p.hp ?? aircraftHP) - 10
+              : Math.round(aircraftHP * 0.5);
         }
       }
 
@@ -647,7 +708,15 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
           ? landTiles[k % landTiles.length]
           : seaTiles[(k * 11 + 3) % seaTiles.length];
         const deep = kind === "submarine" && k % 2 === 1;
-        const u = makeUnit(g, nextId++, kind, (k % 2) as 0 | 1, tile.x, tile.z, deep);
+        const u = makeUnit(
+          g,
+          nextId++,
+          kind,
+          (k % 2) as 0 | 1,
+          tile.x,
+          tile.z,
+          deep,
+        );
         doomedUnits.push({
           u,
           vx: isArmor ? 0.15 : (k % 3 === 0 ? 0.85 : 0.45) * (k % 2 ? 1 : -1),
@@ -664,7 +733,8 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
         const tile = overLand
           ? landTiles[k % landTiles.length]
           : seaTiles[(k * 13 + 5) % seaTiles.length];
-        const speed = model === "interceptor" ? 5.8 : model === "awacs" ? 2.6 : 4.0;
+        const speed =
+          model === "interceptor" ? 5.8 : model === "awacs" ? 2.6 : 4.0;
         const ang = (k * 1.7) % (Math.PI * 2);
         const vx = Math.cos(ang) * speed;
         const vz = Math.sin(ang) * speed;
@@ -695,7 +765,12 @@ function setupHeavyDamageLosses(quality: BoardQuality) {
         if (d.ageFrames === 3) {
           d.u.hp = 0;
           // Emit explosion burst at loss site too
-          view.burst(d.u.x, d.u.z, false, d.u.kind === "battleship" || d.u.kind === "carrier");
+          view.burst(
+            d.u.x,
+            d.u.z,
+            false,
+            d.u.kind === "battleship" || d.u.kind === "carrier",
+          );
         }
         if (d.ageFrames >= 4) {
           doomedUnits.splice(i, 1);
@@ -744,17 +819,20 @@ function setupPanZoomFog(quality: BoardQuality) {
     seed: 178,
   });
   const tiles = g.grid.tiles;
-  const center = tiles[g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))];
+  const center =
+    tiles[
+      g.grid.id(Math.floor(g.grid.width / 2), Math.floor(g.grid.height / 2))
+    ];
 
   // Reveal ~half the map so fog boundaries, charted islands, and unexplored sea are all visible
   for (const t of tiles) {
-    if (t.x < center.x + 12) g.op!.chart.add(t.id);
+    if (t.x < center.x + 12) g.op.seats[0].intel.chart.add(t.id);
   }
   for (const c of g.cities) {
-    if (g.op!.chart.has(c.tile)) {
+    if (g.op.seats[0].intel.chart.has(c.tile)) {
       c.team = 0;
       c.level = 3;
-      g.op!.ports.set(c.tile, { team: 0, level: 3 });
+      g.op.seats[0].intel.ports.set(c.tile, { team: 0, level: 3 });
     }
   }
   intel(g);
@@ -765,7 +843,10 @@ function setupPanZoomFog(quality: BoardQuality) {
 
   // Tiles just across the fog frontier to progressively reveal during pan/zoom
   const frontier = tiles.filter(
-    (t) => t.x >= center.x + 12 && t.x < center.x + 28 && Math.abs(t.z - center.z) < 22,
+    (t) =>
+      t.x >= center.x + 12 &&
+      t.x < center.x + 28 &&
+      Math.abs(t.z - center.z) < 22,
   );
   let revealIdx = 0;
 
@@ -779,7 +860,7 @@ function setupPanZoomFog(quality: BoardQuality) {
       // Progressively expand chart & bump visionVersion every 6 frames to exercise fog fades + terrain chunk build
       if (frame % 6 === 0 && revealIdx < frontier.length) {
         for (let k = 0; k < 4 && revealIdx < frontier.length; k++) {
-          g.op!.chart.add(frontier[revealIdx++].id);
+          g.op.seats[0].intel.chart.add(frontier[revealIdx++].id);
         }
         g.op!.visionVersion++;
       }
@@ -814,7 +895,8 @@ function createScenario(name: ScenarioName, quality: BoardQuality) {
 }
 
 window.runBenchmark = async (opts) => {
-  const { scenario, quality, warmupFrames, measureFrames, snapshotFrames } = opts;
+  const { scenario, quality, warmupFrames, measureFrames, snapshotFrames } =
+    opts;
   const snapshotSet = new Set(snapshotFrames);
 
   // Clean up any previous canvas
@@ -822,7 +904,12 @@ window.runBenchmark = async (opts) => {
 
   const traced = quality === "traced" || quality === "terrain";
   const run = createScenario(scenario, traced ? "cinematic" : quality);
-  if (traced) run.view.setCinematic({ ...fullCinema, trace: true, terrainRays: quality === "terrain" });
+  if (traced)
+    run.view.setCinematic({
+      ...fullCinema,
+      trace: true,
+      terrainRays: quality === "terrain",
+    });
   const perf = window.__perf;
   if (!perf) throw new Error("Benchmark instrumentation hook __perf missing");
 

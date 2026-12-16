@@ -79,7 +79,7 @@ for (const team of [0, 1] as const) {
       expect(echoes(g, team)).toMatchObject([{ buoy: true }]);
       sub.blockading = "area";
       d.state = { mode: "patrol", tile: t.id, start: 0 };
-      const chart = team ? g.op!.eastIntel!.chart : g.op!.chart;
+      const chart = g.op.seats[team].intel.chart;
       const order = { kind: "torpedo", tile: t.id + 2 } as const;
       chart.delete(t.id + 1);
       expect(canOrderDrone(g, ship, order, team)).toBeTrue();

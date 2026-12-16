@@ -17,7 +17,12 @@ test("a new multiplayer island uploads even when the closest terrain chunk is -1
   terrain.finish(new MeshStandardMaterial());
   terrain.refresh(new Set());
   const tile = g.grid.tiles.find(
-    (t) => t.x > -5 && t.x < -3 && t.z > 3 && t.z < 5 && !g.op!.chart.has(t.id),
+    (t) =>
+      t.x > -5 &&
+      t.x < -3 &&
+      t.z > 3 &&
+      t.z < 5 &&
+      !g.op.seats[0].intel.chart.has(t.id),
   )!;
   syncSeat(g, {
     ...view,
@@ -38,7 +43,7 @@ test("revealing a mountain invalidates already queried sight lines", () => {
   const local = seatState(game.view(0));
   const { tiles } = local.grid;
   expect(acrossRidge(local.grid, tiles[262], tiles[264])).toBe(false);
-  w.op!.chart.add(263);
+  w.op.seats[0].intel.chart.add(263);
   syncSeat(local, game.view(0));
   expect(acrossRidge(local.grid, tiles[262], tiles[264])).toBe(true);
 });

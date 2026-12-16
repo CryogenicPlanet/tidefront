@@ -24,9 +24,12 @@ import { harbor } from "../../src/client/render/chart-room/board";
 test("harbors keep adjacent water hex centers open at every city level", () => {
   const g = create("domination");
   const { grid: map, cities } = g;
-  g.op!.chart = new Set(map.tiles.map((t) => t.id));
+  g.op.seats[0].intel.chart = new Set(map.tiles.map((t) => t.id));
   for (const city of cities)
-    g.op!.ports.set(city.tile, { team: city.team, level: city.level });
+    g.op.seats[0].intel.ports.set(city.tile, {
+      team: city.team,
+      level: city.level,
+    });
   const ray = new Raycaster();
   for (const city of cities) {
     const origin = map.tiles[city.tile];
@@ -186,7 +189,11 @@ test("surface wake stays on the sea and grows only behind a visible sample", () 
   const start = { x: 3, y: 0.008, z: 4 };
   fx.draw(1 / 60, () => fx.wake(start, start, 1));
   expect(geometry.instanceCount).toBe(0);
-  for (const [dx, dz] of [[0.12, -0.16], [-0.3, 0], [0, 3]]) {
+  for (const [dx, dz] of [
+    [0.12, -0.16],
+    [-0.3, 0],
+    [0, 3],
+  ]) {
     const p = { ...start, x: start.x + dx, z: start.z + dz };
     fx.draw(1 / 60, () => fx.wake(p, start, 1));
     expect(geometry.instanceCount).toBe(1);

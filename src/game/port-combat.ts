@@ -55,9 +55,9 @@ export function repairInfrastructure(g: State) {
     const hit = c.runwayHit;
     delete c.runwayHit;
     if (c.team === -1 || c.progress || !supplied(g, c)) continue;
-    if (!hit && c.runwayHP !== undefined && c.runwayHP < 100) {
+    if (!hit && c.runwayHP < 100) {
       c.runwayHP = Math.min(100, c.runwayHP + 10);
-      if (c.runwayHP >= 40) delete c.runwayCratered;
+      if (c.runwayHP >= 40) c.runwayCratered = false;
     }
   }
 }

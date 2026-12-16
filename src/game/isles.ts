@@ -49,7 +49,10 @@ import {
 import {
   type Mission,
   type Operation,
+  controllerOf,
   intel,
+  intelOf,
+  isPvpWorld,
   visible,
   outcome,
 } from "./missions";
@@ -159,18 +162,18 @@ export type Tile = {
   lock?: City;
 };
 export type City = {
-  buyDrone?: boolean | undefined;
-  crownHold?: number;
-  crownVacant?: number;
-  isolation?: number;
-  wallHP?: number;
-  runwayHP?: number;
-  runwayCratered?: boolean;
+  buyDrone: boolean;
+  crownHold: number;
+  crownVacant: number;
+  isolation: number;
+  wallHP: number;
+  runwayHP: number;
+  runwayCratered: boolean;
   runwayHit?: boolean;
-  abandonedFor?: number;
-  canal?: boolean;
-  star?: boolean;
-  recoveryUntil?: number;
+  abandonedFor: number;
+  canal: boolean;
+  star: boolean;
+  recoveryUntil: number;
   tile: number;
   name: string;
   team: Team | -1;
@@ -375,7 +378,9 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
     remaining: baseMoves(kind),
     path: [],
     stance:
-      kind === "submarine" && (t === 0 || g.op.eastIntel) ? "hold" : "auto",
+      kind === "submarine" && (t === 0 || controllerOf(g, 1) === "human")
+        ? "hold"
+        : "auto",
     target: null,
     targetMode: "pursue",
   });
@@ -406,31 +411,36 @@ export function create(
       options.seed,
     );
   const contest = createContest(generated.cities, options);
+  const westIntel = {
+    chart: new Set<number>(),
+    ports: new Map<number, { team: Team | -1; level: number }>(),
+    contacts: new Map<
+      number,
+      { x: number; z: number; kind: Kind; seen: number }
+    >(),
+  };
+  const eastSeatIntel = {
+    chart: new Set<number>(),
+    ports: new Map<number, { team: Team | -1; level: number }>(),
+    contacts: new Map<
+      number,
+      { x: number; z: number; kind: Kind; seen: number }
+    >(),
+  };
   const op: Operation = {
     contest,
-    ...(opponent !== "human"
-      ? {
-          computerIntel: {
-            chart: new Set(),
-            ports: new Map(),
-            contacts: new Map(),
-          },
-        }
-      : {
-          eastIntel: {
-            chart: new Set(),
-            ports: new Map(),
-            contacts: new Map(),
-          },
-        }),
+    seats: [
+      { controller: "human", intel: westIntel },
+      {
+        controller: opponent === "human" ? "human" : "computer",
+        intel: eastSeatIntel,
+      },
+    ],
     visionVersion: 0,
     mode,
     flagships: [0, 0],
     progress: 0,
     target: generated.cities[2].tile,
-    contacts: new Map(),
-    chart: new Set(),
-    ports: new Map(),
     approach,
   };
   const g: State = {
@@ -1101,7 +1111,9 @@ function resolveLosses(g: State) {
           if (d.state.mode !== "deck") recordLoss(g, u.team, false, "drone");
         }
       }
-      if (visible(g, u)) g.op.contacts.delete(u.id);
+      for (const t of [0, 1] as const) {
+        if (visible(g, u, t)) intelOf(g, t).contacts.delete(u.id);
+      }
     }
   if (sunkBases.size)
     g.air.drones = g.air.drones.filter((d) => !sunkBases.has(d.home));
@@ -1132,7 +1144,7 @@ function transferPort(g: State, c: City, t: City["team"]) {
       recordLoss(g, c.team, false, "drone");
   }
   if (hosted.length) g.air.drones = g.air.drones.filter((d) => d.home !== base);
-  delete c.buyDrone;
+  c.buyDrone = false;
   g.op?.contest?.guardOnly.delete(base);
   g.op?.contest?.cityOrders.delete(base);
   // refreshBases uses the flight position to route evacuating planes.
@@ -1145,7 +1157,7 @@ function transferPort(g: State, c: City, t: City["team"]) {
     c.abandonedFor = t === -1 ? 20 : 0;
   }
   if (t === -1) {
-    delete c.recoveryUntil;
+    c.recoveryUntil = 0;
     return;
   }
   if (g.op?.contest) c.recoveryUntil = Math.ceil(g.time / 10) + recoveryLength;
@@ -1217,7 +1229,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   if (g.rules.trials) updatePulse(g);
   const crossed = (n: number) =>
     Math.floor(before / n) !== Math.floor(g.time / n);
-  if (!g.op.eastIntel && !g.op.admiral && before % 10 === 0)
+  if (controllerOf(g, 1) === "computer" && before % 10 === 0)
     runOperationComputerTurn(g, g.op, assign);
   if (g.op.contest.survival) advancePressure(g, g.op.contest, before);
   updateDrones(g, before);
@@ -1231,7 +1243,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
     : g.units;
   // Alternate collision priority between human fleets without changing volley order.
   const first = Math.floor(before / 10) % 2;
-  const movers = g.op?.eastIntel
+  const movers = isPvpWorld(g)
     ? [
         ...orderOfMove.filter((u) => u.team === first),
         ...orderOfMove.filter((u) => u.team !== first),

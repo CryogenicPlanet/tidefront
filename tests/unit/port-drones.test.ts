@@ -53,7 +53,7 @@ test("A working runway can buy four drones independently of aircraft", () => {
     expect(buyDrone(g, host)).toBeFalse();
     g.time = i * 10 + 0.05;
     updateDrones(g, i * 10);
-    expect(port.buyDrone).toBeUndefined();
+    expect(port.buyDrone).toBeFalse();
     expect(dronesAt(g, host.id)).toHaveLength(i + 1);
     expect(g.cash[0]).toBe(40 - 8 * (i + 1));
   }

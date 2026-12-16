@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+import { controllerOf } from "../../game/missions";
 import type { State } from "../../game/isles";
 import type { ConnectionError } from "../../multiplayer/connection";
 import { readStorage, writeStorage } from "../storage";
@@ -103,7 +104,7 @@ export function matchContext(
     difficulty:
       seat !== "solo"
         ? "human"
-        : g.op?.admiral
+        : controllerOf(g, 1) === "admiral"
           ? "admiral"
           : g.op?.policy
             ? "veteran"

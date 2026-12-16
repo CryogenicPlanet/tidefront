@@ -87,9 +87,10 @@ export function beaconLights(noise: T.Texture, scale: { value: number }) {
   mesh.renderOrder = 6;
   function refresh(g: State, angles: Map<number, number>) {
     const stations: number[] = [];
+    const intel = g.op.seats[0].intel;
     for (const { tile } of g.cities) {
-      const info = g.op!.ports.get(tile);
-      if (!info || !g.op!.chart.has(tile)) continue;
+      const info = intel.ports.get(tile);
+      if (!info || !intel.chart.has(tile)) continue;
       const p = g.grid.tiles[tile],
         yaw = angles.get(tile) ?? 0;
       const c = Math.cos(yaw) * portScale(info.level),

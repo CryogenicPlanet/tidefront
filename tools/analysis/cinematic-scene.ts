@@ -34,7 +34,7 @@ if (shot === "ridge") {
     echoes: [],
     canBlock: new Set(),
   };
-  for (const p of g.grid.tiles) g.op!.chart.add(p.id);
+  for (const p of g.grid.tiles) g.op.seats[0].intel.chart.add(p.id);
 } else if (shot === "port") {
   city.level = 4;
   city.buildings = ["market", "depot", "shipyard", "aviation"];
@@ -143,9 +143,14 @@ function frame(n: number) {
     );
   }
   if (mode === "night") {
-    window.cineSun = shot === "port" ? 5 + 48 * smooth(t / 6.5)
-      : shot === "ridge" ? 53 + 23 * smooth(t / 5.25)
-      : shot === "passage" ? 76 + 34 * smooth(t / 6.5) : 110 + t;
+    window.cineSun =
+      shot === "port"
+        ? 5 + 48 * smooth(t / 6.5)
+        : shot === "ridge"
+          ? 53 + 23 * smooth(t / 5.25)
+          : shot === "passage"
+            ? 76 + 34 * smooth(t / 6.5)
+            : 110 + t;
   }
   view.draw(
     (shot === "port" ? 3 : shot === "passage" ? 42 : 97) + t,

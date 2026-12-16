@@ -533,7 +533,7 @@ export function construction(scene: T.Scene, material: T.Material) {
     angles: ReadonlyMap<number, number>,
     plans?: ReadonlyMap<number, District[]>,
   ) => {
-    const ports = g.op!.ports;
+    const ports = g.op.seats[0].intel.ports;
     for (const frame of sites.values()) frame.visible = false;
     for (const city of g.cities) {
       const known = ports.get(city.tile);

@@ -1,6 +1,7 @@
 import { turnIncome } from "../game/domination";
 import type { State } from "../game/isles";
 import { cityBase } from "../game/air";
+import { controllerOf } from "../game/missions";
 import { droneHP, dronesAt, type Drone } from "../game/ornithopter";
 
 type Phase = "start" | "orders" | "opening" | "resolved";
@@ -18,14 +19,15 @@ const droneSummary = (drones?: Drone[]) =>
 // Explicit fields only. Never capture the page URL, browser preferences,
 // player names, or room/session data. Team 0 is the player, team 1 the AI.
 export function playtestSnapshot(g: State, phase: Phase) {
-  const d = g.op?.contest;
-  if (!d || !g.op?.computerIntel || g.remote) return;
+  const d = g.op.contest;
+  const rival = controllerOf(g, 1);
+  if (rival === "human" || g.remote) return;
   const decision = phase === "orders" || phase === "opening";
   return {
     phase,
     difficulty:
       phase === "start"
-        ? g.op.admiral
+        ? rival === "admiral"
           ? "admiral"
           : g.op.policy
             ? "veteran"
@@ -118,8 +120,7 @@ export function playtestLog(g: State) {
   if (
     typeof location === "undefined" ||
     location.origin !== "https://tidefront.localhost" ||
-    !g.op?.computerIntel ||
-    !g.op.contest ||
+    controllerOf(g, 1) === "human" ||
     g.remote
   )
     return;

@@ -25,8 +25,9 @@ test("industrial waterfront leaves all neighboring sea centers open with or with
   const g = create("domination", 13);
   const map = g.grid;
   const op = g.op!;
-  op.chart = new Set(map.tiles.map((t) => t.id));
-  for (const c of g.cities) op.ports.set(c.tile, { level: 4, team: 0 });
+  op.seats[0].intel.chart = new Set(map.tiles.map((t) => t.id));
+  for (const c of g.cities)
+    op.seats[0].intel.ports.set(c.tile, { level: 4, team: 0 });
   const ray = new Raycaster();
   for (const c of g.cities) {
     c.team = 0;
@@ -173,7 +174,7 @@ test("rushing the second job or cancelling the first keeps the other site and it
   const rushed = districtLayout(g, city, 3, original);
   expect(rushed.lots).toContainEqual({ ...depot, use: "storage" });
   expect(rushed.lots).toContainEqual(factory);
-  g.op!.chart.delete(depot.tile.id);
+  g.op.seats[0].intel.chart.delete(depot.tile.id);
   expect(
     districtLayout(g, city, 3, rushed).lots.some(
       (d) => d.tile.id === depot.tile.id,

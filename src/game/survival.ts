@@ -150,7 +150,7 @@ function advance(g: State, d: Contest, u: Unit) {
   if (u.id % 3 === 0 && u.kind !== "carrier" && u.kind !== "battleship") {
     let nearest = g.op?.policy ? 18 : 12;
     for (const c of g.cities) {
-      if (c.team === 1 || g.op?.computerIntel?.ports.get(c.tile)?.team !== 0)
+      if (c.team === 1 || g.op.seats[1].intel.ports.get(c.tile)?.team !== 0)
         continue;
       const r = distance(u, tiles[c.tile]);
       if (r < nearest) {

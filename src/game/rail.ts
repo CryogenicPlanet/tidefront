@@ -1,7 +1,7 @@
 import { isPeak } from "./relief";
 import { logHit } from "./damage-log";
 import type { State, Unit, Tile } from "./isles";
-import { seen, visible } from "./missions";
+import { isPvpWorld, seen, visible } from "./missions";
 import { acrossRidge } from "./grid";
 import { damageWalls, wallHP } from "./capture";
 import { matchups, targetClass } from "./matchups";
@@ -128,7 +128,7 @@ export function release(
     u.disruptedAt = g.time;
     return;
   }
-  if (g.op?.eastIntel || !u.team || (visible(g, u) && seen(g, center)))
+  if (isPvpWorld(g) || !u.team || (visible(g, u) && seen(g, center)))
     (g.flashes ??= []).push({
       ...f,
       source: u.id,

@@ -38,7 +38,7 @@ import {
 import { cruiserSiteDamage } from "./port-combat";
 import { canHit, matchups, targetClass } from "./matchups";
 import { wallHP } from "./capture";
-import { patrol, seen, visible, type Operation } from "./missions";
+import { intelOf, patrol, seen, visible, type Operation } from "./missions";
 import { embarked } from "./pathfinding";
 import {
   availableGold,
@@ -128,7 +128,7 @@ function rebuildExpedition(
           : null;
   if (!kind) return false;
   const objective = g.grid.tiles[d.objectives[0].tile];
-  const contacts = [...(op.computerIntel?.contacts.values() ?? [])];
+  const contacts = [...intelOf(g, 1).contacts.values()];
   const cost = (c: City) => {
     const dock = g.grid.tiles[c.tile];
     const exposed =
@@ -157,7 +157,7 @@ function trialProduction(
   fleet: Unit[],
   ports: City[],
 ) {
-  const memory = op.computerIntel;
+  const memory = intelOf(g, 1);
   if (
     !d.options.trials ||
     !memory ||
@@ -277,7 +277,7 @@ function formComputerFleets(
   const committed = (v: Unit) =>
     guardsCrown(v) ||
     g.cities.some((c) => {
-      const known = op.computerIntel?.ports.get(c.tile);
+      const known = intelOf(g, 1).ports.get(c.tile);
       if (!known || known.team === 1) return false;
       return (
         dist(g.grid.tiles[c.tile], v) < 1.85 ||
@@ -506,7 +506,7 @@ function considerSpecUnits(
 ) {
   if (!front.length) return;
   const veteran = !!op.policy;
-  const memory = op.computerIntel;
+  const memory = intelOf(g, 1);
   const contacts = [...(memory?.contacts.values() ?? [])];
   const enemyAirThreat =
     contacts.some((c) => surfaceUnits[c.kind].aiRole === "carrier") ||
@@ -628,7 +628,7 @@ export function runOperationComputerTurn(
   ) {
     // Avoid launching one replacement at a time straight into a known
     // fight. If the last port is under attack, still let it defend itself.
-    const contacts = [...(op.computerIntel?.contacts.values() ?? [])];
+    const contacts = [...intelOf(g, 1).contacts.values()];
     const safe = cities.filter(
       (c) =>
         contest.network.connected.has(c.tile) &&

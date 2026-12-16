@@ -36,7 +36,7 @@ const bundle = await Bun.build({
               enemy.team = 1;
               enemy.level = 2;
               enemy.buildings.push("walls");
-              g.op.ports.set(enemy.tile, {team: 1, level: 2});
+              g.op.seats[0].intel.ports.set(enemy.tile, {team: 1, level: 2});
               window.readRaidOrder = () => portTarget(g, cruiser.target)?.site ?? null;
             `,
               )

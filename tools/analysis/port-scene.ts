@@ -56,7 +56,7 @@ function render(name: string) {
       : example
         ? [example]
         : upgrades[level];
-  op.ports.set(city.tile, { team, level });
+  op.seats[0].intel.ports.set(city.tile, { team, level });
   const lotUse =
     name === "factory"
       ? "works"

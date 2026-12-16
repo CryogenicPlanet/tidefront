@@ -75,9 +75,12 @@ function landNear(g: State, x: number, z: number, min = 0.5, max = 5) {
 function revealAll(g: State) {
   const op = g.op;
   if (!op) return;
-  for (const tile of g.grid.tiles) op.chart.add(tile.id);
+  for (const tile of g.grid.tiles) op.seats[0].intel.chart.add(tile.id);
   for (const city of g.cities)
-    op.ports.set(city.tile, { team: city.team, level: city.level });
+    op.seats[0].intel.ports.set(city.tile, {
+      team: city.team,
+      level: city.level,
+    });
   intel(g);
 }
 

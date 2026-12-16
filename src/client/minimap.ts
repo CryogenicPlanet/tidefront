@@ -57,13 +57,14 @@ export function minimap(
     }
     if (ms - last < 100) return;
     last = ms;
-    if (size !== op.chart.size) {
-      size = op.chart.size;
+    const intel = op.seats[0].intel;
+    if (size !== intel.chart.size) {
+      size = intel.chart.size;
       chart.fillStyle = "#081a2b";
       chart.fillRect(0, 0, w, h);
       const dx = w / (width + 0.5),
         dy = h / height;
-      for (const id of op.chart) {
+      for (const id of intel.chart) {
         const p = tiles[id];
         chart.fillStyle = p.mountain
           ? "#f3f1e8"
@@ -86,7 +87,7 @@ export function minimap(
       ctx.fillText("?", x(p.x), y(p.z));
     }
     for (const c of g.cities) {
-      const memory = c.canal ? c : op.ports.get(c.tile),
+      const memory = c.canal ? c : intel.ports.get(c.tile),
         star = contest.objectives.includes(c);
       if (
         !memory &&

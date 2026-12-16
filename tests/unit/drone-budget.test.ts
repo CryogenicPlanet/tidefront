@@ -64,7 +64,7 @@ test("A runway closed before delivery refunds a paid drone once", () => {
   home.runwayHP = 0;
   updateDrones(g, 0);
   expect(g.cash[0]).toBe(droneCost);
-  expect(home.buyDrone).toBeUndefined();
+  expect(home.buyDrone).toBeFalse();
   expect(dronesAt(g, cityBase(home.tile)).length).toBe(0);
   updateDrones(g, 10);
   expect(g.cash[0]).toBe(droneCost);
@@ -94,7 +94,7 @@ for (const kind of ["buy", "rush"] as const)
       g.cash[team] = 16;
       expect(m.submitPlan(team, 0, orders)._tag).toBe("Rejected");
       expect(g.cash[team]).toBe(16);
-      expect(home.buyDrone).toBeUndefined();
+      expect(home.buyDrone).toBeFalse();
       g.cash[team] += droneCost;
       expect(m.submitPlan(team, 0, orders)._tag).toBe("Waiting");
       expect(m.submitPlan(team === 0 ? 1 : 0, 0, [])).toEqual({

@@ -343,7 +343,7 @@ export function chartBoard(
     sun.target.position.set(x, 0, centerZ);
     sun.position.copy(sunDir).multiplyScalar(130).add(sun.target.position);
     sea.uniforms.uTime.value = fog.uniforms.uTime.value = time;
-    const chart = g.op!.chart;
+    const { chart, ports } = g.op.seats[0].intel;
 
     let h1 = 2166136261 | 0,
       h2 = 0x811c9dc5 | 0;
@@ -351,7 +351,6 @@ export function chartBoard(
       h1 = Math.imul(h1 ^ v, 16777619);
       h2 = Math.imul(h2 ^ (v + 0x9e3779b9), 2246822519);
     };
-    const ports = g.op!.ports;
     closed.clear();
     droneStrips(g, strips);
     for (let i = 0; i < g.cities.length; i++) {
@@ -415,7 +414,7 @@ export function chartBoard(
       plans.clear();
       reserved.clear();
       for (const c of g.cities) {
-        const info = g.op!.ports.get(c.tile);
+        const info = ports.get(c.tile);
         if (info) {
           const layout = districtLayout(
             g,

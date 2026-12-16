@@ -17,7 +17,10 @@ function decide(m: ReturnType<typeof match>, g: State, winner: 0 | 1) {
   g.op!.contest!.points[winner] = 100;
   const round = g.op!.contest!.round;
   expect(m.submitPlan(0, round, [])).toEqual({ _tag: "Waiting" });
-  expect(m.submitPlan(1, round, [])).toEqual({ _tag: "Resolved", failed: [[], []] });
+  expect(m.submitPlan(1, round, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
   expect(g.winner).toBe(winner);
 }
 
@@ -139,7 +142,7 @@ test("solo fog lifts only after the match is decided and changes nothing else", 
   expect(visible(g, hidden)).toBe(true);
   expect(seen(g, dark)).toBe(true);
   expect(liveChart(g, 0).size).toBe(g.grid.tiles.length);
-  expect(g.op!.ports.size).toBe(g.cities.length);
+  expect(g.op.seats[0].intel.ports.size).toBe(g.cities.length);
   // The rival's own view is untouched by the local reveal.
   expect(liveChart(g, 1).size).toBeLessThan(g.grid.tiles.length);
   expect(

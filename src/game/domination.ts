@@ -177,7 +177,7 @@ function patrolRoutes(
   // Respond to the same interrupted-route warning the player sees. Never
   // read the location of an unseen blocker. Search around recent reports
   // first, then sweep the charted middle of the lane.
-  const memory = g.op!.computerIntel!;
+  const memory = g.op.seats[1].intel;
   const { chart } = memory;
   const reports = [...memory.contacts.values()];
   const urgent = (r: TradeRoute) =>
@@ -282,7 +282,7 @@ export function expand(
   const reserved = new Set<number>();
   const distance = (u: Unit, c: City) =>
     Math.hypot(u.x - g.grid.tiles[c.tile].x, u.z - g.grid.tiles[c.tile].z);
-  const memory = g.op?.computerIntel;
+  const memory = g.op.seats[1].intel;
   if (!memory) return;
   const { chart } = memory;
   const known = (c: City) =>

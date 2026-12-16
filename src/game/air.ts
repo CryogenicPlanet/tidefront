@@ -45,7 +45,7 @@ import {
   targetClass,
 } from "./matchups";
 import { openWater, ridgeRange } from "./grid";
-import { scoutPosition, seen, visible } from "./missions";
+import { isPvpWorld, scoutPosition, seen, visible } from "./missions";
 import { supplied } from "./supply";
 import {
   attackRange,
@@ -1804,7 +1804,7 @@ export function advanceAir(g: State) {
           if (
             mobile &&
             !fired &&
-            (g.op?.eastIntel ||
+            (isPvpWorld(g) ||
               ((!mobile.team || visible(g, mobile)) && seen(g, strike.aim)))
           ) {
             fired = true;

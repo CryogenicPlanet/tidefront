@@ -115,8 +115,10 @@ test("seed reproduces the coastline, fog conceals foreign ports and home starts 
     ),
   ).toBeTrue();
   expect(d.objectives.length).toBe(5);
-  expect(d.objectives.every((c) => !op.ports.has(c.tile))).toBeTrue();
-  expect(op.ports.has(d.capitals[1].tile)).toBeFalse();
+  expect(
+    d.objectives.every((c) => !op.seats[0].intel.ports.has(c.tile)),
+  ).toBeTrue();
+  expect(op.seats[0].intel.ports.has(d.capitals[1].tile)).toBeFalse();
   expect(g.lanes!.size).toBe(0);
   expect(cityIncome(g, d.capitals[0])).toBe(4);
 });
@@ -308,7 +310,7 @@ test("rushing refreshes the chart and is limited per city per turn", () => {
   g.cash[0] = 150;
   expect(buy(g, home.tile, "upgrade")).toBeTrue();
   expect(rush(g, home, 0)).toBeTrue();
-  expect(g.op!.ports.get(home.tile)?.level).toBe(3);
+  expect(g.op.seats[0].intel.ports.get(home.tile)?.level).toBe(3);
   expect(g.cash[0]).toBe(102);
   expect(buy(g, home.tile, "battery")).toBeTrue();
   expect(rush(g, home, 0)).toBeFalse();

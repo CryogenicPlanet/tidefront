@@ -76,7 +76,7 @@ const pose = {
   z: start.z,
   size: plane === "bomber" ? 0.78 : 1,
 };
-if (plane) g.op!.chart = new Set(g.grid.tiles.map((t) => t.id));
+if (plane) g.op.seats[0].intel.chart = new Set(g.grid.tiles.map((t) => t.id));
 if (plane)
   g.remote = {
     planes: [pose],

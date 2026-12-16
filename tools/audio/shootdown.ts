@@ -40,7 +40,7 @@ g.remote = {
   echoes: [],
   canBlock: new Set(),
 };
-for (const t of tiles) g.op!.chart.add(t.id);
+for (const t of tiles) g.op.seats[0].intel.chart.add(t.id);
 const view = board(g, "ultra");
 view.center(site.x, site.z);
 view.magnify(198 / view.scale);

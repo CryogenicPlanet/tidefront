@@ -175,7 +175,7 @@ test("seatState marks uncharted littoral submarine tiles shallow so cruiser atta
     (t) =>
       !t.land &&
       t.littoral &&
-      !g.op!.chart.has(t.id) &&
+      !g.op.seats[0].intel.chart.has(t.id) &&
       Math.hypot(t.x - cruiser.x, t.z - cruiser.z) < 12 * Math.sqrt(3),
   )!;
   spawn(g, 1, "submarine", shallow.id);

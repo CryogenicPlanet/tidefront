@@ -31,7 +31,7 @@ function scenario(trials = true) {
   updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   const op = g.op!;
   const exposed = ports[0];
-  op.computerIntel!.contacts.set(999, {
+  op.seats[1].intel.contacts.set(999, {
     ...g.grid.tiles[exposed.tile],
     kind: "cruiser",
     seen: g.time,
@@ -73,7 +73,7 @@ test("Annihilation replacement orders respect Fleet trials and affordability", (
 
 test("The AI relocates production for a reported contact, not a hidden unit", () => {
   const { g, ports, run } = scenario();
-  const intel = g.op!.computerIntel!;
+  const intel = g.op.seats[1].intel;
   intel.contacts.clear();
   run();
   const yard = ports.find((c) => c.jobs.some((j) => j.kind === "destroyer"))!;
@@ -86,9 +86,9 @@ test("The AI relocates production for a reported contact, not a hidden unit", ()
     const { x, z } = next.g.grid.tiles[yard.tile];
     threat.x = x;
     threat.z = z;
-    op.computerIntel!.contacts.clear();
+    op.seats[1].intel.contacts.clear();
     if (reported)
-      op.computerIntel!.contacts.set(threat.id, {
+      op.seats[1].intel.contacts.set(threat.id, {
         x,
         z,
         kind: "cruiser",

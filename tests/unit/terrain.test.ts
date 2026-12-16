@@ -21,9 +21,9 @@ function field() {
   g.cities = [];
   const d = g.op!.contest!;
   d.objectives = [];
-  g.op!.chart.clear();
-  g.op!.ports.clear();
-  g.op!.eastIntel!.chart.clear();
+  g.op.seats[0].intel.chart.clear();
+  g.op.seats[0].intel.ports.clear();
+  g.op.seats[1].intel.chart.clear();
   return g;
 }
 test("ridge interrupts surface sight and reduces effective range independently of air scouting", () => {
@@ -45,7 +45,7 @@ test("ridge interrupts surface sight and reduces effective range independently o
     inSight(g, { ...start, radius: 15, airborne: true }, behind),
   ).toBeTrue();
   intel(g);
-  expect(g.op!.chart.has(behind.id)).toBeFalse();
+  expect(g.op.seats[0].intel.chart.has(behind.id)).toBeFalse();
   expect(attackRange(g, cruiser, m.tiles[m.id(16, 10)])).toBeCloseTo(
     attackRange(g, cruiser) * 0.6,
   );
@@ -53,6 +53,7 @@ test("ridge interrupts surface sight and reduces effective range independently o
     attackRange(g, cruiser),
   );
   const city = {
+    ...g.cities[0],
     tile: start.id,
     team: 0 as const,
     level: 2,

@@ -267,7 +267,7 @@ test("cut-off port cannot buy an ASW drone and refunds if cut off before deliver
   port.isolation = 20;
   updateDrones(g, 0);
   expect(g.cash[0]).toBe(droneCost);
-  expect(port.buyDrone).toBeUndefined();
+  expect(port.buyDrone).toBeFalse();
   expect(dronesAt(g, cityBase(port.tile)).length).toBe(0);
 });
 
@@ -1109,10 +1109,10 @@ test("M-1: syncSeat clears omitted optional city fields to match fresh seatState
   const syncedPort = synced.cities.find((c) => c.tile === port.tile)!;
   const freshPort = fresh.cities.find((c) => c.tile === port.tile)!;
   expect(syncedPort).toEqual(freshPort);
-  expect(syncedPort.isolation).toBeUndefined();
-  expect(syncedPort.runwayCratered).toBeUndefined();
-  expect(syncedPort.runwayHP).toBeUndefined();
-  expect(syncedPort.wallHP).toBeUndefined();
+  expect(syncedPort.isolation).toBe(0);
+  expect(syncedPort.runwayCratered).toBeFalse();
+  expect(syncedPort.runwayHP).toBe(100);
+  expect(syncedPort.wallHP).toBe(100);
 });
 
 // Compile-time schema/simulation contract locks (kept in tests rather than runtime src/).

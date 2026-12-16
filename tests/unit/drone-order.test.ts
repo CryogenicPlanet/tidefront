@@ -32,8 +32,8 @@ test("Bug 6: threatened drone order requires a second tap on the exact same host
     .find((t) => !t.land)!;
   enemy.x = adjacent.x;
   enemy.z = adjacent.z;
-  g.op!.chart.add(adjacent.id);
-  g.op!.chart.add(patrolTile.id);
+  g.op.seats[0].intel.chart.add(adjacent.id);
+  g.op.seats[0].intel.chart.add(patrolTile.id);
 
   expect(threatened(g, patrolTile)).toBeTrue();
 

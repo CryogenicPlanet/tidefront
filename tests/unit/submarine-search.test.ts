@@ -2,7 +2,11 @@ import { test, expect } from "bun:test";
 import { world, match } from "../../src/multiplayer/duel";
 import { setBlockade, updateSupply } from "../../src/game/supply";
 import { visible, intel } from "../../src/game/missions";
-import { resolveSearch, echoes, signature } from "../../src/game/submarine-search";
+import {
+  resolveSearch,
+  echoes,
+  signature,
+} from "../../src/game/submarine-search";
 import { order, engage, tick } from "../../src/game/isles";
 
 function scenario() {
@@ -60,7 +64,7 @@ test("public blockade closes all nearby routes, one ship contests, no sonar is s
   place(cruiser, 11);
   refresh();
   expect(closed()).toEqual([true, true, true, false]);
-  g.op!.eastIntel!.chart.add(center);
+  g.op.seats[1].intel.chart.add(center);
   expect(setBlockade(g, sub.id, true, 1)).toBeTrue();
   expect(closed()).toEqual([true, false, false, false]);
   expect(visible(g, sub)).toBeFalse();

@@ -46,7 +46,8 @@ function plan(g: State, turn: number, rail: RailRule) {
   const targets = g.cities.filter((c) =>
     c.canal
       ? c.team !== 0
-      : g.op!.ports.has(c.tile) && g.op!.ports.get(c.tile)!.team !== 0,
+      : g.op.seats[0].intel.ports.has(c.tile) &&
+        g.op.seats[0].intel.ports.get(c.tile)!.team !== 0,
   );
   const middle = tiles[g.cities.find((c) => c.canal)!.tile];
   const aw = g.air.fighters.find((f) => !f.team && f.model === "awacs");

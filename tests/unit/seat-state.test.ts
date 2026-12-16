@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { cityBase } from "../../src/game/air";
 import { income } from "../../src/game/isles";
 import { intel, liveChart, scoutPosition } from "../../src/game/missions";
-import { supplied, updateSupply } from "../../src/game/supply";
+import { nearLane, supplied, updateSupply } from "../../src/game/supply";
+import { create } from "../../src/game/isles";
+import { intelOf } from "../../src/game/missions";
 import { match, world } from "../../src/multiplayer/duel";
 import { seatState, syncSeat } from "../../src/multiplayer/seat-state";
 
@@ -16,12 +18,12 @@ for (const team of [0, 1] as const) {
       const g = seatState(v);
       const op = g.op!,
         d = op.contest!;
-      expect(op.chart).toEqual(new Set(v.chart));
+      expect(op.seats[0].intel.chart).toEqual(new Set(v.chart));
       expect(liveChart(g, 0)).toEqual(new Set(v.lit));
       expect(g.grid.islands.map((t) => t.id)).toEqual(v.land);
       expect(
         g.grid.tiles
-          .filter((t) => !op.chart.has(t.id))
+          .filter((t) => !op.seats[0].intel.chart.has(t.id))
           .every((t) => !t.land && !t.mountain && !t.littoral),
       ).toBe(true);
       expect(d.capitals[0].tile).toBe(server.op!.contest!.capitals[team].tile);
@@ -120,11 +122,62 @@ test("guest sees owned supply network and victory in local order", () => {
   expect(g.lanes!.get(star.tile)?.source).toBe(d.capitals[1].tile);
   expect(
     g.op!.contest!.network.routes.every((r) =>
-      r.path.every((i) => g.op!.chart.has(i)),
+      r.path.every((i) => g.op.seats[0].intel.chart.has(i)),
     ),
   ).toBe(true);
   expect(c.jobs).toEqual(star.jobs);
   expect(g.op!.contest!.guardOnly.has(cityBase(star.tile))).toBe(true);
   expect(g.op!.contest!.points).toEqual([103, 21]);
   expect(g.winner).toBe(0);
+});
+
+for (const seat of [0, 1] as const) {
+  test(`syncSeat(dirty -> clean) matches fresh seatState across all City fields on seat ${seat}`, () => {
+    const server = world(178, 37);
+    const m = match(server);
+    const home = server.cities.find((c) => c.team === seat)!;
+    home.level = 2;
+    home.buildings.push("walls");
+    home.wallHP = 35;
+    home.runwayHP = 0;
+    home.runwayCratered = true;
+    home.isolation = 40;
+    home.buyDrone = true;
+    home.crownHold = 15;
+    home.crownVacant = 10;
+    home.abandonedFor = 20;
+    const dirtyView = m.view(seat);
+    const synced = seatState(dirtyView);
+
+    // Reset all fields cleanly on the server and re-sync the same board.
+    home.wallHP = 100;
+    home.runwayHP = 100;
+    home.runwayCratered = false;
+    home.isolation = 0;
+    home.buyDrone = false;
+    home.crownHold = 0;
+    home.crownVacant = 0;
+    home.abandonedFor = 0;
+    const cleanView = m.view(seat);
+    syncSeat(synced, cleanView);
+    const fresh = seatState(cleanView);
+
+    expect(synced.cities).toEqual(fresh.cities);
+  });
+}
+
+test("solo computer AI respects seat 1 fog of war for nearLane shipping lanes", () => {
+  const g = create("domination", 13);
+  const port = g.cities.find((c) => c.team === -1)!;
+  port.team = 0;
+  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  const lane = g.lanes.get(port.tile)!;
+  const midTile = lane.path[Math.floor(lane.path.length / 2)];
+  const sub = g.units.find((u) => u.team === 1 && u.kind === "submarine")!;
+  sub.x = g.grid.tiles[midTile].x;
+  sub.z = g.grid.tiles[midTile].z;
+  intelOf(g, 1).chart.clear();
+  expect(nearLane(g, sub)).toBeFalse();
+  intelOf(g, 1).chart.add(midTile);
+  expect(nearLane(g, sub)).toBeTrue();
 });

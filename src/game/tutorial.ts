@@ -7,7 +7,7 @@ import {
   type Unit,
 } from "./isles";
 import { defaults } from "./archipelago-map";
-import { intel, visible } from "./missions";
+import { intel, intelOf, visible } from "./missions";
 import { updateSupply } from "./supply";
 import { newHistory, recordTurnStats } from "./history";
 import { available, moveAwacs, patrolCenter, patrolIssue } from "./air";
@@ -136,7 +136,7 @@ export function trainingGame(index: number) {
     f.orbit!.start = -10;
     f.orbit!.patrol!.start = -10;
   }
-  for (const memory of [op, op.eastIntel!]) {
+  for (const memory of [intelOf(g, 0), intelOf(g, 1)]) {
     memory.chart.clear();
     memory.ports.clear();
     memory.contacts.clear();
@@ -239,7 +239,8 @@ export function guidance(t: Training, ui: Controls): Guide {
         action: "Cancel scout",
       };
     const patrolStage =
-      (index === 3 || (index === 5 && !g.op!.ports.has(objective.tile))) &&
+      (index === 3 ||
+        (index === 5 && !g.op.seats[0].intel.ports.has(objective.tile))) &&
       plane.home === deck.id;
     if (!patrolStage)
       return {
@@ -265,7 +266,7 @@ export function guidance(t: Training, ui: Controls): Guide {
       tile: destination,
     };
   }
-  if (index === 5 && !g.op!.ports.has(objective.tile)) {
+  if (index === 5 && !g.op.seats[0].intel.ports.has(objective.tile)) {
     const awacs = g.air.fighters.find(
       (f) => f.model === "awacs" && f.home === deck.id,
     );
@@ -524,8 +525,7 @@ export function guidance(t: Training, ui: Controls): Guide {
         "The escort follows",
         "A nearby escort helps protect the group. Individual attacks keep the link. Moving the escort independently detaches it.",
       );
-    if (deck.path.length)
-      return end("sail_fleet", "Move the formation");
+    if (deck.path.length) return end("sail_fleet", "Move the formation");
     if (ui.unit !== deck.id) return select(deck, "carrier");
     if (ui.attacking)
       return {

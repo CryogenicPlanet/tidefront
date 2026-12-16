@@ -293,7 +293,7 @@ for (const team of [0, 1] as const) {
       const transfer = { kind: "rebase", id: droneId, base } as const;
       expect(m.submitPlan(team, 0, [buy, transfer])._tag).toBe("Rejected");
       expect(m.submitPlan(team, 0, [transfer, buy])._tag).toBe("Rejected");
-      expect(port.buyDrone).toBeUndefined();
+      expect(port.buyDrone).toBeFalse();
       expect(m.submitPlan(team, 0, [buy])._tag).toBe("Waiting");
     },
   );

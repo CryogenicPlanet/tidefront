@@ -382,7 +382,7 @@ test("Standard/Veteran AI recalls damaged drones, operates port drones, and Admi
   const blueCarrier = aiGame.units.find(
     (u) => u.team === 0 && u.kind === "carrier",
   )!;
-  aiGame.op!.computerIntel!.contacts.set(blueCarrier.id, {
+  aiGame.op.seats[1].intel.contacts.set(blueCarrier.id, {
     x: blueCarrier.x,
     z: blueCarrier.z,
     kind: "carrier",

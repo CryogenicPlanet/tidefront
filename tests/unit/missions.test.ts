@@ -78,8 +78,8 @@ test("scout returns after one turn, keeping geography but losing live vision", (
   run(g, 5);
   expect(f.scout).toBeNull();
   expect(seen(g, g.grid.tiles[near.tile])).toBeFalse();
-  expect(g.op!.ports.has(near.tile)).toBeTrue();
-  expect(g.op!.chart.has(near.tile)).toBeTrue();
+  expect(g.op.seats[0].intel.ports.has(near.tile)).toBeTrue();
+  expect(g.op.seats[0].intel.chart.has(near.tile)).toBeTrue();
 });
 
 test("an unseen ship leaves a fixed, expiring contact and cannot be tracked", () => {
@@ -92,17 +92,17 @@ test("an unseen ship leaves a fixed, expiring contact and cannot be tracked", ()
   relocate(enemy, col + 9, row);
   intel(g);
   expect(engage(g, carrier.id, enemy.id)).toBeTrue();
-  const contact = g.op!.contacts.get(enemy.id)!;
+  const contact = g.op.seats[0].intel.contacts.get(enemy.id)!;
   relocate(carrier, col, row);
   relocate(enemy, col + 20, row);
   g.time = 1;
   tick(g, 0.05);
   expect(carrier.target).toBeNull();
-  expect(g.op!.contacts.get(enemy.id)?.x).toBe(contact.x);
+  expect(g.op.seats[0].intel.contacts.get(enemy.id)?.x).toBe(contact.x);
   expect(visible(g, enemy)).toBeFalse();
   g.time = 32;
   intel(g);
-  expect(g.op!.contacts.size).toBe(0);
+  expect(g.op.seats[0].intel.contacts.size).toBe(0);
 });
 
 test("scouting gives the cruiser vision beyond its own range", () => {
@@ -164,7 +164,7 @@ test("travel across a lane stays silent unless the player commits to a blockade"
   guard.x = startTile.x + 20;
   guard.z = startTile.z + 20;
   guard.stance = "hold";
-  g.op!.chart.add(targetTile);
+  g.op.seats[0].intel.chart.add(targetTile);
   expect(order(g, sub.id, targetTile)).toBeTrue();
   run(g, 10);
   expect(lane.blockedAt).toBeNull();
@@ -384,12 +384,12 @@ test("an outgoing strike charts terrain and loses live vision after returning", 
   advanceAir(g);
   intel(g);
   expect(seen(g, marker)).toBeTrue();
-  expect(g.op!.chart.has(marker.id)).toBeTrue();
+  expect(g.op.seats[0].intel.chart.has(marker.id)).toBeTrue();
   g.time = 7;
   advanceAir(g);
   intel(g);
   expect(seen(g, marker)).toBeFalse();
-  expect(g.op!.chart.has(marker.id)).toBeTrue();
+  expect(g.op.seats[0].intel.chart.has(marker.id)).toBeTrue();
 });
 
 test("level three production runs two jobs together, with independent refunds and slot reservations", () => {
@@ -511,7 +511,7 @@ test("passive gives only a warning, active reveals both subs for at least one tu
   intel(g);
   expect(passiveContact(g, blue)).toBeTrue();
   expect(passiveContact(g, red)).toBeTrue();
-  expect(g.op!.contacts.has(red.id)).toBeFalse();
+  expect(g.op.seats[0].intel.contacts.has(red.id)).toBeFalse();
   expect(engage(g, blue.id, red.id)).toBeFalse();
   expect(setSonar(g, red.id, true)).toBeFalse();
   expect(setSonar(g, blue.id, true)).toBeTrue();
@@ -520,7 +520,7 @@ test("passive gives only a warning, active reveals both subs for at least one tu
   expect(passiveContact(g, blue)).toBeFalse();
   expect(visible(g, red)).toBeTrue();
   expect(visible(g, blue, 1)).toBeTrue();
-  expect(g.op!.contacts.has(red.id)).toBeTrue();
+  expect(g.op.seats[0].intel.contacts.has(red.id)).toBeTrue();
   expect(setSonar(g, blue.id, false)).toBeFalse();
   relocate(red, col + 12, row);
   expect(visible(g, blue, 1)).toBeTrue();
@@ -589,7 +589,7 @@ test("trade pays immediately, stops before reserves run out and returns on recon
   expect(boosted).toBeGreaterThan(basePortIncome);
   const lane = g.lanes!.get(port.tile)!;
   const tile = g.grid.tiles[lane.path[Math.floor(lane.path.length / 2)]];
-  g.op!.eastIntel!.chart.add(tile.id);
+  g.op.seats[1].intel.chart.add(tile.id);
   sub.blockading = "covert";
   sub.x = tile.x;
   sub.z = tile.z;

@@ -29,7 +29,7 @@ function setup() {
     u.x = tile(x).x;
     u.z = tile(x).z;
   }
-  const memory = g.op!.computerIntel!;
+  const memory = g.op.seats[1].intel;
   memory.contacts.clear();
   memory.ports.clear();
   return { g, home, memory, find, count, tile, place };

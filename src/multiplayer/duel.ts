@@ -50,6 +50,8 @@ import {
   seen,
   sources,
   cityVision,
+  controllerOf,
+  intelOf,
   liveChart,
   scoutPosition,
   passiveContact,
@@ -140,9 +142,9 @@ function seatResolver(s: Seat): IdResolver {
 // `final` lifts the fog for the post-match board. Only `match().view` calls it,
 // and only once a winner is decided.
 function project(g: State, team: Team, s: Seat, final = false) {
-  const op = g.op!,
-    d = op.contest!,
-    intel = team ? (op.eastIntel ?? op.computerIntel)! : op;
+  const op = g.op,
+    d = op.contest,
+    intel = intelOf(g, team);
   const { tiles, width, height } = g.grid;
   const chart = final ? new Set(tiles.map((t) => t.id)) : intel.chart;
   const ports = final
@@ -516,10 +518,10 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
 // before local edits, then apply the prepared actions without advancing time.
 export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
   const rival = seat();
-  const contest = g.op?.contest;
-  if (!contest || !g.op?.computerIntel || g.op.eastIntel || g.remote)
+  const contest = g.op.contest;
+  if (controllerOf(g, 1) !== "computer" || g.remote)
     throw new Error("Expected a local solo contest");
-  g.op.admiral = true;
+  g.op.seats[1].controller = "admiral";
   let plannedRound = -1;
   let actions: PlannedStep[] = [];
   const prepareTurn = () => {

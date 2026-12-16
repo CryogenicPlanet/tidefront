@@ -91,6 +91,56 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
     };
     if (world.dice === undefined) throw Error("Missing random state");
     world.op.contest.rules ??= crownRules;
+    // Migrate any legacy checkpoints from eastIntel/computerIntel/top-level intel into op.seats.
+    const opRec = world.op as Record<string, unknown>;
+    if (!opRec.seats) {
+      type LegacyIntel = (typeof world.op.seats)[0]["intel"];
+      const legacyEast = opRec.eastIntel as LegacyIntel | undefined;
+      const legacyCpu = opRec.computerIntel as LegacyIntel | undefined;
+      const seat1Intel: LegacyIntel = legacyEast ??
+        legacyCpu ?? {
+          chart: new Set<number>(),
+          ports: new Map(),
+          contacts: new Map(),
+        };
+      world.op.seats = [
+        {
+          controller: "human",
+          intel: {
+            chart: (opRec.chart as LegacyIntel["chart"]) ?? new Set<number>(),
+            ports: (opRec.ports as LegacyIntel["ports"]) ?? new Map(),
+            contacts: (opRec.contacts as LegacyIntel["contacts"]) ?? new Map(),
+          },
+        },
+        {
+          controller: legacyEast
+            ? "human"
+            : opRec.admiral
+              ? "admiral"
+              : "computer",
+          intel: seat1Intel,
+        },
+      ];
+      delete opRec.eastIntel;
+      delete opRec.computerIntel;
+      delete opRec.admiral;
+      delete opRec.chart;
+      delete opRec.ports;
+      delete opRec.contacts;
+    }
+    for (const c of world.cities) {
+      c.buyDrone = Boolean(c.buyDrone);
+      c.crownHold ??= 0;
+      c.crownVacant ??= 0;
+      c.isolation ??= 0;
+      c.wallHP ??= 100;
+      c.runwayHP ??= 100;
+      c.runwayCratered = Boolean(c.runwayCratered);
+      c.abandonedFor ??= 0;
+      c.canal = Boolean(c.canal);
+      c.star = Boolean(c.star);
+      c.recoveryUntil ??= 0;
+    }
     // Migrate any pre-flat checkpoints that stored drones on units/cities.
     const migrateHost = (host: object, home: number, team: Team): boolean => {
       const rec = host as Record<string, unknown>;

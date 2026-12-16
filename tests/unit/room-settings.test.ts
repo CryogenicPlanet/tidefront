@@ -70,8 +70,8 @@ for (const [format, layout] of [
         expect(away.tile).toBe(world.op!.contest!.capitals[1 - team].tile);
         expect(away.team).toBe(-1);
         expect(away.level).toBe(0);
-        expect(board.op!.ports.has(away.tile)).toBeFalse();
-        expect(board.op!.chart.has(away.tile)).toBeFalse();
+        expect(board.op.seats[0].intel.ports.has(away.tile)).toBeFalse();
+        expect(board.op.seats[0].intel.chart.has(away.tile)).toBeFalse();
         expect(board.grid.tiles[away.tile].land).toBeFalse();
       }
       if (format === "crown" || format === "expedition")

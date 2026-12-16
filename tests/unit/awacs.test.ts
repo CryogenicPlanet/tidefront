@@ -166,7 +166,7 @@ test("both Domination flagships open with a stowed AWACS and a full wing", () =>
         deck.x + (team ? -1 : 1) * 13 * Math.sqrt(3),
         deck.z,
       );
-      const intel = team ? g.op!.eastIntel : g.op!;
+      const intel = g.op.seats[team].intel;
       if (intel) expect(intel.chart.has(tile.id)).toBeFalse();
       expect(moveAwacs(g, planes[0], tile.id, team)).toBeTrue();
     }

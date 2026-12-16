@@ -78,7 +78,7 @@ export function executeDroneOrder(
   }
   const drop =
     kind === "torpedo"
-      ? droneDropTile(g, host, slot, tile, g.op?.chart)
+      ? droneDropTile(g, host, slot, tile, g.op.seats[0].intel.chart)
       : undefined;
   const checkTile = g.grid.tiles[drop ?? tile];
   if (

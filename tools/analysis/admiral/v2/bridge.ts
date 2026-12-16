@@ -141,10 +141,7 @@ function episode(
     ),
   );
   const prepare = (t: 0 | 1) => {
-    // Project the CPU's pre-turn information for imitation only. Restore CPU control before tick.
-    if (t && native && op.computerIntel) op.eastIntel = op.computerIntel;
     const v = m.view(t);
-    if (t && native) delete op.eastIntel;
     const plan = t && native ? [] : agents[t].plan(v);
     return { obs: observe(v), plan };
   };

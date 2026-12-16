@@ -73,11 +73,11 @@ test("city training requires production after upgrading and building a yard", ()
 test("final exercise needs discovery, a detached escort and actual scoring", () => {
   const t = trainingGame(5);
   const { g, deck, ship, atlas, destination } = t;
-  expect(g.op!.ports.has(atlas.tile)).toBeFalse();
+  expect(g.op.seats[0].intel.ports.has(atlas.tile)).toBeFalse();
   const plane = g.air.fighters.find((f) => f.model === "awacs")!;
   moveAwacs(g, plane, destination);
   for (let i = 0; i < 200; i++) tick(g, 0.05, "turn");
-  expect(g.op!.ports.has(atlas.tile)).toBeTrue();
+  expect(g.op.seats[0].intel.ports.has(atlas.tile)).toBeTrue();
   expect(guidance(t, { ...ui, scouting: plane.id }).action).toBe(
     "Cancel patrol",
   );

@@ -56,7 +56,7 @@ test("an upgrade erects one scaffold, moves its hoist with production, then clea
 
 test("construction follows ownership and intel, cancellation and rush, including a second slot", () => {
   const { g, haven, scene, draw } = site();
-  const ports = g.op!.ports;
+  const ports = g.op.seats[0].intel.ports;
   expect(buy(g, haven.tile, "upgrade")).toBeTrue();
   draw();
   expect(scene.children).toHaveLength(1);
@@ -112,7 +112,7 @@ test("every specialty has a distinct waterfront scaffold with growing infill", (
   expect(silhouettes.size).toBe(specialties.length);
   haven.jobs = [{ kind: "carrier", remaining: 10, duration: 10, paid: 10 }];
   draw();
-  expect(g.op!.ports.has(haven.tile)).toBeTrue();
+  expect(g.op.seats[0].intel.ports.has(haven.tile)).toBeTrue();
   expect(scene.children).toHaveLength(0);
 });
 
@@ -224,7 +224,7 @@ test("reserving waterfront jobs removes conflicting blocks, while runway work ke
 
 test("the jib reaches the roof from behind without crossing the office at low height", () => {
   const { g, haven, scene, draw } = site();
-  g.op!.ports.set(haven.tile, { team: 0, level: 3 });
+  g.op.seats[0].intel.ports.set(haven.tile, { team: 0, level: 3 });
   haven.jobs = [{ kind: "upgrade", remaining: 10, duration: 10, paid: 12 }];
   draw();
   const frame = scene.children[0];

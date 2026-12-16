@@ -29,7 +29,8 @@ function render(name: string) {
   const target = g.grid.tiles[tile];
   const y = name === "ridge" ? 1 : 0.35;
   for (const t of g.grid.tiles)
-    if (Math.hypot(t.x - target.x, t.z - target.z) < 18) g.op!.chart.add(t.id);
+    if (Math.hypot(t.x - target.x, t.z - target.z) < 18)
+      g.op.seats[0].intel.chart.add(t.id);
   const u = g.units.find((u) => u.team === 0)!;
   u.x = target.x;
   u.z = target.z;

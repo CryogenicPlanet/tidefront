@@ -8,7 +8,7 @@ import { updateSupply } from "../../src/game/supply";
 
 for (const format of ["expedition", "annihilation"] as const) {
   test(format + " works on public solo links", () => {
-    const params = new URLSearchParams({format});
+    const params = new URLSearchParams({ format });
     expect(experiment(params, "tidefront.localhost").format).toBe(format);
     expect(experiment(params, "tidefront.example").format).toBe(format);
   });
@@ -31,7 +31,7 @@ test("expedition starts with balanced, supplied detachments on navigable tiles",
     for (const team of [0, 1] as const) {
       const own = g.units.filter((u) => u.team === team);
       expect(d.capitals[team].level).toBe(4);
-      expect(g.cities.filter(c => c.team === team)).toHaveLength(4);
+      expect(g.cities.filter((c) => c.team === team)).toHaveLength(4);
       expect(income(g, team)).toBe(23);
       expect(income(g, team)).toBe(income(g, 0));
       const home = g.grid.tiles[d.capitals[team].tile];
@@ -97,13 +97,19 @@ test("expedition starts with balanced, supplied detachments on navigable tiles",
 
 test("Expedition can reinforce Meridian after losing the opening group", () => {
   const g = create("domination", 13, {
-    ...defaults, format: "expedition", seed: 1081941732,
+    ...defaults,
+    format: "expedition",
+    seed: 1081941732,
   });
   const d = g.op!.contest!;
   const objective = d.objectives[0];
   const home = g.grid.tiles[d.capitals[1].tile];
-  const group = g.units.filter(u => u.team === 1 && u.x > 0 &&
-    Math.hypot(u.x - home.x, u.z - home.z) > 10 * Math.sqrt(3));
+  const group = g.units.filter(
+    (u) =>
+      u.team === 1 &&
+      u.x > 0 &&
+      Math.hypot(u.x - home.x, u.z - home.z) > 10 * Math.sqrt(3),
+  );
   expect(group).toHaveLength(7);
   for (const u of group) u.hp = 0;
   objective.team = 0;
@@ -115,61 +121,78 @@ test("Expedition can reinforce Meridian after losing the opening group", () => {
   }
   expect(d.occupation[0]).toBe(0);
   for (const kind of ["carrier", "cruiser", "destroyer"])
-    expect(g.units.some(u => u.team === 1 && u.kind === kind && !group.includes(u))).toBeTrue();
+    expect(
+      g.units.some(
+        (u) => u.team === 1 && u.kind === kind && !group.includes(u),
+      ),
+    ).toBeTrue();
 });
 
 test("raid the rear to break Meridian control, then restore the route to win", () => {
-  const g = create("domination",13,{...defaults,format:"expedition"});
+  const g = create("domination", 13, { ...defaults, format: "expedition" });
   const d = g.op!.contest!;
   const objective = d.objectives[0];
-  const raider = g.units.find(u=>u.team && u.kind==="destroyer")!;
-  g.units=[raider];
-  objective.team=0;
-  const sync=()=>updateSupply(g,0,g.grid.tiles,g.grid.neighbors);
+  const raider = g.units.find((u) => u.team && u.kind === "destroyer")!;
+  g.units = [raider];
+  objective.team = 0;
+  const sync = () => updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   sync();
   expect(d.network.connected.has(objective.tile)).toBeTrue();
-  expect(d.network.routes.some(r=>r.source===d.capitals[0].tile && r.port===objective.tile)).toBeFalse();
-  resolveDomination(g,d,99);
+  expect(
+    d.network.routes.some(
+      (r) => r.source === d.capitals[0].tile && r.port === objective.tile,
+    ),
+  ).toBeFalse();
+  resolveDomination(g, d, 99);
   expect(d.occupation[0]).toBe(99);
   expect(g.winner).toBeNull();
-  const route=g.lanes!.get(g.cities[1].tile)!;
-  const mid=g.grid.tiles[route.path[Math.floor(route.path.length/2)]];
-  raider.x=mid.x;
-  raider.z=mid.z;
-  expect(setSonar(g,raider.id,true,1)).toBeTrue();
+  const route = g.lanes!.get(g.cities[1].tile)!;
+  const mid = g.grid.tiles[route.path[Math.floor(route.path.length / 2)]];
+  raider.x = mid.x;
+  raider.z = mid.z;
+  expect(setSonar(g, raider.id, true, 1)).toBeTrue();
   // A single cut on the main crossing leaves a route via a home port.
   sync();
   expect(d.network.connected.has(objective.tile)).toBeTrue();
   // Cutting the common final approach still resets the clock.
-  const lastLeg = d.network.routes.find(r => r.port === objective.tile && r.team === 0)!;
+  const lastLeg = d.network.routes.find(
+    (r) => r.port === objective.tile && r.team === 0,
+  )!;
   const choke = g.grid.tiles[lastLeg.path[Math.floor(lastLeg.path.length / 2)]];
   raider.x = choke.x;
   raider.z = choke.z;
   sync();
-  resolveDomination(g,d,1);
+  resolveDomination(g, d, 1);
   expect(d.occupation[0]).toBe(0);
   expect(g.winner).toBeNull();
-  g.units=[];
+  g.units = [];
   sync();
-  resolveDomination(g,d,99);
+  resolveDomination(g, d, 99);
   expect(g.winner).toBeNull();
-  resolveDomination(g,d,1);
+  resolveDomination(g, d, 1);
   expect(g.winner).toBe(0);
 });
 
 test("Annihilation hides opening capitals and reveals only a rival's last port after expansion", () => {
   const g = create("domination", 13, {
-    ...defaults, seed: 344404553, size: "vast", ports: 35,
-    format: "annihilation", trials: true, markers: false,
+    ...defaults,
+    seed: 344404553,
+    size: "vast",
+    ports: 35,
+    format: "annihilation",
+    trials: true,
+    markers: false,
   });
   const op = g.op!;
-  const observers = [op, op.computerIntel!];
+  const observers = [op.seats[0].intel, op.seats[1].intel];
   const capitals = op.contest!.capitals;
   for (const team of [0, 1] as const) {
     const observer = observers[1 - team];
     const home = capitals[team];
     expect(observer.ports.has(home.tile)).toBeFalse();
-    const outpost = g.cities.find(c => c.team === -1 && !observer.ports.has(c.tile))!;
+    const outpost = g.cities.find(
+      (c) => c.team === -1 && !observer.ports.has(c.tile),
+    )!;
     outpost.team = team;
     intel(g);
     expect(observer.ports.has(home.tile)).toBeFalse();
@@ -183,21 +206,21 @@ test("Annihilation hides opening capitals and reveals only a rival's last port a
 });
 
 test("annihilation needs both ports and surviving units gone", () => {
-  const g=create("domination",13,{...defaults,format:"annihilation"});
-  const d=g.op!.contest!;
-  d.points[0]=120;
-  const sub=g.units.find(u=>u.team && u.kind==="submarine")!;
-  g.units=g.units.filter(u=>!u.team);
-  resolveDomination(g,d,31);
+  const g = create("domination", 13, { ...defaults, format: "annihilation" });
+  const d = g.op!.contest!;
+  d.points[0] = 120;
+  const sub = g.units.find((u) => u.team && u.kind === "submarine")!;
+  g.units = g.units.filter((u) => !u.team);
+  resolveDomination(g, d, 31);
   expect(g.winner).toBeNull();
   g.units.push(sub);
-  sub.submerged=true;
-  d.capitals[1].team=0;
-  resolveDomination(g,d,31);
-  expect(visible(g,sub)).toBeTrue();
+  sub.submerged = true;
+  d.capitals[1].team = 0;
+  resolveDomination(g, d, 31);
+  expect(visible(g, sub)).toBeTrue();
   expect(sub.submerged).toBeFalse();
   expect(g.winner).toBeNull();
-  g.units=g.units.filter(u=>!u.team);
-  resolveDomination(g,d,0.05);
+  g.units = g.units.filter((u) => !u.team);
+  resolveDomination(g, d, 0.05);
   expect(g.winner).toBe(0);
 });

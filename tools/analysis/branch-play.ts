@@ -395,17 +395,11 @@ function applySnapshotGeometry(
     c.level = p.level;
     c.progress = p.progress ?? 0;
     c.buildings = p.built ? [...p.built] : [];
-    if (p.wallHP !== undefined) c.wallHP = p.wallHP;
-    else delete c.wallHP;
-    if (p.runwayHP !== undefined) {
-      c.runwayHP = p.runwayHP;
-      c.runwayCratered = p.runwayHP <= 0;
-    } else {
-      delete c.runwayHP;
-      delete c.runwayCratered;
-    }
-    delete c.recoveryUntil;
-    delete c.isolation;
+    c.wallHP = p.wallHP ?? 100;
+    c.runwayHP = p.runwayHP ?? 100;
+    c.runwayCratered = p.runwayHP !== undefined && p.runwayHP <= 0;
+    c.recoveryUntil = 0;
+    c.isolation = 0;
     c.jobs = [];
     g.claimants[idx] = p.claimant ?? null;
   }
@@ -434,12 +428,12 @@ export function restoreBranchState(
 
   // Replay historical resolved snapshots 0..turn to reconstruct both sides'
   // explored chart and port memories without leaking future or unseen info.
-  op.chart.clear();
-  op.ports.clear();
-  op.contacts.clear();
-  op.computerIntel!.chart.clear();
-  op.computerIntel!.ports.clear();
-  op.computerIntel!.contacts.clear();
+  op.seats[0].intel.chart.clear();
+  op.seats[0].intel.ports.clear();
+  op.seats[0].intel.contacts.clear();
+  op.seats[1].intel.chart.clear();
+  op.seats[1].intel.ports.clear();
+  op.seats[1].intel.contacts.clear();
 
   for (const t of log.turns) {
     if (t > turn) break;
@@ -538,8 +532,8 @@ export function restoreBranchState(
   return {
     state: g,
     turn,
-    chartSizes: [op.chart.size, op.computerIntel!.chart.size],
-    knownPorts: [op.ports.size, op.computerIntel!.ports.size],
+    chartSizes: [op.seats[0].intel.chart.size, op.seats[1].intel.chart.size],
+    knownPorts: [op.seats[0].intel.ports.size, op.seats[1].intel.ports.size],
     restoredUnits: g.units.length,
     restoredPlanes: g.air.fighters.length,
     restoredRoutes,

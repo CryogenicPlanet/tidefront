@@ -19,7 +19,9 @@ test("every studio scenario builds a valid world with charted focus on the real 
     expect(Number.isFinite(world.focus.x)).toBeTrue();
     expect(Number.isFinite(world.focus.z)).toBeTrue();
     expect(world.zoom).toBeGreaterThan(0);
-    expect(world.state.op?.chart.size).toBe(world.state.grid.tiles.length);
+    expect(world.state.op.seats[0].intel.chart.size).toBe(
+      world.state.grid.tiles.length,
+    );
   }
 });
 

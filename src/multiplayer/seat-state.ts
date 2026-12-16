@@ -35,6 +35,17 @@ const unknownCapital = (): City => ({
   progress: 0,
   jobs: [],
   buildings: [],
+  buyDrone: false,
+  crownHold: 0,
+  crownVacant: 0,
+  isolation: 0,
+  wallHP: 100,
+  runwayHP: 100,
+  runwayCratered: false,
+  abandonedFor: 0,
+  canal: false,
+  star: false,
+  recoveryUntil: 0,
 });
 
 export function seatState(v: View): State {
@@ -47,16 +58,33 @@ export function seatState(v: View): State {
     rail: v.rail ?? "standard",
     size: v.width === 73 ? "compact" : v.width >= 121 ? "vast" : "large",
   });
+  const westIntel = {
+    chart: new Set<number>(),
+    ports: new Map<number, { team: Team | -1; level: number }>(),
+    contacts: new Map<
+      number,
+      { x: number; z: number; kind: Unit["kind"]; seen: number }
+    >(),
+  };
+  const eastSeatIntel = {
+    chart: new Set<number>(),
+    ports: new Map<number, { team: Team | -1; level: number }>(),
+    contacts: new Map<
+      number,
+      { x: number; z: number; kind: Unit["kind"]; seen: number }
+    >(),
+  };
   const g: State = {
     scratch: simulationScratch(),
     grid: grid(v.width, v.height, () => false),
     rules: matchRules(contest.options),
     op: {
       mode: "domination",
+      seats: [
+        { controller: "human", intel: westIntel },
+        { controller: "human", intel: eastSeatIntel },
+      ],
       visionVersion: 0,
-      chart: new Set(),
-      ports: new Map(),
-      contacts: new Map(),
       flagships: [-1, -1],
       target: -1,
       approach: 0,
@@ -197,7 +225,9 @@ export function syncSeat(g: State, v: View): void {
   g.winner =
     v.winner === null || v.winner === -1 ? v.winner : side(v, v.winner);
   op.visionVersion++;
-  op.chart = new Set(v.chart);
+  const seatIntel = op.seats[0].intel;
+  seatIntel.chart.clear();
+  for (const id of v.chart) seatIntel.chart.add(id);
   resetSight(map);
   for (const t of map.tiles) {
     t.land = t.mountain = t.littoral = false;
@@ -218,49 +248,30 @@ export function syncSeat(g: State, v: View): void {
   const previous = new Map(g.cities.map((c) => [c.tile, c]));
   const refresh = (city: City) => {
     const old = previous.get(city.tile);
-    if (old) {
-      delete old.buyDrone;
-      delete old.canal;
-      delete old.crownHold;
-      delete old.crownVacant;
-      delete old.isolation;
-      delete old.wallHP;
-      delete old.runwayHP;
-      delete old.runwayCratered;
-      delete old.recoveryUntil;
-      delete old.abandonedFor;
-      return Object.assign(old, city);
-    }
-    return city;
+    return old ? Object.assign(old, city) : city;
   };
-  op.ports.clear();
+  seatIntel.ports.clear();
   g.cities = ports.map((c) => {
     const team = c.team === -1 ? -1 : side(v, c.team);
-    op.ports.set(c.tile, { team, level: c.level });
+    seatIntel.ports.set(c.tile, { team, level: c.level });
     return refresh({
-      ...(c.own?.buyDrone ? { buyDrone: true } : {}),
+      buyDrone: !!c.own?.buyDrone,
       name: c.name,
-      ...(c.canal !== undefined ? { canal: c.canal } : {}),
-      ...(c.crownHold !== undefined ? { crownHold: c.crownHold } : {}),
-      ...(c.crownVacant !== undefined ? { crownVacant: c.crownVacant } : {}),
-      ...(c.own?.isolation !== undefined ? { isolation: c.own.isolation } : {}),
+      canal: !!c.canal,
+      crownHold: c.crownHold ?? 0,
+      crownVacant: c.crownVacant ?? 0,
+      isolation: c.own?.isolation ?? 0,
       tile: c.tile,
       level: c.level,
       team,
-      star: c.star,
+      star: !!c.star,
       progress: c.progress ?? 0,
-      ...(c.abandonedFor !== undefined ? { abandonedFor: c.abandonedFor } : {}),
+      abandonedFor: c.abandonedFor ?? 0,
       recoveryUntil: v.round + (c.own?.recovery ?? 0),
       buildings: [...(c.own?.buildings ?? c.infrastructure?.buildings ?? [])],
-      ...(c.infrastructure?.wallHP !== undefined
-        ? { wallHP: c.infrastructure.wallHP }
-        : {}),
-      ...(c.level >= 2 && c.infrastructure?.runwayHP !== undefined
-        ? { runwayHP: c.infrastructure.runwayHP }
-        : {}),
-      ...(c.infrastructure?.runwayCratered !== undefined
-        ? { runwayCratered: c.infrastructure.runwayCratered }
-        : {}),
+      wallHP: c.infrastructure?.wallHP ?? 100,
+      runwayHP: c.level >= 2 ? (c.infrastructure?.runwayHP ?? 100) : 100,
+      runwayCratered: !!c.infrastructure?.runwayCratered,
       jobs: c.own?.jobs.map((job) => ({ ...job })) ?? [],
     });
   });
@@ -271,7 +282,7 @@ export function syncSeat(g: State, v: View): void {
   // memory so the map shows only the scenario information through the fog.
   const markers = v.markers ?? [];
   for (const marker of markers) {
-    if (op.ports.has(marker.tile)) continue;
+    if (seatIntel.ports.has(marker.tile)) continue;
     g.cities.push(
       refresh({
         ...unknownCapital(),

@@ -13,7 +13,14 @@ import {
   refundGold,
 } from "./production";
 import { recordLoss } from "./history";
-import { visible, passiveContact, seen } from "./missions";
+import {
+  controllerOf,
+  intelOf,
+  isPvpWorld,
+  visible,
+  passiveContact,
+  seen,
+} from "./missions";
 import { logHit } from "./damage-log";
 import type { City, State, Team, Unit } from "./isles";
 
@@ -306,9 +313,7 @@ export function canOrderDrone(
   }
   const tile = g.grid.tiles[order.tile];
   if (!tile) return false;
-  const known = team
-    ? (g.op.eastIntel ?? g.op.computerIntel)?.chart
-    : g.op.chart;
+  const known = intelOf(g, team).chart;
   if (order.kind === "torpedo") {
     return (
       near(origin, tile, droneTorpedoRange) &&
@@ -345,7 +350,7 @@ export function cancelDronePurchase(g: State, host: DroneHost, team: Team = 0) {
   if (host.kind !== "port" || host.team !== team || g.winner !== null)
     return false;
   if (!host.city.buyDrone) return false;
-  delete host.city.buyDrone;
+  host.city.buyDrone = false;
   refundGold(g, team, droneCost);
   return true;
 }
@@ -354,7 +359,7 @@ function computerOrder(g: State, u: DroneHost) {
   const drones = dronesAt(g, u.id);
   if (!drones.length) return;
   const hostTile = g.grid.nearest(u.x, u.z);
-  const memory = g.op.computerIntel;
+  const memory = intelOf(g, 1);
   const cutRoutes = g.op.contest.network.routes.filter(
     (r) => r.team === 1 && r.blockedAt !== null,
   );
@@ -527,7 +532,8 @@ export function updateDrones(g: State, before: number) {
   const opening = before % 10 === 0;
   if (opening) {
     for (const u of droneHosts(g, true)) {
-      if (u.team === 1 && !g.op.eastIntel && !g.op.admiral) computerOrder(g, u);
+      if (u.team === 1 && controllerOf(g, 1) === "computer")
+        computerOrder(g, u);
       if (u.kind === "port" && u.city.buyDrone) {
         // The slot is paid for. No funds check or second charge on delivery.
         if (
@@ -535,7 +541,7 @@ export function updateDrones(g: State, before: number) {
           dronesAt(g, u.id).length < droneCapacity(u)
         ) {
           commissionDrone(g, u.team, u.id);
-          delete u.city.buyDrone;
+          u.city.buyDrone = false;
         } else cancelDronePurchase(g, u, u.team);
       }
     }
@@ -605,7 +611,7 @@ export function updateDrones(g: State, before: number) {
         );
       if (
         aa &&
-        (g.op.eastIntel ||
+        (isPvpWorld(g) ||
           ((!aa.team || visible(g, aa)) && (!u.team || seen(g, point))))
       )
         (g.samEffects ??= []).push({

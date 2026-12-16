@@ -181,7 +181,10 @@ function exposure(x: number, z: number) {
 function aridity(x: number, z: number) {
   return ramp(0.54, 0.83, noise(0.086 * x - 11, 0.086 * z + 7));
 }
-export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTextureToTexture">) {
+export function landscape(
+  g: State,
+  renderer: Pick<T.WebGLRenderer, "copyTextureToTexture">,
+) {
   // Ground is rebuilt by chart patch. Foliage draws in one reusable
   // buffer per species, shared by the main, reflection and shadow passes.
   const seed = g.op?.contest?.options.seed ?? 178;
@@ -365,14 +368,15 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
     points.fill(0);
     colors.fill(0);
     remap.fill(0);
+    const knownPorts = g.op.seats[0].intel.ports;
     const ports = land.filter(
-      (t) => g.op!.ports.has(t.id) || clearings.has(t.id),
+      (t) => knownPorts.has(t.id) || clearings.has(t.id),
     );
     const portCount = ports.length;
     const invRes = 1 / resolution;
     for (let ti = 0; ti < land.length; ti++) {
       const t = land[ti];
-      const city = g.op!.ports.has(t.id) || clearings.has(t.id);
+      const city = knownPorts.has(t.id) || clearings.has(t.id);
       const mountain = t.mountain;
       const tx0 = t.x,
         tz0 = t.z;
@@ -493,7 +497,8 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
           cr += (slate.r - cr) * cliff;
           cg += (slate.g - cg) * cliff;
           cb += (slate.b - cb) * cliff;
-          const tOchre = cliff * ramp(0.42, 0.75, dry + 0.42 * broad + 0.16 * fine);
+          const tOchre =
+            cliff * ramp(0.42, 0.75, dry + 0.42 * broad + 0.16 * fine);
           cr += (ochre.r - cr) * tOchre;
           cg += (ochre.g - cg) * tOchre;
           cb += (ochre.b - cb) * tOchre;
@@ -745,7 +750,8 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
         count++;
       }
     for (let j = 0; j < used; j++) indices[j] = remap[indices[j]];
-    for (let j = 0; j < coarseUsed; j++) coarseIndices[j] = remap[coarseIndices[j]];
+    for (let j = 0; j < coarseUsed; j++)
+      coarseIndices[j] = remap[coarseIndices[j]];
     const posSlice = points.slice(0, count * 3);
     const fineSlice = indices.slice(0, used);
     const fineIndex = new T.BufferAttribute(fineSlice, 1);
@@ -764,7 +770,10 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
     );
     geometry.setAttribute(
       "normal",
-      new T.BufferAttribute(computeNormals(posSlice, fineSlice, used, count), 3),
+      new T.BufferAttribute(
+        computeNormals(posSlice, fineSlice, used, count),
+        3,
+      ),
     );
     geometry.setIndex(coarseTerrain ? coarseIndex : fineIndex);
     const terrain = new T.Mesh(geometry, material);
@@ -884,7 +893,7 @@ export function landscape(g: State, renderer: Pick<T.WebGLRenderer, "copyTexture
           pendingDirty.add(id);
       clearings = next;
     }
-    const chartSet = g.op!.chart;
+    const chartSet = g.op.seats[0].intel.chart;
     // Multiplayer snapshots replace the island list as the seat explores.
     for (const t of g.grid.islands) {
       if (known.has(t.id) || !chartSet.has(t.id)) continue;

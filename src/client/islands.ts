@@ -1981,16 +1981,16 @@ export function mountGame(
       }
       if (intent !== "move")
         return notify("Choose a red unit to attack, or click Move.", true);
+      const seatIntel = g.op.seats[0].intel;
       const dest = g.cities.find(
-        (c) =>
-          c.tile === tile && (!g.op || g.op.ports.has(tile) || featured(tile)),
+        (c) => c.tile === tile && (seatIntel.ports.has(tile) || featured(tile)),
       );
       if (!order(g, u.id, tile)) {
         if (
           u.kind === "armor" &&
           tiles[tile] &&
           isPeak(tiles[tile]) &&
-          (!g.op || g.op.chart.has(tile))
+          seatIntel.chart.has(tile)
         )
           return notify(
             "Mobile AA units cannot cross peaks. Try a lower pass.",
@@ -2014,10 +2014,9 @@ export function mountGame(
         }
         return notify("Already there or no free route.", true);
       }
-      const destination =
-        g.op && !g.op.chart.has(tile)
-          ? "Explore uncharted waters"
-          : (dest?.name ?? u.path.length + " hexes");
+      const destination = !seatIntel.chart.has(tile)
+        ? "Explore uncharted waters"
+        : (dest?.name ?? u.path.length + " hexes");
       const lane =
         (u.kind === "destroyer" ||
           u.kind === "frigate" ||
@@ -2025,8 +2024,8 @@ export function mountGame(
         g.lanes
           ? [...tradeRoutes(g)].find(
               (l) =>
-                (!contest || !l.team || g.op?.ports.has(l.port)) &&
-                (!g.op || g.op.chart.has(tile)) &&
+                (!contest || !l.team || seatIntel.ports.has(l.port)) &&
+                seatIntel.chart.has(tile) &&
                 l.path.includes(tile),
             )
           : undefined;
@@ -3452,7 +3451,7 @@ export function mountGame(
       let best: City | undefined;
       let distance = Infinity;
       for (const c of g.cities) {
-        if (c.team !== -1 || !g.op?.ports.has(c.tile)) continue;
+        if (c.team !== -1 || !g.op.seats[0].intel.ports.has(c.tile)) continue;
         const p = tiles[c.tile];
         const d = Math.hypot(u.x - p.x, u.z - p.z);
         if (d < distance && seen(g, p)) {
@@ -3651,7 +3650,7 @@ export function mountGame(
         !c &&
         !receipt() &&
         (contest.options.format === "trade" ||
-          contest.objectives.some((c) => g.op!.ports.has(c.tile)))
+          contest.objectives.some((c) => g.op.seats[0].intel.ports.has(c.tile)))
       )
         return campaign
           ? formats[contest.options.format!].rule
@@ -4181,7 +4180,7 @@ export function mountGame(
             (training.index < 3 ||
               training.index === 4 ||
               (training.index === 5 &&
-                g.op!.ports.has(training.atlas.tile)))) ||
+                g.op.seats[0].intel.ports.has(training.atlas.tile)))) ||
           aiming ||
           scouting !== null ||
           intent !== "move"
@@ -4762,7 +4761,7 @@ export function mountGame(
       const near = unitNear(x, y);
       if (near) unitClick(near);
       else if (
-        (!g.op || g.op.ports.has(p.id) || featured(p.id)) &&
+        (g.op.seats[0].intel.ports.has(p.id) || featured(p.id)) &&
         g.cities.some((c) => c.tile === p.id)
       )
         cityClick(p.id);
@@ -4801,17 +4800,16 @@ export function mountGame(
     let lastSvg = "";
     let chartSize = -1;
     function drawChart() {
-      const op = g.op;
-      if (!op) return;
+      const { chart } = g.op.seats[0].intel;
       const origin = view.project(0, 0),
         scale = view.scale;
       const path = el("explored");
-      if (chartSize !== op.chart.size) {
+      if (chartSize !== chart.size) {
         el("uncharted").style.display = "block";
-        chartSize = op.chart.size;
+        chartSize = chart.size;
         path.setAttribute(
           "d",
-          Array.from(op.chart, (id) => {
+          Array.from(chart, (id) => {
             const p = tiles[id];
             return (
               "M" +
@@ -5376,7 +5374,7 @@ export function mountGame(
               'data-signal="" stroke="#ff997a" fill="#ad463a" stroke-width="2"',
             );
           }
-        for (const [id, last] of g.op.contacts) {
+        for (const [id, last] of g.op.seats[0].intel.contacts) {
           if (visibleById.has(id)) continue;
           const p = view.project(last.x, last.z);
           svg += `<g data-contact="" transform="translate(${p.x} ${p.y})" opacity=".8"><circle r="11" stroke="#ffb69e" fill="#482d39" stroke-dasharray="3 3"/><text y="5" text-anchor="middle" fill="#ffdfc2" font-family="B" font-size="16">?</text><text y="26" text-anchor="middle" stroke="#122c40" stroke-width="3" paint-order="stroke" fill="#ffe3cd" font-family="I" font-size="11">${names[last.kind]} · ${Math.floor(g.time - last.seen)}s ago</text></g>`;
@@ -5469,7 +5467,13 @@ export function mountGame(
                 const start = mesh
                   ? view.project(mesh.x, mesh.z, mesh.y)
                   : view.project(origin.x, origin.z);
-                const drop = droneDropTile(g, base, slot, tile, g.op.chart);
+                const drop = droneDropTile(
+                  g,
+                  base,
+                  slot,
+                  tile,
+                  g.op.seats[0].intel.chart,
+                );
                 const via =
                   drop !== undefined && drop !== nearest(origin.x, origin.z).id
                     ? view.project(tiles[drop].x, tiles[drop].z)
@@ -5647,7 +5651,7 @@ export function mountGame(
         const dots = compactOrders() && view.scale > 9;
         const points: string[] = [];
         const region = reachable(g, u)
-          .filter((t) => !g.op || g.op.chart.has(t.id))
+          .filter((t) => g.op.seats[0].intel.chart.has(t.id))
           .map((t) => {
             const p = view.project(t.x, t.z);
             if (dots && !t.land && t.id !== nearest(u.x, u.z).id)
@@ -5724,8 +5728,8 @@ export function mountGame(
             selectedHub === port;
           if (
             lane.team === 1 &&
-            (!g.op?.ports.has(port) ||
-              (!direct && !g.op.ports.has(lane.source)))
+            (!g.op.seats[0].intel.ports.has(port) ||
+              (!direct && !g.op.seats[0].intel.ports.has(lane.source)))
           )
             continue;
           const feeding =
@@ -5789,7 +5793,7 @@ export function mountGame(
         focused &&
         !running() &&
         focused.path.length &&
-        (!g.op || focused.path.every((i) => g.op!.chart.has(i)))
+        focused.path.every((i) => g.op.seats[0].intel.chart.has(i))
       ) {
         const { later } = splitRoute(g, focused, focused.path);
         if (later.length) {
@@ -5809,7 +5813,7 @@ export function mountGame(
       for (const c of g.cities) {
         const keyPort = contest?.objectives.includes(c);
         const capital = contest?.capitals.some((v) => v === c);
-        const known = g.op ? g.op.ports.get(c.tile) : c;
+        const known = g.op.seats[0].intel.ports.get(c.tile);
         if (
           contest &&
           (trading || annihilation || keyPort || capital) &&
@@ -6143,7 +6147,7 @@ export function mountGame(
           hover &&
           intent === "move" &&
           a === u &&
-          g.op?.chart.has(hover.id) &&
+          g.op.seats[0].intel.chart.has(hover.id) &&
           !locked()
         ) {
           const q = view.project(
@@ -6187,7 +6191,7 @@ export function mountGame(
             a.target === null ||
             a.targetMode !== "pursue");
         const dest = preview ? hover!.id : a.waypoint;
-        const unknown = g.op && dest !== null && !g.op.chart.has(dest);
+        const unknown = dest !== null && !g.op.seats[0].intel.chart.has(dest);
         const path = preview ? (unknown ? [] : route(a, hover!.id, g)) : a.path;
         if (!path.length && !terrainTip && !unknown) continue;
         const { now, later } = splitRoute(g, a, path);
@@ -6207,9 +6211,8 @@ export function mountGame(
             terrainTip.hint,
           );
         if (
-          g.op &&
           (preview || path.length) &&
-          (unknown || path.some((i) => !g.op!.chart.has(i)))
+          (unknown || path.some((i) => !g.op.seats[0].intel.chart.has(i)))
         ) {
           const p = tiles[dest ?? path.at(-1)!],
             q = view.project(p.x, p.z);
@@ -6649,8 +6652,7 @@ export function mountGame(
             else notify(msg, !r.launched);
           }
         if (
-          g.op &&
-          [...g.op.contacts.values()].some(
+          [...g.op.seats[0].intel.contacts.values()].some(
             (p) => p.seen === g.time && p.kind === "carrier",
           ) &&
           !wasSpotted

@@ -63,7 +63,7 @@ test("seat views omit unexplored land and private state even with a visible enem
     intel(g);
     const v = m.view(t);
     expect(v.units.find((u) => u.team !== t)?.own).toBeNull();
-    expect(v.chart).toEqual([...(t ? g.op!.eastIntel! : g.op!).chart]);
+    expect(v.chart).toEqual([...g.op.seats[t].intel.chart]);
     expect(v.land).toEqual(v.chart.filter((id) => g.grid.tiles[id].land));
     expect(v.lanes.every((l) => v.chart.includes(l))).toBe(true);
     for (const route of v.routes) {
@@ -90,10 +90,10 @@ test("eastern submarines need their own chart to blockade", () => {
     path: [tile],
     blockedAt: null,
   });
-  g.op!.chart.add(tile);
-  g.op!.eastIntel!.chart.delete(tile);
+  g.op.seats[0].intel.chart.add(tile);
+  g.op.seats[1].intel.chart.delete(tile);
   expect(nearLane(g, sub)).toBe(false);
-  g.op!.eastIntel!.chart.add(tile);
+  g.op.seats[1].intel.chart.add(tile);
   expect(nearLane(g, sub)).toBe(true);
 });
 test("atomic ownership, duplicate and stale checks; arrival-independent plans and scouting", () => {
@@ -497,7 +497,7 @@ test("a closed route does not disclose the hidden raider's position to its owner
     blockedAt: ids[1],
   };
   g.op!.contest!.network.routes.push(route);
-  for (const i of ids) g.op!.chart.add(i);
+  for (const i of ids) g.op.seats[0].intel.chart.add(i);
   const seat = (i: number) => {
     const p = g.grid.tiles[i];
     sub.x = p.x;

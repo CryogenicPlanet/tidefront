@@ -42,13 +42,19 @@ export const missions = {
 };
 export type Mission = keyof typeof missions;
 type Point = { x: number; z: number };
+export type Intelligence = {
+  chart: Set<number>;
+  ports: Map<number, { team: Team | -1; level: number }>;
+  contacts: Map<number, Point & { kind: Kind; seen: number }>;
+};
+export type SeatController = "human" | "computer" | "admiral";
+export type SeatInfo = {
+  controller: SeatController;
+  readonly intel: Intelligence;
+};
 export type Operation = {
   policy?: Policy | "rules";
-  /** Seat-projected solo planner owns the rival orders. */
-  admiral?: true;
-  // Present only when a second human replaces patrol and production AI.
-  eastIntel?: Intelligence;
-  computerIntel?: Intelligence;
+  seats: [SeatInfo, SeatInfo];
   visionVersion: number;
   mode: Mission;
   contest: Contest;
@@ -56,14 +62,17 @@ export type Operation = {
   target: number;
   progress: number;
   approach: number;
-  chart: Set<number>;
-  ports: Map<number, { team: Team | -1; level: number }>;
-  contacts: Map<number, Point & { kind: Kind; seen: number }>;
   /** Set by liftFog after the match. Ignored while it is undecided. */
   revealed?: boolean;
 };
+export const intelOf = (g: State, team: Team = 0): Intelligence =>
+  g.op.seats[team].intel;
+export const controllerOf = (g: State, team: Team): SeatController =>
+  g.op.seats[team].controller;
+export const isPvpWorld = (g: State): boolean =>
+  g.op.seats[0].controller === "human" && g.op.seats[1].controller === "human";
 /** The local seat sees the whole board, but only once the match is decided. */
-export const fogLifted = (g: State) => g.winner !== null && !!g.op?.revealed;
+export const fogLifted = (g: State) => g.winner !== null && !!g.op.revealed;
 /**
  * Post-match only: chart every hex and every port's true owner for the local
  * seat. Refuses while the match is live, so it can never leak hidden intel.
@@ -71,12 +80,13 @@ export const fogLifted = (g: State) => g.winner !== null && !!g.op?.revealed;
  */
 export function liftFog(g: State): boolean {
   const op = g.op;
-  if (!op || g.winner === null) return false;
+  if (g.winner === null) return false;
   op.revealed = true;
-  op.chart = new Set(g.grid.tiles.map((t) => t.id));
-  op.ports = new Map(
-    g.cities.map((c) => [c.tile, { team: c.team, level: c.level }]),
-  );
+  const seat = op.seats[0].intel;
+  for (const t of g.grid.tiles) seat.chart.add(t.id);
+  seat.ports.clear();
+  for (const c of g.cities)
+    seat.ports.set(c.tile, { team: c.team, level: c.level });
   op.visionVersion++;
   return true;
 }
@@ -250,7 +260,7 @@ export function inSight(
   );
 }
 export function liveChart(g: State, team: Team) {
-  if (!team && fogLifted(g)) return g.op.chart;
+  if (!team && fogLifted(g)) return intelOf(g, 0).chart;
   if (g.remote && !team) return g.remote.lit;
   const live = new Set<number>();
   surveySources(g, sources(g, team), live, false);
@@ -488,7 +498,6 @@ export function visible(
     );
   return precomputed ? seenWithSources(g, precomputed, u) : seen(g, u, team);
 }
-type Intelligence = Pick<Operation, "chart" | "ports" | "contacts">;
 export type SurveyCache = {
   grid: State["grid"];
   contest: boolean;
@@ -499,10 +508,9 @@ export type SurveyCache = {
 };
 
 export function intel(g: State) {
-  if (!g.op || g.remote) return;
-  recordIntel(g, 0, g.op);
-  if (g.op.computerIntel) recordIntel(g, 1, g.op.computerIntel);
-  if (g.op.eastIntel) recordIntel(g, 1, g.op.eastIntel);
+  if (g.remote) return;
+  recordIntel(g, 0, intelOf(g, 0));
+  recordIntel(g, 1, intelOf(g, 1));
 }
 function recordIntel(
   g: State,
@@ -604,8 +612,8 @@ function recordContacts(
   g: State,
   team: Team,
   srcs: Source[],
-  ports: Operation["ports"],
-  log: Operation["contacts"],
+  ports: Intelligence["ports"],
+  log: Intelligence["contacts"],
   tiles: State["grid"]["tiles"],
 ) {
   // Both fleets open with one capital. Only reveal a last stand after
@@ -778,7 +786,7 @@ export function patrol(
       if (setEscort(g, jet.id, role, 1) && role) assigned.add(jet.home);
     }
   }
-  if (op.computerIntel) surveyFront(g, op.computerIntel);
+  if (controllerOf(g, 1) === "computer") surveyFront(g, intelOf(g, 1));
   expand(g, op.contest, red, move);
   if (op.policy && op.policy !== "rules")
     maneuver(g, red, foes, op.policy, move);
@@ -804,7 +812,7 @@ export function patrol(
           f.model === "interceptor" ? (scoutHexes(f) - 1) * hex : 18;
         // Probe ahead and to either side, favoring unseen water and
         // approaches to objectives instead of always flying due west.
-        const memory = op.computerIntel;
+        const memory = intelOf(g, 1);
         const goal = u.waypoint === null ? undefined : g.grid.tiles[u.waypoint];
         const angle = goal ? Math.atan2(goal.z - u.z, goal.x - u.x) : Math.PI;
         const options = [0, 1, -1, 2, -2, 3].map((offset) => {

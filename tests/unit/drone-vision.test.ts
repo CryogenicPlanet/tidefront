@@ -54,7 +54,7 @@ for (const owner of [0, 1] as const) {
     expect(liveChart(g, owner).has(edge.id)).toBeFalse();
     expect(m.view(owner).lit).not.toContain(edge.id);
     expect(visible(g, rival, owner)).toBeFalse();
-    const memory = owner ? g.op!.eastIntel! : g.op!;
+    const memory = g.op.seats[owner].intel;
     expect(memory.chart.has(edge.id)).toBeTrue();
   });
 }

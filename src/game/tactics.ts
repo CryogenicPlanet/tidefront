@@ -34,7 +34,7 @@ export function maneuver(
   weights: Policy,
   move: (u: Unit, tile: number) => boolean | void,
 ) {
-  const intel = g.op?.computerIntel;
+  const intel = g.op.seats[1].intel;
   if (!intel || !contacts.length) return;
   const { tiles, neighbors, nearest } = g.grid;
   for (const u of fleet) {

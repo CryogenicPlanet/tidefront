@@ -4,6 +4,7 @@ import { relayRoutes, supplyNodes } from "./logistics";
 import { gateClosed } from "./grid";
 import { blockadeRadius, emissions } from "./emissions";
 import { isNavalCapturer } from "./unit-spec";
+import { intelOf } from "./missions";
 import type { City, State, Team, Tile, Unit } from "./isles";
 
 export type Lane = {
@@ -230,11 +231,7 @@ export function nearLane(g: State, u: Unit, ignoreSubmerged = false) {
   const tiles = g.grid.tiles;
   const ux = u.x,
     uz = u.z;
-  const chart = g.op
-    ? u.team
-      ? (g.op.admiral ? g.op.computerIntel : g.op.eastIntel)?.chart
-      : g.op.chart
-    : undefined;
+  const chart = intelOf(g, u.team).chart;
   const checkPath = (path: number[]) => {
     for (let i = 0; i < path.length; i++) {
       const tid = path[i];

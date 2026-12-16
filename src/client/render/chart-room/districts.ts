@@ -19,8 +19,9 @@ export function portAngle(g: State, id: number) {
   const t = g.grid.tiles[id];
   let x = 0,
     z = 0;
+  const { chart } = g.op.seats[0].intel;
   for (const i of g.grid.neighbors[id]) {
-    if (!g.op!.chart.has(i)) continue;
+    if (!chart.has(i)) continue;
     const v = g.grid.tiles[i];
     if (!v.land) {
       x += v.x - t.x;
@@ -63,9 +64,10 @@ export function districtLayout(
 ): DistrictLayout {
   const map = g.grid,
     port = map.tiles[city.tile];
+  const { chart, ports } = g.op.seats[0].intel;
   const land = (id: number) =>
-    g.op!.chart.has(id) &&
-    !g.op!.ports.has(id) &&
+    chart.has(id) &&
+    !ports.has(id) &&
     map.tiles[id].land &&
     !map.tiles[id].mountain;
   const inner = map.neighbors[city.tile].filter(land);
@@ -75,7 +77,7 @@ export function districtLayout(
       if (land(id) && !inner.includes(id) && !outer.has(id))
         outer.set(id, map.tiles[via]);
     }
-  const own = city.team === 0 && g.op!.ports.get(city.tile)?.team === 0;
+  const own = city.team === 0 && ports.get(city.tile)?.team === 0;
   const uses: Use[] = [];
   // The active runway and civic blocks keep their lots. Append completed
   // industries in purchase order, then queue construction in the free lots.

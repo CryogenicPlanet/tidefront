@@ -187,7 +187,7 @@ test("only the solo opponent surveys, leaving both human seats untouched", () =>
   for (const opponent of ["human", "computer"] as const) {
     const g = create("domination", 13, defaults, opponent);
     tick(g, 0.05, "turn");
-    expect(!!g.op?.computerIntel).toBe(opponent === "computer");
+    expect(g.op.seats[1].controller).toBe(opponent);
     for (const f of g.air.fighters.filter((f) => f.model === "awacs"))
       expect(!!f.orbit).toBe(opponent === "computer" && f.team === 1);
   }

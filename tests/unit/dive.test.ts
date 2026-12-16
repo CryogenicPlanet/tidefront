@@ -102,7 +102,7 @@ test("deep subs cannot blockade, and an active blockade prevents diving", () => 
   const p = g.grid.tiles[tileId];
   sub.x = p.x;
   sub.z = p.z;
-  g.op!.chart.add(p.id);
+  g.op.seats[0].intel.chart.add(p.id);
   expect(setDive(g, sub.id, true)).toBeTrue();
   expect(setBlockade(g, sub.id, true)).toBeFalse();
   expect(setDive(g, sub.id, false)).toBeTrue();
@@ -183,7 +183,7 @@ test("distant carrier hits give a temporary warning without a target or map pin"
     expect(g.air.rounds.find((r) => r.from === sub.id)?.torpedo).toBeTruthy();
     expect(visible(g, sub)).toBeFalse();
     expect(passiveContact(g, escort)).toBeTrue();
-    expect(g.op!.contacts.has(sub.id)).toBeFalse();
+    expect(g.op.seats[0].intel.contacts.has(sub.id)).toBeFalse();
     expect(engage(g, escort.id, sub.id)).toBeFalse();
     g.time = 4;
     advanceAir(g);
