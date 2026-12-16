@@ -456,7 +456,7 @@ function reinforceFleet(
   ports: City[],
   desired: number,
 ) {
-  const veteran = !!g.op?.policy;
+  const veteran = !!g.op.policy;
   if (ports.length < (veteran ? 1 : 3) || g.cash[1] < (veteran ? 24 : 48))
     return false;
   const jobs = g.cities.filter((c) => c.team === 1).flatMap((c) => c.jobs);
@@ -545,13 +545,13 @@ function considerSpecUnits(
   if (escorts < 2) return;
   for (const kind of surfaceKinds) {
     const spec = surfaceUnits[kind];
-    if (spec.trialOnly && !contest.options.trials) continue;
+    if (spec.trialOnly && !g.rules.trials) continue;
     const owned = surfaceCount(kind);
     if (spec.aiRole === "airDefense") {
       const target = enemyAirThreat ? (veteran ? 2 : 1) : 0;
       if (
         owned < target &&
-        availableGold(g, 1) >= spec.cost.contest + 14 &&
+        availableGold(g, 1) >= spec.cost + 14 &&
         front.some((c) => purchase(g, 1, c, kind))
       )
         return;
@@ -561,7 +561,7 @@ function considerSpecUnits(
     if (
       owned === 0 &&
       front.length >= 3 &&
-      availableGold(g, 1) >= spec.cost.contest + 20 &&
+      availableGold(g, 1) >= spec.cost + 20 &&
       front.some((c) => purchase(g, 1, c, kind))
     )
       return;
@@ -570,20 +570,20 @@ function considerSpecUnits(
   // Evaluate every registered aircraft model by its spec role.
   for (const model of airKinds) {
     const spec = aircraft[model];
-    if (spec.trialOnly && !contest.options.trials) continue;
+    if (spec.trialOnly && !g.rules.trials) continue;
     const owned = airCount(model);
     if (spec.aiRole === "recon") {
       if (
         owned === 0 &&
         front.length >= 2 &&
-        availableGold(g, 1) >= spec.cost.contest + 20 &&
+        availableGold(g, 1) >= spec.cost + 20 &&
         front.some((c) => purchase(g, 1, c, spec.jobKind))
       )
         return;
     } else if (
       owned === 0 &&
       front.length >= 3 &&
-      availableGold(g, 1) >= spec.cost.contest + 24 &&
+      availableGold(g, 1) >= spec.cost + 24 &&
       front.some((c) => purchase(g, 1, c, spec.jobKind))
     ) {
       return;

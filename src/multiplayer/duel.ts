@@ -242,7 +242,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
     if (!memory || (!chart.has(c.tile) && d.options.format !== "annihilation"))
       return [];
     const live = final || seen(g, tiles[c.tile], team);
-    const lane = g.lanes?.get(c.tile);
+    const lane = g.lanes.get(c.tile);
     return [
       {
         tile: c.tile,
@@ -583,7 +583,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
     round: number,
     orders: readonly Command[],
   ): PlanResult => {
-    const d = g.op?.contest;
+    const d = g.op.contest;
     if (!d || g.winner !== null || round !== d.round || plans[team])
       return { _tag: "Rejected", message: "Turn unavailable" };
     if (orders.length > maxOrders)

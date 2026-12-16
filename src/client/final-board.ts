@@ -1,8 +1,8 @@
 import type { City, State, Team, Unit } from "../game/isles";
 
 const star = (g: State, c: City) =>
-  !!c.star || !!g.op?.contest?.objectives.includes(c);
-const capital = (g: State, c: City) => !!g.op?.contest?.capitals.includes(c);
+  !!c.star || !!g.op.contest.objectives.includes(c);
+const capital = (g: State, c: City) => !!g.op.contest.capitals.includes(c);
 
 export type Inspection = {
   kicker: string;

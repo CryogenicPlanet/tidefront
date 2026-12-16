@@ -100,7 +100,7 @@ export function hangar(
     const rate = repairRate(g, base);
     const wing = stationed(g, base);
     const flights = flightsAt(g, base);
-    const trials = !!g.op?.contest?.options.trials;
+    const trials = g.rules.trials;
     const hasBombers = wing.some((f) => f.model === "bomber");
     const hasFighters = wing.some((f) => f.model === "multirole");
     const hasInterceptors = wing.some((f) => f.model === "interceptor");
@@ -120,7 +120,7 @@ export function hangar(
       const planeId = picker.id;
       if (!wing.some((f) => f.id === planeId)) picker = { kind: "none" };
     }
-    const d = g.op?.contest;
+    const d = g.op.contest;
     const port =
       d && base < 0
         ? g.cities.find((c) => cityBase(c.tile) === base)
@@ -504,7 +504,7 @@ export function hangar(
               : " fighters · Air defense ") +
           (port ? cityAA(port) : airDefense.carrier),
       );
-      if (g.op && (!trials || hasFighters))
+      if (!trials || hasFighters)
         note((trials ? "" : "Air strike · ") + strikePreview(g, base));
       if (hasBombers) note(strikePreview(g, base, "bomber"));
       if (d?.options.trials && base >= 0)
@@ -798,7 +798,7 @@ export function hangar(
         return;
       }
       if (d && base < 0) return;
-      if (g.op && base >= 0) {
+      if (base >= 0) {
         if (d)
           note(
             trials

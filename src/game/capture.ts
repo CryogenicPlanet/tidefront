@@ -65,7 +65,7 @@ function contributions(g: State, c: City) {
 }
 
 export function isCrown(g: State, c: City) {
-  return g.op?.contest?.options.format === "crown" && c.star;
+  return g.op.contest.options.format === "crown" && c.star;
 }
 
 export function crownContested(g: State, c: City) {
@@ -186,7 +186,7 @@ export function updateIsolation(g: State, c: City, dt: number) {
       c.abandonedFor = Math.max(0, rounded(c.abandonedFor - dt));
     return false;
   }
-  const lane = g.lanes?.get(c.tile);
+  const lane = g.lanes.get(c.tile);
   if (lane && lane.blockedAt !== null) {
     const elapsed = Math.min(dt, turn - lane.reserve);
     if (elapsed > 0) c.isolation = rounded((c.isolation ?? 0) + elapsed);

@@ -89,7 +89,7 @@ export function relayRoutes(
           for (let cur = i; cur !== ship.tile; cur = prev[cur]) path.push(cur);
           path.push(ship.tile);
           // A local ferry can bridge a small gap, never the entire board.
-          const mode = g.op?.contest?.options.format;
+          const mode = g.op.contest.options.format;
           const reach =
             mode === "trade" ? 8 : mode === "expedition" ? 18 : Infinity;
           if (path.length - Number(!tiles[j].land) > reach) continue;

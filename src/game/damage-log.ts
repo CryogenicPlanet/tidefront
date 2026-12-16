@@ -5,9 +5,10 @@ import { seen, visible } from "./missions";
 
 // Only the drone owner gets the base and slot. Seeing a drone must never
 // reveal where it launched from.
-type DroneRef = { host: number; slot: number; base: string };
+type DroneRef = { id: number; host: number; slot: number; base: string };
 type DroneActor = {
   drone: { x: number; z: number };
+  id: number;
   team: Team;
   host: number;
   slot: number;
@@ -44,7 +45,7 @@ function identify(
   const own = actor.team === team;
   if ("drone" in actor) {
     if (!own) return seen(g, actor.drone, team) ? { kind: "drone", own } : null;
-    const { host, slot } = actor;
+    const { id, host, slot } = actor;
     const ship = host >= 0 && g.units.find((u) => u.id === host);
     const base =
       host < 0
@@ -53,7 +54,7 @@ function identify(
         : ship
           ? surfaceUnits[ship.kind].label
           : "Ship";
-    return { kind: "drone", own, ref: { host, slot, base } };
+    return { kind: "drone", own, ref: { id, host, slot, base } };
   }
   if ("lost" in actor)
     return own ? { kind: "unit", model: actor.lost, id: actor.id, own } : null;
@@ -120,8 +121,15 @@ export function seatDamage(
   plane: (id: number) => number,
 ) {
   function remap(p: Participant): Participant {
-    if (p.kind === "drone" && p.ref && p.ref.host >= 0)
-      return { ...p, ref: { ...p.ref, host: unit(p.ref.host) } };
+    if (p.kind === "drone" && p.ref)
+      return {
+        ...p,
+        ref: {
+          ...p.ref,
+          id: plane(p.ref.id),
+          host: p.ref.host >= 0 ? unit(p.ref.host) : p.ref.host,
+        },
+      };
     if (p.kind === "unit") return { ...p, id: unit(p.id) };
     if (p.kind === "plane" && p.id !== undefined)
       return { ...p, id: plane(p.id) };
@@ -129,6 +137,7 @@ export function seatDamage(
   }
   return entries.map((hit) => ({
     ...hit,
+    ...(hit.lostDrones ? { lostDrones: hit.lostDrones.map(plane) } : {}),
     source: hit.source && remap(hit.source),
     target: remap(hit.target),
   }));

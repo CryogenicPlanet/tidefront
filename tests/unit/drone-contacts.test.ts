@@ -65,7 +65,7 @@ for (const team of [0, 1] as const) {
       expect(g.damageLog?.[team][0]?.source).toEqual({
         kind: "drone",
         own: true,
-        ref: { host: ship.id, slot: 0, base: "Cruiser" },
+        ref: { id: d.id, host: ship.id, slot: 0, base: "Cruiser" },
       });
     },
   );
@@ -125,7 +125,7 @@ test("Drone damage records both sides of a loss without charging the host hull",
           ? {
               kind: "drone",
               own: true,
-              ref: { host: ship.id, slot: 0, base: "Cruiser" },
+              ref: { id: d.id, host: ship.id, slot: 0, base: "Cruiser" },
             }
           : { kind: "drone", own: false },
       );

@@ -72,7 +72,7 @@ const units = unitOrder.map((kind) => {
       name: droneSpec.label,
       role: unitRoleDescriptions.drone,
       level: droneSpec.unlockLevel,
-      cost: droneSpec.cost.contest,
+      cost: droneSpec.cost,
       hp: unitMaxHP("drone", true),
     };
   }
@@ -87,7 +87,6 @@ const units = unitOrder.map((kind) => {
       cost: buildQuote(
         { level, buildings: surface === "battleship" ? ["shipyard"] : [] },
         surface,
-        true,
       ).paid,
       hp: unitMaxHP(surface, true),
     };
@@ -103,7 +102,6 @@ const units = unitOrder.map((kind) => {
     cost: buildQuote(
       { level, buildings: air === "bomber" ? ["aviation"] : [] },
       spec.jobKind,
-      true,
     ).paid,
     hp: unitMaxHP(air, true),
   };

@@ -8,7 +8,7 @@ function contacts(g: State, unit: Unit) {
   for (const other of g.units) {
     if (other.team === unit.team || other.hp <= 0) continue;
     const reach =
-      g.op?.contest && unit.kind !== "armor" && hasRadar(other)
+      g.op.contest && unit.kind !== "armor" && hasRadar(other)
         ? contactRange(g, other)
         : unitVision(unit);
     const range = reach * Math.sqrt(3) + 1e-6;

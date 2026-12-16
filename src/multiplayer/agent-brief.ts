@@ -200,7 +200,7 @@ export function brief(v: View, previous?: View) {
             : " destroyed"
           : "") +
         (hit.lostDrones?.length
-          ? " · lost drones " + hit.lostDrones.map((s) => s + 1).join(",")
+          ? " · lost drones " + hit.lostDrones.map((id) => "#" + id).join(",")
           : ""),
     ),
     ...(lost.length ? ["Lost last turn: " + lost.join(", ")] : []),

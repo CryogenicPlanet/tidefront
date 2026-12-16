@@ -150,7 +150,6 @@ import {
   shippingLanes,
   tradePartners,
   fastWaters,
-  score,
   supplied,
   contested,
   areaRadius,
@@ -324,16 +323,13 @@ export function mountGame(
         ...experiment(new URLSearchParams(location.search), location.hostname),
       });
     const ai =
-      !training && !match && g.op?.contest
+      !training && !match && g.op.contest
         ? new URLSearchParams(location.search).get("ai")
         : null;
     if (ai === "veteran" && g.op) g.op.policy = "rules";
     const admiral =
-      ai === "admiral" && g.op?.contest?.options.format === "domination"
-        ? soloRival(
-            g,
-            createAdmiral(undefined, !!g.op.contest.options.trials).plan,
-          )
+      ai === "admiral" && g.op.contest.options.format === "domination"
+        ? soloRival(g, createAdmiral(undefined, !!g.rules.trials).plan)
         : null;
     const log = !match && !training && !finish ? playtestLog(g) : undefined;
     let logOpening = false;
@@ -350,7 +346,7 @@ export function mountGame(
           signal,
         );
     const { tiles, nearest } = g.grid;
-    const contest = g.op?.contest;
+    const contest = g.op.contest;
     const expedition = contest?.options.format === "expedition";
     const annihilation = contest?.options.format === "annihilation";
     const survival = contest?.survival;
@@ -679,11 +675,11 @@ export function mountGame(
       factory: contest ? "+2 credits / turn" : "+3 credits / turn",
     };
     const benefit = (tile: number, k: keyof typeof benefits) =>
-      k === "market" && contest && g.lanes?.has(tile)
+      k === "market" && contest && g.lanes.has(tile)
         ? "+2 trade · Lv 2+ partner bonus"
-        : !g.lanes?.has(tile) && k === "market"
+        : !g.lanes.has(tile) && k === "market"
           ? "Trade · full bonus to 4 routes"
-          : !g.lanes?.has(tile) && k === "depot"
+          : !g.lanes.has(tile) && k === "depot"
             ? "+1 reserve turn per route"
             : benefits[k];
     const names = {
@@ -1494,7 +1490,7 @@ export function mountGame(
           victim.textContent +=
             " · ASW drone" +
             (hit.lostDrones.length > 1 ? "s " : " ") +
-            hit.lostDrones.map((slot) => slot + 1).join(", ") +
+            hit.lostDrones.map((id) => "#" + id).join(", ") +
             " lost with ship";
         const amount = document.createElement("b");
         amount.textContent = "−" + hit.amount + " HP";
@@ -2461,7 +2457,7 @@ export function mountGame(
         c && supportFull(g, cityBase(c.tile)),
         c?.tile,
         c?.level,
-        c && g.lanes?.has(c.tile),
+        c && g.lanes.has(c.tile),
         c?.buildings.join(","),
         c?.wallHP,
         c && c.progress > 0,
@@ -2757,7 +2753,7 @@ export function mountGame(
                   (c.level >= 2 ? "Supply hub · " : "") +
                   count +
                   (count === 1 ? " partner" : " partners") +
-                  (c.level >= 2 && count >= 2 && g.lanes?.has(c.tile)
+                  (c.level >= 2 && count >= 2 && g.lanes.has(c.tile)
                     ? " · +1 hub"
                     : ""),
               title:
@@ -2857,14 +2853,8 @@ export function mountGame(
                   (contest && !training && unitBranch(kind) !== branch))
               )
                 continue;
-              if (!g.op && (kind === "submarine" || kind === "cruiser"))
-                continue;
-              if (kind === "fighter" && c.level < 2 && !contest) continue;
-              if (kind === "awacs" && !contest) continue;
               const { paid, duration: seconds } = quote(g, c, kind);
-              const lock = contest
-                ? buildLock(c, kind, recoveryTurns(g, c))
-                : null;
+              const lock = buildLock(c, kind, recoveryTurns(g, c));
               const duration = lock ?? durationLabel(seconds);
               const choice = command(
                 kind === "upgrade" && c.level === 2
@@ -3281,7 +3271,7 @@ export function mountGame(
             add(
               guarding(g, u)
                 ? "Defending ✓"
-                : g.op?.contest
+                : g.op.contest
                   ? "Defend only"
                   : "Air defense",
               () => {
@@ -3862,7 +3852,7 @@ export function mountGame(
       if (!u) {
         if (g.lanes && !receipt()) {
           const underAttack = g.cities.find(
-            (c) => c.team === 0 && g.lanes?.get(c.tile)?.blockedAt != null,
+            (c) => c.team === 0 && g.lanes.get(c.tile)?.blockedAt != null,
           );
           if (underAttack)
             return (
@@ -4019,63 +4009,48 @@ export function mountGame(
         );
         return;
       }
-      for (const [i, id] of ["blue", "red"].entries())
-        el(id).textContent =
-          (i ? "Red " : "Blue ") +
-          score(g, i === 0 ? 0 : 1) +
-          (g.hold[i] > 0 ? " · " + durationLabel(30 - g.hold[i]) : "");
-      if (contest) {
-        for (const t of [0, 1] as const) {
-          const n =
-            match && t === 0
-              ? match.view.controlled
-              : controlled(g, contest, t);
-          scoreSide(
-            el(t ? "red" : "blue"),
-            t,
-            match
-              ? match.names[t]
-              : t
-                ? admiral
-                  ? "Admiral"
-                  : "Rival"
-                : "You",
-            contest.points[t],
-            match && t === 1 ? null : n,
-          );
-        }
-        const attacker = contest.occupation.findIndex((v) => v > 0);
-        el("objective").title =
-          "Supplied star ports pay VP every turn: 2★ +" +
-          payout(2) +
-          " · 3★ +" +
-          payout(3);
-        el("objective").textContent =
-          attacker < 0
-            ? (controlled(g, contest, 0) === 1
-                ? "1 more ★ for +" + payout(2) + " · "
-                : "") +
-              "First to " +
-              winPoints +
-              " VP"
-            : contest.capitals[attacker ? 0 : 1].name +
-              " falls in " +
-              durationLabel(30 - contest.occupation[attacker]);
-        // Phones show only the target unless a capital is about to fall.
-        if (attacker < 0) el("objective").dataset.short = winPoints + " VP";
-        else delete el("objective").dataset.short;
-        const format = contest.options.format;
-        if (format && format !== "domination") {
-          el("objective").title =
-            format === "crown"
-              ? crownDescription(contest.rules)
-              : formats[format].rule;
-          if (attacker < 0)
-            el("objective").textContent =
-              formats[format].title + " · " + winPoints + " VP";
-        }
+      for (const t of [0, 1] as const) {
+        const n =
+          match && t === 0 ? match.view.controlled : controlled(g, contest, t);
+        scoreSide(
+          el(t ? "red" : "blue"),
+          t,
+          match ? match.names[t] : t ? (admiral ? "Admiral" : "Rival") : "You",
+          contest.points[t],
+          match && t === 1 ? null : n,
+        );
       }
-      if (campaign && contest) {
+      const attacker = contest.occupation.findIndex((v) => v > 0);
+      el("objective").title =
+        "Supplied star ports pay VP every turn: 2★ +" +
+        payout(2) +
+        " · 3★ +" +
+        payout(3);
+      el("objective").textContent =
+        attacker < 0
+          ? (controlled(g, contest, 0) === 1
+              ? "1 more ★ for +" + payout(2) + " · "
+              : "") +
+            "First to " +
+            winPoints +
+            " VP"
+          : contest.capitals[attacker ? 0 : 1].name +
+            " falls in " +
+            durationLabel(30 - contest.occupation[attacker]);
+      // Phones show only the target unless a capital is about to fall.
+      if (attacker < 0) el("objective").dataset.short = winPoints + " VP";
+      else delete el("objective").dataset.short;
+      const format = contest.options.format;
+      if (format && format !== "domination") {
+        el("objective").title =
+          format === "crown"
+            ? crownDescription(contest.rules)
+            : formats[format].rule;
+        if (attacker < 0)
+          el("objective").textContent =
+            formats[format].title + " · " + winPoints + " VP";
+      }
+      if (campaign) {
         const port = contest.objectives[0];
         const status = !expedition
           ? "Annihilation"
@@ -4455,7 +4430,7 @@ export function mountGame(
                     " / turn" +
                     (tradeBonus(g, c)
                       ? " · incl. +" + tradeBonus(g, c) + " trade"
-                      : g.lanes?.has(c.tile)
+                      : g.lanes.has(c.tile)
                         ? " · Trade blocked"
                         : " · Home port") +
                     "</small>" +
@@ -5698,7 +5673,7 @@ export function mountGame(
               );
         }
         for (const [port, path] of chartRoutes) {
-          if (g.lanes?.get(port)?.team === 0) continue;
+          if (g.lanes.get(port)?.team === 0) continue;
           const points = [home, ...path, port]
             .map((id) => {
               const p = view.project(tiles[id].x, tiles[id].z);
@@ -5720,7 +5695,7 @@ export function mountGame(
           contest &&
           (lane.team || lane.blockedAt === null)
         ) {
-          const direct = g.lanes?.get(port)?.source === lane.source;
+          const direct = g.lanes.get(port)?.source === lane.source;
           const relevant =
             selectedPort?.tile === lane.source ||
             selectedPort?.tile === port ||
@@ -5865,7 +5840,7 @@ export function mountGame(
         }
         const lane =
           !contest || c.team === 0 || seen(g, p)
-            ? g.lanes?.get(c.tile)
+            ? g.lanes.get(c.tile)
             : undefined;
         const feeder = contest?.network.feeders.get(c.tile);
         const alternate =
@@ -5973,11 +5948,11 @@ export function mountGame(
 
         svg += pin(
           "u" + a.id,
-          (g.op?.flagships[a.team] === a.id ? "Flagship · Carrier" : title(a)) +
+          (g.op.flagships[a.team] === a.id ? "Flagship · Carrier" : title(a)) +
             (!a.team && rank(g, a) > 0 ? " " + "★".repeat(rank(g, a)) : "") +
             (a.kind === "carrier"
               ? " " +
-                (g.op?.flagships[a.team] === a.id ? "" : a.id) +
+                (g.op.flagships[a.team] === a.id ? "" : a.id) +
                 " ✈ " +
                 (expandedFleet
                   ? stationed(g, a.id).filter((f) => f.model !== "awacs").length
@@ -6618,7 +6593,7 @@ export function mountGame(
         const fighterId = g.air.nextId;
         const wasSpotted =
           g.op &&
-          g.units.some((u) => u.id === g.op!.flagships[1] && visible(g, u));
+          g.units.some((u) => u.id === g.op.flagships[1] && visible(g, u));
         const diving = g.units.filter((v) => !v.team && v.submerged);
         view.beforeStep();
         tick(g, 0.05, "turn");
@@ -6691,7 +6666,6 @@ export function mountGame(
         for (const event of g.air.events) {
           if (seen(g, event)) director.hit(event.x, event.z);
           const friendly = owner(g, event.attacker) === 0;
-          if (!g.op && !seen(g, event)) continue;
           // Trial strike exchanges flash on the aircraft, not at first detection.
           if (!expandedFleet || event.scoutTeam !== undefined)
             view.burst(event.x, event.z, true);

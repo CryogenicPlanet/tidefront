@@ -47,6 +47,11 @@ export type Intelligence = {
   ports: Map<number, { team: Team | -1; level: number }>;
   contacts: Map<number, Point & { kind: Kind; seen: number }>;
 };
+export const newIntel = (): Intelligence => ({
+  chart: new Set(),
+  ports: new Map(),
+  contacts: new Map(),
+});
 export type SeatController = "human" | "computer" | "admiral";
 export type SeatInfo = {
   controller: SeatController;
@@ -116,7 +121,6 @@ export function scoutPosition(g: State, f: Fighter) {
 export function scout(g: State, id: number, tile: number, team: Team = 0) {
   const f = g.air.fighters.find((f) => f.id === id && f.team === team);
   if (
-    !g.op ||
     !f ||
     g.winner !== null ||
     reserved(g, f) ||
@@ -397,13 +401,13 @@ export function visible(
 ) {
   if (!team && fogLifted(g)) return true;
   if (
-    g.op?.contest?.options.format === "annihilation" &&
+    g.op.contest.options.format === "annihilation" &&
     !g.cities.some((c) => c.team === u.team)
   )
     return true;
   if (g.remote && team && !u.team && u.kind === "submarine")
     return g.remote.detected.has(u.id);
-  if (!g.op || u.team === team || (g.remote && !team)) return true;
+  if (u.team === team || (g.remote && !team)) return true;
   if (
     u.blockading === "area" ||
     (u.search?.result.kind === "found" && g.time < u.search.result.until)
@@ -423,7 +427,7 @@ export function visible(
     )
   )
     return true;
-  if (g.op.contest && hasRadar(u)) {
+  if (hasRadar(u)) {
     const range = contactRange(g, u) * hex;
     const rangeSq = range * range + 1e-6;
     const srcs = precomputed ?? sources(g, team);
@@ -530,7 +534,7 @@ function surveySources(
 ) {
   const grid = g.grid;
   const { width, height, tiles } = grid;
-  const contest = !!g.op?.contest;
+  const contest = !!g.op.contest;
   let cache: SurveyCache | undefined;
   if (persistent) {
     cache = g.scratch.surveys.get(chart);
@@ -618,7 +622,7 @@ function recordContacts(
 ) {
   // Both fleets open with one capital. Only reveal a last stand after
   // expansion, and keep the surrounding sea and units under normal fog.
-  const expanded = g.op?.contest?.expanded;
+  const expanded = g.op.contest.expanded;
   let lastPort: City | undefined;
   if (expanded) {
     const rival = team === 0 ? 1 : 0;
@@ -676,7 +680,7 @@ function recordContacts(
   }
 }
 export function outcome(g: State, dt: number) {
-  const contest = g.op?.contest;
+  const contest = g.op.contest;
   if (contest) return resolveDomination(g, contest, dt);
 }
 // Compare legal patrol circles by how much uncharted water or land they cover.

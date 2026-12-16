@@ -1,14 +1,15 @@
 import { Option, Schema } from "effect";
-import { cityBase } from "../game/air";
-import { commissionDrone, droneHP, type Drone } from "../game/ornithopter";
-import { nextRoll } from "../game/air";
-import { grid } from "../game/grid";
-import { match, type Command } from "./duel";
-import { simulationScratch } from "../game/simulation-scratch";
+import { cityBase, nextRoll } from "../game/air";
 import { crownRules } from "../game/experiments";
+import { grid } from "../game/grid";
+import type { City, State, Team, Unit } from "../game/isles";
+import { newIntel, type Intelligence, type Operation } from "../game/missions";
+import { matchRules } from "../game/mode-rules";
+import { commissionDrone, droneHP, type Drone } from "../game/ornithopter";
+import { simulationScratch } from "../game/simulation-scratch";
 import { hasDroneDeck } from "../game/unit-spec";
-import type { State, Team } from "../game/isles";
 import { Order } from "../schema";
+import { match, type Command } from "./duel";
 
 const decodeStoredOrders = Schema.decodeUnknownOption(Schema.Array(Order));
 
@@ -27,6 +28,73 @@ export type SavedRoom = {
   pending?:
     { team: Team; round: number; orders: readonly Command[] } | undefined;
   failed: number[][];
+};
+
+type LegacyDrone = Omit<Drone, "id" | "home" | "team" | "hp"> &
+  Partial<Pick<Drone, "id" | "home" | "team" | "hp">>;
+
+type LegacyOperation = Omit<Operation, "seats" | "contest"> & {
+  contest: Omit<Operation["contest"], "rules"> &
+    Partial<Pick<Operation["contest"], "rules">>;
+  seats?: Operation["seats"];
+  eastIntel?: Intelligence;
+  computerIntel?: Intelligence;
+  admiral?: boolean;
+  chart?: Intelligence["chart"];
+  ports?: Intelligence["ports"];
+  contacts?: Intelligence["contacts"];
+};
+
+type LegacyCity = Omit<
+  City,
+  | "buyDrone"
+  | "crownHold"
+  | "crownVacant"
+  | "isolation"
+  | "wallHP"
+  | "runwayHP"
+  | "runwayCratered"
+  | "abandonedFor"
+  | "canal"
+  | "star"
+  | "recoveryUntil"
+> &
+  Partial<
+    Pick<
+      City,
+      | "crownHold"
+      | "crownVacant"
+      | "isolation"
+      | "wallHP"
+      | "runwayHP"
+      | "runwayCratered"
+      | "abandonedFor"
+      | "canal"
+      | "star"
+      | "recoveryUntil"
+    >
+  > & {
+    buyDrone?: boolean | number | undefined;
+    drones?: LegacyDrone[];
+  };
+
+type LegacyUnit = Omit<Unit, "grid"> & {
+  drones?: LegacyDrone[];
+  buyDrone?: boolean | number | undefined;
+};
+
+type LegacySavedState = Omit<
+  ReturnType<typeof checkpoint>["state"] & {},
+  "rules" | "lanes" | "op" | "air" | "units" | "cities"
+> & {
+  rules?: State["rules"];
+  lanes?: State["lanes"];
+  op: LegacyOperation;
+  air: Omit<State["air"], "roll" | "outcomes" | "drones"> & {
+    drones?: Drone[];
+  };
+  units: LegacyUnit[];
+  cities: LegacyCity[];
 };
 
 export function checkpoint(room: SavedRoom) {
@@ -56,7 +124,11 @@ export function checkpoint(room: SavedRoom) {
   };
 }
 
-export type Checkpoint = Omit<ReturnType<typeof checkpoint>, "pending"> & {
+export type Checkpoint = Omit<
+  ReturnType<typeof checkpoint>,
+  "pending" | "state"
+> & {
+  state?: LegacySavedState | undefined;
   pending?:
     { team: Team; round: number; orders: readonly unknown[] } | undefined;
 };
@@ -77,9 +149,67 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
     board.tiles.splice(0, tiles.length, ...tiles);
     board.islands = board.tiles.filter((t) => t.land);
     // Keep object identity: other game structures can refer to these same units.
-    const units = state.units.map((u) => Object.assign(u, { grid: board }));
+    const legacyUnits = state.units;
+    const units: Unit[] = legacyUnits.map((u) =>
+      Object.assign(u, { grid: board }),
+    );
+    const contest = state.op.contest;
+    const normalizedContest: Operation["contest"] = {
+      ...contest,
+      rules: contest.rules ?? crownRules,
+    };
+    const {
+      eastIntel,
+      computerIntel,
+      admiral,
+      chart,
+      ports,
+      contacts,
+      seats: savedSeats,
+      ...opRest
+    } = state.op;
+    const seats: Operation["seats"] = savedSeats ?? [
+      {
+        controller: "human",
+        intel: {
+          chart: chart ?? new Set(),
+          ports: ports ?? new Map(),
+          contacts: contacts ?? new Map(),
+        },
+      },
+      {
+        controller: eastIntel ? "human" : admiral ? "admiral" : "computer",
+        intel: eastIntel ?? computerIntel ?? newIntel(),
+      },
+    ];
+    const op: Operation = {
+      ...opRest,
+      contest: normalizedContest,
+      seats,
+    };
+    const legacyCities = state.cities;
+    const cities: City[] = legacyCities.map((c) =>
+      Object.assign(c, {
+        buyDrone: Boolean(c.buyDrone),
+        crownHold: c.crownHold ?? 0,
+        crownVacant: c.crownVacant ?? 0,
+        isolation: c.isolation ?? 0,
+        wallHP: c.wallHP ?? 100,
+        runwayHP: c.runwayHP ?? 100,
+        runwayCratered: Boolean(c.runwayCratered),
+        abandonedFor: c.abandonedFor ?? 0,
+        canal: Boolean(c.canal),
+        star: Boolean(c.star),
+        recoveryUntil: c.recoveryUntil ?? 0,
+      }),
+    );
+    const hasFlatDrones = Array.isArray(state.air.drones);
     const world: State = {
       ...state,
+      rules: state.rules ?? matchRules(normalizedContest.options),
+      lanes: state.lanes ?? new Map(),
+      op,
+      cities,
       scratch: simulationScratch(),
       grid: board,
       units,
@@ -90,65 +220,14 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
       },
     };
     if (world.dice === undefined) throw Error("Missing random state");
-    world.op.contest.rules ??= crownRules;
-    // Migrate any legacy checkpoints from eastIntel/computerIntel/top-level intel into op.seats.
-    const opRec = world.op as Record<string, unknown>;
-    if (!opRec.seats) {
-      type LegacyIntel = (typeof world.op.seats)[0]["intel"];
-      const legacyEast = opRec.eastIntel as LegacyIntel | undefined;
-      const legacyCpu = opRec.computerIntel as LegacyIntel | undefined;
-      const seat1Intel: LegacyIntel = legacyEast ??
-        legacyCpu ?? {
-          chart: new Set<number>(),
-          ports: new Map(),
-          contacts: new Map(),
-        };
-      world.op.seats = [
-        {
-          controller: "human",
-          intel: {
-            chart: (opRec.chart as LegacyIntel["chart"]) ?? new Set<number>(),
-            ports: (opRec.ports as LegacyIntel["ports"]) ?? new Map(),
-            contacts: (opRec.contacts as LegacyIntel["contacts"]) ?? new Map(),
-          },
-        },
-        {
-          controller: legacyEast
-            ? "human"
-            : opRec.admiral
-              ? "admiral"
-              : "computer",
-          intel: seat1Intel,
-        },
-      ];
-      delete opRec.eastIntel;
-      delete opRec.computerIntel;
-      delete opRec.admiral;
-      delete opRec.chart;
-      delete opRec.ports;
-      delete opRec.contacts;
-    }
-    for (const c of world.cities) {
-      c.buyDrone = Boolean(c.buyDrone);
-      c.crownHold ??= 0;
-      c.crownVacant ??= 0;
-      c.isolation ??= 0;
-      c.wallHP ??= 100;
-      c.runwayHP ??= 100;
-      c.runwayCratered = Boolean(c.runwayCratered);
-      c.abandonedFor ??= 0;
-      c.canal = Boolean(c.canal);
-      c.star = Boolean(c.star);
-      c.recoveryUntil ??= 0;
-    }
     // Migrate any pre-flat checkpoints that stored drones on units/cities.
-    const migrateHost = (host: object, home: number, team: Team): boolean => {
-      const rec = host as Record<string, unknown>;
-      if (typeof rec.buyDrone === "number") rec.buyDrone = true;
-      if (!Array.isArray(rec.drones)) return false;
-      for (const item of rec.drones as Array<
-        Omit<Drone, "home" | "team"> & Partial<Pick<Drone, "home" | "team">>
-      >) {
+    const migrateHost = (
+      host: { drones?: LegacyDrone[]; buyDrone?: boolean | number | undefined },
+      home: number,
+      team: Team,
+    ): boolean => {
+      if (!Array.isArray(host.drones)) return false;
+      for (const item of host.drones) {
         if (item.state.mode === "lost") continue;
         world.air.drones.push({
           ...item,
@@ -158,16 +237,19 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
           hp: droneHP(item),
         });
       }
-      delete rec.drones;
+      delete host.drones;
       return true;
     };
-    for (const u of units) {
-      const hadLegacy = migrateHost(u, u.id, u.team);
-      if (hasDroneDeck(u.kind) && !hadLegacy && !state.air.drones)
+    for (let i = 0; i < legacyUnits.length; i++) {
+      const u = units[i];
+      const hadLegacy = migrateHost(legacyUnits[i], u.id, u.team);
+      delete legacyUnits[i].buyDrone;
+      if (hasDroneDeck(u.kind) && !hadLegacy && !hasFlatDrones)
         commissionDrone(world, u.team, u.id);
     }
-    for (const c of world.cities) {
-      if (c.team !== -1) migrateHost(c, cityBase(c.tile), c.team);
+    for (let i = 0; i < legacyCities.length; i++) {
+      const c = cities[i];
+      if (c.team !== -1) migrateHost(legacyCities[i], cityBase(c.tile), c.team);
     }
     for (const d of world.air.drones) {
       d.hp = droneHP(d);

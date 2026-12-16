@@ -18,6 +18,7 @@ import {
   world,
   type Command,
 } from "../../src/multiplayer/duel";
+import { createProductionDraft } from "../../src/multiplayer/production-draft";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { seatState } from "../../src/multiplayer/seat-state";
 
@@ -74,7 +75,7 @@ for (const team of [0, 1] as const) {
       expect(setEscort(after, f.id, "bomber")).toBe(true);
       expect(orderCityStrike(after, city, "bomber", target.id)).toBe(true);
       expect(orderCityStrike(after, city, "air", target.id)).toBe(true);
-      const orders = Result.getOrThrow(seatOrders(seatState(v), after, v));
+      const orders = Result.getOrThrow(seatOrders(seatState(v), after, v, []));
       expect(orders).toContainEqual({
         kind: "escort",
         id: f.id,
@@ -125,7 +126,7 @@ for (const team of [0, 1] as const) {
         .map((i) => after.grid.tiles[i])
         .find((t) => !t.land)!;
       expect(queueRail(after, u, tile)).toBe(true);
-      const orders = Result.getOrThrow(seatOrders(seatState(v), after, v));
+      const orders = Result.getOrThrow(seatOrders(seatState(v), after, v, []));
       expect(orders).toEqual([{ kind: "rail", id: u.id, tile: tile.id }]);
       const move = { kind: "move", id: u.id, tile: tile.id } as const;
       for (const invalid of [
@@ -153,9 +154,13 @@ for (const team of [0, 1] as const) {
     test("trial production " + job + " for seat " + team, () => {
       const { home, m, submit } = trial(team);
       const v = m.view(team),
-        after = seatState(v);
+        after = seatState(v),
+        draft = createProductionDraft(v);
       expect(buy(after, home.tile, job)).toBe(true);
-      const orders = Result.getOrThrow(seatOrders(seatState(v), after, v));
+      draft.recordBuy(home.tile, job);
+      const orders = Result.getOrThrow(
+        seatOrders(seatState(v), after, v, draft.commands()),
+      );
       expect(orders).toEqual([{ kind: "buy", id: home.tile, job }]);
       submit(orders);
     });

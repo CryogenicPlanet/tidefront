@@ -166,8 +166,7 @@ export function recordTurn(
       if (
         at > 0 &&
         track.at + track.path.length === at &&
-        drone.state.mode === "lost" &&
-        !drone.state.transferred
+        drone.state.mode === "lost"
       )
         track.lost = true;
       activeTracks.delete(drone);

@@ -29,12 +29,7 @@ import {
   recoverDrones,
   updateDrones,
 } from "../../src/game/ornithopter";
-import {
-  buildTime,
-  contestPrices,
-  costs,
-  unlockLevel,
-} from "../../src/game/production";
+import { buildTime, costs, unlockLevel } from "../../src/game/production";
 import {
   airKinds,
   aircraft,
@@ -106,11 +101,10 @@ test("every PlayableKind defines complete gameplay, economy, AI, audio, presenta
     expect(spec.hp, kind).toBeGreaterThan(0);
     expect(spec.sight, kind).toBeGreaterThan(0);
     expect(spec.moves, kind).toBeGreaterThan(0);
-    expect(spec.cost.classic, kind).toBeGreaterThan(0);
-    expect(spec.cost.contest, kind).toBeGreaterThan(0);
+    expect(spec.cost, kind).toBeGreaterThan(0);
     expect(spec.buildTime, kind).toBeGreaterThan(0);
     expect(spec.boosts.length, kind).toBeGreaterThan(0);
-    expect(unitBountyPrice(kind), kind).toBe(spec.cost.contest);
+    expect(unitBountyPrice(kind), kind).toBe(spec.cost);
     expect(unitMaxHP(kind, false), kind).toBe(spec.hp);
     expect(glossaryLower, `glossary missing ${kind} (${spec.label})`).toContain(
       spec.label.toLowerCase(),
@@ -142,15 +136,13 @@ test("every PlayableKind defines complete gameplay, economy, AI, audio, presenta
   for (const kind of surfaceKinds) {
     const spec = surfaceUnits[kind];
     expect(matchups[kind]).toEqual(spec.weapons);
-    expect(costs[kind]).toBe(spec.cost.classic);
-    expect(contestPrices[kind]).toBe(spec.cost.contest);
+    expect(costs[kind]).toBe(spec.cost);
     expect(buildTime[kind]).toBe(spec.buildTime);
     expect(unlockLevel(kind)).toBe(spec.unlockLevel);
   }
   for (const model of airKinds) {
     const spec = aircraft[model];
-    expect(costs[spec.jobKind]).toBe(spec.cost.classic);
-    expect(contestPrices[spec.jobKind]).toBe(spec.cost.contest);
+    expect(costs[spec.jobKind]).toBe(spec.cost);
     expect(buildTime[spec.jobKind]).toBe(spec.buildTime);
     expect(unlockLevel(spec.jobKind)).toBe(spec.unlockLevel);
   }
@@ -248,8 +240,7 @@ test("every surface, air and drone unit repairs when idle and records losses + b
     ).length,
   );
   expect(sample.aircraft).toBe(
-    statsGame.air.fighters.filter((f) => f.team === 0).length +
-      statsGame.air.drones.filter((d) => d.team === 0).length,
+    statsGame.air.fighters.filter((f) => f.team === 0).length,
   );
 });
 

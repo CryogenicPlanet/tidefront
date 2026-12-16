@@ -75,6 +75,7 @@ import { queueRail, railReach } from "./rail";
 import { nearLane, setBlockade } from "./supply";
 import { hasActiveSonar, hasSurfaceWeapons } from "./unit-spec";
 import {
+  commandPhase,
   maxOrders,
   orderCommandsByPhase,
   orderPairedKey,
@@ -322,8 +323,8 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
 
   cityGuard({ g, city }, cmd) {
     const c = city();
-    const guards = g.op?.contest?.guardOnly;
-    if (!c || c.level < 2 || !guards) return false;
+    if (!c || c.level < 2) return false;
+    const guards = g.op.contest.guardOnly;
     const base = cityBase(c.tile);
     if (cmd.on) guards.add(base);
     else guards.delete(base);
@@ -720,11 +721,57 @@ export function planOrders(
   const indexed = orders.map((command, index) => ({ command, index }));
   const ordered = orderCommandsByPhase(indexed, (entry) => entry.command);
   const steps: PlannedStep[] = [];
+  const setup: typeof indexed = [];
+  const afterSetup: typeof indexed = [];
+
   for (const entry of ordered) {
+    const phase = commandPhase(entry.command);
+    if (phase === "cancel") {
+      if (!ledger.tryAdd(entry.command)) {
+        return { ok: false, failedIndex: entry.index };
+      }
+      steps.push(entry);
+    } else if (phase === "economy" || entry.command.kind === "rebase") {
+      setup.push(entry);
+    } else {
+      afterSetup.push(entry);
+    }
+  }
+
+  // Economy and rebase can enable each other in either direction: rebasing out
+  // frees a hangar slot for a buy or incoming rebase, while rushing aviation,
+  // a carrier, or a fighter enables a rebase. Resolve them to a fixed point
+  // while serializing economy commands per city so queue indices never shift.
+  let pending = setup;
+  while (pending.length > 0) {
+    const deferred: typeof indexed = [];
+    const blockedCities = new Set<number>();
+    let progressed = false;
+    for (const entry of pending) {
+      const isCityEconomy = commandPhase(entry.command) === "economy";
+      if (isCityEconomy && blockedCities.has(entry.command.id)) {
+        deferred.push(entry);
+        continue;
+      }
+      if (ledger.tryAdd(entry.command)) {
+        steps.push(entry);
+        progressed = true;
+      } else {
+        if (isCityEconomy) blockedCities.add(entry.command.id);
+        deferred.push(entry);
+      }
+    }
+    if (!progressed) {
+      return { ok: false, failedIndex: deferred[0].index };
+    }
+    pending = deferred;
+  }
+
+  for (const entry of afterSetup) {
     if (!ledger.tryAdd(entry.command)) {
       return { ok: false, failedIndex: entry.index };
     }
-    steps.push({ index: entry.index, command: entry.command });
+    steps.push(entry);
   }
   return { ok: true, steps, ledger };
 }

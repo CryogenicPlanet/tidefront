@@ -13,7 +13,7 @@ test("turn history captures the opening, combat losses and actual income", () =>
     cities: 1,
     stars: 0,
     ships: 5,
-    aircraft: 8,
+    aircraft: 5,
     kills: 0,
     losses: 0,
     gold: 32,
@@ -29,7 +29,7 @@ test("turn history captures the opening, combat losses and actual income", () =>
     kills: 1,
     losses: 1,
     ships: 5,
-    aircraft: 7,
+    aircraft: 4,
     income: income(g, 0),
     gold: g.cash[0],
   });
@@ -37,7 +37,7 @@ test("turn history captures the opening, combat losses and actual income", () =>
     kills: 1,
     losses: 1,
     ships: 4,
-    aircraft: 7,
+    aircraft: 5,
   });
   expect(h.turns[0].sides[0].losses).toBe(0);
 });

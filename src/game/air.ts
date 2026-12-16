@@ -294,7 +294,7 @@ export function orbitPoint(home: Point, elapsed: number) {
 }
 export function canPatrol(g: State, f: Fighter, team: Team) {
   return (
-    !!g.op?.contest &&
+    !!g.op.contest &&
     g.winner === null &&
     f.team === team &&
     isSupportAir(f.model) &&
@@ -562,8 +562,7 @@ export function resupply(g: State) {
     if (
       ship.team !== 1 ||
       ship.kind !== "carrier" ||
-      slotCount(g, ship.id) >=
-        (g.op?.contest?.options.trials ? capacity(ship.id, g) : 2)
+      slotCount(g, ship.id) >= (g.rules.trials ? capacity(ship.id, g) : 2)
     )
       continue;
     for (const city of bases) {
@@ -576,10 +575,7 @@ export function resupply(g: State) {
         break;
       }
     }
-    if (
-      slotCount(g, ship.id) <
-      (g.op?.contest?.options.trials ? capacity(ship.id, g) : 2)
-    )
+    if (slotCount(g, ship.id) < (g.rules.trials ? capacity(ship.id, g) : 2))
       return bases.find(
         (c) =>
           c.jobs.length < (c.level >= 3 ? 2 : 1) &&
@@ -602,7 +598,7 @@ export function flightsAt(g: State, base: Base): Flight[] {
 export function flightFor(g: State, f: Fighter) {
   const primary = g.air.flights.get(f.home);
   if (primary?.ids.includes(f.id)) return primary;
-  if (g.op?.contest?.options.trials)
+  if (g.rules.trials)
     for (const flight of g.air.flights.values())
       if (flight.ids.includes(f.id)) return flight;
 }
@@ -640,12 +636,7 @@ export function setEscort(
   else f.escort = kind;
   return true;
 }
-export function available(
-  g: State,
-  base: Base,
-  kind: CityStrike = "air",
-  ungrounded?: ReadonlySet<number>,
-) {
+export function available(g: State, base: Base, kind: CityStrike = "air") {
   if (
     !runwayAvailable(g, base) ||
     kind === "battery" ||
@@ -655,7 +646,7 @@ export function available(
   return stationed(g, base).filter(
     (f) =>
       f.model === (kind === "bomber" ? "bomber" : "multirole") &&
-      (!f.grounded || !!ungrounded?.has(f.id)) &&
+      !f.grounded &&
       !f.scout &&
       (!g.rules.trials || !flightFor(g, f)),
   );
@@ -714,7 +705,7 @@ export function recordFlights(g: State) {
   for (const u of g.units)
     if (
       g.air.flights.has(u.id) ||
-      (g.op?.contest?.options.trials && flightsAt(g, u.id).length)
+      (g.rules.trials && flightsAt(g, u.id).length)
     )
       u.acted = true;
 }
@@ -751,7 +742,7 @@ export function strikePreview(g: State, base: Base, kind: CityStrike = "air") {
   );
   const count = flight
     ? flight.ids.filter((id) => !flight.escorts?.includes(id)).length
-    : (g.op?.contest?.cityOrders.get(base)?.[kind]?.ids.length ??
+    : (g.op.contest.cityOrders.get(base)?.[kind]?.ids.length ??
       available(g, base, kind).length);
   if (kind === "bomber")
     return (
@@ -810,7 +801,7 @@ export function canLaunch(g: State, u: Unit) {
     available(g, u.id).length > 0 &&
     u.stance === "auto" &&
     !guarding(g, u) &&
-    (g.op?.contest?.options.trials
+    (g.rules.trials
       ? !flightsAt(g, u.id).some((f) => f.role === "strike")
       : !g.air.flights.has(u.id))
   );
@@ -826,7 +817,7 @@ export function launch(g: State, u: Unit, target: Unit) {
   startStrike(g, u.id, target);
 }
 export function reserved(g: State, f: Fighter) {
-  const orders = g.op?.contest?.cityOrders.get(f.home);
+  const orders = g.op.contest.cityOrders.get(f.home);
   return !!(
     orders?.air?.ids.includes(f.id) || orders?.bomber?.ids.includes(f.id)
   );
@@ -849,11 +840,9 @@ export function canPortAttack(
   source: Unit | City,
   id: number,
   kind: CityStrike = "air",
-  ungrounded?: ReadonlySet<number>,
 ): boolean {
   const target = portTarget(g, id);
   if (
-    !g.op?.contest ||
     g.winner !== null ||
     source.team === -1 ||
     !target ||
@@ -863,7 +852,7 @@ export function canPortAttack(
   )
     return false;
   if ("tile" in source) {
-    if (!cityReady(g, source, kind, ungrounded)) return false;
+    if (!cityReady(g, source, kind)) return false;
     const p = g.grid.tiles[source.tile];
     const range = cityRange(g, kind, cityBase(source.tile));
     return (
@@ -878,10 +867,7 @@ export function canPortAttack(
     (source.kind !== "cruiser" && source.kind !== "carrier")
   )
     return false;
-  if (
-    source.kind === "carrier" &&
-    !available(g, source.id, "air", ungrounded).length
-  )
+  if (source.kind === "carrier" && !available(g, source.id, "air").length)
     return false;
   return (
     Math.hypot(target.x - source.x, target.z - source.z) <=
@@ -1002,20 +988,14 @@ export function airspaceAt(
   return { friendly, enemy, label };
 }
 
-export function cityReady(
-  g: State,
-  c: City,
-  kind: CityStrike,
-  ungrounded?: ReadonlySet<number>,
-) {
-  if (!g.op?.contest || g.winner !== null || c.team === -1 || !supplied(g, c))
-    return false;
+export function cityReady(g: State, c: City, kind: CityStrike) {
+  if (g.winner !== null || c.team === -1 || !supplied(g, c)) return false;
   if (kind === "battery") return c.buildings.includes("battery");
   const base = cityBase(c.tile);
   return (
     c.level >= 2 &&
-    (g.op.contest.options.trials || !g.air.flights.has(base)) &&
-    available(g, base, kind, ungrounded).length > 0
+    (g.rules.trials || !g.air.flights.has(base)) &&
+    available(g, base, kind).length > 0
   );
 }
 export function cityTarget(g: State, c: City, kind: CityStrike, u: Unit) {
@@ -1029,7 +1009,7 @@ export function cityTarget(g: State, c: City, kind: CityStrike, u: Unit) {
   const p = g.grid.tiles[c.tile];
   return (
     Math.hypot(u.x - p.x, u.z - p.z) <=
-      (kind === "battery" && g.op?.contest
+      (kind === "battery" && g.op.contest
         ? ridgeRange(g.grid, p, u, cityRange(g, kind))
         : cityRange(g, kind, cityBase(c.tile))) *
         Math.sqrt(3) +
@@ -1043,7 +1023,7 @@ export function orderCityStrike(
   target: number | null,
   team: Team = 0,
 ) {
-  const d = g.op?.contest;
+  const d = g.op.contest;
   if (!d || c.team !== team || g.winner !== null || !g.cities.includes(c))
     return false;
   const base = cityBase(c.tile),
@@ -1068,7 +1048,7 @@ export function orderCityStrike(
 }
 export const coastalGuns = { range: 3, damage: 14, duration: 0.85 } as const;
 export function autoCities(g: State) {
-  const d = g.op?.contest;
+  const d = g.op.contest;
   if (!d) return;
   for (const c of g.cities) {
     const team = c.team,
@@ -1754,8 +1734,8 @@ export function advanceAir(g: State) {
     const port = g.cities.find(
       (c) => c.team === target.team && near(g.grid.tiles[c.tile]),
     );
-    if (port && (g.op?.contest ? cityAA(port) : 16) > damage) {
-      damage = g.op?.contest ? cityAA(port) : 16;
+    if (port && (g.op.contest ? cityAA(port) : 16) > damage) {
+      damage = g.op.contest ? cityAA(port) : 16;
       aaSource = port;
     }
     if (g.op && "kind" in target) {

@@ -266,7 +266,7 @@ export function flightPoint(
   } else {
     let goal = s ?? mission!.aim;
     const screen = mission?.escorts?.includes(f.id);
-    if (mission?.role === "intercept" && g.op?.contest?.options.trials) {
+    if (mission?.role === "intercept" && g.rules.trials) {
       const group = formation(g, mission);
       if (group) {
         const { strike, source, ids } = group;
@@ -320,10 +320,7 @@ export function flightPoint(
           path.z += mix * (dest.z + (dz * forward - dx * lateral) / d - path.z);
         }
       }
-    } else if (
-      pair &&
-      !(mission.role === "intercept" && g.op?.contest?.options.trials)
-    ) {
+    } else if (pair && !(mission.role === "intercept" && g.rules.trials)) {
       const dx = goal.x - home.x,
         dz = goal.z - home.z;
       const offset =

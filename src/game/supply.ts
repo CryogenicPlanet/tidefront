@@ -43,13 +43,13 @@ export function fastWaters(
 }
 
 export function* tradeRoutes(g: State) {
-  const network = g.op?.contest?.network;
+  const network = g.op.contest.network;
   if (network) yield* network.routes;
   else for (const [port, l] of g.lanes ?? []) yield { ...l, port };
 }
 
 export function tradePartners(g: State, city: City) {
-  return g.op?.contest?.network.partners.get(city.tile) ?? 0;
+  return g.op.contest.network.partners.get(city.tile) ?? 0;
 }
 function reachableHubs(
   g: State,
@@ -61,7 +61,7 @@ function reachableHubs(
   const reached = new Set([home]);
   const tiles = g.grid.tiles;
   const feeders =
-    exclude === undefined ? g.op?.contest?.network.feeders : undefined;
+    exclude === undefined ? g.op.contest.network.feeders : undefined;
   for (const from of reached) {
     if (from !== home && tiles[from].land && !hubs.has(from)) continue;
     const list = adj.get(from);
@@ -243,7 +243,7 @@ export function nearLane(g: State, u: Unit, ignoreSubmerged = false) {
     }
     return false;
   };
-  const network = g.op?.contest?.network;
+  const network = g.op.contest.network;
   if (network) {
     const routes = network.routes;
     for (let i = 0; i < routes.length; i++) {
@@ -418,7 +418,7 @@ export function updateSupply(
 ) {
   const lanes = g.lanes;
   if (!lanes || g.remote) return;
-  const network = g.op?.contest?.network;
+  const network = g.op.contest.network;
   const ships = network ? supplyNodes(g) : [];
   const { traversal, closures, openWaters, networkCaches } = g.scratch;
   let cache = network ? networkCaches.get(network) : undefined;
@@ -501,7 +501,7 @@ export function updateSupply(
             for (let j = i + 1; j < ports.length; j++) {
               const b = ports[j];
               if (a !== home && a.level < 2 && b.level < 2) continue;
-              if (g.op?.contest?.options.format === "expedition") {
+              if (g.op.contest.options.format === "expedition") {
                 const p = tiles[a.tile],
                   q = tiles[b.tile];
                 if (Math.hypot(p.x - q.x, p.z - q.z) > 44 * Math.sqrt(3))
@@ -513,8 +513,8 @@ export function updateSupply(
               }
             }
             const found = missing.size
-              ? (g.op?.contest?.options.format === "trade" ||
-                  g.op?.contest?.options.format === "expedition"
+              ? (g.op.contest.options.format === "trade" ||
+                  g.op.contest.options.format === "expedition"
                   ? shippingLanes
                   : channelMany)(
                   team,
@@ -820,7 +820,7 @@ export function updateSupply(
         lane.blockedAt = null;
       } else if (direct) {
         lane.blockedAt = direct.blockedAt;
-      } else if (g.op?.contest?.options.format === "expedition") {
+      } else if (g.op.contest.options.format === "expedition") {
         // Without a relay there is no direct voyage to draw or to resupply from.
         lane.blockedAt = c.tile;
       } else if (closedCount > 0) {

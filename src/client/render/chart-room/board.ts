@@ -466,7 +466,7 @@ export function chartBoard(
     if (
       chart.size !== charted ||
       (!g.remote && lastTime !== g.time) ||
-      visionVersion !== g.op!.visionVersion
+      visionVersion !== g.op.visionVersion
     ) {
       const initial = charted === -1;
       const visible = liveChart(g, 0);
@@ -495,7 +495,7 @@ export function chartBoard(
         if (initial) setExposure(id, v);
         else fading.add(id);
       }
-      visionVersion = g.op!.visionVersion;
+      visionVersion = g.op.visionVersion;
       lastTime = g.time;
       charted = chart.size;
       if (initial || shelfDirty) visionTex.needsUpdate = true;

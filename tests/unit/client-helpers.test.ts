@@ -1,7 +1,7 @@
 import { logHit, seatDamage } from "../../src/game/damage-log";
-import { tick } from "../../src/game/isles";
+import { spawn, tick } from "../../src/game/isles";
 import { cityBase } from "../../src/game/air";
-import { commissionDrone } from "../../src/game/ornithopter";
+import { commissionDrone, updateDrones } from "../../src/game/ornithopter";
 import { defaults } from "../../src/game/archipelago-map";
 import { describe, expect, test } from "bun:test";
 import { parseOnOff, parseSkyMode } from "../../src/client/preferences";
@@ -125,6 +125,7 @@ test("a sinking and a runway delivery produce one entry each, with the right cau
   attacker.z = ship.z;
   g.damageLog = [[], []];
   const before = captureTurnSnapshot(g);
+  const hostedDroneId = g.air.drones.find((d) => d.home === ship.id)!.id;
   logHit(g, attacker, ship, ship, ship.hp, ship.hp, "Guns");
   ship.hp = 0;
   tick(g, 0.05, "turn");
@@ -132,7 +133,7 @@ test("a sinking and a runway delivery produce one entry each, with the right cau
   const fatal = g.damageLog[0].find(
     (h) => h.destroyed && h.target.kind === "unit" && h.target.id === ship.id,
   )!;
-  expect(fatal.lostDrones).toEqual([0]);
+  expect(fatal.lostDrones).toEqual([hostedDroneId]);
   expect(formatParticipantName(fatal.source, unitNames)).toBe(
     "Enemy Frigate #" + attacker.id,
   );
@@ -183,7 +184,7 @@ test("a drone shootdown names its berth only to its owner and remaps private shi
   logHit(
     g,
     attacker,
-    { drone: ship, host: ship.id, team: 0, slot: 1 },
+    { drone: ship, id: 7, host: ship.id, team: 0, slot: 1 },
     ship,
     35,
     30,
@@ -192,10 +193,47 @@ test("a drone shootdown names its berth only to its owner and remaps private shi
   const [hit] = seatDamage(
     g.damageLog[0],
     (id) => id + 100,
-    (id) => id,
+    (id) => id + 50,
   );
   expect(formatParticipantName(hit.target, unitNames)).toBe(
     "Your ASW drone 2 · Cruiser #" + (ship.id + 100),
   );
+  expect(hit.target).toEqual({
+    kind: "drone",
+    own: true,
+    ref: { id: 57, host: ship.id + 100, slot: 1, base: "Cruiser" },
+  });
   expect(g.damageLog[1][0].target).toEqual({ kind: "drone", own: false });
+});
+
+test("M2: two port drones shot down in the same turn record distinct drone IDs with no false cause-unknown recap", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const port = g.cities.find((c) => c.team === 0)!;
+  const base = cityBase(port.tile);
+  const water = g.grid.neighbors[port.tile]
+    .map((id) => g.grid.tiles[id])
+    .find((t) => !t.land)!;
+  const d1 = commissionDrone(g, 0, base, { hp: 30 });
+  const d2 = commissionDrone(g, 0, base, { hp: 30 });
+  d1.state = { mode: "patrol", tile: water.id, start: 0 };
+  d2.state = { mode: "patrol", tile: water.id, start: 0 };
+  spawn(g, 1, "frigate", water.id);
+  g.damageLog = [[], []];
+  const before = captureTurnSnapshot(g);
+  g.time = 10.5;
+  updateDrones(g, 10.45);
+  const destroyedIds = g.damageLog[0]
+    .filter((h) => h.destroyed && h.target.kind === "drone" && h.target.own)
+    .map((h) => (h.target.kind === "drone" ? h.target.ref?.id : undefined));
+  expect(destroyedIds).toEqual([d1.id, d2.id]);
+  const entries = buildTurnRecapEntries({
+    g,
+    before,
+    crown: undefined,
+    crownLabel: () => "",
+    names: unitNames,
+    pendingAlerts: new Map(),
+  });
+  expect(entries.filter((e) => e.label.includes("cause unknown"))).toEqual([]);
+  expect(entries.filter((e) => e.label.startsWith("ASW drone"))).toEqual([]);
 });

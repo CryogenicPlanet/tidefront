@@ -4,7 +4,7 @@
 //
 // Uses only the real game engine (`src/game/*`, `src/multiplayer/duel.ts`),
 // player-visible inputs on both sides (`match(g).view(0)` for Team 0 and
-// `op.computerIntel` inside `tick()` for Team 1), and optional fitted human
+// `op.seats[1].intel` inside `tick()` for Team 1), and optional fitted human
 // movement tempo from `tools/analysis/player-style.ts`.
 import { readFileSync } from "node:fs";
 import { defaults, type MapOptions } from "../../src/game/archipelago-map";
@@ -869,7 +869,7 @@ export function runBranch(params: {
     }
 
     // Team 1 runs the engine's built-in computer AI inside tick() using only
-    // op.computerIntel.
+    // op.seats[1].intel.
     const res = m.submitPlan(1, round, []);
     if (res._tag !== "Resolved")
       throw Error(`Turn ${round} failed to resolve: ${res._tag}`);

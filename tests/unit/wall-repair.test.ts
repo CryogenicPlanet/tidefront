@@ -8,6 +8,7 @@ import {
   quote,
 } from "../../src/game/production";
 import { world, match } from "../../src/multiplayer/duel";
+import { createProductionDraft } from "../../src/multiplayer/production-draft";
 import { seatState } from "../../src/multiplayer/seat-state";
 import { seatOrders } from "../../src/multiplayer/seat-orders";
 import { Result } from "effect";
@@ -58,9 +59,13 @@ test("duel repair quote and order round trip through the authoritative economy",
     view = m.view(0),
     before = seatState(view),
     after = seatState(view);
+  const draft = createProductionDraft(view);
   expect(buy(after, c.tile, "repairWalls")).toBeTrue();
+  draft.recordBuy(c.tile, "repairWalls");
   expect(before.cash[0] - after.cash[0]).toBe(2);
-  const orders = Result.getOrThrow(seatOrders(before, after, view));
+  const orders = Result.getOrThrow(
+    seatOrders(before, after, view, draft.commands()),
+  );
   expect(orders).toContainEqual({
     kind: "buy",
     id: c.tile,

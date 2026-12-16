@@ -187,7 +187,7 @@ export function landscape(
 ) {
   // Ground is rebuilt by chart patch. Foliage draws in one reusable
   // buffer per species, shared by the main, reflection and shadow passes.
-  const seed = g.op?.contest?.options.seed ?? 178;
+  const seed = g.op.contest.options.seed ?? 178;
   const group = new T.Group(),
     ground = new T.Group();
   group.add(ground);

@@ -348,7 +348,7 @@ export function deckRun(
     ? f.escort === "air"
       ? 0.324
       : 0.35
-    : recovering || (strikeReturn && g.op?.contest?.options.trials)
+    : recovering || (strikeReturn && g.rules.trials)
       ? 0.46
       : 0.403;
   const extra = strikeReturn
@@ -379,7 +379,7 @@ export function deckRun(
   // Two orders from one runway share departure slots. Stagger by launch
   // time only, so an earlier flight returning cannot move a jet mid-roll.
   let preceding = 0;
-  if (flight && leaving && g.op?.contest?.options.trials) {
+  if (flight && leaving && g.rules.trials) {
     for (const [key, other] of g.air.flights) {
       if (other === flight) break;
       if ((other.home ?? key) === base && Math.abs(other.start - start) < 0.35)
@@ -445,7 +445,7 @@ export function deckRun(
     (isScreen || flight.role === "intercept") &&
     flight.leg >= 1.6 &&
     time >= middle - 0.75 * scaleTime &&
-    g.op?.contest?.options.trials
+    g.rules.trials
       ? pursuit(g, flight, f, locate)
       : undefined;
   function followWing(t: number, sample: Sample) {
@@ -572,10 +572,7 @@ export function deckRun(
         : 1.06
       : 0.98;
   const chase =
-    agile &&
-    flight?.role === "intercept" &&
-    flight.leg >= 1.6 &&
-    g.op?.contest?.options.trials
+    agile && flight?.role === "intercept" && flight.leg >= 1.6 && g.rules.trials
       ? Math.min(pursuitTime * scaleTime, flight.leg - delay - deckTime - 0.7)
       : 0;
   const endTime = middle + Math.max(0, chase);

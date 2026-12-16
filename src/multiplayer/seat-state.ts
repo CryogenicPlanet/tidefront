@@ -2,6 +2,7 @@ import { basePosition, cityBase, createAir, type Fighter } from "../game/air";
 import { droneHP, type Drone } from "../game/ornithopter";
 import { defaults } from "../game/archipelago-map";
 import { createContest } from "../game/domination";
+import { newIntel } from "../game/missions";
 import { matchRules } from "../game/mode-rules";
 import { grid, resetSight } from "../game/grid";
 import {
@@ -58,22 +59,6 @@ export function seatState(v: View): State {
     rail: v.rail ?? "standard",
     size: v.width === 73 ? "compact" : v.width >= 121 ? "vast" : "large",
   });
-  const westIntel = {
-    chart: new Set<number>(),
-    ports: new Map<number, { team: Team | -1; level: number }>(),
-    contacts: new Map<
-      number,
-      { x: number; z: number; kind: Unit["kind"]; seen: number }
-    >(),
-  };
-  const eastSeatIntel = {
-    chart: new Set<number>(),
-    ports: new Map<number, { team: Team | -1; level: number }>(),
-    contacts: new Map<
-      number,
-      { x: number; z: number; kind: Unit["kind"]; seen: number }
-    >(),
-  };
   const g: State = {
     scratch: simulationScratch(),
     grid: grid(v.width, v.height, () => false),
@@ -81,8 +66,8 @@ export function seatState(v: View): State {
     op: {
       mode: "domination",
       seats: [
-        { controller: "human", intel: westIntel },
-        { controller: "human", intel: eastSeatIntel },
+        { controller: "human", intel: newIntel() },
+        { controller: "human", intel: newIntel() },
       ],
       visionVersion: 0,
       flagships: [-1, -1],
@@ -98,7 +83,6 @@ export function seatState(v: View): State {
     cash: [0, 0],
     time: 0,
     settling: null,
-    hold: [0, 0],
     winner: null,
     shots: [],
     strikes: [],
@@ -197,8 +181,8 @@ export function syncSeat(g: State, v: View): void {
   delete g.flashes;
   delete g.samEffects;
   const map = g.grid,
-    op = g.op!,
-    contest = op.contest!;
+    op = g.op,
+    contest = op.contest;
   if (map.width !== v.width || map.height !== v.height)
     throw Error("Match map changed");
   g.remote = {
@@ -339,13 +323,16 @@ export function syncSeat(g: State, v: View): void {
   g.air = createAir(noRemoteRng);
   g.air.fighters = v.planes.map((f) => plane(g, v, f));
   const drones: Drone[] = [];
-  for (const u of v.units) {
-    if (!u.own?.drones) continue;
-    for (const d of u.own.drones) {
+  const addDrones = (
+    home: number,
+    list: NonNullable<View["units"][number]["own"]>["drones"],
+  ) => {
+    if (!list) return;
+    for (const d of list) {
       if (d.state.mode === "lost") continue;
       drones.push({
         id: d.id,
-        home: u.id,
+        home,
         team: 0,
         hp: droneHP(d),
         state: { ...d.state },
@@ -353,23 +340,9 @@ export function syncSeat(g: State, v: View): void {
         ...(d.order ? { order: { ...d.order } } : {}),
       });
     }
-  }
-  for (const c of ports) {
-    if (!c.own?.drones) continue;
-    const base = cityBase(c.tile);
-    for (const d of c.own.drones) {
-      if (d.state.mode === "lost") continue;
-      drones.push({
-        id: d.id,
-        home: base,
-        team: 0,
-        hp: droneHP(d),
-        state: { ...d.state },
-        ...(d.mission ? { mission: d.mission } : {}),
-        ...(d.order ? { order: { ...d.order } } : {}),
-      });
-    }
-  }
+  };
+  for (const u of v.units) addDrones(u.id, u.own?.drones);
+  for (const c of ports) addDrones(cityBase(c.tile), c.own?.drones);
   g.air.drones = drones;
   g.air.nextId =
     v.nextPlaneId ??
@@ -378,7 +351,7 @@ export function syncSeat(g: State, v: View): void {
 
   const network = contest.network;
   network.crownPartners = new Set(v.crownPartners ?? []);
-  const lanes = (g.lanes ??= new Map());
+  const lanes = g.lanes;
   lanes.clear();
   network.routes = v.routes.map((r) => ({
     team: 0,

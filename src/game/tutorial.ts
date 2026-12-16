@@ -347,7 +347,7 @@ export function guidance(t: Training, ui: Controls): Guide {
   }
   if (index === 5) {
     if (objective.team === 0) {
-      if (!g.op!.contest!.points[0])
+      if (!g.op.contest.points[0])
         return end(
           "score",
           "Collect your first points",
@@ -468,7 +468,7 @@ export function guidance(t: Training, ui: Controls): Guide {
         "End the turn to finish the remaining building.",
       );
     if (built("destroyer") && queued("cruiser")) {
-      if (g.op!.contest!.rushed.has(haven.tile))
+      if (g.op.contest.rushed.has(haven.tile))
         return end("finish_cruiser", "Finish the cruiser");
       return {
         step: "rush_cruiser",

@@ -19,6 +19,7 @@ import {
 import { defaults } from "../../src/game/archipelago-map";
 import { captureResistance } from "../../src/game/capture";
 import {
+  buy,
   cancelBuild,
   canRush,
   engage,
@@ -27,6 +28,7 @@ import {
   quote,
   rush,
   setLeader,
+  setStance,
   spawn,
   tick,
   type State,
@@ -135,12 +137,16 @@ for (const team of [0, 1] as const) {
 
     const before = seatState(v);
     const after = seatState(v);
+    const draft = createProductionDraft(v);
     expect(cancelBuild(after, home.tile, 0)).toBeTrue();
+    draft.recordCancel(home.tile, 0);
     const otherHost = droneHost(after, cityBase(other.tile))!;
     expect(buyDrone(after, otherHost, 0)).toBeTrue();
     expect(availableGold(after, 0)).toBe(armorQuote.paid - droneCost);
 
-    const plan = Result.getOrThrow(seatOrders(before, after, v));
+    const plan = Result.getOrThrow(
+      seatOrders(before, after, v, draft.commands()),
+    );
     expect(plan[0]).toEqual({ kind: "cancel", id: home.tile, index: 0 });
     expect(plan).toContainEqual({
       kind: "buyDrone",
@@ -350,7 +356,7 @@ test("submerged submarine surfacing and entering blockade in one turn round-trip
   expect(setDive(after, pubSub.id, false)).toBeTrue();
   expect(setBlockade(after, pubSub.id, true, 0, "covert")).toBeTrue();
 
-  const plan = Result.getOrThrow(seatOrders(before, after, v));
+  const plan = Result.getOrThrow(seatOrders(before, after, v, []));
   expect(plan).toContainEqual({ kind: "dive", id: pubSub.id, on: false });
   expect(plan).toContainEqual({ kind: "blockade", id: pubSub.id, on: true });
   expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
@@ -397,7 +403,7 @@ test("detaching an escort after fleetAttack clears salvo mode so seatOrders subm
   expect(order(after, pubDd.id, moveTile.id, 0)).toBeTrue();
   expect(pubDd.targetMode).toBe("formation");
 
-  const plan = Result.getOrThrow(seatOrders(before, after, v));
+  const plan = Result.getOrThrow(seatOrders(before, after, v, []));
   expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
 });
 
@@ -617,13 +623,13 @@ test("hasReplayActivity, rangeRingLabel, and agent-brief cover drone, buoy, SAM,
     source: {
       kind: "drone",
       own: true,
-      ref: { host: cityBase(home.tile), slot: 0, base: home.name },
+      ref: { id: 42, host: cityBase(home.tile), slot: 0, base: home.name },
     },
     method: "torpedo",
     amount: 70,
     destroyed: true,
     site: "runway",
-    lostDrones: [0],
+    lostDrones: [42],
     x: 0,
     z: 0,
   });
@@ -631,7 +637,7 @@ test("hasReplayActivity, rangeRingLabel, and agent-brief cover drone, buoy, SAM,
   expect(text).toContain("grounded");
   expect(text).toContain("runway");
   expect(text).toContain("drone 1");
-  expect(text).toContain("lost drones 1");
+  expect(text).toContain("lost drones #42");
   expect(rules).toContain(`for ${droneCost}`);
   expect(commandPhase({ kind: "buyDrone", id: 0 })).toBe("economy");
   expect(commandPhase({ kind: "torpedo", id: 1, tile: 0 })).toBe("attack");
@@ -999,7 +1005,7 @@ test("M-B: resuming a grounded fighter and striking in the same turn round-trips
   expect(setGrounded(after1, groundedCityPlane.id, false, 0)).toBeTrue();
   const afterHome = after1.cities.find((c) => c.tile === home.tile)!;
   expect(orderCityStrike(after1, afterHome, "air", pubEnemy1.id, 0)).toBeTrue();
-  const plan1 = Result.getOrThrow(seatOrders(before1, after1, v1));
+  const plan1 = Result.getOrThrow(seatOrders(before1, after1, v1, []));
   expect(m1.submitPlan(0, 0, plan1)).toEqual({ _tag: "Waiting" });
   expect(m1.submitPlan(1, 0, [])).toEqual({
     _tag: "Resolved",
@@ -1033,7 +1039,7 @@ test("M-B: resuming a grounded fighter and striking in the same turn round-trips
     }
   }
   expect(engage(after2, pubCarrier.id, pubEnemy2.id, 0)).toBeTrue();
-  const plan2 = Result.getOrThrow(seatOrders(before2, after2, v2));
+  const plan2 = Result.getOrThrow(seatOrders(before2, after2, v2, []));
   expect(m2.submitPlan(0, 0, plan2)).toEqual({ _tag: "Waiting" });
   expect(m2.submitPlan(1, 0, [])).toEqual({
     _tag: "Resolved",
@@ -1041,41 +1047,244 @@ test("M-B: resuming a grounded fighter and striking in the same turn round-trips
   });
 });
 
-test("M-C: full airfield swap succeeds when departure precedes arrival, while economy buy runs before rebase", () => {
+test("H2 / M-C: full airfield rebase-out + buy and rebase-in + rebase-out succeed in any order via UI and raw submitPlan", () => {
+  const setup = () => {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const home = g.cities.find((c) => c.team === 0)!;
+    const base = cityBase(home.tile);
+    const other = g.cities.find((c) => c.team === -1)!;
+    other.team = 0;
+    other.level = 2;
+    g.cash[0] = 200;
+    refreshWorld(g);
+    // Add incoming plane first so it has a LOWER plane id/array index than the departing plane!
+    addFighter(g, cityBase(other.tile), "multirole", 0);
+    while (slotCount(g, base) < capacity(base, g)) {
+      addFighter(g, base, "multirole", 0);
+    }
+    return { g, home, base, other };
+  };
+
+  // Repro A: full 4/4 airfield, rebase one fighter out then buy a fighter (UI preview -> seatOrders -> submitPlan)
+  {
+    const { g, home, base, other } = setup();
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const draft = createProductionDraft(v);
+    const departing = after.air.fighters
+      .filter((f) => f.team === 0 && f.home === base && f.model === "multirole")
+      .at(-1)!;
+    expect(rebase(after, departing.id, cityBase(other.tile))).toBeTrue();
+    expect(buy(after, home.tile, "fighter")).toBeTrue();
+    draft.recordBuy(home.tile, "fighter");
+    const plan = Result.getOrThrow(
+      seatOrders(before, after, v, draft.commands()),
+    );
+    const fightersBefore = g.air.fighters.filter((f) => f.team === 0).length;
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    expect(g.air.fighters.filter((f) => f.team === 0).length).toBe(
+      fightersBefore + 1,
+    );
+    expect(slotCount(g, base)).toBe(capacity(base, g));
+  }
+
+  // Repro B: rebase higher-ID plane out of full port, then lower-ID plane into that port (seatOrders emits in array order!)
+  {
+    const { g, base, other } = setup();
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const departing = after.air.fighters
+      .filter((f) => f.team === 0 && f.home === base && f.model === "multirole")
+      .at(-1)!;
+    const incoming = after.air.fighters.find(
+      (f) =>
+        f.team === 0 &&
+        f.home === cityBase(other.tile) &&
+        f.model === "multirole",
+    )!;
+    expect(incoming.id).toBeLessThan(departing.id);
+    expect(rebase(after, departing.id, cityBase(other.tile))).toBeTrue();
+    expect(rebase(after, incoming.id, base)).toBeTrue();
+    const plan = Result.getOrThrow(seatOrders(before, after, v, []));
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+  }
+
+  // Per-city economy serialization: buy(fighter) deferred by full airfield keeps queue index 0 for rush(0)
+  {
+    const { g, home, base, other } = setup();
+    home.level = 3;
+    while (slotCount(g, base) < capacity(base, g)) {
+      addFighter(g, base, "multirole", 0);
+    }
+    const m = match(g);
+    const v = m.view(0);
+    const departing = v.planes.find(
+      (f) => f.team === 0 && f.home === base && f.model === "multirole",
+    )!;
+    expect(
+      m.submitPlan(0, 0, [
+        { kind: "buy", id: home.tile, job: "fighter" },
+        { kind: "buy", id: home.tile, job: "cruiser" },
+        { kind: "rush", id: home.tile, index: 0 },
+        { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
+      ]),
+    ).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    // The rushed job at index 0 was the fighter; the cruiser completes next turn (duration 20 -> 10 left).
+    expect(home.jobs.map((j) => j.kind)).toEqual(["cruiser"]);
+  }
+});
+
+test("H1: pre-architecture f86bb97-era checkpoint without state.rules, op.seats, or air.drones restores and plays a turn", () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const saved = checkpoint({
+    code: "1".repeat(32),
+    active: 1,
+    names: ["Alice", "Bob"],
+    proofs: ["p0", "p1"],
+    game: match(g, true),
+    failed: [[], []],
+  });
+  // Simulate a pre-overhaul serialized save (like commit f86bb97):
+  // - no state.rules
+  // - op.chart / op.ports / op.contacts / op.eastIntel instead of op.seats
+  // - drones stored on units instead of state.air.drones
+  // - omitted optional City fields
+  const raw = structuredClone(saved) as Record<string, unknown>;
+  const rawState = raw.state as Record<string, unknown>;
+  delete rawState.rules;
+  const rawOp = rawState.op as Record<string, unknown>;
+  const seats = rawOp.seats as Array<{
+    intel: {
+      chart: Set<number>;
+      ports: Map<number, unknown>;
+      contacts: Map<number, unknown>;
+    };
+  }>;
+  rawOp.chart = seats[0].intel.chart;
+  rawOp.ports = seats[0].intel.ports;
+  rawOp.contacts = seats[0].intel.contacts;
+  rawOp.eastIntel = seats[1].intel;
+  delete rawOp.seats;
+  const rawAir = rawState.air as Record<string, unknown>;
+  const flatDrones = rawAir.drones as Array<{
+    id: number;
+    home: number;
+    team: number;
+    hp: number;
+    state: { mode: string };
+  }>;
+  delete rawAir.drones;
+  const rawUnits = rawState.units as Array<Record<string, unknown>>;
+  for (const u of rawUnits) {
+    const owned = flatDrones.filter((d) => d.home === u.id);
+    if (owned.length)
+      u.drones = owned.map(({ home: _h, team: _t, ...rest }) => rest);
+  }
+  const rawCities = rawState.cities as Array<Record<string, unknown>>;
+  for (const c of rawCities) {
+    delete c.buyDrone;
+    delete c.isolation;
+    delete c.wallHP;
+    delete c.runwayHP;
+    delete c.runwayCratered;
+    delete c.abandonedFor;
+  }
+
+  const restored = restore(raw as unknown as Parameters<typeof restore>[0]);
+  const game = restored.game!;
+  expect(game.view(0).team).toBe(0);
+  expect(game.view(1).team).toBe(1);
+  expect(game.submitPlan(0, 0, [])).toEqual({ _tag: "Waiting" });
+  expect(game.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
+  expect(game.view(0).round).toBe(1);
+});
+
+test("M1: rushed submarine starts on hold stance so toggling auto emits hold:false and leaving it alone emits no redundant hold", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const home = g.cities.find((c) => c.team === 0)!;
-  const base = cityBase(home.tile);
-  const other = g.cities.find((c) => c.team === -1)!;
-  other.team = 0;
-  other.level = 2;
-  refreshWorld(g);
-  while (slotCount(g, base) < capacity(base, g)) {
-    addFighter(g, base, "multirole", 0);
-  }
-  addFighter(g, cityBase(other.tile), "multirole", 0);
-
+  g.cash[0] = 200;
   const m = match(g);
   const v = m.view(0);
-  const departing = v.planes.find(
-    (f) => f.team === 0 && f.home === base && f.model === "multirole",
-  )!;
-  const incoming = v.planes.find(
-    (p) => p.home === cityBase(other.tile) && p.model === "multirole",
-  )!;
-  // Economy (buy) runs before order (rebase), so buying on a full airfield rejects.
+
+  // Case 1: rush submarine and toggle it to auto -> must send hold:false and resolve on auto
+  const before1 = seatState(v);
+  const after1 = seatState(v);
+  const draft1 = createProductionDraft(v);
+  expect(buy(after1, home.tile, "submarine")).toBeTrue();
+  draft1.recordBuy(home.tile, "submarine");
   expect(
-    m.submitPlan(0, 0, [
-      { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
-      { kind: "buy", id: home.tile, job: "fighter" },
-    ])._tag,
-  ).toBe("Rejected");
-  // Rebase departure frees the slot for the incoming plane in the same phase.
+    rush(
+      after1,
+      after1.cities.find((c) => c.tile === home.tile)!,
+      0,
+    ),
+  ).toBeTrue();
+  draft1.recordRush(home.tile, 0);
+  const rushedSub1 = after1.units.find(
+    (u) =>
+      u.team === 0 &&
+      u.kind === "submarine" &&
+      !before1.units.some((b) => b.id === u.id),
+  )!;
+  expect(rushedSub1.stance).toBe("hold");
+  expect(setStance(after1, rushedSub1.id, "auto", 0)).toBeTrue();
+  const plan1 = Result.getOrThrow(
+    seatOrders(before1, after1, v, draft1.commands()),
+  );
+  expect(plan1).toContainEqual({ kind: "hold", id: rushedSub1.id, on: false });
+  const prevSubIds = new Set(
+    g.units
+      .filter((u) => u.team === 0 && u.kind === "submarine")
+      .map((u) => u.id),
+  );
+  expect(m.submitPlan(0, 0, plan1)).toEqual({ _tag: "Waiting" });
+  expect(m.submitPlan(1, 0, [])).toEqual({
+    _tag: "Resolved",
+    failed: [[], []],
+  });
+  const serverSub = g.units.find(
+    (u) => u.team === 0 && u.kind === "submarine" && !prevSubIds.has(u.id),
+  )!;
+  expect(serverSub.stance).toBe("auto");
+
+  // Case 2: rush submarine and leave it on hold -> no redundant hold command emitted
+  const v2 = m.view(0);
+  const before2 = seatState(v2);
+  const after2 = seatState(v2);
+  const draft2 = createProductionDraft(v2);
+  expect(buy(after2, home.tile, "submarine")).toBeTrue();
+  draft2.recordBuy(home.tile, "submarine");
   expect(
-    m.submitPlan(0, 0, [
-      { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
-      { kind: "rebase", id: incoming.id, base },
-    ])._tag,
-  ).toBe("Waiting");
+    rush(
+      after2,
+      after2.cities.find((c) => c.tile === home.tile)!,
+      0,
+    ),
+  ).toBeTrue();
+  draft2.recordRush(home.tile, 0);
+  const plan2 = Result.getOrThrow(
+    seatOrders(before2, after2, v2, draft2.commands()),
+  );
+  expect(plan2.some((c) => c.kind === "hold")).toBeFalse();
 });
 
 test("M-1: syncSeat clears omitted optional city fields to match fresh seatState", () => {

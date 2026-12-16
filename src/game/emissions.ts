@@ -92,7 +92,7 @@ export function sensorMode(u: Unit): SensorMode {
 // Fleet presets apply active sonar only to ships that have it.
 export function modesFor(g: State, ships: readonly Unit[]): SensorMode[] {
   const modes: SensorMode[] = ["quiet"];
-  if (g.op?.contest && ships.every(hasRadar)) modes.push("radar");
+  if (ships.every(hasRadar)) modes.push("radar");
   if (ships.some((u) => surfaceUnits[u.kind].activeSonar)) modes.push("active");
   return modes;
 }

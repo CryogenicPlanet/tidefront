@@ -49,7 +49,7 @@ for (const team of [0, 1] as const) {
       });
       const target = portTargetId(city.tile, team ? "walls" : "runway");
       expect(orderPortAttack(after, ship, target)).toBeTrue();
-      const plan = Result.getOrThrow(seatOrders(before, after, v));
+      const plan = Result.getOrThrow(seatOrders(before, after, v, []));
       expect(plan).toContainEqual({ kind: "attack", id, target });
       expect(m.submitPlan(team, 0, plan)).toEqual({ _tag: "Waiting" });
       expect(m.submitPlan(team ? 0 : 1, 0, [])).toEqual({

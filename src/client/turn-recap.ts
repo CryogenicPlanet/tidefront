@@ -47,7 +47,7 @@ export type RecapEntry = {
 
 export function captureTurnSnapshot(g: State): TurnSnapshot {
   return {
-    bounty: g.op?.contest?.survival?.bounty ?? 0,
+    bounty: g.op.contest.survival?.bounty ?? 0,
     launches: [],
     ports: g.cities.map((c) => ({
       owned: c.team === 0,
@@ -128,7 +128,7 @@ export function buildTurnRecapEntries(params: {
     });
   };
 
-  const bounty = (g.op?.contest?.survival?.bounty ?? 0) - before.bounty;
+  const bounty = (g.op.contest.survival?.bounty ?? 0) - before.bounty;
   if (bounty > 0)
     push("Kill rewards · +" + bounty + " gold", tiles[g.cities[0].tile]);
   g.cities.forEach((c, i) => {
@@ -230,13 +230,12 @@ export function buildTurnRecapEntries(params: {
       g.air.drones.filter((d) => d.team === 0).map((d) => [d.id, d]),
     );
     const prevIds = new Set<number>();
-    const lost = new Set<string>();
+    const lost = new Set<number>();
     for (const { target, destroyed, lostDrones } of hits) {
       if (!destroyed || !target.own) continue;
-      if (target.kind === "drone" && target.ref)
-        lost.add(target.ref.host + ":" + target.ref.slot);
+      if (target.kind === "drone" && target.ref) lost.add(target.ref.id);
       if (target.kind === "unit")
-        for (const slot of lostDrones ?? []) lost.add(target.id + ":" + slot);
+        for (const id of lostDrones ?? []) lost.add(id);
     }
     function baseName(id: number) {
       if (id < 0)
@@ -250,7 +249,7 @@ export function buildTurnRecapEntries(params: {
       prevIds.add(prev.id);
       const current = currentById.get(prev.id);
       if (!current) {
-        if (lost.has(prev.host + ":" + prev.slot)) continue;
+        if (lost.has(prev.id)) continue;
         const hostAlive = !!droneHost(g, prev.host);
         const cause = !hostAlive
           ? prev.host < 0

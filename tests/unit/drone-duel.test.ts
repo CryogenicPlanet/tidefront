@@ -212,7 +212,7 @@ for (const team of [0, 1] as const) {
       const id = cityBase(port.tile);
       expect(buyDrone(after, droneHost(after, id)!)).toBeTrue();
       ship.waypoint = tile;
-      const orders = Result.getOrThrow(seatOrders(before, after, view));
+      const orders = Result.getOrThrow(seatOrders(before, after, view, []));
       expect(orders).toContainEqual({
         kind: "patrol",
         id: droneId,
@@ -317,7 +317,7 @@ for (const team of [0, 1] as const) {
       expect(
         orderDrone(after, droneHost(after, id)!, { kind: "rebase", base }),
       ).toBeTrue();
-      const orders = Result.getOrThrow(seatOrders(before, after, view));
+      const orders = Result.getOrThrow(seatOrders(before, after, view, []));
       const move = { kind: "rebase", id: d0.id, base } as const;
       expect(orders).toEqual([move]);
       expect(

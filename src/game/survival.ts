@@ -13,7 +13,7 @@ import {
   type SurvivalRules,
 } from "./mode-rules";
 import { atSea, clear, search } from "./pathfinding";
-import { contestPrices, debitGold, purchase } from "./production";
+import { costs, debitGold, purchase } from "./production";
 import { isNavalCapturer } from "./unit-spec";
 
 export {
@@ -113,7 +113,7 @@ export function startDefense(g: State, d: Contest) {
   };
   g.cash = [...survivalRules.startingCash];
   const deck = g.nextId;
-  if (g.op) g.op.flagships = [deck, -1];
+  g.op.flagships = [deck, -1];
   for (const kind of [
     "carrier",
     "destroyer",
@@ -148,7 +148,7 @@ function advance(g: State, d: Contest, u: Unit) {
   // Keep most ships on the capital. Detach a minority to contest exposed
   // income ports, using only the attacker's last known ownership.
   if (u.id % 3 === 0 && u.kind !== "carrier" && u.kind !== "battleship") {
-    let nearest = g.op?.policy ? 18 : 12;
+    let nearest = g.op.policy ? 18 : 12;
     for (const c of g.cities) {
       if (c.team === 1 || g.op.seats[1].intel.ports.get(c.tile)?.team !== 0)
         continue;
@@ -225,7 +225,7 @@ export function directRaiders(g: State, d: Contest) {
   // coming turn. Every supplied port may spend the balance each turn.
   const reserve = Math.max(
     0,
-    contestPrices[nextHull(state.arrivals, g.time)] -
+    costs[nextHull(state.arrivals, g.time)] -
       (budget(g.time + 10) - budget(g.time)),
   );
   const ports = g.cities.filter((c) => c.team === 1);
@@ -235,9 +235,9 @@ export function directRaiders(g: State, d: Contest) {
       distance(g.grid.tiles[b.tile], home),
   );
   for (const c of ports) {
-    if (g.cash[1] - reserve < contestPrices.frigate) break;
+    if (g.cash[1] - reserve < costs.frigate) break;
     const kind =
-      g.cash[1] - reserve >= contestPrices.destroyer + contestPrices.frigate
+      g.cash[1] - reserve >= costs.destroyer + costs.frigate
         ? "destroyer"
         : "frigate";
     purchase(g, 1, c, kind);
@@ -349,7 +349,7 @@ export function advancePressure(g: State, d: Contest, before: number) {
     }
     if (s < state.nextLaunch) continue;
     const kind = nextHull(state.arrivals, s);
-    const price = contestPrices[kind];
+    const price = costs[kind];
     if (g.cash[1] < price) continue;
     for (let j = 0; j < count; j++) {
       const i = (state.nextZone + j) % count;

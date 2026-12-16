@@ -97,7 +97,7 @@ export function matchContext(
   matchId: string,
   seat: MatchContext["seat"],
 ): MatchContext {
-  const options = g.op?.contest?.options;
+  const options = g.op.contest.options;
   return {
     match_id: matchId,
     mode: options ? (options.format ?? "domination") : mode,
@@ -106,7 +106,7 @@ export function matchContext(
         ? "human"
         : controllerOf(g, 1) === "admiral"
           ? "admiral"
-          : g.op?.policy
+          : g.op.policy
             ? "veteran"
             : "standard",
     seat,
@@ -147,7 +147,7 @@ export function trackMatch(
 ): MatchTracker {
   if (!analyticsOn()) return { observe: () => {}, leave: () => {} };
   const look = (): Observation => ({
-    turns: g.op?.contest?.round ?? Math.ceil(g.time / 10),
+    turns: g.op.contest.round ?? Math.ceil(g.time / 10),
     winner: g.winner,
     closed: room?.closed() ?? false,
   });

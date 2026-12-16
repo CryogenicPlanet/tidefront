@@ -80,7 +80,7 @@ export function release(
 ) {
   const f = footprint(g, u, id);
   if (!f || !seen(g, g.grid.tiles[id], u.team)) return;
-  const rule = g.op?.contest?.options.rail;
+  const rule = g.op.contest.options.rail;
   const friendly = rule === "friendly",
     pulse = rule === "pulse";
   const tileOf = (v: Unit) => g.grid.nearest(v.x, v.z).id;
@@ -173,6 +173,6 @@ export function updatePulse(g: State) {
     u.sonar = !!u.resumeSonar;
     delete u.resumeSonar;
     delete u.jammedUntil;
-    if (g.op) g.op.visionVersion++;
+    g.op.visionVersion++;
   }
 }

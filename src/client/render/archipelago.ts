@@ -225,7 +225,7 @@ function neighborhoods(g: State) {
 }
 function terrain(g: State, used: Set<number>) {
   const { tiles, neighbors } = g.grid;
-  let seed = g.op?.contest?.options.seed ?? 178;
+  let seed = g.op.contest.options.seed ?? 178;
   function rnd() {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
@@ -529,7 +529,7 @@ export function board(
   document.body.prepend(canvas);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-  const chart = g.op?.contest ? chartBoard(g, scene, renderer, quality) : null;
+  const chart = g.op.contest ? chartBoard(g, scene, renderer, quality) : null;
   if (chart) {
     canvas.dataset.chartRoom = quality;
     if (initialLighting !== undefined) chart.setCinematic(initialLighting);
@@ -594,22 +594,22 @@ export function board(
     obj.position.set(x, y, z);
     return obj;
   }
-  const forward = g.op?.contest?.options.format === "expedition";
+  const forward = g.op.contest.options.format === "expedition";
   const start =
     g.remote ||
     forward ||
-    g.op?.contest?.options.variedStarts ||
-    g.op?.contest?.options.format === "survival"
+    g.op.contest.options.variedStarts ||
+    g.op.contest.options.format === "survival"
       ? (g.units.find((u) => !u.team)?.x ?? 0)
-      : g.op?.contest
+      : g.op.contest
         ? g.grid.tiles[g.grid.id(11, (height - 1) / 2)].x
         : 0;
-  const homeZ = g.op?.contest
+  const homeZ = g.op.contest
     ? (tiles[g.op.contest.capitals[0].tile]?.z ?? 0)
     : 0;
   let cx = start,
     cz = homeZ,
-    zoom = g.op?.contest ? width / 25 : 1,
+    zoom = g.op.contest ? width / 25 : 1,
     scale = 1;
   let viewportWidth = 0,
     viewportHeight = 0;
@@ -648,7 +648,7 @@ export function board(
     cam.updateProjectionMatrix();
   }
   function frameHome() {
-    if (!g.op?.contest || !matchMedia("(pointer: coarse)").matches) return;
+    if (!g.op.contest || !matchMedia("(pointer: coarse)").matches) return;
     const home = tiles[g.op.contest.capitals[0].tile];
     if (home && !forward) cx = home.x;
     zoom = Math.min(32, Math.max(zoom, 21 / baseScale()));
@@ -1188,7 +1188,7 @@ export function board(
   }
   const orders = new Map<number, number>();
   const display = action(g, particles, poses, planes, objects, play);
-  const drawLances = g.op?.contest?.options.trials
+  const drawLances = g.rules.trials
     ? unitPresentation.battleship.action(g, objects, particles, play)
     : undefined;
   function burst(x: number, z: number, air: boolean, heavy = false) {
@@ -1866,7 +1866,7 @@ export function board(
       cz = z;
       zoom = Math.max(
         resetZoom ? 1 : zoom,
-        width > 65 ? width / (g.op?.contest ? 25 : 49) : 1.7,
+        width > 65 ? width / (g.op.contest ? 25 : 49) : 1.7,
       );
       resize();
     },

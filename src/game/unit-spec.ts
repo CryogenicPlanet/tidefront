@@ -58,7 +58,7 @@ type SurfaceSpec = {
   readonly label: string;
   readonly countsAs: "ship" | "land";
   readonly trialOnly: boolean;
-  readonly cost: { readonly classic: number; readonly contest: number };
+  readonly cost: number;
   readonly buildTime: number;
   readonly unlockLevel: 1 | 2 | 3 | 4;
   readonly hp: number;
@@ -92,7 +92,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Supply ship",
     trialOnly: true,
-    cost: { classic: 30, contest: 30 },
+    cost: 30,
     buildTime: 20,
     unlockLevel: 2,
     moves: 4,
@@ -121,7 +121,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Landing ship",
     trialOnly: true,
-    cost: { classic: 40, contest: 40 },
+    cost: 40,
     buildTime: 20,
     unlockLevel: 2,
     moves: 5,
@@ -150,7 +150,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Frigate",
     trialOnly: true,
-    cost: { classic: 16, contest: 16 },
+    cost: 16,
     buildTime: 10,
     unlockLevel: 1,
     moves: 7,
@@ -186,7 +186,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Battleship",
     trialOnly: true,
-    cost: { classic: 155, contest: 155 },
+    cost: 155,
     buildTime: 40,
     unlockLevel: 4,
     moves: 6,
@@ -215,7 +215,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Submarine",
     trialOnly: false,
-    cost: { classic: 11, contest: 32 },
+    cost: 32,
     buildTime: 20,
     unlockLevel: 2,
     moves: 5,
@@ -244,7 +244,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Cruiser",
     trialOnly: false,
-    cost: { classic: 16, contest: 46 },
+    cost: 46,
     buildTime: 30,
     unlockLevel: 2,
     moves: 4,
@@ -274,7 +274,7 @@ export const surfaceUnits = {
     countsAs: "land",
     label: "Mobile AA",
     trialOnly: false,
-    cost: { classic: 6, contest: 14 },
+    cost: 14,
     buildTime: 10,
     unlockLevel: 1,
     repair: landRepair,
@@ -309,7 +309,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Destroyer",
     trialOnly: false,
-    cost: { classic: 9, contest: 24 },
+    cost: 24,
     buildTime: 20,
     unlockLevel: 1,
     moves: 6,
@@ -345,7 +345,7 @@ export const surfaceUnits = {
     ...naval,
     label: "Carrier",
     trialOnly: false,
-    cost: { classic: 15, contest: 100 },
+    cost: 100,
     buildTime: 30,
     unlockLevel: 3,
     moves: 3,
@@ -395,7 +395,7 @@ type AirSpec = {
   readonly type: "aircraft";
   readonly countsAs: "aircraft";
   readonly trialOnly: boolean;
-  readonly cost: { readonly classic: number; readonly contest: number };
+  readonly cost: number;
   readonly buildTime: number;
   readonly unlockLevel: 1 | 2 | 3 | 4;
   readonly hp: number;
@@ -422,7 +422,7 @@ export const aircraft = {
     jobKind: "interceptor",
     slot: "combat",
     trialOnly: true,
-    cost: { classic: 25, contest: 25 },
+    cost: 25,
     buildTime: 20,
     unlockLevel: 3,
     sight: 5,
@@ -444,7 +444,7 @@ export const aircraft = {
     jobKind: "bomber",
     slot: "combat",
     trialOnly: true,
-    cost: { classic: 75, contest: 75 },
+    cost: 75,
     buildTime: 30,
     unlockLevel: 4,
     sight: 5,
@@ -466,7 +466,7 @@ export const aircraft = {
     jobKind: "awacs",
     slot: "support",
     trialOnly: false,
-    cost: { classic: 60, contest: 60 },
+    cost: 60,
     buildTime: 20,
     unlockLevel: 2,
     sight: 13,
@@ -488,7 +488,7 @@ export const aircraft = {
     jobKind: "fighter",
     slot: "combat",
     trialOnly: false,
-    cost: { classic: 8, contest: 15 },
+    cost: 15,
     buildTime: 10,
     unlockLevel: 2,
     sight: 5,
@@ -511,7 +511,7 @@ type DroneSpec = {
   readonly type: "drone";
   readonly countsAs: "aircraft";
   readonly trialOnly: boolean;
-  readonly cost: { readonly classic: number; readonly contest: number };
+  readonly cost: number;
   readonly buildTime: number;
   readonly unlockLevel: 1 | 2 | 3 | 4;
   readonly hp: number;
@@ -535,7 +535,7 @@ export const droneSpec: DroneSpec = {
   type: "drone",
   countsAs: "aircraft",
   trialOnly: false,
-  cost: { classic: 8, contest: 8 },
+  cost: 8,
   buildTime: 10,
   unlockLevel: 2,
   hp: aircraftHP,
@@ -569,7 +569,7 @@ export function surfaceValues(
 }
 
 export function unitBountyPrice(kind: PlayableKind): number {
-  return unitSpecs[kind].cost.contest;
+  return unitSpecs[kind].cost;
 }
 
 export function unitMaxHP(kind: PlayableKind, trials = false): number {

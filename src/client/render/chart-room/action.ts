@@ -441,7 +441,7 @@ export function action(
               );
         if (attack && left < 0) continue;
         const group =
-          f.role === "intercept" && g.op?.contest?.options.trials
+          f.role === "intercept" && g.rules.trials
             ? formation(g, f)
             : undefined;
         const pair = group

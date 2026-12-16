@@ -1,81 +1,20 @@
 import { Data, Result } from "effect";
 import { cityBase, type Fighter } from "../game/air";
-import { canCapture, type City, type State, type Unit } from "../game/isles";
+import {
+  canCapture,
+  defaultStance,
+  type State,
+  type Unit,
+} from "../game/isles";
 import type { View } from "./duel";
-import { isDuelJob, orderCommandsByPhase, type Command } from "../schema";
+import { orderCommandsByPhase, type Command } from "../schema";
 
 export class InvalidPlan extends Data.TaggedError("InvalidPlan")<{
   readonly message: string;
 }> {}
 const invalid = (message: string) => Result.fail(new InvalidPlan({ message }));
 
-// Fallback diff for direct unit-test callers that mutate `after.cities` without
-// a ProductionDraft. Supports multi-buy, single/multi-cancel, and single-rush.
-function diffCityProduction(
-  before: City,
-  after: City,
-  rushed: boolean,
-): Result.Result<Command[], InvalidPlan> {
-  const id = before.tile;
-  const same = (a: City["jobs"][number], b: City["jobs"][number]) =>
-    a.kind === b.kind && a.remaining === b.remaining;
-  const previous = before.jobs;
-  const next = after.jobs;
-  if (
-    previous.length === next.length &&
-    previous.every((job, i) => same(job, next[i])) &&
-    !rushed
-  )
-    return Result.succeed([]);
-  if (
-    next.length > previous.length &&
-    !rushed &&
-    previous.every((job, i) => same(job, next[i]))
-  ) {
-    const out: Command[] = [];
-    for (let i = previous.length; i < next.length; i++) {
-      const job = next[i].kind;
-      if (!isDuelJob(job)) return invalid("Unsupported production order");
-      out.push({ kind: "buy", id, job });
-    }
-    return Result.succeed(out);
-  }
-  if (previous.length === next.length + 1) {
-    const index = previous.findIndex((_, removed) =>
-      next.every((job, i) => same(job, previous[i < removed ? i : i + 1])),
-    );
-    if (index !== -1)
-      return Result.succeed([{ kind: rushed ? "rush" : "cancel", id, index }]);
-  }
-  if (!rushed && next.length < previous.length) {
-    // Match surviving jobs as an ordered subsequence of `previous`.
-    const kept = new Set<number>();
-    let cursor = 0;
-    for (const job of next) {
-      let found = -1;
-      for (let i = cursor; i < previous.length; i++) {
-        if (same(previous[i], job)) {
-          found = i;
-          break;
-        }
-      }
-      if (found === -1) return invalid(after.name + " · Production mismatch.");
-      kept.add(found);
-      cursor = found + 1;
-    }
-    const cancels: Command[] = [];
-    for (let i = previous.length - 1; i >= 0; i--) {
-      if (!kept.has(i)) cancels.push({ kind: "cancel", id, index: i });
-    }
-    return Result.succeed(cancels);
-  }
-  return invalid(
-    after.name +
-      " · Could not encode production changes. Reset your orders and try again.",
-  );
-}
-
-function freshUnitBaseline(u: Unit): Unit {
+function freshUnitBaseline(g: State, u: Unit): Unit {
   const { railTarget: _rail, ...rest } = u;
   return {
     ...rest,
@@ -83,7 +22,7 @@ function freshUnitBaseline(u: Unit): Unit {
     waypoint: null,
     target: null,
     targetMode: "pursue",
-    stance: "auto",
+    stance: defaultStance(g, u.kind, u.team),
     leader: null,
     radarOff: false,
     sonar: false,
@@ -108,14 +47,12 @@ export function seatOrders(
   before: State,
   after: State,
   view: View,
-  productionCommands?: readonly Command[],
+  productionCommands: readonly Command[],
 ): Result.Result<Command[], InvalidPlan> {
   return Result.gen(function* () {
-    const commands: Command[] = [];
+    const commands: Command[] = [...productionCommands];
     const tile = (p: { x: number; z: number }) =>
       after.grid.nearest(p.x, p.z).id;
-
-    if (productionCommands) commands.push(...productionCommands);
 
     // Include both start-of-turn planes and planes rushed during this turn.
     for (const f of after.air.fighters) {
@@ -178,7 +115,7 @@ export function seatOrders(
     for (const u of after.units) {
       if (u.team !== 0) continue;
       const old =
-        before.units.find((v) => v.id === u.id) ?? freshUnitBaseline(u);
+        before.units.find((v) => v.id === u.id) ?? freshUnitBaseline(after, u);
       const id = u.id;
       if (old.sonar !== u.sonar && !u.radarOff)
         commands.push({ kind: "sonar", id, on: u.sonar });
@@ -247,25 +184,16 @@ export function seatOrders(
         });
     }
 
-    const contest = after.op?.contest;
+    const contest = after.op.contest;
+    const prevContest = before.op.contest;
     for (const { tile: id, own } of view.cities) {
       if (!own) continue;
       const old = before.cities.find((c) => c.tile === id);
       const c = after.cities.find((c) => c.tile === id);
-      if (!old || !c || !contest) continue;
-      if (!productionCommands) {
-        const changes = yield* diffCityProduction(
-          old,
-          c,
-          contest.rushed.has(id) && !before.op?.contest?.rushed.has(id),
-        );
-        commands.push(...changes);
-      }
+      if (!old || !c) continue;
       const base = cityBase(id);
       if (c.buyDrone && !old.buyDrone) commands.push({ kind: "buyDrone", id });
-      if (
-        contest.guardOnly.has(base) !== before.op?.contest?.guardOnly.has(base)
-      )
+      if (contest.guardOnly.has(base) !== prevContest.guardOnly.has(base))
         commands.push({
           kind: "cityGuard",
           id,
@@ -275,8 +203,7 @@ export function seatOrders(
         const order = contest.cityOrders.get(base)?.[kind];
         if (
           order &&
-          order.target !==
-            before.op?.contest?.cityOrders.get(base)?.[kind]?.target
+          order.target !== prevContest.cityOrders.get(base)?.[kind]?.target
         )
           commands.push({ kind, id, target: order.target });
       }

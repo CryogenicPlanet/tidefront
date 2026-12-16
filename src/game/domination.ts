@@ -232,7 +232,7 @@ function patrolRoutes(
     if (r.team !== 0 || memory.ports.get(r.port)?.team !== 0) continue;
     if (
       memory.ports.get(r.source)?.team !== 0 &&
-      g.lanes?.get(r.port)?.source !== r.source
+      g.lanes.get(r.port)?.source !== r.source
     )
       continue;
     for (const i of r.path)
@@ -324,7 +324,7 @@ export function expand(
         : d.options.format === "crown"
           ? 90
           : 24;
-  const policy = g.op?.policy === "rules" ? undefined : g.op?.policy;
+  const policy = g.op.policy === "rules" ? undefined : g.op.policy;
   const enemyPort = (c: City) => memory.ports.get(c.tile)?.team === 0;
   const cost = (u: Unit, c: City) =>
     distance(u, c) -
@@ -417,7 +417,7 @@ export function expand(
     if (
       previous &&
       !(
-        g.op?.policy &&
+        g.op.policy &&
         !previous.star &&
         targets.some(
           (t) => t.star && !reserved.has(t.tile) && distance(ship, t) < 26,
@@ -433,7 +433,7 @@ export function expand(
     const choices = targets
       .filter((c) => !reserved.has(c.tile))
       .sort((a, b) => cost(ship, a) - cost(ship, b));
-    if (g.op?.policy && priority === 24) {
+    if (g.op.policy && priority === 24) {
       const star = targets
         .filter(
           (c) =>

@@ -53,6 +53,7 @@ import {
   intel,
   intelOf,
   isPvpWorld,
+  newIntel,
   visible,
   outcome,
 } from "./missions";
@@ -267,7 +268,6 @@ export type State = {
   cash: [number, number];
   time: number;
   settling: { now: number; step: number } | null;
-  hold: [number, number];
   winner: Team | -1 | null;
   shots: { from: number; to: number }[];
   strikes: { from: number; to: number; arrival: number }[];
@@ -344,6 +344,15 @@ export function income(g: State, t: Team) {
 export const startingHP = (kind: Kind, trials: boolean) =>
   stats[kind].hp + (trials ? stats[kind].trialHP : 0);
 
+export const defaultStance = (
+  g: Pick<State, "op">,
+  kind: Kind,
+  team: Team,
+): Unit["stance"] =>
+  kind === "submarine" && (team === 0 || g.op.seats[1].controller === "human")
+    ? "hold"
+    : "auto";
+
 export function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
     max = startingHP(kind, g.rules.trials);
@@ -377,10 +386,7 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
     crossing: null,
     remaining: baseMoves(kind),
     path: [],
-    stance:
-      kind === "submarine" && (t === 0 || controllerOf(g, 1) === "human")
-        ? "hold"
-        : "auto",
+    stance: defaultStance(g, kind, t),
     target: null,
     targetMode: "pursue",
   });
@@ -411,29 +417,13 @@ export function create(
       options.seed,
     );
   const contest = createContest(generated.cities, options);
-  const westIntel = {
-    chart: new Set<number>(),
-    ports: new Map<number, { team: Team | -1; level: number }>(),
-    contacts: new Map<
-      number,
-      { x: number; z: number; kind: Kind; seen: number }
-    >(),
-  };
-  const eastSeatIntel = {
-    chart: new Set<number>(),
-    ports: new Map<number, { team: Team | -1; level: number }>(),
-    contacts: new Map<
-      number,
-      { x: number; z: number; kind: Kind; seen: number }
-    >(),
-  };
   const op: Operation = {
     contest,
     seats: [
-      { controller: "human", intel: westIntel },
+      { controller: "human", intel: newIntel() },
       {
         controller: opponent === "human" ? "human" : "computer",
-        intel: eastSeatIntel,
+        intel: newIntel(),
       },
     ],
     visionVersion: 0,
@@ -456,7 +446,6 @@ export function create(
     cash: [32, 32],
     time: 0,
     settling: null,
-    hold: [0, 0],
     winner: null,
     shots: [],
     strikes: [],
@@ -1026,7 +1015,7 @@ export function repairSite(g: State, u: Unit) {
 }
 export function trainingYard(g: State, u: Unit) {
   return (
-    g.op?.contest &&
+    g.op.contest &&
     u.kind !== "armor" &&
     u.xp < 40 &&
     g.cities.find(
@@ -1070,7 +1059,7 @@ export function repairForecast(g: State, u: Unit) {
               ? "Moving"
               : g.air.flights.has(u.id) ||
                   (u.kind === "carrier" &&
-                    g.op?.contest?.options.trials &&
+                    g.rules.trials &&
                     (flightsAt(g, u.id).length ||
                       g.air.fighters.some(
                         (f) =>
@@ -1106,8 +1095,8 @@ function resolveLosses(g: State) {
             hit.target.own &&
             hit.target.id === u.id,
         );
-        for (const [slot, d] of hosted.entries()) {
-          if (fatal) (fatal.lostDrones ??= []).push(slot);
+        for (const d of hosted) {
+          if (fatal) (fatal.lostDrones ??= []).push(d.id);
           if (d.state.mode !== "deck") recordLoss(g, u.team, false, "drone");
         }
       }
@@ -1145,14 +1134,14 @@ function transferPort(g: State, c: City, t: City["team"]) {
   }
   if (hosted.length) g.air.drones = g.air.drones.filter((d) => d.home !== base);
   c.buyDrone = false;
-  g.op?.contest?.guardOnly.delete(base);
-  g.op?.contest?.cityOrders.delete(base);
+  g.op.contest.guardOnly.delete(base);
+  g.op.contest.cityOrders.delete(base);
   // refreshBases uses the flight position to route evacuating planes.
   g.strikes = g.strikes.filter(
     (s) => (g.air.flights.get(s.from)?.home ?? s.from) !== base,
   );
   c.team = t;
-  if (g.op?.contest?.options.trials) {
+  if (g.rules.trials) {
     c.isolation = 0;
     c.abandonedFor = t === -1 ? 20 : 0;
   }
@@ -1160,7 +1149,7 @@ function transferPort(g: State, c: City, t: City["team"]) {
     c.recoveryUntil = 0;
     return;
   }
-  if (g.op?.contest) c.recoveryUntil = Math.ceil(g.time / 10) + recoveryLength;
+  c.recoveryUntil = Math.ceil(g.time / 10) + recoveryLength;
   c.progress = 0;
 }
 function capture(g: State, c: City, i: number, dt: number) {
@@ -1169,7 +1158,7 @@ function capture(g: State, c: City, i: number, dt: number) {
     if (team !== null) transferPort(g, c, team);
     return;
   }
-  if (g.op?.contest?.options.trials) {
+  if (g.rules.trials) {
     const team = trialCapture(g, c, i, dt);
     if (team !== null) transferPort(g, c, team);
     return;
@@ -1193,7 +1182,7 @@ function capture(g: State, c: City, i: number, dt: number) {
   g.claimants[i] = t;
   c.progress += dt / captureDuration(c);
   if (c.progress >= 1 - 1e-8) {
-    if (g.op) for (const u of here) if (u.kind === "destroyer") u.xp += 20;
+    for (const u of here) if (u.kind === "destroyer") u.xp += 20;
     transferPort(g, c, t);
   }
 }
@@ -1389,7 +1378,7 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       u.crossing = null;
     }
   if (
-    g.op?.contest &&
+    g.op.contest &&
     Math.floor((before - 2) / 10) !== Math.floor((g.time - 2) / 10)
   )
     autoCities(g);
@@ -1410,7 +1399,7 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
   ) {
     g.settling ??= { now: g.time, step: dt };
     refreshBases(g);
-    if (g.op) intel(g);
+    intel(g);
     return;
   }
   g.settling = null;
@@ -1420,14 +1409,8 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
   updateSupply(g, dt, tiles, neighbors);
   let newHub = false;
   for (const c of g.cities) {
-    const rate = g.op?.contest?.options.trials
-      ? productionRate(c)
-      : Number(supplied(g, c));
-    if (
-      g.op?.contest?.options.trials &&
-      updateIsolation(g, c, dt) &&
-      !isCrown(g, c)
-    ) {
+    const rate = g.rules.trials ? productionRate(c) : Number(supplied(g, c));
+    if (g.rules.trials && updateIsolation(g, c, dt) && !isCrown(g, c)) {
       transferPort(g, c, -1);
       newHub = true;
       continue;

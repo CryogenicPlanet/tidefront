@@ -44,9 +44,7 @@ export function recordTurnStats(
       ships: g.units.filter(
         (u) => u.team === team && surfaceUnits[u.kind].countsAs === "ship",
       ).length,
-      aircraft:
-        g.air.fighters.filter((f) => f.team === team).length +
-        g.air.drones.filter((d) => d.team === team).length,
+      aircraft: g.air.fighters.filter((f) => f.team === team).length,
     };
   };
   d.history.turns.push({
@@ -61,12 +59,11 @@ export function recordLoss(
   combat: boolean,
   kind: PlayableKind,
 ) {
-  const history = g.op?.contest?.history;
-  if (!history) return;
+  const history = g.op.contest.history;
   history.losses[team]++;
   if (!combat) return;
   history.kills[1 - team]++;
-  const defense = g.op?.contest?.survival;
+  const defense = g.op.contest.survival;
   if (team === 1 && defense) {
     defense.bountyCents += unitBountyPrice(kind) * bountyRatePercent(g.time);
     const coins = Math.floor(defense.bountyCents / 100);

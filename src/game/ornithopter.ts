@@ -26,7 +26,7 @@ import type { City, State, Team, Unit } from "./isles";
 
 export type Heli =
   | { mode: "deck" }
-  | { mode: "lost"; transferred?: true }
+  | { mode: "lost" }
   | {
       mode: "patrol" | "return";
       tile: number;
@@ -86,7 +86,7 @@ export function recoverDrones(g: State) {
 }
 
 export type Buoy = { tile: number; team: Team; expires: number };
-export const droneCost = droneSpec.cost.contest,
+export const droneCost = droneSpec.cost,
   droneRange = droneSpec.moves,
   droneTorpedoRange = droneSpec.range,
   droneLimit = droneSpec.limit,
@@ -638,7 +638,7 @@ export function updateDrones(g: State, before: number) {
       logHit(
         g,
         aa ?? "defense",
-        { drone: point, team: u.team, host: u.id, slot },
+        { drone: point, id: d.id, team: u.team, host: u.id, slot },
         point,
         damage,
         previousHP,
@@ -701,7 +701,7 @@ export function updateDrones(g: State, before: number) {
         const damage = Math.min(droneDamage(target), target.hp);
         logHit(
           g,
-          { drone: tile, team: u.team, host: u.id, slot },
+          { drone: tile, id: d.id, team: u.team, host: u.id, slot },
           target,
           target,
           damage,

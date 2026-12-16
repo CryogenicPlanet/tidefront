@@ -52,13 +52,13 @@ function unitJobField(
 }
 
 export const costs: Record<JobKind, number> = {
-  ...unitJobField((spec) => spec.cost.classic),
-  upgrade: 8,
-  shipyard: 8,
-  aviation: 8,
-  factory: 8,
-  depot: 8,
-  market: 8,
+  ...unitJobField((spec) => spec.cost),
+  upgrade: 12,
+  shipyard: 16,
+  aviation: 20,
+  factory: 16,
+  depot: 14,
+  market: 16,
   tower: 18,
   walls: 20,
   repairWalls: 5,
@@ -79,27 +79,16 @@ export const buildTime: Record<JobKind, number> = {
   battery: 20,
 };
 
-export const contestPrices: Record<JobKind, number> = {
-  ...costs,
-  ...unitJobField((spec) => spec.cost.contest),
-  shipyard: 16,
-  factory: 16,
-  market: 16,
-  aviation: 20,
-  depot: 14,
-  upgrade: 12,
-};
-
 export const buildSlots = (city: Pick<City, "level">) =>
   city.level >= 3 ? 2 : 1;
 
 export const recoveryLength = 2;
 
 export function recoveryTurns(g: State, city: City) {
-  const d = g.op?.contest;
-  return d && city.recoveryUntil !== undefined
-    ? Math.min(recoveryLength, Math.max(0, city.recoveryUntil - d.round))
-    : 0;
+  return Math.min(
+    recoveryLength,
+    Math.max(0, city.recoveryUntil - g.op.contest.round),
+  );
 }
 
 export const unitOrder = (kind: JobKind) =>
@@ -155,31 +144,25 @@ export function quote(g: State, city: City, kind: JobKind) {
       ),
       duration: buildTime.repairWalls,
     };
-  return buildQuote(city, kind, true, recoveryTurns(g, city));
+  return buildQuote(city, kind, recoveryTurns(g, city));
 }
 
 export function buildQuote(
   city: Pick<City, "level" | "buildings">,
   kind: JobKind,
-  domination = true,
   recovery = 0,
 ) {
   const branch = unitBranch(kind);
   const aviation = branch === "air" && city.buildings.includes("aviation");
-  const price = domination
-    ? kind === "upgrade"
-      ? [0, 12, 24, 40, 40][city.level]
-      : contestPrices[kind]
-    : costs[kind];
+  const price =
+    kind === "upgrade" ? [0, 12, 24, 40, 40][city.level] : costs[kind];
   const basePrice = aviation ? (price * 2) / 3 : price;
   // Locked options display the price at the first eligible city level.
-  const discount =
-    domination && unitOrder(kind)
-      ? unitDiscount(Math.max(city.level, unlockLevel(kind)))
-      : 0;
+  const discount = unitOrder(kind)
+    ? unitDiscount(Math.max(city.level, unlockLevel(kind)))
+    : 0;
   const turnsSaved =
-    Number(city.buildings.includes("shipyard")) +
-    Number(domination && city.level >= 4);
+    Number(city.buildings.includes("shipyard")) + Number(city.level >= 4);
   const duration = aviation
     ? buildTime[kind] / 2
     : branch === "naval"
@@ -188,7 +171,7 @@ export function buildQuote(
   // A job keeps its original price and duration through recovery and upgrades.
   return {
     paid: Math.round((basePrice * (100 - discount)) / 100),
-    duration: duration + (domination && recovery && unitOrder(kind) ? 10 : 0),
+    duration: duration + (recovery && unitOrder(kind) ? 10 : 0),
   };
 }
 
@@ -237,7 +220,6 @@ export function canBuy(
   city: City,
   kind: JobKind,
   budget = availableGold(g, t),
-  options?: { readonly ignoreAirSlots?: boolean },
 ) {
   const jobTrialOnly =
     kind in surfaceUnits
@@ -254,7 +236,6 @@ export function canBuy(
     return false;
   const { paid } = quote(g, city, kind);
   if (buildLock(city, kind, recoveryTurns(g, city))) return false;
-  const ignoreAirSlots = !!options?.ignoreAirSlots;
   if (
     !canOperatePort(g, city, t) ||
     (isSpecialty(kind) &&
@@ -264,13 +245,11 @@ export function canBuy(
     city.jobs.length >= buildSlots(city) ||
     budget < paid ||
     (kind === "awacs" &&
-      (city.level < 2 ||
-        (!ignoreAirSlots && supportFull(g, cityBase(city.tile))))) ||
+      (city.level < 2 || supportFull(g, cityBase(city.tile)))) ||
     ((kind === "fighter" || kind === "interceptor" || kind === "bomber") &&
       (city.level < 2 ||
-        (!ignoreAirSlots &&
-          slotCount(g, cityBase(city.tile)) >=
-            capacity(cityBase(city.tile), g)))) ||
+        slotCount(g, cityBase(city.tile)) >=
+          capacity(cityBase(city.tile), g))) ||
     (kind === "upgrade" &&
       (city.level >= 4 || city.jobs.some((j) => j.kind === "upgrade")))
   )
@@ -392,7 +371,7 @@ export function canRush(
   team: Team = 0,
   budget = availableGold(g, team),
 ) {
-  const d = g.op?.contest;
+  const d = g.op.contest;
   const job = c.jobs[index];
   if (
     !d ||
@@ -407,7 +386,7 @@ export function canRush(
 }
 
 export function rush(g: State, c: City, index: number, team: Team = 0) {
-  const d = g.op?.contest;
+  const d = g.op.contest;
   if (!d || !canRush(g, c, index, team)) return false;
   const job = c.jobs[index];
   const price = rushCost(job);
