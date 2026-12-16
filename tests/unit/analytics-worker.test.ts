@@ -36,6 +36,7 @@ test("only approved fields and the configured project reach PostHog", async () =
   expect(await response.text()).toBe("");
   expect(sent).toHaveLength(1);
   expect(sent[0].url).toBe("https://us.i.posthog.com/i/v0/e/");
+  expect(sent[0].redirect).toBe("manual");
   expect([...sent[0].headers]).toEqual([["content-type", "application/json"]]);
   expect(await sent[0].json()).toEqual({
     api_key: "phc_test",

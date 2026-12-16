@@ -71,7 +71,8 @@ export async function forwardAnalytics(
     Effect.tryPromise(() =>
       send("https://us.i.posthog.com/i/v0/e/", {
         method: "POST",
-        redirect: "error",
+        // This Workers compatibility date supports manual redirects. A 3xx fails the ok check.
+        redirect: "manual",
         signal: AbortSignal.timeout(5000),
         headers: { "Content-Type": "application/json" },
         body,
