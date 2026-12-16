@@ -1,18 +1,18 @@
-# [![Tidefront — watch the Shadows trailer](docs/images/shadows.jpg)](docs/video/tidefront-shadows.mp4?raw=true)
+# [![Tidefront — watch the Shadows trailer](docs/images/shadows.jpg)](https://cdn.jsdelivr.net/gh/CryogenicPlanet/tidefront@21ef004/docs/video/tidefront-shadows.mp4)
 
 <p align="center">
   <a href="https://tidefront.slop.cryo.wtf/"><img src="docs/images/play.svg" width="176" alt="Play Tidefront"></a>
   <a href="https://tidefront.slop.cryo.wtf/?mission=domination&amp;tutorial=1"><img src="docs/images/learn.svg" width="224" alt="Learn how to play"></a>
-  <a href="docs/video/tidefront-shadows.mp4?raw=true"><img src="docs/images/watch.svg" width="376" alt="Watch the Shadows 90-second trailer"></a>
+  <a href="https://cdn.jsdelivr.net/gh/CryogenicPlanet/tidefront@21ef004/docs/video/tidefront-shadows.mp4"><img src="docs/images/watch.svg" width="376" alt="Watch the Shadows 90-second trailer"></a>
 </p>
 
 <p align="center">
-  <a href="social/assets/game/hero-dive.mp4?raw=true"><img src="social/assets/game/hero-dive.webp" width="32%" alt="Watch a fighter dive over the fleet"></a>
-  <a href="social/assets/game/reel-broadside.mp4?raw=true"><img src="social/assets/game/reel-broadside.webp" width="32%" alt="Watch a battleship fire a broadside"></a>
-  <a href="social/assets/game/reel-fleet.mp4?raw=true"><img src="social/assets/game/reel-fleet.webp" width="32%" alt="Watch two fleets cross paths"></a><br>
-  <a href="social/assets/game/reel-torpedo.mp4?raw=true"><img src="social/assets/game/reel-torpedo.webp" width="32%" alt="Watch a torpedo hit the water"></a>
-  <a href="social/assets/game/home-port.webp"><img src="social/assets/game/home-port.webp" width="32%" alt="View the island runway and harbor"></a>
-  <a href="social/assets/game/reel-missile.mp4?raw=true"><img src="social/assets/game/reel-missile.webp" width="32%" alt="Watch a missile strike"></a>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/hero-dive.mp4"><img src="social/assets/game/hero-dive.webp" width="32%" alt="Watch a fighter dive over the fleet"></a>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-broadside.mp4"><img src="social/assets/game/reel-broadside.webp" width="32%" alt="Watch a battleship fire a broadside"></a>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-fleet.mp4"><img src="social/assets/game/reel-fleet.webp" width="32%" alt="Watch two fleets cross paths"></a><br>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-torpedo.mp4"><img src="social/assets/game/reel-torpedo.webp" width="32%" alt="Watch a torpedo hit the water"></a>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/home-port.webp"><img src="social/assets/game/home-port.webp" width="32%" alt="View the island runway and harbor"></a>
+  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-missile.mp4"><img src="social/assets/game/reel-missile.webp" width="32%" alt="Watch a missile strike"></a>
 </p>
 
 Tidefront is a simultaneous-turn naval strategy game for desktop and phone. Both players plan in secret. When the turn starts, both fleets move at once. The destroyer you sent to take a port might arrive just as an enemy submarine cuts the supply route behind it.
