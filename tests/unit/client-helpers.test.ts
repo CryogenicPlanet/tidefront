@@ -24,7 +24,7 @@ const unitNames: Record<JobKind, string> = {
   factory: "Factory",
   submarine: "Submarine",
   supply: "Supply ship",
-  landing: "Assault ship",
+  landing: "Landing ship",
   frigate: "Frigate",
   battleship: "Battleship",
   cruiser: "Cruiser",

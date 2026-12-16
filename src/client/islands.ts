@@ -583,7 +583,7 @@ export function mountGame(
           ],
         );
       if (expandedFleet) rows.push(["Stealth bomber", bomberDamage, 0]);
-      if (expandedFleet) rows.push(["Assault ship", matchups.landing, 2]);
+      if (expandedFleet) rows.push(["Landing ship", matchups.landing, 2]);
       const hit = (n: number) =>
         n ? `<td>${n}</td>` : '<td class="none">—</td>';
       el("damageGuide").innerHTML =
@@ -719,7 +719,7 @@ export function mountGame(
       factory: "Factory",
       submarine: "Submarine",
       supply: "Supply ship",
-      landing: "Assault ship",
+      landing: "Landing ship",
       frigate: "Frigate",
       battleship: "Battleship",
       cruiser: "Cruiser",
@@ -2955,7 +2955,7 @@ export function mountGame(
                 choice.title = [
                   "",
                   "Lv 2 · Submarines, cruisers, airfield and supply hub" +
-                    (expandedFleet ? ", supply ships and assault ships" : ""),
+                    (expandedFleet ? ", supply ships and landing ships" : ""),
                   (expandedFleet
                     ? "Lv 3 · Carriers and interceptors, "
                     : "Lv 3 · Carriers, ") +

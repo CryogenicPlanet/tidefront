@@ -1866,7 +1866,7 @@ export function createAdmiral(
 
     const tryBuy = (c: CityView, job: OfferView["job"]): boolean => {
       const own = c.own;
-      if (!own || book.hasSlot("buy", c.tile)) return false;
+      if (!own) return false;
       const offer = own.offers.find((o) => o.job === job);
       if (!offer || offer.paid > book.budget) return false;
       if (book.add({ kind: "buy", id: c.tile, job })) {
@@ -2069,7 +2069,7 @@ export function createAdmiral(
     if (book.budget >= 18 && round >= 6) {
       for (const c of suppliedCities) {
         const own = c.own;
-        if (!own || book.hasSlot("buy", c.tile) || own.jobs.length === 0) {
+        if (!own || book.hasSlot("rush", c.tile) || own.jobs.length === 0) {
           continue;
         }
         const job = own.jobs[0];

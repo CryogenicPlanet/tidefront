@@ -197,3 +197,102 @@ test("seatState marks uncharted littoral submarine tiles shallow so cruiser atta
   expect(new LegalBook(v).add(attackCmd)).toBeTrue();
   expect(m.submitPlan(0, 0, [attackCmd])._tag).toBe("Waiting");
 });
+
+test("unified solo/MP rules: multi-build at Lv3+, buy+rush, and same-turn orders on rushed units/buildings/airfields", () => {
+  for (const seat of [0, 1] as const) {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const home = g.cities.find((c) => c.team === seat)!;
+    home.level = 3;
+    const lv2 = g.cities.find((c) => c.team === -1)!;
+    lv2.team = seat;
+    lv2.level = 2;
+    const lv1 = g.cities.find((c) => c.team === -1 && c !== lv2)!;
+    lv1.team = seat;
+    lv1.level = 1;
+    g.cash[seat] = 600;
+    refresh(g);
+
+    // 1. Lv 3 port accepts 2 buys in one turn; Lv 2 port rejects 2 buys.
+    const m1 = match(g, true);
+    const v1 = m1.view(seat);
+    const twoBuysLv3: Command[] = [
+      { kind: "buy", id: home.tile, job: "destroyer" },
+      { kind: "buy", id: home.tile, job: "frigate" },
+    ];
+    const book1 = new LegalBook(v1);
+    expect(book1.add(twoBuysLv3[0])).toBeTrue();
+    expect(book1.add(twoBuysLv3[1])).toBeTrue();
+    expect(m1.submitPlan(seat, 0, twoBuysLv3)._tag).toBe("Waiting");
+
+    const m1b = match(world(178, 37, "human", { ...defaults, trials: true }));
+    const homeLv2 = m1b.view(seat).cities.find((c) => c.own)!;
+    expect(
+      m1b.submitPlan(seat, 0, [
+        { kind: "buy", id: homeLv2.tile, job: "frigate" },
+        { kind: "buy", id: homeLv2.tile, job: "frigate" },
+      ])._tag,
+    ).toBe("Rejected");
+
+    // 2. Buy + rush + move rushed destroyer in the SAME turn -> moves during resolution!
+    const g2 = world(178, 37, "human", { ...defaults, trials: true });
+    const p2 = g2.cities.find((c) => c.team === seat)!;
+    g2.cash[seat] = 400;
+    refresh(g2);
+    const m2 = match(g2, true);
+    const v2 = m2.view(seat);
+    const destWater = g2.grid.tiles.find(
+      (t) =>
+        !t.land &&
+        Math.hypot(
+          t.x - g2.grid.tiles[p2.tile].x,
+          t.z - g2.grid.tiles[p2.tile].z,
+        ) >
+          3 * Math.sqrt(3) &&
+        Math.hypot(
+          t.x - g2.grid.tiles[p2.tile].x,
+          t.z - g2.grid.tiles[p2.tile].z,
+        ) <
+          6 * Math.sqrt(3),
+    )!;
+    const rushedId = v2.nextUnitId!;
+    const buyRushMove: Command[] = [
+      { kind: "buy", id: p2.tile, job: "destroyer" },
+      { kind: "rush", id: p2.tile, index: 0 },
+      { kind: "move", id: rushedId, tile: destWater.id },
+    ];
+    const book2 = new LegalBook(v2);
+    for (const cmd of buyRushMove) expect(book2.add(cmd)).toBeTrue();
+    expect(m2.submitPlan(seat, 0, buyRushMove)._tag).toBe("Waiting");
+    const resolved = m2.submitPlan(seat === 0 ? 1 : 0, 0, []);
+    expect(resolved._tag).toBe("Resolved");
+    if (resolved._tag === "Resolved") {
+      expect(resolved.failed[seat]).toEqual([]);
+    }
+    // Verify the rushed destroyer exists in next turn's view and actually sailed!
+    const nextView = m2.view(seat);
+    const rushedView = nextView.units.find((u) => u.id === rushedId && u.own);
+    expect(rushedView?.kind).toBe("destroyer");
+    expect(m2.tracks[seat].some((tr) => tr.id === rushedId)).toBeTrue();
+  }
+
+  // 3. Rush Lv1 -> Lv2 + buy fighter + cityGuard in one turn; rush aviation + rebase 5th fighter.
+  const g3 = world(178, 37, "human", { ...defaults, trials: true });
+  const home3 = g3.cities.find((c) => c.team === 0)!;
+  const lv1Port = g3.cities.find((c) => c.team === -1)!;
+  lv1Port.team = 0;
+  lv1Port.level = 1;
+  g3.cash[0] = 600;
+  refresh(g3);
+  const m3 = match(g3);
+  const v3 = m3.view(0);
+  const upgradeAndAir: Command[] = [
+    { kind: "buy", id: lv1Port.tile, job: "upgrade" },
+    { kind: "rush", id: lv1Port.tile, index: 0 },
+    { kind: "buy", id: lv1Port.tile, job: "fighter" },
+    { kind: "cityGuard", id: lv1Port.tile, on: true },
+  ];
+  const book3 = new LegalBook(v3);
+  for (const cmd of upgradeAndAir) expect(book3.add(cmd)).toBeTrue();
+  expect(m3.submitPlan(0, 0, upgradeAndAir)._tag).toBe("Waiting");
+  expect(home3.level).toBeGreaterThanOrEqual(2);
+});

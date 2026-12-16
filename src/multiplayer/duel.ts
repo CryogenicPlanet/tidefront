@@ -1,5 +1,10 @@
 import { seatDrones, visibleDrones } from "./drone-replay";
-import { planOrders, type PlannedStep } from "../game/planner";
+import {
+  executeCommand,
+  planOrders,
+  type IdResolver,
+  type PlannedStep,
+} from "../game/planner";
 import { wallHP } from "../game/capture";
 import { seatDamage } from "../game/damage-log";
 import { decodeDuel, jobs, maxOrders, Order, type Command } from "../schema";
@@ -102,6 +107,8 @@ function handles(saved: number[] = []) {
   });
   return {
     keys: () => [...ids.keys()],
+    next: () => ids.size + 1,
+    clone: () => handles([...ids.keys()]),
     public: (id: number) => {
       if (!ids.has(id)) {
         const key = ids.size + 1;
@@ -118,6 +125,18 @@ function seat(saved?: Keys) {
   return { units: handles(saved?.units), planes: handles(saved?.planes) };
 }
 type Seat = ReturnType<typeof seat>;
+function seatResolver(s: Seat): IdResolver {
+  return {
+    unit: s.units.internal,
+    plane: s.planes.internal,
+    registerUnit: (id) => {
+      s.units.public(id);
+    },
+    registerPlane: (id) => {
+      s.planes.public(id);
+    },
+  };
+}
 // `final` lifts the fog for the post-match board. Only `match().view` calls it,
 // and only once a winner is decided.
 function project(g: State, team: Team, s: Seat, final = false) {
@@ -417,6 +436,8 @@ function project(g: State, team: Team, s: Seat, final = false) {
       s.units.public,
       s.planes.public,
     ),
+    nextUnitId: s.units.next(),
+    nextPlaneId: s.planes.next(),
     time: g.time,
     enemyDrones: visibleDrones(g, team, final),
     buoys: g.buoys
@@ -477,12 +498,14 @@ export type Board = ReturnType<typeof project>;
 /** A seat's view. `reveal`, the whole final board, exists only after the match ends. */
 export type View = Board & { reveal?: Board };
 
-// Delegate order validation and scheduling to the single shared game planner.
+// Delegate order validation and scheduling to the single shared game planner
+// using cloned seat handles so rejected or pending plans never mutate live state.
 function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
-  return planOrders(g, t, orders, {
-    unit: s.units.internal,
-    plane: s.planes.internal,
-  });
+  const draftSeat: Seat = {
+    units: s.units.clone(),
+    planes: s.planes.clone(),
+  };
+  return planOrders(g, t, orders, seatResolver(draftSeat));
 }
 // Solo playback advances through the normal client ticks. Seal seat orders
 // before local edits, then apply the prepared actions without advancing time.
@@ -518,7 +541,9 @@ export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
     prepareTurn,
     commit() {
       if (g.winner !== null || plannedRound !== contest.round) return;
-      for (const action of actions) action.run();
+      const ids = seatResolver(rival);
+      for (const action of actions)
+        executeCommand(g, 1, ids, action.command, "execute");
       actions = [];
     },
   };
@@ -574,6 +599,20 @@ export function match(g: State, record = false, saved?: Keys[]) {
     plans[team] = plan.steps;
     if (!plans[0] || !plans[1]) return { _tag: "Waiting" };
     g.damageLog = [[], []];
+    // Fixed initiative alternates by round, independent of packet arrival.
+    const failed: number[][] = [[], []];
+    const order: readonly Team[] = round % 2 === 0 ? [0, 1] : [1, 0];
+    for (const t of order) {
+      const seatPlan = plans[t];
+      if (!seatPlan) continue;
+      const ids = seatResolver(seats[t]);
+      for (const step of seatPlan) {
+        if (!executeCommand(g, t, ids, step.command, "execute"))
+          failed[t].push(step.index + 1);
+      }
+      failed[t].sort((a, b) => a - b);
+    }
+    plans.length = 0;
     const following = record
       ? ([0, 1] as const).flatMap((team) => {
           tracks[team] = [];
@@ -589,17 +628,6 @@ export function match(g: State, record = false, saved?: Keys[]) {
             });
         })
       : [];
-    // Fixed initiative alternates by round, independent of packet arrival.
-    const failed: number[][] = [[], []];
-    for (const t of [round % 2, 1 - (round % 2)]) {
-      const seatPlan = plans[t];
-      if (!seatPlan) continue;
-      for (const step of seatPlan) {
-        if (!step.run()) failed[t].push(step.index + 1);
-      }
-      failed[t].sort((a, b) => a - b);
-    }
-    plans.length = 0;
     const cameras = record
       ? ([0, 1] as const).map((team) => {
           const camera = recordTurn(

@@ -1,5 +1,6 @@
 import { commandPhaseRank, maxOrders, type Command } from "../../schema";
-import { planOrders, type PlanLedger } from "../../game/planner";
+import { cloneWorld } from "../../game/clone";
+import { PlanLedger, planOrders } from "../../game/planner";
 import type { State } from "../../game/isles";
 import type { View } from "../duel";
 import { seatState } from "../seat-state";
@@ -9,25 +10,26 @@ type UnitView = View["units"][number];
 
 /**
  * Thin Admiral wrapper over the single authoritative game planner (`planOrders`)
- * running on `seatState(view)`. Uses O(1) incremental `ledger.tryAdd` for
- * phase-monotonic appends and falls back to full phase-ordered `planOrders`
- * when an earlier-phase command is inserted out of order.
+ * running on `seatState(view)`. Uses O(1) incremental `ledger.tryAdd` on a
+ * mutable draft world for phase-monotonic appends and falls back to full
+ * phase-ordered `planOrders` when an earlier-phase command is inserted out of
+ * order.
  */
 export class LegalBook {
   readonly orders: Command[] = [];
-  private readonly world: State;
+  private readonly baseWorld: State;
   private readonly viewPlanesById = new Map<number, PlaneView>();
   private ledger: PlanLedger;
   private maxPhaseRank = -1;
 
   constructor(view: View, trials = view.trials) {
-    this.world = seatState(trials === view.trials ? view : { ...view, trials });
+    this.baseWorld = seatState(
+      trials === view.trials ? view : { ...view, trials },
+    );
     for (const p of view.planes) {
       if (p.team === view.team) this.viewPlanesById.set(p.id, p);
     }
-    const initial = planOrders(this.world, 0, []);
-    if (!initial.ok) throw new Error("Initial empty plan must succeed");
-    this.ledger = initial.ledger;
+    this.ledger = new PlanLedger(cloneWorld(this.baseWorld), 0);
   }
 
   get budget(): number {
@@ -36,7 +38,7 @@ export class LegalBook {
 
   set budget(value: number) {
     const delta = value - this.ledger.budget;
-    this.world.cash[0] = Math.max(0, this.world.cash[0] + delta);
+    this.baseWorld.cash[0] = Math.max(0, this.baseWorld.cash[0] + delta);
     this.ledger.budget = value;
   }
 
@@ -78,7 +80,7 @@ export class LegalBook {
       this.maxPhaseRank = rank;
       return true;
     }
-    const outcome = planOrders(this.world, 0, [...this.orders, cmd]);
+    const outcome = planOrders(this.baseWorld, 0, [...this.orders, cmd]);
     if (!outcome.ok) return false;
     this.orders.push(cmd);
     this.ledger = outcome.ledger;

@@ -1028,22 +1028,23 @@ test("M-C: PreviewGuard keeps departing planes counted so full airfields reject 
   // Authoritative server does not credit same-turn departures -> PreviewGuard stays full
   expect(guard.airOccupied(base, preview, false)).toBe(4);
   expect(guard.canAcceptPlane(base, preview, false)).toBeFalse();
-  // Confirm server rejects moving another plane in or buying a fighter after moving one out
+  // Rebase departing -> other runs before incoming -> home, so swap succeeds
+  // while [rebase out, buy] still rejects because economy runs before order.
   const incoming = v.planes.find(
     (p) => p.home === cityBase(other.tile) && p.model === "multirole",
   )!;
   expect(
     m.submitPlan(0, 0, [
       { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
-      { kind: "rebase", id: incoming.id, base },
+      { kind: "buy", id: home.tile, job: "fighter" },
     ])._tag,
   ).toBe("Rejected");
   expect(
     m.submitPlan(0, 0, [
       { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
-      { kind: "buy", id: home.tile, job: "fighter" },
+      { kind: "rebase", id: incoming.id, base },
     ])._tag,
-  ).toBe("Rejected");
+  ).toBe("Waiting");
 
   // M-2: rushing a queued fighter at a full 4/4 airfield keeps the slot occupied
   const gRush = world(178, 37, "human", { ...defaults, trials: true });

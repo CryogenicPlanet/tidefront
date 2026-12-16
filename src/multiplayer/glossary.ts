@@ -63,7 +63,7 @@ export const glossary: Chapter[] = [
         `Use it as a mobile supply hub. Ships in formation or within ${supportRadius} hexes recover 5 HP even while moving, firing or blockading. Idle ships recover 20 HP total, or more at a better port. Idle aircraft aboard a supported carrier repair 40 HP instead of 20. A supply relay does not generate extra trade income.`,
       ],
       [
-        "Amphibious assault",
+        "Landing ship",
         `Keep it within ${supportRadius} hexes of the crossing. A mobile AA unit pays one move per supported water hex instead of two. The mobile AA unit takes the port after landing.`,
       ],
       [

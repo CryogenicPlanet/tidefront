@@ -42,6 +42,8 @@ const ReplyEnvelope = Schema.Union([
       team: Schema.Literals([0, 1]),
       round: Schema.Int,
       time: Schema.Finite,
+      nextUnitId: Schema.optional(Schema.Int),
+      nextPlaneId: Schema.optional(Schema.Int),
       ...MatchConfig.fields,
       vpRate: Schema.optional(Schema.Int),
       shippingLanes: Schema.optional(

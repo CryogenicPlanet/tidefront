@@ -320,7 +320,7 @@ export function syncSeat(g: State, v: View): void {
         : "Domination · " + contest.points.join(" – "));
 
   g.units = v.units.map((u) => piece(g, v, u));
-  g.nextId = Math.max(0, ...g.units.map((u) => u.id)) + 1;
+  g.nextId = v.nextUnitId ?? Math.max(0, ...g.units.map((u) => u.id)) + 1;
   for (const team of [0, 1] as const) {
     op.flagships[team] =
       g.units.find((u) => u.team === team && u.kind === "carrier")?.id ?? -1;
@@ -331,7 +331,8 @@ export function syncSeat(g: State, v: View): void {
     ...g.units.flatMap((u) => (u.drones ?? []).map((d) => d.id)),
     ...g.cities.flatMap((c) => (c.drones ?? []).map((d) => d.id)),
   ];
-  g.air.nextId = Math.max(0, ...v.planes.map((f) => f.id), ...droneIds) + 1;
+  g.air.nextId =
+    v.nextPlaneId ?? Math.max(0, ...v.planes.map((f) => f.id), ...droneIds) + 1;
   for (const u of v.units) if (u.own?.guard) g.air.defense.add(u.id);
 
   const network = contest.network;

@@ -119,7 +119,7 @@ export const surfaceUnits = {
   },
   landing: {
     ...naval,
-    label: "Amphibious assault",
+    label: "Landing ship",
     trialOnly: true,
     cost: { classic: 40, contest: 40 },
     buildTime: 20,

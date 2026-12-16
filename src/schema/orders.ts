@@ -70,7 +70,7 @@ export type CommandOf<K extends Command["kind"]> = Extract<
 export type CommandPhase = "cancel" | "economy" | "order" | "attack";
 
 export type CommandRule = {
-  readonly slot: string;
+  readonly slot: string | null;
   readonly phase: CommandPhase;
   readonly doc: string;
 };
@@ -122,8 +122,8 @@ export const commandRules = {
   unlink: { slot: "membership", phase: "order", doc: "escort id" },
   boost: { slot: "boost", phase: "order", doc: "unit id" },
   guard: { slot: "guard", phase: "order", doc: "carrier id, on boolean" },
-  emcon: { slot: "emcon", phase: "order", doc: "unit id, on boolean" },
-  sonar: { slot: "sonar", phase: "order", doc: "unit id, on boolean" },
+  emcon: { slot: "sensor", phase: "order", doc: "unit id, on boolean" },
+  sonar: { slot: "sensor", phase: "order", doc: "unit id, on boolean" },
   dive: { slot: "dive", phase: "order", doc: "submarine id, on boolean" },
   blockade: {
     slot: "blockade",
@@ -179,7 +179,7 @@ export const commandRules = {
     doc: "city tile as id, on boolean (defend only)",
   },
   buy: {
-    slot: "buy",
+    slot: null,
     phase: "economy",
     doc: "city tile as id, job from offers",
   },
@@ -189,12 +189,12 @@ export const commandRules = {
     doc: "city tile as id (buy one ASW drone on a working Lv 2+ runway)",
   },
   rush: {
-    slot: "buy",
+    slot: "rush",
     phase: "economy",
     doc: "city tile as id, index in jobs (zero-based)",
   },
   cancel: {
-    slot: "buy",
+    slot: null,
     phase: "cancel",
     doc: "city tile as id, index in jobs (zero-based)",
   },
@@ -206,8 +206,8 @@ export const commandActionDocs = Object.fromEntries(
 
 const phaseOrder: Record<CommandPhase, number> = {
   cancel: 0,
-  order: 1,
-  economy: 2,
+  economy: 1,
+  order: 2,
   attack: 3,
 };
 
@@ -233,8 +233,9 @@ export function orderCommandsByPhase<T>(
     .map((entry) => entry.item);
 }
 
-export function orderSlotKey(cmd: Command): string {
-  return `${commandRules[cmd.kind].slot}:${cmd.id}`;
+export function orderSlotKey(cmd: Command): string | null {
+  const slot = commandRules[cmd.kind].slot;
+  return slot ? `${slot}:${cmd.id}` : null;
 }
 
 // Independent courses and targets share both slots only for stops,

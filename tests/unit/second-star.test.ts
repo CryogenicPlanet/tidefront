@@ -97,13 +97,14 @@ test("a buy and transfer cannot reserve the same last spot in either order", () 
     { kind: "rebase", id: p.id, base },
     { kind: "buy", job: "fighter", id: city.tile },
   ] as const;
+  // Economy (buy) runs before order (rebase), so rebase is blamed in both orders.
   expect(m.submitPlan(1, 0, orders)).toEqual({
     _tag: "Rejected",
-    message: expect.stringContaining("Invalid order 2"),
+    message: expect.stringContaining("Invalid order 1"),
   });
   expect(m.submitPlan(1, 0, [...orders].reverse())).toEqual({
     _tag: "Rejected",
-    message: expect.stringContaining("Invalid order 1"),
+    message: expect.stringContaining("Invalid order 2"),
   });
   expect(
     m.submitPlan(1, 0, [
