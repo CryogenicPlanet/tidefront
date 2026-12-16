@@ -8,16 +8,15 @@ import {
   writeStorage,
 } from "../storage";
 import {
+  analyticsPath,
+  productionHost,
+  type ReportSchema,
   AnalyticsEventSchema,
   RouteSchema,
   type AnalyticsEvent,
   type Entry,
   type Route,
-} from "./events";
-
-// Only the public game reports. Local builds, previews and test origins never
-// match, even when they were built with a project key.
-const productionHost = "tidefront.slop.cryo.wtf";
+} from "../../analytics/events";
 
 export const roomKey = "tidefront.analytics.match";
 const playerKey = "tidefront.analytics.id";
@@ -25,15 +24,6 @@ const choiceKey = "tidefront.analytics";
 const visitKey = "tidefront.analytics.visit";
 const routeKey = "tidefront.analytics.next";
 
-// `phc_` keys are public and write-only. Refuse any other PostHog key here.
-const ConfigSchema = Schema.Struct({
-  key: Schema.String.check(Schema.isPattern(/^phc_[A-Za-z0-9_-]+$/)),
-  host: Schema.Literals([
-    "https://us.i.posthog.com",
-    "https://eu.i.posthog.com",
-  ]),
-});
-const decodeConfig = Schema.decodeUnknownOption(ConfigSchema);
 const decodeRoute = Schema.decodeUnknownOption(RouteSchema);
 const decodeEvent = Schema.decodeUnknownOption(AnalyticsEventSchema, {
   onExcessProperty: "error",
@@ -49,7 +39,6 @@ type Store = {
 export type Page = {
   /** Shared by all recorders in this document if storing the choice fails. */
   readonly privacy: { statsOff?: string };
-  readonly config: unknown;
   readonly hostname: string;
   /** Global Privacy Control, Do Not Track, or an automated browser. */
   readonly refused: boolean;
@@ -58,7 +47,6 @@ export type Page = {
   readonly local: Store;
   readonly session: Store;
   readonly uuid: () => string;
-  readonly now: () => number;
   readonly post: (url: string, body: string) => void;
 };
 
@@ -92,10 +80,6 @@ export function browserPage(): Page {
   const [navigation] = performance.getEntriesByType("navigation");
   return {
     privacy: document.documentElement.dataset,
-    config: {
-      key: import.meta.env.VITE_POSTHOG_KEY,
-      host: import.meta.env.VITE_POSTHOG_HOST || "https://us.i.posthog.com",
-    },
     hostname: location.hostname,
     refused: refusesTracking(),
     touch: matchMedia("(pointer: coarse)").matches,
@@ -109,13 +93,9 @@ export function browserPage(): Page {
       remove: removeSessionStorage,
     },
     uuid: () => crypto.randomUUID(),
-    now: Date.now,
     post,
   };
 }
-
-const activeConfig = (page: Page) =>
-  page.hostname === productionHost ? decodeConfig(page.config) : Option.none();
 
 const optedOut = (page: Page) =>
   page.privacy.statsOff === "true" ||
@@ -123,7 +103,7 @@ const optedOut = (page: Page) =>
 
 /** This build and origin can report. The player may still have said no. */
 export const analyticsAvailable = (page = browserPage()) =>
-  Option.isSome(activeConfig(page));
+  page.hostname === productionHost;
 
 export const analyticsOn = (page = browserPage()) =>
   analyticsAvailable(page) && !page.refused && !optedOut(page);
@@ -162,29 +142,20 @@ function stored(store: Store, key: string, create: () => string) {
 export function capture(event: AnalyticsEvent, page = browserPage()) {
   if (!analyticsOn(page)) return;
   Option.all({
-    config: activeConfig(page),
     player: stored(page.local, playerKey, page.uuid),
     visit: stored(page.session, visitKey, page.uuid),
     event: decodeEvent(event),
   }).pipe(
-    Option.map(({ config, player, visit, event }) =>
+    Option.map(({ player, visit, event }) =>
       page.post(
-        config.host + "/i/v0/e/",
+        analyticsPath,
         JSON.stringify({
-          api_key: config.key,
           uuid: page.uuid(),
-          event: event.event,
           distinct_id: player,
-          timestamp: new Date(page.now()).toISOString(),
-          properties: {
-            ...event.properties,
-            visit_id: visit,
-            input: page.touch ? "touch" : "mouse",
-            schema_version: 1,
-            $process_person_profile: false,
-            $geoip_disable: true,
-          },
-        }),
+          visit_id: visit,
+          input: page.touch ? "touch" : "mouse",
+          payload: event,
+        } satisfies typeof ReportSchema.Type),
       ),
     ),
   );

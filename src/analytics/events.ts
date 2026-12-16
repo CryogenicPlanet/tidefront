@@ -1,5 +1,8 @@
 import { Schema } from "effect";
-import { lessonPath, lessons } from "../../game/tutorial";
+import { lessonPath, lessons } from "../game/tutorial";
+
+// Stable across event schema versions in the shared Cryo Labs project.
+export const analyticsApp = "tidefront";
 
 // Everything Tidefront may send. Each field is a fixed word, a count, or a
 // random id. There is no free text, so a name, URL or invite cannot fit.
@@ -114,3 +117,13 @@ export const AnalyticsEventSchema = Schema.Union([
 ]);
 export type AnalyticsEvent = typeof AnalyticsEventSchema.Type;
 export type Send = (event: AnalyticsEvent) => void;
+
+export const productionHost = "tidefront.slop.cryo.wtf";
+export const analyticsPath = "/api/analytics";
+export const ReportSchema = Schema.Struct({
+  uuid: id,
+  distinct_id: id,
+  visit_id: id,
+  input: Schema.Literals(["mouse", "touch"]),
+  payload: AnalyticsEventSchema,
+});

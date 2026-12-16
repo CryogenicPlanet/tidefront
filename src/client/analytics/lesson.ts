@@ -6,7 +6,7 @@ import {
 } from "../../game/tutorial";
 import { durations, pageClock, seconds, type ActivityClock } from "./activity";
 import { analyticsOn, capture, pendingRoute, takeEntry } from "./capture";
-import type { Entry, Exit, Send } from "./events";
+import type { Entry, Exit, Send } from "../../analytics/events";
 
 /** Still playing, but no further along after this much active time. */
 export const stuckAfterMs = 90_000;

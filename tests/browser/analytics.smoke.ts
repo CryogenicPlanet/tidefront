@@ -1,4 +1,4 @@
-// Plays the built client as the production origin. Chrome resolves PostHog to a
+// Plays the built client as the production origin. Chrome resolves Tidefront to a
 // local server and no other name, so nothing reaches PostHog or the live game.
 //   bun tests/browser/analytics.smoke.ts
 import { chromium, type BrowserContext, type Page } from "playwright";
@@ -12,7 +12,7 @@ import { generate } from "../../src/multiplayer/room-core";
 
 const site = "https://tidefront.slop.cryo.wtf";
 // A watching dev server holds Vite's project lock. In that case build a copy of
-// the checkout with VITE_POSTHOG_KEY=phc_smoketest and pass its folder here.
+// the checkout and pass its output folder here.
 const prebuilt = process.env.TIDEFRONT_DIST;
 const root = prebuilt
   ? resolve(prebuilt)
@@ -21,7 +21,6 @@ if (!prebuilt) {
   const build = Bun.spawnSync(
     ["bun", "run", "vite", "build", "--mode", "duel", "--outDir", root],
     {
-      env: { ...process.env, VITE_POSTHOG_KEY: "phc_smoketest" },
       stdout: "ignore",
       stderr: "inherit",
     },
@@ -39,7 +38,7 @@ const rooms = openDuel({
   root,
   create: (map) => {
     const g = generate(map);
-    g.op!.contest!.points[0] = 100;
+    g.op.contest.points[0] = 100;
     return g;
   },
 });
@@ -54,7 +53,7 @@ const keys = await mkdtemp(resolve(tmpdir(), "tide-analytics-key-"));
 const made = Bun.spawnSync(
   [
     "openssl req -x509 -newkey rsa:2048 -nodes -days 1",
-    "-subj /CN=us.i.posthog.com -keyout key.pem -out cert.pem",
+    `-subj /CN=${new URL(site).hostname} -keyout key.pem -out cert.pem`,
   ]
     .join(" ")
     .split(" "),
@@ -63,7 +62,7 @@ const made = Bun.spawnSync(
 assert(made.success);
 const sent: Sent[] = [];
 const raw: string[] = [];
-const posthog = Bun.serve({
+const receiver = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   tls: {
@@ -71,10 +70,36 @@ const posthog = Bun.serve({
     cert: Bun.file(resolve(keys, "cert.pem")),
   },
   async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "GET") {
+      const path = resolve(
+        root,
+        "." + (url.pathname === "/" ? "/index.html" : url.pathname),
+      );
+      if (!path.startsWith(root + "/"))
+        return new Response(null, { status: 403 });
+      const file = Bun.file(path);
+      return (await file.exists())
+        ? new Response(file)
+        : new Response(null, { status: 404 });
+    }
+    assert.equal(url.pathname + url.search, "/api/analytics");
+    assert.equal(request.headers.get("origin"), site);
+    assert.equal(request.headers.get("referer"), null);
+    assert.equal(request.headers.get("cookie"), null);
+    assert.match(request.headers.get("content-type") ?? "", /^text\/plain/i);
     const body = await request.text();
     assert.equal(request.method, "POST", "Reports must not need a preflight");
-    raw.push(request.url + JSON.stringify([...request.headers]) + body);
-    sent.push(JSON.parse(body));
+    raw.push(JSON.stringify([...request.headers]) + body);
+    const report = JSON.parse(body);
+    assert.deepEqual(Object.keys(report).sort(), [
+      "distinct_id",
+      "input",
+      "payload",
+      "uuid",
+      "visit_id",
+    ]);
+    sent.push({ ...report.payload, distinct_id: report.distinct_id });
     // An outage must not matter to the game, so fail every report.
     return new Response(null, { status: 503 });
   },
@@ -103,7 +128,7 @@ const browser = await chromium.launch({
     "--disable-blink-features=AutomationControlled",
     // A public page may not call a loopback address unless this check is off.
     "--disable-features=LocalNetworkAccessChecks",
-    `--host-resolver-rules=MAP us.i.posthog.com:443 127.0.0.1:${posthog.port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
+    `--host-resolver-rules=MAP ${new URL(site).host}:443 127.0.0.1:${receiver.port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
   ],
 });
 
@@ -113,15 +138,6 @@ async function player(setup?: (context: BrowserContext) => Promise<unknown>) {
     ignoreHTTPSErrors: true,
   });
   await setup?.(context);
-  await context.route(site + "/**", async (route) => {
-    const url = new URL(route.request().url());
-    const path = resolve(
-      root,
-      "." + (url.pathname === "/" ? "/index.html" : url.pathname),
-    );
-    if (!path.startsWith(root + "/")) return route.abort();
-    return route.fulfill({ path });
-  });
   await context.routeWebSocket(/\/domination$/, (client) => {
     const server = new WebSocket("ws://" + roomHost + "/domination", {
       origin: "http://" + roomHost,
@@ -310,7 +326,7 @@ try {
 } finally {
   await browser.close();
   rooms.close();
-  await posthog.stop(true);
+  await receiver.stop(true);
   await rm(keys, { recursive: true, force: true });
   if (!prebuilt) await rm(root, { recursive: true, force: true });
 }

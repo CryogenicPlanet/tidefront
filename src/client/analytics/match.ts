@@ -16,7 +16,7 @@ import {
   roomKey,
   takeEntry,
 } from "./capture";
-import type { Entry, Exit, MatchContext, Send } from "./events";
+import type { Entry, Exit, MatchContext, Send } from "../../analytics/events";
 
 /** Reporting these turns shows drop-off even when a closing tab says nothing. */
 export const milestones = [1, 5, 10, 20, 40] as const;

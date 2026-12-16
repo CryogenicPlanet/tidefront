@@ -11,7 +11,7 @@ import {
   takeEntry,
   type Page,
 } from "../../src/client/analytics/capture";
-import type { AnalyticsEvent } from "../../src/client/analytics/events";
+import type { AnalyticsEvent } from "../../src/analytics/events";
 import { lessonRecorder } from "../../src/client/analytics/lesson";
 import {
   matchContext,
@@ -45,7 +45,6 @@ function fakePage(overrides: Partial<Page> = {}) {
   const session = store();
   const page: Page = {
     privacy: {},
-    config: { key: "phc_test", host: "https://us.i.posthog.com" },
     hostname: "tidefront.slop.cryo.wtf",
     refused: false,
     touch: false,
@@ -53,7 +52,6 @@ function fakePage(overrides: Partial<Page> = {}) {
     local,
     session,
     uuid: () => crypto.randomUUID(),
-    now: () => 1_000,
     post: (url, body) => sent.push({ url, body }),
     ...overrides,
   };
@@ -72,15 +70,11 @@ const context = {
   fleet_trials: true,
 } as const;
 
-test("only production builds with a public key ever send", () => {
+test("only the production hostname reports", () => {
   for (const blocked of [
     { hostname: "tidefront.localhost" },
     { hostname: "127.0.0.1" },
     { hostname: "lab.invalid" },
-    { config: { key: undefined, host: "https://us.i.posthog.com" } },
-    // A personal key would grant account access. It must never be used here.
-    { config: { key: "phx_secret", host: "https://us.i.posthog.com" } },
-    { config: { key: "phc_test", host: "https://example.com" } },
   ]) {
     const { page, sent, local, session } = fakePage(blocked);
     startVisit(page);
@@ -121,32 +115,32 @@ test("a visit counts once per tab and recognizes a returning player", () => {
   session.values.clear();
   startVisit(page);
   const bodies = sent.map((s) => JSON.parse(s.body));
-  expect(bodies.map((b) => b.properties.returning)).toEqual([false, true]);
+  expect(bodies.map((b) => b.payload.properties.returning)).toEqual([
+    false,
+    true,
+  ]);
   expect(bodies[0].distinct_id).toBe(bodies[1].distinct_id);
-  expect(bodies[0].properties.visit_id).not.toBe(bodies[1].properties.visit_id);
+  expect(bodies[0].visit_id).not.toBe(bodies[1].visit_id);
 });
 
 test("the wire payload holds only listed fields", () => {
   const { page, sent } = fakePage();
   capture(visit, page);
   const body = JSON.parse(sent[0].body);
-  expect(sent[0].url).toBe("https://us.i.posthog.com/i/v0/e/");
+  expect(sent[0].url).toBe("/api/analytics");
   expect(Object.keys(body).sort()).toEqual([
-    "api_key",
     "distinct_id",
-    "event",
-    "properties",
-    "timestamp",
-    "uuid",
-  ]);
-  expect(Object.keys(body.properties).sort()).toEqual([
-    "$geoip_disable",
-    "$process_person_profile",
     "input",
-    "returning",
-    "schema_version",
+    "payload",
+    "uuid",
     "visit_id",
   ]);
+  expect(body.payload).toEqual(visit);
+  const spoof = {
+    event: "visit_started",
+    properties: { returning: true, app: "other" },
+  } as const;
+  capture(spoof, page);
   const leak = {
     event: "visit_started",
     properties: { returning: true, url: "https://example.com/#invite" },

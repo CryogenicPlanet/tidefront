@@ -47,6 +47,16 @@ function fakeProject(failQuery = false) {
   return { items, writes, request };
 }
 
+test("all event scans are scoped to Tidefront in a shared project", () => {
+  for (const { sql } of insights) {
+    const scans = sql.match(/\b(?:FROM|JOIN) events\b/gi) ?? [];
+    expect(scans.length).toBeGreaterThan(0);
+    expect(
+      sql.match(/WHERE (?:e\.)?properties\.app = 'tidefront' AND /g),
+    ).toHaveLength(scans.length);
+  }
+});
+
 test("running the dashboard setup twice updates instead of duplicating", async () => {
   const { items, writes, request } = fakeProject();
   await Effect.runPromise(syncDashboard(request));

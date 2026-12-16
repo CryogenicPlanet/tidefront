@@ -2,7 +2,7 @@ import { Option } from "effect";
 import { readStorage, writeStorage } from "./storage";
 import type { MouseEvent } from "react";
 import { noteRoute } from "./analytics/capture";
-import type { Route } from "./analytics/events";
+import type { Route } from "../analytics/events";
 import { trackLesson } from "./analytics/lesson";
 import { createRoot } from "react-dom/client";
 import {

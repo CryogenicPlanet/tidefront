@@ -1,3 +1,5 @@
+import { analyticsPath } from "../src/analytics/events";
+import { forwardAnalytics } from "./analytics";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
 import { agentResponse } from "../src/multiplayer/agent-api";
@@ -99,6 +101,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === analyticsPath) return forwardAnalytics(request, env);
     if (path === "/domination") {
       if (
         request.method !== "GET" ||
