@@ -1,3 +1,5 @@
+import { deckLife } from "./chart-room/deck-life";
+import { portDamage } from "./chart-room/settlement";
 import type { EngineListener } from "../engine-audio";
 import type { PlaySound } from "../game-audio";
 import type { Cinematic } from "./chart-room/cinematic";
@@ -18,6 +20,9 @@ import { unitAudio, gunCue } from "../unit-audio";
 import type { Variant } from "./chart-room/vessels";
 import { fogOrder } from "./chart-room/fog";
 import { sailing, motionClock } from "./chart-room/sailing";
+import { JetTurn, jetTurns, flightStyles } from "./chart-room/jet-turn";
+import { hullImpact } from "./chart-room/hull-impact";
+import { animateFittings, fitMast } from "./chart-room/ambient-rig";
 import { rig, animateRig } from "./chart-room/rig";
 import { action } from "./chart-room/action";
 import {
@@ -425,7 +430,7 @@ function vessel(
       kind === "submarine" ? surfaced : kind === "armor" ? armorEnamel : enamel,
     );
     mesh.castShadow = mesh.receiveShadow = true;
-    return rig(mesh, kind);
+    return fitMast(rig(mesh, kind), model, team, variant);
   }
   if (kind !== "transport") {
     const model = kind === "air" ? "fighter" : kind;
@@ -640,7 +645,7 @@ export function board(
       canvas.style.width = viewportWidth + "px";
       canvas.style.height = viewportHeight + "px";
     }
-    scale = Math.max(wide ? 4 : 8, baseScale() * zoom);
+    scale = Math.max(wide ? 1 : 8, baseScale() * zoom);
     cam.right = innerWidth / 2 / scale;
     cam.left = -cam.right;
     cam.top = innerHeight / 2 / scale;
@@ -695,7 +700,14 @@ export function board(
   }
   function magnify(k: number, x = innerWidth / 2, y = innerHeight / 2) {
     const old = scale;
-    zoom = T.MathUtils.clamp(zoom * k, 1, chart ? 32 : wide ? 8 : 4);
+    // A fixed multiple of map fit left deck detail unreachable on large
+    // maps, especially on portrait screens. Keep the old close zoom as a floor.
+    const detail = Math.max(
+      300,
+      Math.min(innerWidth * 0.48, innerHeight * 0.82),
+    );
+    const limit = chart ? Math.max(32, detail / baseScale()) : wide ? 8 : 4;
+    zoom = T.MathUtils.clamp(zoom * k, 1, limit);
     resize();
     pan(
       (x - innerWidth / 2) * (1 - scale / old),
@@ -758,6 +770,9 @@ export function board(
   const poses = new Map<number, { x: number; z: number; yaw: number }>();
   const position = (u: Unit) => poses.get(u.id) ?? u;
   const planes = new Map<number, T.Mesh>();
+  const crew = chart ? deckLife(scene, g) : null;
+  const turns = new Map<number, JetTurn>();
+  const plumes = chart ? jetTurns(scene, chart.noise) : null;
   const passes = new Map<number, SonicPass>();
   let flightTime = 0;
   const ribbons = trails(scene, !!chart, chart?.cinema.oils, chart?.noise);
@@ -782,6 +797,7 @@ export function board(
     yaw: 0,
     time: 0,
     wingtip: false as boolean | undefined,
+    condensation: 1,
     hullLength: undefined as number | undefined,
     outlets: undefined as [T.Vector3, T.Vector3] | undefined,
   };
@@ -952,7 +968,18 @@ export function board(
     const heavy = animation.motion === "heavy",
       agile = animation.motion === "agile";
     const limit = heavy ? 0.41 : agile ? 1.09 : 0.98;
+    let turn: JetTurn | undefined;
+    if (chart) {
+      turn = turns.get(f.id);
+      if (!turn) turns.set(f.id, (turn = new JetTurn()));
+      const velocity =
+        "home" in f
+          ? speed / 0.09
+          : (speed * (1 - Math.exp(-26 * dt))) / Math.max(0.001, dt);
+      turn.sample(yaw, dt, p.lift, velocity, f.model);
+    }
     const bank =
+      turn?.bank ??
       T.MathUtils.clamp(
         -error * (heavy ? 0.61 : agile ? 1.63 : 1.45),
         -limit,
@@ -995,6 +1022,7 @@ export function board(
       mesh.rotation.z + (bank - mesh.rotation.z) * (1 - Math.exp(-dt * 10)),
       "YXZ",
     );
+    if (turn) plumes?.add(mesh, turn, f.model, f.id);
     if (chart && animation.action === "intercept") {
       let pass = passes.get(f.id);
       if (!pass) passes.set(f.id, (pass = new SonicPass()));
@@ -1007,21 +1035,19 @@ export function board(
           mesh.position.z,
         );
     }
-    if (p.lift > 0.28 && animation.action !== "radar") {
-      // Sample both outlets after banking so the hot strokes stay attached
-      // through a tight roll. The older samples linger as condensation.
-      const offset = heavy ? 0.694 : agile ? 0.112 : 0.049;
-      const back = heavy ? 0.24 : agile ? 0.403 : 0.412;
+    if (p.lift > 0.28 && (turn || animation.action !== "radar")) {
+      // Vortices come off banked wingtips. Hot exhaust stays attached
+      // to the engine outlets in the jet shader.
+      const [offset, ey, tail] = flightStyles[f.model].tip;
       if (chart) {
-        const ey = agile ? 0.03 : 0.01;
         const sc = mesh.scale.x;
         exhaustA
-          .set(-offset, ey, -back)
+          .set(-offset, ey, tail)
           .multiplyScalar(sc)
           .applyQuaternion(mesh.quaternion)
           .add(mesh.position);
         exhaustB
-          .set(offset, ey, -back)
+          .set(offset, ey, tail)
           .multiplyScalar(sc)
           .applyQuaternion(mesh.quaternion)
           .add(mesh.position);
@@ -1031,7 +1057,8 @@ export function board(
       sampleBuf.z = mesh.position.z;
       sampleBuf.yaw = mesh.rotation.y;
       sampleBuf.time = trailTime;
-      sampleBuf.wingtip = heavy;
+      sampleBuf.wingtip = heavy || !!turn;
+      sampleBuf.condensation = turn ? 0.04 + turn.vapor * 0.86 : 1;
       sampleBuf.hullLength = undefined;
       sampleBuf.outlets = chart ? exhaustPair : undefined;
       ribbons.sample(-1 - f.id, sampleBuf, true, p.size);
@@ -1040,7 +1067,9 @@ export function board(
   const presented = new Set<number>();
   function fighters(time: number, dt: number, clock: number) {
     reserveBerths();
+    crew?.draw(objects, berths, dt, scale, viewBounds);
     const replay = g.remote?.planes;
+    plumes?.begin(trailTime);
     presented.clear();
     if (replay) {
       for (const p of replay) {
@@ -1052,7 +1081,12 @@ export function board(
         const speed = Math.hypot(dx, dz);
         const yaw =
           speed > 0.0001 ? Math.atan2(dx, dz) : (mesh?.rotation.y ?? 0);
+        if (mesh?.userData.awaitTangent && speed > 0.0001) {
+          mesh.rotation.y = yaw;
+          mesh.userData.awaitTangent = false;
+        }
         drawPlane(p, p, yaw, p.y - last.y, speed, dt, clock);
+        if (!mesh) planes.get(p.id)!.userData.awaitTangent = true;
       }
     }
     for (const f of g.air.fighters) {
@@ -1090,6 +1124,13 @@ export function board(
             : heading +
               angleDelta(heading, tangent) *
                 Math.max(smooth(p.lift * 3), smooth(speed / 0.056)));
+      const offset = crew?.offsets.get(f.id);
+      if (offset) {
+        const weight = 1 - smooth(p.lift / 0.1);
+        p.x += offset.x * weight;
+        p.y += offset.y * weight;
+        p.z += offset.z * weight;
+      }
       drawPlane(f, p, yaw, next.y - prev.y, speed, dt, clock);
     }
     for (const [id, m] of planes) {
@@ -1098,7 +1139,9 @@ export function board(
       scene.remove(m);
       planes.delete(id);
       passes.delete(id);
+      turns.delete(id);
     }
+    plumes?.finish();
   }
   const focus = new Map<
     number,
@@ -1169,6 +1212,7 @@ export function board(
     chart.precompile(
       [
         ribbons.mesh,
+        ...(plumes ? [plumes.mesh] : []),
         particles.batch,
         new T.Mesh(hullWarmup, immersed),
         new T.Mesh(hullWarmup, subWreckWarm),
@@ -1191,6 +1235,8 @@ export function board(
   const drawLances = g.rules.trials
     ? unitPresentation.battleship.action(g, objects, particles, play)
     : undefined;
+  const waterHits: { x: number; z: number; direction: number | undefined }[] =
+    [];
   function burst(x: number, z: number, air: boolean, heavy = false) {
     if (heavy) {
       play?.("heavy", x, z);
@@ -1198,7 +1244,16 @@ export function board(
       particles.emit(x, z, nearest(x, z).land ? "heavyLand" : "heavy");
       return;
     }
-    const hit = air ? undefined : display.impact(x, z);
+    const impact = air ? undefined : display.impact(x, z);
+    const hit = impact?.kind;
+    if (impact?.kind === "torpedo") {
+      waterHits.push({ x, z, direction: impact.direction });
+      // Keep the blast on the contact side so the deck remains visible.
+      if (impact.direction !== undefined) {
+        x -= 0.29 * Math.cos(impact.direction);
+        z -= 0.29 * Math.sin(impact.direction);
+      }
+    }
     play?.(
       air
         ? "breakup"
@@ -1223,6 +1278,7 @@ export function board(
             : hit === "missile"
               ? "overhead"
               : "water",
+      impact?.direction,
     );
   }
   const effects: {
@@ -1305,6 +1361,7 @@ export function board(
         const yaw = chart?.angles.get(city.tile) ?? 0;
         const plan = chart?.plans.get(city.tile) ?? [];
         const reserved = chart?.reserved.get(city.tile) ?? [];
+        const damage = c.team === 0 && city.team === 0 ? portDamage(city) : 0;
         const cratered = chart?.closed.has(city.tile) ?? false;
         place(
           "c" + city.tile,
@@ -1319,6 +1376,8 @@ export function board(
             ":" +
             reserved.join("-") +
             (cratered ? ":closed" : "") +
+            ":" +
+            damage +
             "-" +
             yaw +
             "-" +
@@ -1335,6 +1394,7 @@ export function board(
                   yaw,
                   reserved,
                   cratered,
+                  damage,
                 )
               : town(
                   c.team,
@@ -1550,20 +1610,35 @@ export function board(
       // A visible change in hull health excites a short, damped motion.
       // Newly seen units start at their current health with no inferred hit.
       if (chart && !land) {
+        animateFittings(obj, dt, scale, u.id, u.team === 0 && u.radarOff);
         const lost = (obj.userData.health ?? u.hp) - u.hp;
         obj.userData.health = u.hp;
         if (lost > 0) {
           obj.userData.struck = time;
-          obj.userData.force = Math.min(1, 0.38 + (lost / u.max) * 2.8);
+          const contact = waterHits.find(
+            (h) => Math.hypot(h.x - u.x, h.z - u.z) < 0.65,
+          );
+          obj.userData.hitDirection = contact?.direction;
+          obj.userData.force = Math.min(
+            1,
+            (contact ? 0.76 : 0.14) + (lost / u.max) * 2.8,
+          );
         }
         const age = time - obj.userData.struck;
-        if (age >= 0 && age < 1.55) {
-          const kick = obj.userData.force * Math.exp(-age * 3.2);
-          obj.position.y += kick * 0.097 * Math.sin(11 * age);
-          obj.rotation.x += kick * 0.145 * Math.sin(9 * age);
-          obj.userData.hitRoll =
-            kick * 0.19 * Math.sin(13 * age) * (u.id % 2 ? 1 : -1);
-          obj.rotation.z += obj.userData.hitRoll;
+        if (age >= 0 && age < 2) {
+          const kick = hullImpact(
+            age,
+            obj.userData.force,
+            pose.yaw,
+            obj.userData.hitDirection,
+            u.id % 2 ? 1 : -1,
+          );
+          obj.position.x += kick.x;
+          obj.position.z += kick.z;
+          obj.position.y += kick.y;
+          obj.rotation.x += kick.pitch;
+          obj.userData.hitRoll = kick.roll;
+          obj.rotation.z += kick.roll;
         }
       }
       if (
@@ -1628,6 +1703,7 @@ export function board(
         );
       }
     }
+    waterHits.length = 0;
     for (const [id] of poses)
       if (!objects.has("u" + id)) {
         poses.delete(id);
@@ -1649,7 +1725,10 @@ export function board(
           drawLances?.(time);
           damage.draw(dt);
           crashes.draw(dt);
-          sinkings.draw(dt);
+          sinkings.draw(
+            dt,
+            g.remote ? g.remote.playbackTime === undefined : planning,
+          );
           const replay = g.remote?.planes;
           replayPlaneIds.clear();
           if (replay) {
@@ -1881,6 +1960,8 @@ export function board(
     shot,
     dispose() {
       removeEventListener("resize", resize);
+      plumes?.dispose();
+      crew?.dispose();
       drones?.dispose();
       sam?.dispose();
       chart?.dispose();

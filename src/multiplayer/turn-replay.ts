@@ -70,6 +70,8 @@ export type TurnReplay = {
     plane?: number;
     from: { x: number; z: number };
     to: { x: number; z: number };
+    missileHeight?: number;
+    missed?: true;
   }[];
   ticks: number;
   losses: { at: number; id: number }[];
@@ -284,15 +286,14 @@ export function recordTurn(
       }
     }
     for (const effect of g.samEffects ?? []) {
-      if (
-        !at ||
-        effect.time !== now ||
-        !seen(g, effect.from, team) ||
-        !seen(g, effect.to, team)
-      )
-        continue;
+      if (!at || effect.time !== now) continue;
       const source = g.units.find((u) => u.id === effect.source);
       if (!source || !visible(g, source, team)) continue;
+      if (
+        source.team !== team &&
+        (!seen(g, effect.from, team) || !seen(g, effect.to, team))
+      )
+        continue;
       // A plane could have disappeared into fog since the last pass. Only
       // attach handles already visible in this frame's sampled track.
       const handle =
@@ -301,9 +302,13 @@ export function recordTurn(
       replay.ticks = Math.max(replay.ticks, at + 18);
       (replay.sam ??= []).push({
         at,
+        ...(effect.missed ? { missed: true as const } : {}),
         ...(effect.gun ? { gun: true as const } : {}),
         from: effect.from,
         to: effect.to,
+        ...(effect.missileHeight !== undefined
+          ? { missileHeight: effect.missileHeight }
+          : {}),
         ...(unitId ? { source: unitId(source.id) } : {}),
         ...(flight &&
         (at < flight.at + 2 * flight.path.length ||
@@ -356,7 +361,8 @@ export function recordTurn(
     }
     for (const [r, result] of g.air.outcomes ?? []) {
       const s = shots.get(ids.get(r) ?? -1);
-      if (!s || s.at + s.path.length !== at || s.warningOnly) continue;
+      if (!s || s.at + s.path.length !== at) continue;
+      if (s.warningOnly && result !== "blocked") continue;
       s.outcome = result;
       replay.ticks = Math.max(replay.ticks, at + 1);
     }

@@ -4,6 +4,7 @@ import { defaults, type MapOptions } from "../../src/game/archipelago-map";
 import { experiment } from "../../src/game/experiments";
 import {
   activeZoneCount,
+  bountyRatePercent,
   survivalClock,
   directRaiders,
   advancePressure,
@@ -64,7 +65,7 @@ test("an offshore launch starts moving mid-turn and the treasury grows faster ov
     advancePressure(g, d, before);
     increments.push(g.cash[1] - gold);
   }
-  expect(increments).toEqual([19, 31, 43]);
+  expect(increments).toEqual([16, 21, 26]);
 });
 test("captured ports pay into the same treasury and launch ships, losing them does not stop offshore pressure", () => {
   const g = game(),
@@ -198,19 +199,28 @@ test("kill gold carries fractional credits, changes at five minutes and never bo
     g.units[g.units.length - 1].hp = 0;
     tick(g, 0.05, "turn");
   }
+  expect(bountyRatePercent(299.99)).toBe(15);
+  expect(bountyRatePercent(300)).toBe(25);
   sink(0);
   expect(g.cash[0]).toBe(start);
+  expect(s.bountyCents).toBe(0);
+  // A 16-gold frigate pays 2.40. The third kill converts the accumulated fraction.
   sink(1);
-  expect(g.cash[0]).toBe(start + 1);
+  expect(g.cash[0]).toBe(start + 2);
+  expect(s.bountyCents).toBe(40);
   sink(1);
-  expect(g.cash[0]).toBe(start + 3);
-  g.time = 300;
+  expect(g.cash[0]).toBe(start + 4);
+  expect(s.bountyCents).toBe(80);
   sink(1);
   expect(g.cash[0]).toBe(start + 7);
-  g.time = 600;
+  expect(s.bountyCents).toBe(20);
+  g.time = 300;
   sink(1);
   expect(g.cash[0]).toBe(start + 11);
-  expect(s.bounty).toBe(11);
+  g.time = 600;
+  sink(1);
+  expect(g.cash[0]).toBe(start + 15);
+  expect(s.bounty).toBe(15);
   expect(s.bountyCents).toBe(20);
 });
 

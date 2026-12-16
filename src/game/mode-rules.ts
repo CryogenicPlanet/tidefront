@@ -64,7 +64,7 @@ export const survivalRules: SurvivalRules = Object.freeze({
   incomeHighTierSeconds: 600,
   incomeMultipliers: [1, 1.5, 2] as readonly [number, number, number],
   bountyEscalationSeconds: 300,
-  bountyBasePercent: 10,
+  bountyBasePercent: 15,
   bountyEscalatedPercent: 25,
   raidThresholds: Object.freeze({
     screenUntil: 240,

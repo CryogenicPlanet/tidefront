@@ -1,11 +1,14 @@
+import { openFooting } from "./streets";
 import { inkArchitecture } from "./port-finish";
 import { addDistricts, type District } from "./districts";
-import type { Specialty } from "../../../game/isles";
+import { wallHP } from "../../../game/capture";
+import { runwayHP } from "../../../game/port-combat";
+import type { City, Specialty } from "../../../game/isles";
 import * as T from "three";
 import { SculptKit, type TeamId } from "./palette";
 import type { Grid } from "../../../game/grid";
 
-const box = new T.BoxGeometry(),
+const box = openFooting(),
   post = new T.CylinderGeometry(1, 1, 1, 10);
 const alloy = "#96a1a6",
   slate = "#344e59",
@@ -55,6 +58,15 @@ const sides = [-1, 1];
 
 export type Reservation = Specialty | "upgrade";
 
+// Cache four silhouettes per site. Small repairs within a stage don't
+// force a rebuild of the town, apron, and all outlying districts.
+const wear = (hp: number) => (hp >= 100 ? 0 : hp > 50 ? 1 : hp > 0 ? 2 : 3);
+export function portDamage(city: City) {
+  const walls = city.buildings.includes("walls") ? wear(wallHP(city)) : 0;
+  const runway = city.level >= 2 ? wear(runwayHP(city)) : 0;
+  return 4 * walls + runway;
+}
+
 // Plan in local maritime coordinates, then face the quays toward open water.
 export function buildSettlement(
   map: Grid,
@@ -67,6 +79,7 @@ export function buildSettlement(
   yaw: number,
   reserved: readonly Reservation[] = [],
   cratered = false,
+  damage = 0,
 ) {
   const t = map.tiles[id];
   const has = (name: Specialty) =>
@@ -338,8 +351,79 @@ export function buildSettlement(
         const cx = x - 0.042 + (j % 2) * 0.083,
           cz = 0.93 + Math.floor(j / 2) * 0.16;
         rect([rust, trim, zinc][j], cx, 0.252, cz, 0.076, 0.08, 0.148);
+        for (const end of sides) {
+          rect(slate, cx, 0.293, cz + end * 0.069, 0.075, 0.004, 0.006);
+          rect(slate, cx + end * 0.034, 0.252, cz + 0.074, 0.005, 0.078, 0.004);
+        }
+        for (let rib = -1; rib <= 2; rib++)
+          rect(ink, cx, 0.292, cz + rib * 0.022, 0.061, 0.002, 0.003);
         rect(chalk, cx, 0.294, cz - 0.04, 0.062, 0.006, 0.009);
       }
+  }
+  // Traffic, pilot launch and hoist move in the shared harbor-life batch.
+  // A rail-mounted gantry spans the cargo stacks, with the outboard
+  // spreader clear of the pilot boat, lighthouse and construction lots.
+  if (level >= 3) {
+    const yellow = "#e7a348";
+    for (const x of [0.397, 0.591]) {
+      rect(ink, x, 0.222, 1.071, 0.017, 0.022, 0.368);
+      for (const z of [1.009, 1.163]) {
+        rect(slate, x, 0.249, z, 0.037, 0.036, 0.078);
+        rect(yellow, x, 0.435, z, 0.027, 0.355, 0.031);
+      }
+      rect(slate, x, 0.6, 1.086, 0.039, 0.041, 0.212);
+    }
+    for (const z of [1.026, 1.146]) {
+      rect(yellow, 0.58, 0.645, z, 0.654, 0.052, 0.032);
+      rect(slate, 0.58, 0.673, z, 0.656, 0.005, 0.009);
+      rect(ink, 0.58, 0.614, z, 0.653, 0.011, 0.028);
+      for (let j = 0; j < 8; j++)
+        rect(
+          bronze,
+          0.378 + j * 0.073,
+          0.644,
+          z,
+          0.012,
+          0.049,
+          0.034,
+          0,
+          j % 2 ? 0.72 : -0.72,
+        );
+      for (const foot of [0.397, 0.591])
+        for (const sign of sides)
+          rect(
+            yellow,
+            foot + 0.04 * sign,
+            0.561,
+            z,
+            0.012,
+            0.133,
+            0.012,
+            0,
+            -sign * 0.68,
+          );
+    }
+    rect(glass, 0.314, 0.644, 1.086, 0.095, 0.094, 0.1);
+    rect(chalk, 0.314, 0.702, 1.086, 0.11, 0.021, 0.134);
+    rect(zinc, 0.314, 0.716, 1.086, 0.068, 0.008, 0.07);
+    for (const side of sides) {
+      rect(yellow, 0.314 + side * 0.045, 0.656, 1.086, 0.008, 0.078, 0.109);
+      rect(ink, 0.314, 0.634, 1.086 + side * 0.05, 0.096, 0.008, 0.007);
+    }
+    if (level === 4) {
+      rect(trim, 0.534, 0.255, 1.092, 0.071, 0.079, 0.147);
+      for (const z of [0.926, 1.092]) {
+        rect(
+          z === 0.926 ? bronze : chalk,
+          0.454,
+          0.337,
+          z,
+          0.071,
+          0.079,
+          0.147,
+        );
+      }
+    }
   }
   // The working edge of the wharf is picked out in ochre and pool lights.
   for (let i = -3; i <= 3; i++)
@@ -357,14 +441,6 @@ export function buildSettlement(
       rect(ink, 0.175 + 0.045 * j, 0.12, 1.392, 0.019, 0.143, 0.016);
     round(rust, 0.186, 0.243, 1.335, 0.029, 0.146);
     round(lit, 0.186, 0.324, 1.335, 0.021, 0.025);
-  }
-  // Mooring bollards and cargo dollies, kept below the lighthouse lens.
-  if (level > 1) {
-    for (const x of [-0.175, 0.137]) {
-      rect(ink, x, 0.359, 0.57, 0.102, 0.025, 0.049);
-      rect(x < 0 ? rust : zinc, x, 0.386, 0.57, 0.072, 0.035, 0.046);
-      rect(chalk, x + 0.047, 0.386, 0.57, 0.023, 0.04, 0.049);
-    }
   }
   // Keep the optic exactly registered with the animated lighthouse beam.
   const lx = lantern.x;
@@ -529,20 +605,68 @@ export function buildSettlement(
     // A poured seawall wraps the site and leaves the inland road open.
     for (const side of sides) {
       const x = 0.923 * side;
-      rect("#697f80", x, 0.315, -0.257, 0.107, 0.666, 1.543);
-      rect(ink, x, 0.579, -0.257, 0.114, 0.047, 1.55);
-      rect(stone, x, 0.66, -0.257, 0.132, 0.05, 1.56);
-
-      for (let i = 0; i < 10; i++)
+      const severity = Math.floor(damage / 4);
+      // Remove the parapet first, then the masonry beneath. The broken
+      // edges stay in place until the player pays to rebuild this wall.
+      for (let i = 0; i < 10; i++) {
+        const z = -0.95 + i * 0.154;
+        const distance = Math.abs(i - (side > 0 ? 6 : 3));
+        const breach = severity - distance;
+        const top =
+          breach <= 0
+            ? 0.648
+            : breach === 1
+              ? 0.51
+              : breach === 2
+                ? 0.325
+                : 0.178;
+        rect(
+          breach > 0 ? "#433d3c" : "#697f80",
+          x,
+          top / 2,
+          z,
+          0.107,
+          top,
+          0.154,
+        );
         rect(
           stone,
           x + side * 0.058,
-          0.33,
-          -0.966 + i * 0.154,
+          top / 2,
+          z - 0.025,
           0.027,
-          0.598,
+          top * 0.94,
           0.024,
         );
+        if (breach <= 0) {
+          rect(ink, x, 0.579, z, 0.114, 0.047, 0.154);
+          rect(stone, x, 0.66, z, 0.132, 0.05, 0.154);
+        } else {
+          rect("#282730", x, top, z, 0.138, 0.033, 0.156);
+          rect(
+            "#65534b",
+            x - side * 0.041,
+            top + 0.027,
+            z - 0.033,
+            0.088,
+            0.065,
+            0.08,
+            0.35,
+            -0.31,
+          );
+          rect(
+            "#98836e",
+            x + side * 0.039,
+            top + 0.023,
+            z + 0.041,
+            0.071,
+            0.042,
+            0.061,
+            -0.41,
+            0.52,
+          );
+        }
+      }
       for (const z of [-0.956, 0.446]) {
         rect(slate, x, 0.344, z, 0.187, 0.688, 0.218);
         rect(glass, x, 0.718, z, 0.202, 0.064, 0.224);
@@ -594,6 +718,7 @@ export function buildSettlement(
     scale,
     reserved.includes("aviation"),
     cratered,
+    damage % 4,
   );
   const town = new T.Mesh(inkArchitecture(kit.buildGeometry()), material);
   town.castShadow = town.receiveShadow = true;
@@ -625,7 +750,7 @@ export function buildSettlement(
       flag.add(cloth, c);
     }
     const cloth = flag.buildGeometry();
-    cloth.scale(0.83, 1, 1);
+    cloth.scale(0.66, 0.97, 0.83);
     town.add(new T.Mesh(cloth, flagMaterial));
   }
   return town;

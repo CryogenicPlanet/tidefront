@@ -380,7 +380,36 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
         skin=vec3(.006,.023,.034);
         if(normal.y>.48 && normal.x<-.08) skin=vec3(.045,.15,.17);
       }
-      if(panel.y>=0. && !(z<-.35 && x<.155 && panel.y<.05)) enamel=skin;
+      if(panel.y<0.){
+        // Ventral panels follow the swept edges, with different paint from the canopy side.
+        float sweep=style<3.5?.61:style<4.5?.71:.86;
+        float seam=z+x*sweep;
+        float aa=clamp(fwidth(seam),.001,.018);
+        vec3 pearl=style>4.5?vec3(.145,.21,.31):vec3(.49,.59,.63);
+        enamel=pearl*(.88+.12*step(.12,seam));
+        float hinge=style<3.5?z+.124:z-.51*x+.257;
+        if(x>.16){
+          if(hinge<0.) enamel*=.55;
+          float line=min(abs(hinge),min(abs(seam-.186),abs(x-.285)));
+          enamel*=.44+.56*smoothstep(.002,.004+aa,line);
+          if(seam>.275) enamel=mix(enamel,navy,.64);
+          if(x>(style<3.5?.316:.406)) enamel=signal;
+          if(abs(x-(style<3.5?.312:.402))<.009) enamel=bone;
+          float badge=length(vec2(x-.236,z+.037));
+          if(badge<.034) enamel=badge<.017?bone:signal;
+        }else{
+          float rib=abs(x-(style<3.5?.056:.111));
+          if(panel.y<-.022) enamel*=.73;
+          if(rib<.041 && z<.08){
+            if(z<-.255) enamel=mix(navy,pearl,.22);
+            if(z<-.34) enamel=navy;
+            if(abs(z+.235)<.009 || abs(z+.30)<.006) enamel=pearl;
+            if(rib<.015 && z>-.19 && z<-.055) enamel*=.35;
+          }
+          if(x<.007 || abs(x-.042)<.004 || abs(z-.09)<.005) enamel*=.46;
+          if(z>.32) enamel=navy;
+        }
+      }else if(!(z<-.35 && x<.155 && panel.y<.05)) enamel=skin;
     } else if(style>5.5 && style<6.5){
       float h=100.*panel.y, u=x*100., v=z*100.;
       vec3 scarlet=vec3(.76,.071,.027);
@@ -469,6 +498,7 @@ export const inkFinish: T.Material["onBeforeCompile"] = (shader, renderer) => {
     vec3 shade=enamel*mix(vec3(.14,.31,.52),vec3(1.68,1.38,.98),key);
     bool jet=style>2.5 && style<5.5;
     if(!jet && !capital)shade+=vec3(.23,.125,.049)*smoothstep(.79,.87,sunSide);
+    if(jet && panel.y<0.)shade=mix(enamel*vec3(.36,.52,.69),shade,.4+.6*key);
     outgoingLight=jet?shade:mix(outgoingLight,shade,.76);
     if(capital || (!jet && style>.5)) {
       vec3 sun=mix(vec3(.33,.54,.71),vec3(1.21,1.08,.95),key);

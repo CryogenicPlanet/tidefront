@@ -1,3 +1,4 @@
+import { aftermath } from "./aftermath";
 import * as T from "three";
 import type { Unit } from "../../../game/isles";
 import { smooth } from "../../../game/motion";
@@ -172,7 +173,10 @@ export function createArmorWreckMaterials(
     shader.uniforms.wreckCoverage = coverage;
     shader.fragmentShader =
       "uniform float wreckCoverage;\n" +
-      shader.fragmentShader.replace("#include <alphatest_fragment>", armorDissolve);
+      shader.fragmentShader.replace(
+        "#include <alphatest_fragment>",
+        armorDissolve,
+      );
   };
   return { material, shadow };
 }
@@ -370,7 +374,9 @@ function wreck(
         let p = cache.get(j);
         if (!p) {
           pose(birth);
-          const s = ground ? roof(at, secondary, birth) : station(at, side, fireY);
+          const s = ground
+            ? roof(at, secondary, birth)
+            : station(at, side, fireY);
           p = { x: s.x, y: s.y, z: s.z };
           cache.set(j, p);
         }
@@ -449,7 +455,19 @@ function wreck(
       if (ground && elapsed < 0.22) {
         const hit = 1 - smooth(elapsed / 0.22);
         stamp(p.x, p.y, p.z, 1.34, 0.21, 0, Glow, 1, 0.82, 0.39, hit);
-        stamp(p.x, p.y + elapsed * 0.46, p.z, 0.44 + elapsed, 0.48, phase, Flame, 1, 0, 0, hit);
+        stamp(
+          p.x,
+          p.y + elapsed * 0.46,
+          p.z,
+          0.44 + elapsed,
+          0.48,
+          phase,
+          Flame,
+          1,
+          0,
+          0,
+          hit,
+        );
       }
       stamp(p.x, p.y, p.z, 2 * size, 1.6 * size, 0, Glow, 1, 0.44, 0.09, flash);
       for (let j = 0; j < 14; j++) {
@@ -542,8 +560,7 @@ function wreck(
       const age = t - s.birth;
       if (age < 0 || age > 2.05) continue;
       const d =
-        s.side *
-        (0.025 + 0.068 * s.sinA5 + age * (0.055 + 0.084 * s.sinA));
+        s.side * (0.025 + 0.068 * s.sinA5 + age * (0.055 + 0.084 * s.sinA));
       const x = s.px + d * s.cosYaw;
       const z = s.pz - d * s.sinYaw;
       const alpha =
@@ -643,6 +660,7 @@ function wreck(
 
 export function createSinkings(scene: T.Scene, fx: Fx) {
   const active: ReturnType<typeof wreck>[] = [];
+  const remnants = aftermath(fx.stamp);
   return {
     start(
       mesh: T.Mesh,
@@ -655,8 +673,19 @@ export function createSinkings(scene: T.Scene, fx: Fx) {
       const loss = wreck(mesh, kind, velocity, submerged, land, fx);
       scene.add(loss.mesh);
       active.push(loss);
+      if (!land && !submerged) {
+        const hull = hulls[kind === "armor" ? "transport" : kind];
+        if (hull)
+          remnants.add(
+            mesh.position.x,
+            mesh.position.z,
+            mesh.rotation.y,
+            hull.length,
+          );
+      }
     },
-    draw(dt: number) {
+    draw(dt: number, planning = false) {
+      remnants.draw(dt, planning);
       for (let i = active.length - 1; i >= 0; i--) {
         if (!active[i].draw(dt)) {
           active[i].remove();
@@ -667,6 +696,7 @@ export function createSinkings(scene: T.Scene, fx: Fx) {
     clear() {
       for (const loss of active) loss.remove();
       active.length = 0;
+      remnants.clear();
     },
   };
 }

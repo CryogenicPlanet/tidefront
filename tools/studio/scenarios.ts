@@ -117,6 +117,7 @@ export const studioCatalog: readonly StudioEntry[] = Object.freeze([
     label: `Port · Lv ${level}`,
     group: "port",
   })),
+  { id: "port:damaged", label: "Port · Damaged harbor", group: "port" },
   ...specialties.map((spec): StudioEntry => ({
     id: `port:${spec}`,
     label: `Port · ${spec}`,
@@ -293,7 +294,7 @@ export function buildStudioWorld(
 
   if (scenarioId.startsWith("port:")) {
     const token = scenarioId.slice(5);
-    const level = Number(token);
+    const level = token === "damaged" ? 4 : Number(token);
     if (level >= 1 && level <= 4) {
       home.level = level;
       home.buildings =
@@ -309,6 +310,10 @@ export function buildStudioWorld(
       home.buildings = [token as Specialty];
     } else {
       throw new Error(`Unknown studio port scenario: ${scenarioId}`);
+    }
+    if (token === "damaged") {
+      home.wallHP = 25;
+      home.runwayHP = 0;
     }
     if (home.level >= 2) {
       commission(g, team, cityBase(home.tile), "multirole");

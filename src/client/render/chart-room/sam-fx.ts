@@ -28,6 +28,7 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
   // Store one frame of visible samples only. A lethal hit removes its aircraft
   // before the effect draws, and a concealed contact must never be extrapolated.
   const audible: { fade: number }[] = [];
+  const sounding = new Set<number>();
   const previousPlanes = new Map<number, T.Vector3>();
   const rod = new T.CylinderGeometry(1, 1, 1, 8);
   const spark = glowMap();
@@ -65,23 +66,120 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
   }
   const pool: ReturnType<typeof create>[] = [];
   const smooth = T.MathUtils.smoothstep;
-  const tracked = new WeakMap<T.Object3D, number>();
+  // Keep the debris independent of the firing vehicle and beam. Missiles
+  // disappear at contact, so the burst stays anchored to the recorded point.
+  const shard = new T.OctahedronGeometry(1);
+  const pose = new T.Object3D();
+  const amber = new T.Color(0xffae45);
+  const ash = new T.Color(0x493332);
+  function createBurst() {
+    const group = new T.Group();
+    group.name = "missile-breakup";
+    const fragments = new T.InstancedMesh(
+      shard,
+      new T.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+      13,
+    );
+    fragments.frustumCulled = false;
+    fragments.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const sprite = (color: number, blending: T.Blending) =>
+      new T.Sprite(
+        new T.SpriteMaterial({
+          map: spark,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+          color,
+          blending,
+        }),
+      );
+    const core = sprite(0xfff6c5, T.AdditiveBlending);
+    const flare = sprite(0xff6021, T.AdditiveBlending);
+    const smoke = [0x413939, 0x564444, 0x393840, 0x69564d].map((color) =>
+      sprite(color, T.NormalBlending),
+    );
+    for (const part of [...smoke, fragments, flare, core]) {
+      part.layers.set(1);
+      part.renderOrder = fogOrder + (part === core || part === flare ? 4 : 3);
+      group.add(part);
+    }
+    scene.add(group);
+    return { group, fragments, core, flare, smoke };
+  }
+  const bursts: ReturnType<typeof createBurst>[] = [];
+  function breakup(index: number, t: number, scale: number) {
+    const { group, fragments, core, flare, smoke } = (bursts[index] ??=
+      createBurst());
+    group.visible = true;
+    group.position.copy(end);
+    const size = Math.max(1, 19 / Math.max(1, scale));
+    core.scale.setScalar(size * (0.63 + 0.65 * smooth(t, 0, 0.09)));
+    core.material.opacity = 1 - smooth(t, 0.04, 0.22);
+    flare.scale.setScalar(size * (1 + 1.55 * smooth(t, 0, 0.23)));
+    flare.material.opacity = 1 - smooth(t, 0.05, 0.41);
+    const seed = end.x * 3 + end.z * 7;
+    smoke.forEach((p, i) => {
+      const a = seed + i * 2.4;
+      const drift = 0.06 + 0.32 * t;
+      p.position.set(
+        Math.cos(a) * drift + t * 0.2,
+        t * (0.22 + i * 0.07),
+        Math.sin(a) * drift,
+      );
+      p.material.opacity =
+        0.87 * smooth(t, 0, 0.17) * (1 - smooth(t, 0.23, 0.86));
+      p.scale.setScalar(size * (0.44 + 1.2 * t));
+    });
+    // Golden-angle spread, rapidly cooling streaks and a falling arc.
+    const drag = Math.exp(-3.4 * t);
+    const travel = (1 - drag) / 3.4;
+    const width = Math.max(0.012, 0.58 / Math.max(1, scale));
+    fragments.material.opacity = 1 - smooth(t, 0.38, 0.8);
+    fragments.material.color
+      .setHex(0xfff3b3)
+      .lerp(amber, smooth(t, 0, 0.12))
+      .lerp(ash, smooth(t, 0.12, 0.55));
+    for (let i = 0; i < fragments.count; i++) {
+      const a = seed + i * 2.39996;
+      const speed = 1.3 + (i % 5) * 0.57;
+      const vx = Math.cos(a) * speed;
+      const vy = (i % 7) - 2.6;
+      const vz = Math.sin(a) * speed;
+      pose.position.set(vx * travel, vy * travel - 1.9 * t * t, vz * travel);
+      dir.set(vx, vy - (3.8 * t) / drag, vz).normalize();
+      pose.quaternion.setFromUnitVectors(up, dir);
+      pose.scale.set(width, width + (0.08 + 0.018 * (i % 4)) * drag, width);
+      if (pose.position.y + end.y <= 0) pose.scale.setScalar(0);
+      pose.updateMatrix();
+      fragments.setMatrixAt(i, pose.matrix);
+    }
+    fragments.instanceMatrix.needsUpdate = true;
+  }
+  let visualClock = 0;
   function aim(
     head: T.Object3D,
     point: T.Vector3 | undefined,
-    now: number,
+    dt: number,
     locked: boolean,
+    phase = 0,
   ) {
     if (!head.parent) return;
-    const previous = tracked.get(head) ?? now - 0.05;
-    const ease = locked
-      ? 1
-      : 1 - Math.exp(-13 * Math.min(0.12, Math.max(0, now - previous)));
-    tracked.set(head, now);
+
+    const ease = locked ? 1 : 1 - Math.exp(-(point ? 13 : 5) * dt);
     if (point) head.parent.worldToLocal(local.copy(point)).sub(head.position);
-    const yaw = point ? Math.atan2(local.x, local.z) : 0;
+    // A broad, unhurried sweep with a brief dwell at each reversal.
+    // It runs on presentation time with no hidden target information.
+    const yaw = point
+      ? Math.atan2(local.x, local.z)
+      : 1.4 * Math.sin(phase + 0.19 * Math.sin(2 * phase));
     const delta = yaw - head.rotation.y;
-    const tilt = point ? Math.atan2(local.y, Math.hypot(local.x, local.z)) : 0;
+    const tilt = point
+      ? Math.atan2(local.y, Math.hypot(local.x, local.z))
+      : 0.14 + 0.08 * Math.sin(phase * 1.55);
     head.rotation.set(
       T.MathUtils.lerp(head.rotation.x, -Math.min(0.54, tilt), ease),
       head.rotation.y + Math.atan2(Math.sin(delta), Math.cos(delta)) * ease,
@@ -98,6 +196,8 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
       planning: boolean,
     ) {
       const now = g.remote?.playbackTime ?? g.settling?.now ?? g.time;
+      const step = T.MathUtils.clamp(dt, 0, 0.12);
+      visualClock += step;
       // Anticipate the strike using only aircraft already visible on this board.
       // Drive the hinge before contact so the flash and the damage start together.
       for (const u of g.units) {
@@ -120,16 +220,28 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
             closest = plane;
           }
         }
-        aim(head, closest?.getWorldPosition(end), now, false);
+        aim(
+          head,
+          closest?.getWorldPosition(end),
+          step,
+          false,
+          visualClock * 1.06 + u.id * 2.39996,
+        );
       }
       // A replay may drop a sample entirely between frames.
       for (const previous of audible) previous.fade = 0;
       audible.length = 0;
+      sounding.clear();
       let count = 0;
+      let burstCount = 0;
       for (const event of g.samEffects ?? []) {
         // Replay events are already sight-filtered at the firing tick. A
         // newly revealed source may have no hull in the opening snapshot.
-        if (!g.remote && event.source !== undefined && !objects.has("u" + event.source))
+        if (
+          !g.remote &&
+          event.source !== undefined &&
+          !objects.has("u" + event.source)
+        )
           continue;
         let flight = flights.get(event);
         const fresh = !flight;
@@ -146,7 +258,7 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
               last?.clone() ??
               new T.Vector3(
                 event.to.x,
-                event.plane === undefined ? 0.51 : 1.4,
+                event.missileHeight ?? (event.plane === undefined ? 0.51 : 1.4),
                 event.to.z,
               ),
           };
@@ -164,20 +276,33 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
           event.plane === undefined ? undefined : planes.get(event.plane);
         if (plane?.visible) plane.getWorldPosition(flight.position);
         end.copy(flight.position);
+        if (event.missileHeight !== undefined) {
+          if (!event.missed) {
+            breakup(burstCount++, t, scale);
+            if (fresh) play?.("breakup", end.x, end.z);
+          }
+          if (t >= 0.22) continue;
+        }
         const vehicle = objects.get("u" + event.source);
         const optics = vehicle?.getObjectByName("optics");
         if (optics?.parent) {
-          aim(optics, end, now, true);
+          aim(optics, end, step, true);
           optics.localToWorld(start.set(0.092, 0, 0.297));
         } else start.set(event.from.x, 0.48, event.from.z);
-        const fade = event.gun
-          ? 1 - smooth(t, 0.19, 0.32)
-          : 1 - smooth(t, 0.68, 0.87);
+        const fade =
+          event.missileHeight !== undefined
+            ? 1 - smooth(t, 0.08, 0.22)
+            : event.gun
+              ? 1 - smooth(t, 0.19, 0.32)
+              : 1 - smooth(t, 0.68, 0.87);
         flight.fade = fade;
         audible.push(flight);
         if (fresh) {
           if (event.gun) play?.("aa", start.x, start.z);
-          else play?.(unitAudio.armor.action.attack, start.x, start.z, flight);
+          else if (event.source === undefined || !sounding.has(event.source)) {
+            if (event.source !== undefined) sounding.add(event.source);
+            play?.(unitAudio.armor.action.attack, start.x, start.z, flight);
+          }
         }
         const { group, beams, flash } = (pool[count] ??= create());
         count++;
@@ -212,7 +337,8 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
           const initial = 1 + 0.58 * Math.exp(-15 * t);
           const radius = [0.17, 0.43, 0.28, 0.32][i] * pulse * initial;
           part.scale.set(radius, i === 3 ? 0.035 : radius, 1);
-          part.material.opacity = (i === 1 ? 0.69 : 1) * fade;
+          part.material.opacity =
+            i === 2 && event.missed ? 0 : (i === 1 ? 0.69 : 1) * fade;
         });
       }
       for (const id of previousPlanes.keys()) {
@@ -224,15 +350,25 @@ export function samDisplay(scene: T.Scene, g: State, play?: PlaySound) {
         previousPlanes.set(id, plane.getWorldPosition(point));
       }
       for (let i = count; i < pool.length; i++) pool[i].group.visible = false;
+      for (let i = burstCount; i < bursts.length; i++)
+        bursts[i].group.visible = false;
     },
     dispose() {
       for (const previous of audible) previous.fade = 0;
       audible.length = 0;
+      sounding.clear();
       previousPlanes.clear();
       for (const { group, beams, flash } of pool) {
         scene.remove(group);
         for (const part of [...beams, ...flash]) part.material.dispose();
       }
+      for (const { group, fragments, core, flare, smoke } of bursts) {
+        scene.remove(group);
+        fragments.dispose();
+        for (const part of [fragments, core, flare, ...smoke])
+          part.material.dispose();
+      }
+      shard.dispose();
       rod.dispose();
       spark.dispose();
     },

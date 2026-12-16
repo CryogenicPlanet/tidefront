@@ -1,4 +1,5 @@
 import type { State, Team, Unit } from "./isles";
+import { acrossRidge, openWater } from "./grid";
 import { buoyRadius, buoySignalRadius } from "./ornithopter";
 import { targetClass } from "./matchups";
 import { visible } from "./missions";
@@ -66,7 +67,8 @@ export function resolveSearch(g: State) {
         v.team !== u.team &&
         v.hp > 0 &&
         (v.kind === "submarine" || (!u.submerged && v.kind === "destroyer")) &&
-        Math.hypot(v.x - u.x, v.z - u.z) <= hex * 7 + 1e-6,
+        Math.hypot(v.x - u.x, v.z - u.z) <= hex * 7 + 1e-6 &&
+        openWater(g.grid, v, u),
     );
     if (!near.length || visible(g, u, u.team === 0 ? 1 : 0)) continue;
     const bonus = near.some((v) => v.sonar) ? 3 : 0;
@@ -109,14 +111,22 @@ function buoyEcho(g: State, u: Unit, team: Team): Echo | undefined {
   const loud =
     !!u.search && Math.max(u.search.lastNoise, signature(u).noise) >= 4;
   const range = ping ? buoySignalRadius : loud ? 6 : buoyRadius;
-  let best = range * hex + 1e-6;
+  let best = Infinity;
+  let bestOpen = false;
   let sensor;
   for (const b of g.buoys) {
     if (b.team !== team || b.expires <= g.time) continue;
-    const p = g.grid.tiles[b.tile],
-      d = Math.hypot(p.x - u.x, p.z - u.z);
-    if (d <= best) {
+    const p = g.grid.tiles[b.tile];
+    const clear = openWater(g.grid, p, u);
+    if (!clear && acrossRidge(g.grid, p, u)) continue;
+    const limit = (clear ? range : range * 0.5) * hex + 1e-6;
+    const d = Math.hypot(p.x - u.x, p.z - u.z);
+    if (
+      d <= limit &&
+      ((clear && !bestOpen) || (clear === bestOpen && d < best))
+    ) {
       best = d;
+      bestOpen = clear;
       sensor = p;
     }
   }
@@ -124,7 +134,7 @@ function buoyEcho(g: State, u: Unit, team: Team): Echo | undefined {
   const step = Math.PI / 6;
   const bearing =
     step * Math.round(Math.atan2(u.z - sensor.z, u.x - sensor.x) / step);
-  const far = best > buoyRadius * hex + 1e-6;
+  const far = !bestOpen || best > buoyRadius * hex + 1e-6;
   const distance = (far ? 5.5 : 2.75) * hex;
   const center = g.grid.nearest(
     sensor.x + Math.cos(bearing) * distance,
@@ -134,7 +144,7 @@ function buoyEcho(g: State, u: Unit, team: Team): Echo | undefined {
     buoy: true,
     tile: center.id,
     radius: far ? 4 : 3,
-    strength: ping || loud ? "strong" : "faint",
+    strength: ping || (bestOpen && loud) ? "strong" : "faint",
   };
 }
 export function echoes(g: State, team: Team): Echo[] {
@@ -145,12 +155,22 @@ export function echoes(g: State, team: Team): Echo[] {
     const r = u.search?.result;
     if (!g.buoys?.length && r?.kind !== "echo") continue;
     const area = buoyEcho(g, u, team);
-    if ((!area && r?.kind !== "echo") || visible(g, u, team)) continue;
-    if (area) {
+    const searchEcho = r?.kind === "echo" ? r.echo : undefined;
+    if ((!area && !searchEcho) || visible(g, u, team)) continue;
+    const preferSearch =
+      searchEcho &&
+      (!area ||
+        searchEcho.radius < area.radius ||
+        (searchEcho.radius === area.radius &&
+          searchEcho.strength === "strong" &&
+          area.strength !== "strong"));
+    if (preferSearch) {
+      out.push(searchEcho);
+    } else if (area) {
       const existing = out.find((e) => e.buoy && e.tile === area.tile);
       if (!existing) out.push(area);
       else if (area.strength === "strong") existing.strength = "strong";
-    } else if (r?.kind === "echo") out.push(r.echo);
+    }
   }
   return out;
 }

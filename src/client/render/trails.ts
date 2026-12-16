@@ -10,6 +10,7 @@ type Sample = {
   yaw: number;
   time: number;
   wingtip?: boolean | undefined;
+  condensation?: number;
   hullLength?: number | undefined;
   outlets?: [T.Vector3, T.Vector3] | undefined;
 };
@@ -228,7 +229,7 @@ export function trails(
     // distance from rest, so even an abrupt start has a feathered tail.
     const run = last && speed >= 0.032 ? last.run + distance : 0;
     const taper = air
-      ? 1
+      ? (p.condensation ?? 1)
       : smooth(run / (0.39 * power)) * smooth((speed - 0.032) / 0.29);
     const point = makePoint(p, speed, run, taper);
     if (track.tip) {
@@ -385,8 +386,8 @@ export function trails(
           const wB = b.wingtip
             ? (0.095 + 0.24 * ageB) * power
             : (0.04 + 0.062 * ageB + 0.023 * (1 - smooth(ageB / 0.12))) * power;
-          const strA = speed * (1 - ageA) ** 1.43 * 0.82;
-          const strB = speed * (1 - ageB) ** 1.43 * 0.82;
+          const strA = speed * a.taper * (1 - ageA) ** 1.43 * 0.82;
+          const strB = speed * b.taper * (1 - ageB) ** 1.43 * 0.82;
           const mA = a.wingtip ? -1 : 0;
           const mB = b.wingtip ? -1 : 0;
           section(a, back, -off, wA, ageA, strA, mA);

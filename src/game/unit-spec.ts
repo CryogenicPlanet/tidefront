@@ -35,6 +35,8 @@ export type WeaponProfile = {
 export type SamSpec = {
   readonly stationary: number;
   readonly moving: number;
+  readonly shots: number;
+  readonly hitPercent: Readonly<Record<AirModel | "missile" | "drone", number>>;
   readonly stationaryPower: number;
   readonly movingPower: number;
 };
@@ -68,6 +70,7 @@ type SurfaceSpec = {
   readonly hit: number;
   readonly sight: number;
   readonly airDefense: number;
+  readonly aaHitPercent: number;
   readonly radar: boolean;
   readonly veteranSight: number;
   readonly trialHP: number;
@@ -101,7 +104,8 @@ export const surfaceUnits = {
     range: 0,
     hit: 0,
     sight: 4,
-    airDefense: 4,
+    airDefense: 20,
+    aaHitPercent: 25,
     radar: true,
     veteranSight: 0,
     trialHP: 0,
@@ -130,7 +134,8 @@ export const surfaceUnits = {
     range: 2 * dx,
     hit: 6,
     sight: 4,
-    airDefense: 10,
+    airDefense: 18,
+    aaHitPercent: 30,
     radar: true,
     veteranSight: 0,
     trialHP: 0,
@@ -159,7 +164,8 @@ export const surfaceUnits = {
     range: 3 * dx,
     hit: 8,
     sight: 8,
-    airDefense: 18,
+    airDefense: 15,
+    aaHitPercent: 35,
     radar: true,
     veteranSight: 2,
     trialHP: 0,
@@ -195,7 +201,8 @@ export const surfaceUnits = {
     range: railBaseRange * dx,
     hit: battleshipHit,
     sight: 6,
-    airDefense: 24,
+    airDefense: 26,
+    aaHitPercent: 40,
     radar: true,
     veteranSight: 0,
     trialHP: 0,
@@ -224,7 +231,8 @@ export const surfaceUnits = {
     range: 15 * dx,
     hit: 52,
     sight: 8,
-    airDefense: 2,
+    airDefense: 0,
+    aaHitPercent: 0,
     radar: false,
     veteranSight: 0,
     trialHP: 0,
@@ -253,7 +261,8 @@ export const surfaceUnits = {
     range: 18 * dx,
     hit: 32,
     sight: 4,
-    airDefense: 14,
+    airDefense: 35,
+    aaHitPercent: 60,
     radar: true,
     veteranSight: 0,
     trialHP: 0,
@@ -284,7 +293,8 @@ export const surfaceUnits = {
     range: 0,
     hit: 0,
     sight: 3,
-    airDefense: 3,
+    airDefense: 0,
+    aaHitPercent: 0,
     radar: false,
     veteranSight: 0,
     trialHP: 0,
@@ -297,6 +307,15 @@ export const surfaceUnits = {
     sam: {
       stationary: 6,
       moving: 3,
+      shots: 3,
+      hitPercent: {
+        missile: 85,
+        multirole: 70,
+        interceptor: 60,
+        bomber: 50,
+        awacs: 90,
+        drone: 90,
+      },
       stationaryPower: 45,
       movingPower: 24,
     },
@@ -318,7 +337,8 @@ export const surfaceUnits = {
     range: 5.5,
     hit: 12,
     sight: 6,
-    airDefense: 8,
+    airDefense: 25,
+    aaHitPercent: 42,
     radar: true,
     veteranSight: 0,
     trialHP: 15,
@@ -354,7 +374,8 @@ export const surfaceUnits = {
     range: 5 * dx,
     hit: 20,
     sight: 5,
-    airDefense: 12,
+    airDefense: 23,
+    aaHitPercent: 45,
     radar: true,
     veteranSight: 0,
     trialHP: 0,
@@ -429,7 +450,7 @@ export const aircraft = {
     moves: 18,
     interception: 0.9,
     defenseDamage: 32,
-    returnDamage: 9,
+    returnDamage: 22,
     weapons: { surface: 0, land: 0, submarine: 0 },
     canScout: true,
     canStrike: false,

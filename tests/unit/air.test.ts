@@ -193,9 +193,9 @@ test("Capture sends both residents and inbound fighters to a free carrier deck",
 
 test("A single survivor deals half damage, and destroyed planes cannot launch again", () => {
   const { g, red, escort } = encounter(9 * Math.sqrt(3) + 1);
-  g.air.roll = () => 0.99;
+  g.air.roll = () => 0;
   const [a, b] = stationed(g, red.id);
-  const aa = airDefense.destroyer + 10; // destroyer SAM aura adds +10 AA
+  const aa = airDefense.destroyer;
   a.hp = aa;
   b.hp = 2 * aa;
   launch(g, red, escort);
@@ -206,14 +206,20 @@ test("A single survivor deals half damage, and destroyed planes cannot launch ag
   expect(escort.hp).toBe(escort.max - 25);
   g.time += 4;
   advanceAir(g);
-  recoverFighters(g);
+  expect(escort.shipShots).toBe(2);
+  g.time = 9.95;
+  for (const u of g.units) u.stance = "hold";
+  tick(g, 0.05, "turn");
+  expect(escort.shipShots).toBeUndefined();
+  red.stance = "auto";
+  const afterRepairs = escort.hp;
   b.hp = aa;
   launch(g, red, escort);
   g.time += 3.2;
   advanceAir(g);
   refreshBases(g);
   expect(g.air.losses).toContain(b);
-  expect(escort.hp).toBe(escort.max - 25);
+  expect(escort.hp).toBe(afterRepairs);
   expect(canLaunch(g, red)).toBeFalse();
 });
 
@@ -276,6 +282,7 @@ for (const kind of ["armor", "destroyer", "carrier"] as const)
     target.x = 0;
     target.z = 0;
     target.stance = "hold";
+    g.air.roll = () => 0;
     launch(g, ship, target);
     expect(
       rebase(g, stationed(g, ship.id)[0].id, cityBase(g.cities[0].tile)),
@@ -283,7 +290,7 @@ for (const kind of ["armor", "destroyer", "carrier"] as const)
     g.time += 3.2;
     advanceAir(g);
     const expectedAA =
-      kind === "armor" ? 45 : kind === "destroyer" ? 18 : airDefense[kind];
+      kind === "armor" ? 45 : airDefense[kind];
     expect(stationed(g, ship.id).map((f) => f.hp)).toEqual([
       100 - expectedAA,
       100 - expectedAA,

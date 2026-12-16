@@ -29,6 +29,7 @@ import {
   recoveryTurns,
   moveLimit,
   income,
+  type Kind,
   type Team,
   type State,
 } from "../game/isles";
@@ -66,10 +67,14 @@ import {
 } from "../game/supply";
 import { controlled, turnIncome } from "../game/domination";
 
-// Only sample pieces the seat could see at the start of this turn.
+// Record visible pieces as they move, including contacts that enter sight mid-turn.
 // Stop a track at loss of sight so playback cannot reveal travel through fog.
 export type Track = {
   id: number;
+  at?: number;
+  team?: Team;
+  kind?: Kind;
+  max?: number;
   sunkAt?: number;
   samples: [[number, number, number], ...[number, number, number][]];
 };
@@ -198,6 +203,12 @@ function project(g: State, team: Team, s: Seat, final = false) {
             station: u.station,
             screenReady: u.screenReady,
             radarReady: u.radarReady,
+            ...(u.movedUntil !== undefined && u.movedUntil > g.time
+              ? { movedUntil: u.movedUntil }
+              : {}),
+            ...(u.firedUntil !== undefined && u.firedUntil > g.time
+              ? { firedUntil: u.firedUntil }
+              : {}),
             reloadAt: u.reloadAt,
             sonarUntil: u.sonarUntil,
             moves: moveLimit(g, u),
@@ -316,19 +327,19 @@ function project(g: State, team: Team, s: Seat, final = false) {
       },
     ];
   });
-  // Enemy readiness is aggregated at visible bases. Never expose plane ids or orders.
+  // Enemy readiness is aggregated at visible bases without leaking private stance or orders.
   const airCover = [
     ...contacts
       .filter((u) => u.team !== team && u.kind === "carrier")
       .map((u) => ({
         base: s.units.public(u.id),
-        ...airCoverCounts(g, u.id),
+        ...airCoverCounts(g, u.id, true),
       })),
     ...cities
       .filter((c) => c.live && c.team !== -1 && c.team !== team && c.level >= 2)
       .map((c) => ({
         base: cityBase(c.tile),
-        ...airCoverCounts(g, cityBase(c.tile)),
+        ...airCoverCounts(g, cityBase(c.tile), true),
       })),
   ];
   const bases = [
@@ -514,6 +525,32 @@ function prepare(g: State, t: Team, s: Seat, orders: readonly Command[]) {
   };
   return planOrders(g, t, orders, seatResolver(draftSeat));
 }
+function isConcealingOrder(
+  command: Command,
+  plan: readonly PlannedStep[],
+): boolean {
+  if (
+    (command.kind === "emcon" && command.on) ||
+    (command.kind === "sonar" && !command.on) ||
+    (command.kind === "dive" && command.on)
+  )
+    return true;
+  // Defer turning off blockade only if this unit has no other order in the same
+  // plan (e.g. [area off, attack] must run in validated order so attack pursues).
+  if ((command.kind === "area" || command.kind === "blockade") && !command.on) {
+    return !plan.some(
+      (s) =>
+        s.command !== command &&
+        "id" in s.command &&
+        s.command.id === command.id &&
+        !(
+          (s.command.kind === "dive" && s.command.on) ||
+          (s.command.kind === "emcon" && s.command.on)
+        ),
+    );
+  }
+  return false;
+}
 // Solo playback advances through the normal client ticks. Seal seat orders
 // before local edits, then apply the prepared actions without advancing time.
 export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
@@ -524,8 +561,30 @@ export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
   g.op.seats[1].controller = "admiral";
   let plannedRound = -1;
   let actions: PlannedStep[] = [];
+  let humanStart = new Map<
+    number,
+    {
+      radarOff: boolean;
+      sonar: boolean;
+      submerged: boolean;
+      blockading: false | "covert" | "area";
+    }
+  >();
   const prepareTurn = () => {
     if (g.winner !== null || plannedRound === contest.round) return;
+    humanStart = new Map(
+      g.units
+        .filter((u) => u.team === 0)
+        .map((u) => [
+          u.id,
+          {
+            radarOff: u.radarOff,
+            sonar: u.sonar,
+            submerged: u.submerged,
+            blockading: u.blockading,
+          },
+        ]),
+    );
     const commands = plan(project(g, 1, rival));
     const prepared = prepare(g, 1, rival, commands);
     if (prepared.ok) actions = prepared.steps;
@@ -549,8 +608,48 @@ export function soloRival(g: State, plan: (view: View) => readonly Command[]) {
     commit() {
       if (g.winner !== null || plannedRound !== contest.round) return;
       const ids = seatResolver(rival);
+      // Match multiplayer phase parity: human concealing sensor changes made
+      // during planning do not retroactively cancel pre-planned rival attacks.
+      const saved: Array<{
+        u: State["units"][number];
+        radarOff: boolean;
+        sonar: boolean;
+        submerged: boolean;
+        blockading: false | "covert" | "area";
+      }> = [];
+      for (const u of g.units) {
+        if (u.team !== 0) continue;
+        const start = humanStart.get(u.id);
+        if (!start) continue;
+        const hidRadar = !start.radarOff && u.radarOff;
+        const hidSonar = start.sonar && !u.sonar;
+        const hidDive = !start.submerged && u.submerged;
+        const hidBlockade = !!start.blockading && !u.blockading;
+        if (!hidRadar && !hidSonar && !hidDive && !hidBlockade) continue;
+        saved.push({
+          u,
+          radarOff: u.radarOff,
+          sonar: u.sonar,
+          submerged: u.submerged,
+          blockading: u.blockading,
+        });
+        if (hidRadar) u.radarOff = start.radarOff;
+        if (hidSonar) u.sonar = start.sonar;
+        if (hidDive) u.submerged = start.submerged;
+        if (hidBlockade) u.blockading = start.blockading;
+      }
       for (const action of actions)
-        executeCommand(g, 1, ids, action.command, "execute");
+        if (!isConcealingOrder(action.command, actions))
+          executeCommand(g, 1, ids, action.command, "execute");
+      for (const item of saved) {
+        item.u.radarOff = item.radarOff;
+        item.u.sonar = item.sonar;
+        item.u.submerged = item.submerged;
+        item.u.blockading = item.blockading;
+      }
+      for (const action of actions)
+        if (isConcealingOrder(action.command, actions))
+          executeCommand(g, 1, ids, action.command, "execute");
       actions = [];
     },
   };
@@ -606,26 +705,34 @@ export function match(g: State, record = false, saved?: Keys[]) {
     plans[team] = plan.steps;
     if (!plans[0] || !plans[1]) return { _tag: "Waiting" };
     g.damageLog = [[], []];
-    // Fixed initiative alternates by round, independent of packet arrival.
+    // Synchronize simultaneous commit phases across both seats: execute all
+    // non-concealing orders first so one seat going quiet/diving cannot cancel
+    // the opponent's legal turn-start targeting orders on initiative parity.
     const failed: number[][] = [[], []];
     const order: readonly Team[] = round % 2 === 0 ? [0, 1] : [1, 0];
-    for (const t of order) {
-      const seatPlan = plans[t];
-      if (!seatPlan) continue;
-      const ids = seatResolver(seats[t]);
-      for (const step of seatPlan) {
-        if (!executeCommand(g, t, ids, step.command, "execute"))
-          failed[t].push(step.index + 1);
+    for (const concealing of [false, true] as const) {
+      for (const t of order) {
+        const seatPlan = plans[t];
+        if (!seatPlan) continue;
+        const ids = seatResolver(seats[t]);
+        for (const step of seatPlan) {
+          if (isConcealingOrder(step.command, seatPlan) !== concealing)
+            continue;
+          if (!executeCommand(g, t, ids, step.command, "execute"))
+            failed[t].push(step.index + 1);
+        }
       }
-      failed[t].sort((a, b) => a - b);
     }
+    for (const t of order) failed[t].sort((a, b) => a - b);
     plans.length = 0;
+    const tracked: [Set<number>, Set<number>] = [new Set(), new Set()];
     const following = record
       ? ([0, 1] as const).flatMap((team) => {
           tracks[team] = [];
           return g.units
             .filter((u) => visible(g, u, team))
             .map((u) => {
+              tracked[team].add(u.id);
               const track: Track = {
                 id: seats[team].units.public(u.id),
                 samples: [[u.x, u.z, u.hp]],
@@ -659,6 +766,7 @@ export function match(g: State, record = false, saved?: Keys[]) {
         if (item.ended || (!samplePosition && u.hp > 0)) continue;
         if (!visible(g, u, team)) {
           item.ended = true;
+          if (u.hp > 0) tracked[team].delete(u.id);
           continue;
         }
         if (samplePosition) track.samples.push([u.x, u.z, Math.max(0, u.hp)]);
@@ -667,10 +775,32 @@ export function match(g: State, record = false, saved?: Keys[]) {
           item.ended = true;
         }
       }
+      if (samplePosition) {
+        const slot = (n + 1) / 10;
+        for (const team of [0, 1] as const) {
+          for (const u of g.units) {
+            if (tracked[team].has(u.id) || !visible(g, u, team)) continue;
+            tracked[team].add(u.id);
+            const sunk = u.hp <= 0;
+            const track: Track = {
+              id: seats[team].units.public(u.id),
+              at: slot,
+              team: u.team,
+              kind: u.kind,
+              max: u.max,
+              ...(sunk ? { sunkAt: n + 1 } : {}),
+              samples: [[u.x, u.z, Math.max(0, u.hp)]],
+            };
+            tracks[team].push(track);
+            following.push({ u, team, track, ended: sunk });
+          }
+        }
+      }
     }
     for (const team of [0, 1])
       tracks[team] = tracks[team].filter(
-        ({ samples, sunkAt }) =>
+        ({ at, samples, sunkAt }) =>
+          at !== undefined ||
           sunkAt !== undefined ||
           samples.some(
             ([x, z, hp]) =>

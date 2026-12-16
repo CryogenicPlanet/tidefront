@@ -38,7 +38,7 @@ test("carrier zero can rally the starting escorts, keep formation and release th
   expect(protection(g, carrier)).toMatchObject({
     missile: 90,
     torpedo: 90,
-    aa: 33,
+    aa: 40,
   });
   expect(
     new Set([carrier, escort, second].map((u) => g.grid.nearest(u.x, u.z).id))

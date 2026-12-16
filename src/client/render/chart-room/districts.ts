@@ -1,3 +1,4 @@
+import { openFooting, streets } from "./streets";
 import { cityBase, cityTileOfBase } from "../../../game/air";
 import { airfield } from "./airfield";
 import type { State, Tile, City } from "../../../game/isles";
@@ -201,8 +202,8 @@ export function districtLayout(
   return { lots: plan, compact };
 }
 
-const box = new T.BoxGeometry(),
-  cylinder = new T.CylinderGeometry(1, 1, 1, 12);
+const box = openFooting(),
+  cylinder = new T.CylinderGeometry(1, 1, 1, 10);
 // Flare the foot of the runway into the ground without expanding the
 // paved top or moving any neighboring lots or aircraft stands.
 function embankment(x: number, z: number) {
@@ -218,44 +219,29 @@ function embankment(x: number, z: number) {
 }
 const bank = embankment(1.19, 1.09),
   verge = embankment(1.27, 1.29);
+const plaza = new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
+const marking = new T.PlaneGeometry().rotateX(-Math.PI / 2);
 const pave = "#928978",
   white = "#dcd7c7",
   dark = "#343f4a",
   tile = "#884d35",
   slate = "#51565a",
   glass = "#244556";
-export function addDistricts(
-  kit: SculptKit,
+// Share the exact tangent and junction geometry with the animated traffic.
+export function districtRoads(
   port: Tile,
   plan: District[],
-  trim: string,
   yaw: number,
   radius: number,
-  expandingStrip = false,
-  cratered = false,
+  road: (x: number, z: number, endX: number, endZ: number) => void,
+  court?: (vx: number, vz: number) => void,
 ) {
   const roads = new Set<number>();
   let gateBuilt = false;
 
   const gx = -Math.sin(yaw) * radius,
     gz = -Math.cos(yaw) * radius;
-  function road(x: number, z: number, endX: number, endZ: number) {
-    const dx = endX - x,
-      dz = endZ - z;
-    kit.add(
-      box,
-      "#af9e7f",
-      (x + endX) * 0.5,
-      0.232,
-      (z + endZ) * 0.5,
-      0.115,
-      0.139,
-      Math.hypot(dx, dz) + 0.044,
-      Math.atan2(dx, dz),
-    );
-  }
-  for (const { tile: lot, use, via, angle } of plan) {
-    const site = new SculptKit();
+  for (const { tile: lot, use, via } of plan) {
     const dx = lot.x - port.x,
       dz = lot.z - port.z;
     const vx = via.x - port.x,
@@ -281,20 +267,7 @@ export function addDistricts(
     }
     if (fork) {
       if (!roads.has(via.id)) {
-        // Flush junction, low enough for a land unit to stand over it.
-        kit.add(box, "#9b927b", vx, 0.271, vz, 0.55, 0.067, 0.55);
-        kit.add(box, "#5b655f", vx, 0.307, vz, 0.487, 0.012, 0.487);
-        for (const side of [-1, 1])
-          kit.add(
-            box,
-            "#d7b069",
-            vx + side * 0.185,
-            0.315,
-            vz,
-            0.011,
-            0.004,
-            0.375,
-          );
+        court?.(vx, vz);
         road(
           entryX,
           entryZ,
@@ -327,6 +300,95 @@ export function addDistricts(
       }
       road(x, z, endX, endZ);
     }
+  }
+}
+export function addDistricts(
+  kit: SculptKit,
+  port: Tile,
+  plan: District[],
+  trim: string,
+  yaw: number,
+  radius: number,
+  expandingStrip = false,
+  cratered = false,
+  runwayWear = 0,
+) {
+  const neighborhood = streets(kit);
+  function road(x: number, z: number, endX: number, endZ: number) {
+    neighborhood.road(x, z, endX, endZ);
+    const dx = endX - x,
+      dz = endZ - z;
+    const length = Math.hypot(dx, dz);
+    const angle = Math.atan2(dx, dz);
+    kit.add(
+      box,
+      "#af9e7f",
+      (x + endX) * 0.5,
+      0.232,
+      (z + endZ) * 0.5,
+      0.115,
+      0.139,
+      length + 0.044,
+      angle,
+    );
+    kit.add(
+      marking,
+      "#4c5e60",
+      (x + endX) / 2,
+      0.303,
+      (z + endZ) / 2,
+      0.094,
+      1,
+      length + 0.028,
+      angle,
+    );
+    const dashes = Math.floor(length / 0.155);
+    for (let i = 0; i < dashes; i++) {
+      const t = (i + 0.5) / dashes;
+      kit.add(
+        marking,
+        "#efc583",
+        x + dx * t,
+        0.304,
+        z + dz * t,
+        0.008,
+        1,
+        0.073,
+        angle,
+      );
+    }
+  }
+  districtRoads(port, plan, yaw, radius, road, (vx, vz) => {
+    neighborhood.corner(vx, vz);
+    // A flush circular market square keeps the garrison anchor unobstructed.
+    kit.add(cylinder, "#aa9679", vx, 0.247, vz, 0.336, 0.119, 0.336);
+    kit.add(cylinder, "#475754", vx, 0.309, vz, 0.299, 0.009, 0.299);
+    kit.add(plaza, "#beae8a", vx, 0.317, vz, 0.158, 1, 0.158);
+    kit.add(plaza, "#627849", vx, 0.318, vz, 0.137, 1, 0.137);
+    for (const side of [-1, 1]) {
+      kit.add(marking, "#bfb397", vx, 0.32, vz, 0.267, 1, 0.027, side * 0.785);
+      kit.add(plaza, "#3d6342", vx + 0.08 * side, 0.319, vz, 0.042, 1, 0.042);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      kit.add(
+        marking,
+        white,
+        vx + 0.24 * Math.sin(a),
+        0.315,
+        vz + 0.24 * Math.cos(a),
+        0.063,
+        1,
+        0.01,
+        a,
+      );
+    }
+  });
+  neighborhood.fill(port.id);
+  for (const { tile: lot, use, angle } of plan) {
+    const site = new SculptKit();
+    const dx = lot.x - port.x,
+      dz = lot.z - port.z;
     const block = (
       c: string,
       x: number,
@@ -354,6 +416,7 @@ export function addDistricts(
       c: string,
     ) {
       block(white, x, 0.309 + h / 2, z, w, h, d);
+      block(slate, x + 0.055, 0.31 + h + 0.05, z - 0.065, 0.041, 0.13, 0.04);
       for (const side of [-1, 1]) {
         block(
           c,
@@ -380,7 +443,14 @@ export function addDistricts(
     if (use === "airfield" || use === "strip" || use === "airSite") {
       site.add(bank, "#827e55", 0.088, 0.19, 0, 0.956, 0.232, 1.48);
       if (use !== "airSite")
-        airfield(site, use === "airfield", trim, expandingStrip, cratered);
+        airfield(
+          site,
+          use === "airfield",
+          trim,
+          expandingStrip,
+          cratered,
+          runwayWear,
+        );
       else {
         block(pave, 0.088, 0.31, 0, 0.95, 0.013, 1.47);
         for (const x of [-0.336, -0.034]) {
@@ -393,6 +463,13 @@ export function addDistricts(
             block(white, -0.272 + 0.043 * i, 0.32, z, 0.019, 0.006, 0.095);
       }
     } else {
+      for (const side of [-1, 1]) {
+        neighborhood.tree(dx + side * 0.558, dz - 0.312, lot.id % 5);
+        neighborhood.tree(dx + side * 0.537, dz + 0.357, (lot.id + 1) % 4);
+        if (side === 1)
+          neighborhood.tree(dx + side * 0.288, dz + 0.529, (lot.id + 2) % 4);
+        site.add(marking, "#68685b", 0, 0.315, side * 0.405, 0.875, 1, 0.055);
+      }
       site.add(bank, "#817859", 0, 0.165, 0, 0.974, 0.252, 0.897);
       site.add(verge, "#889058", 0, 0.284, 0, 0.98, 0.045, 0.9);
       block(pave, 0, 0.31, 0, 0.965, 0.008, 0.883);
@@ -413,12 +490,34 @@ export function addDistricts(
           }
           if (h > 0.8)
             block(slate, x + 0.026, h + 0.376, z - 0.016, 0.139, 0.095, 0.16);
+          for (const s of [-1, 1]) {
+            site.add(
+              marking,
+              "#394751",
+              x + 0.037 * s,
+              h + 0.403,
+              z,
+              0.053,
+              1,
+              0.087,
+            );
+            site.add(
+              marking,
+              "#819292",
+              x + 0.037 * s,
+              h + 0.404,
+              z,
+              0.04,
+              1,
+              0.067,
+            );
+          }
           block(white, x, h + 0.316, z, 0.274, 0.04, 0.267);
           block(slate, x, h + 0.368, z, 0.175, 0.067, 0.14);
         }
       } else if (use === "works") {
         block("#84918e", 0, 0.503, -0.03, 0.78, 0.392, 0.56);
-        for (let i = 0; i < 4; i++)
+        for (let i = 0; i < 4; i++) {
           block(
             slate,
             -0.303 + i * 0.2,
@@ -429,6 +528,22 @@ export function addDistricts(
             0.576,
             0.32,
           );
+          // Runs of skylights on the raised side of each sawtooth roof.
+          for (let j = 0; j < 4; j++)
+            site.add(
+              marking,
+              j === 1 ? "#8da7a5" : glass,
+              -0.259 + i * 0.2,
+              0.786,
+              -0.236 + j * 0.137,
+              0.054,
+              1,
+              0.122,
+              0,
+              0,
+              0.32,
+            );
+        }
         for (const side of [-1, 1]) {
           const x = side * 0.185;
           drum(tile, x, 0.998, -0.216, 0.074, 0.566);
@@ -440,6 +555,11 @@ export function addDistricts(
           block(dark, x, 0.423, 0.259, 0.247, 0.207, 0.018);
           block("#e18d53", x, 0.523, 0.271, 0.239, 0.014, 0.01);
         }
+        // A delivery truck is parked outside the loading doors.
+        block(dark, -0.07, 0.34, 0.361, 0.217, 0.045, 0.082);
+        block("#bd6c3d", -0.106, 0.39, 0.361, 0.15, 0.072, 0.085);
+        block(glass, 0.006, 0.38, 0.361, 0.058, 0.053, 0.08);
+        block(white, 0.006, 0.412, 0.361, 0.06, 0.012, 0.083);
       } else if (use === "storage") {
         for (const x of [-0.217, 0.217])
           for (const z of [-0.2, 0.2]) {

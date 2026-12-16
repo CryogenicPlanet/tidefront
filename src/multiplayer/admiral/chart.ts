@@ -80,6 +80,11 @@ export function makeGrid(view: View) {
     const p = tilePos(id);
     landPts.push({ id, x: p.x, z: p.z });
   }
+  const peakPts: { id: number; x: number; z: number }[] = [];
+  for (const id of view.mountains) {
+    const p = tilePos(id);
+    peakPts.push({ id, x: p.x, z: p.z });
+  }
 
   const clearSegment = (
     obstacles: readonly { id: number; x: number; z: number }[],
@@ -164,6 +169,16 @@ export function makeGrid(view: View) {
   };
 
   const openKnownWater = (a: Pt, b: Pt): boolean => clearSegment(landPts, a, b);
+  const acrossKnownRidge = (a: Pt, b: Pt): boolean => {
+    const startId = nearestTile(a.x, a.z);
+    const endId = nearestTile(b.x, b.z);
+    if (startId === endId) return false;
+    return !clearSegment(
+      peakPts.filter((p) => p.id !== startId && p.id !== endId),
+      a,
+      b,
+    );
+  };
 
   const nearestWaterTile = (
     x: number,
@@ -209,6 +224,7 @@ export function makeGrid(view: View) {
     nearestTile,
     neighbors,
     openKnownWater,
+    acrossKnownRidge,
     nearestWaterTile,
   };
 }

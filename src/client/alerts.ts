@@ -1,19 +1,42 @@
 import type { State, Unit } from "../game/isles";
-import { unitVision, contactRange, hasRadar } from "../game/emissions";
+import {
+  contactRange,
+  hasRadar,
+  quietStealth,
+  signalPoints,
+  unitVision,
+} from "../game/emissions";
+import { acrossRidge, openWater } from "../game/grid";
 import { visible } from "../game/missions";
+import { surfaceUnits } from "../game/unit-spec";
 
 function contacts(g: State, unit: Unit) {
   const ids = new Set<number>();
+  const vision = unitVision(unit);
+  const spec = surfaceUnits[unit.kind];
+  const radarOn = hasRadar(unit) && !unit.radarOff && !unit.jammedUntil;
 
   for (const other of g.units) {
     if (other.team === unit.team || other.hp <= 0) continue;
-    const reach =
-      g.op.contest && unit.kind !== "armor" && hasRadar(other)
-        ? contactRange(g, other)
-        : unitVision(unit);
+    let reach = vision;
+    if (g.op.contest && spec.sam === null && hasRadar(other)) {
+      const emit = contactRange(g, other);
+      const stealth = quietStealth(g, other);
+      const active = radarOn
+        ? Math.max(0, vision - stealth)
+        : spec.submersible && !unit.jammedUntil
+          ? emit > signalPoints.base
+            ? vision
+            : Math.max(0, vision - stealth)
+          : 0;
+      reach = Math.max(emit, active);
+    }
     const range = reach * Math.sqrt(3) + 1e-6;
     if (
       Math.hypot(other.x - unit.x, other.z - unit.z) <= range &&
+      !acrossRidge(g.grid, unit, other) &&
+      (!surfaceUnits[other.kind].submersible ||
+        openWater(g.grid, unit, other)) &&
       visible(g, other, unit.team)
     )
       ids.add(other.id);

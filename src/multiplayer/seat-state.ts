@@ -14,7 +14,7 @@ import {
 } from "../game/isles";
 import { simulationScratch } from "../game/simulation-scratch";
 import { newSearch } from "../game/submarine-search";
-import { aircraft, isSupportAir } from "../game/unit-spec";
+import { aircraft, isSupportAir, surfaceUnits } from "../game/unit-spec";
 import type { View } from "./duel";
 
 const noRemoteRng = (): number => {
@@ -103,6 +103,8 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     team: side(v, u.team),
     kind: u.kind,
     ...(u.jammedUntil !== undefined ? { jammedUntil: u.jammedUntil } : {}),
+    ...(a?.movedUntil !== undefined ? { movedUntil: a.movedUntil } : {}),
+    ...(a?.firedUntil !== undefined ? { firedUntil: a.firedUntil } : {}),
     ...(a?.resumeSonar !== undefined ? { resumeSonar: a.resumeSonar } : {}),
     ...(a?.railTarget !== undefined ? { railTarget: a.railTarget } : {}),
     x: u.x,
@@ -134,6 +136,34 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     target: a?.target ?? null,
     targetMode: a?.targetMode ?? "pursue",
   };
+}
+
+export function trackPiece(
+  g: State,
+  v: View,
+  track: {
+    id: number;
+    team: Team;
+    kind: Unit["kind"];
+    max: number;
+    x: number;
+    z: number;
+    hp: number;
+  },
+): Unit {
+  return piece(g, v, {
+    id: track.id,
+    team: track.team,
+    kind: track.kind,
+    x: track.x,
+    z: track.z,
+    hp: track.hp,
+    max: track.max,
+    jammedUntil: undefined,
+    area: false,
+    depth: surfaceUnits[track.kind].submersible ? "normal" : null,
+    own: null,
+  });
 }
 
 function plane(g: State, v: View, f: View["planes"][number]): Fighter {

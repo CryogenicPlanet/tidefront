@@ -10,7 +10,7 @@ import {
 import { playbackFrame, type ShowEffect } from "./playback";
 import { hasReplayActivity } from "./turn-replay";
 import type { Reply } from "./duel";
-import { seatState, syncSeat } from "./seat-state";
+import { seatState, syncSeat, trackPiece } from "./seat-state";
 import { seatOrders } from "./seat-orders";
 import { createProductionDraft } from "./production-draft";
 import type { JobKind } from "../schema";
@@ -430,7 +430,22 @@ export function createSession(
 
       const t = Math.min(1, tick / 200);
       state.time = snapshot.view.time + t * 10;
-      for (const { id, samples, sunkAt } of next.tracks ?? []) {
+      const activeTracks = next.tracks ?? [];
+      for (const track of activeTracks) {
+        const { id, samples, sunkAt, at = 0 } = track;
+        if (tick < at * 10) continue;
+        // If a unit was lost in fog and re-acquired later in the same turn, let
+        // the newer track segment take over once its start tick is reached.
+        if (
+          activeTracks.some(
+            (other) =>
+              other !== track &&
+              other.id === id &&
+              (other.at ?? 0) > at &&
+              tick >= (other.at ?? 0) * 10,
+          )
+        )
+          continue;
         if (sunkAt !== undefined && tick >= sunkAt) {
           if (previous < sunkAt) {
             const lost = state.units.find((u) => u.id === id);
@@ -439,9 +454,22 @@ export function createSession(
           }
           continue;
         }
-        const unit = state.units.find((u) => u.id === id);
+        let unit = state.units.find((u) => u.id === id);
+        if (!unit && track.kind !== undefined && track.team !== undefined) {
+          const [x, z, hp] = samples[0];
+          unit = trackPiece(state, next.view, {
+            id,
+            team: track.team,
+            kind: track.kind,
+            max: track.max ?? hp,
+            x,
+            z,
+            hp,
+          });
+          state.units.push(unit);
+        }
         if (!unit) continue;
-        const f = Math.min(samples.length - 1, t * 20);
+        const f = Math.min(samples.length - 1, Math.max(0, t * 20 - at));
         const a = samples[Math.floor(f)];
         const b = samples[Math.ceil(f)];
         const mix = f % 1;

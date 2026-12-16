@@ -58,7 +58,14 @@ export const portFinish: T.Material["onBeforeCompile"] = (shader) => {
     // Narrow slashes of late sunlight on the otherwise cool vertical faces.
     float glint=smoothstep(.83,.84,fract(site.x*.92+site.z*.59-site.y*.28));
     paint+=base*glint*.15*vec3(1.,.55,.32)*detail;
-    outgoingLight=mix(paint,outgoingLight,.21);
+    // Let the actual cast shadows break up large painted roof planes.
+    outgoingLight=mix(paint,outgoingLight,.46);
+    float slope=abs(worldN.y);
+    vec2 course=vec2(site.x+site.z,site.y)*vec2(19.,36.);
+    float masonry=smoothstep(.88,.97,fract(course.y));
+    float rib=smoothstep(.81,.98,fract((site.z+site.x*.13)*25.));
+    outgoingLight*=1.-detail*(.16*masonry*(1.-slope)+.11*rib*slope);
+    outgoingLight*=.74+.26*smoothstep(.18,.51,site.y);
     outgoingLight*=mix(vec3(1.),mix(vec3(.38,.59,.93),vec3(1.6,.83,.38),sun),evening);
     // Warm pinpricks in dark seaward glass as the sun dips below the roofs.
     float glass=(1.-smoothstep(.06,.18,max(base.r,base.g)))*(1.-abs(worldN.y));

@@ -1,3 +1,4 @@
+import { climateShader } from "./climate";
 import * as T from "three";
 
 export const fogOrder = 100;
@@ -54,9 +55,16 @@ function cumulus() {
 
 // The owner of each pixel is the nearest hex center, exactly as in grid.ts.
 // Filter the cloud lighting across that edge, never unknown-world opacity.
-export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
+export function createCloudFogLayer(
+  vision: T.Texture,
+  noise: T.Texture,
+  climate: { value: number },
+  scale: { value: number },
+) {
   const uniforms = {
     uTime: { value: 0 },
+    uClimate: climate,
+    uScale: scale,
     uVision: { value: vision },
     uNoise: { value: noise },
     uClouds: { value: cumulus() },
@@ -75,7 +83,8 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
    }`,
     fragmentShader: `
    varying vec2 p;
-   uniform float uTime;
+   ${climateShader}
+   uniform float uTime,uScale;
    uniform sampler2D uVision,uNoise,uClouds;
    void main(){
     vec2 size=vec2(textureSize(uVision,0));
@@ -152,6 +161,15 @@ export function createCloudFogLayer(vision: T.Texture, noise: T.Texture) {
     mist=mix(mist,vec3(.076,.165,.235),.34*etch*rim);
     float cloudCover=smoothstep(.28,.5,mass+.054*rim);
     mist=mix(vec3(.058,.112,.18),mist,cloudCover*(.63+.35*rim+.04*(detail.b-.5)));
+    if(uClimate==FJORDS){
+      mist=mix(mist,vec3(.41,.56,.71),.26*cloudCover);
+    }else if(uClimate==ATOLLS){
+      mist*=vec3(.92,1.10,1.07);
+    }else if(uClimate==LOCKS){
+      mist=mix(mist,vec3(.83,.56,.36),.29*smoothstep(.39,.64,face));
+    }
+    // Keep the outline legible at chart zoom without moving the visibility edge.
+    mist=mix(vec3(.062,.118,.17)+.23*mist,mist,smoothstep(9.,16.,uScale));
     // Feather only into charted water. No amount of noise or adjacent
     // visibility can open a hole on the unknown side of the boundary.
     // Distance to the bisector between the nearest known and unknown

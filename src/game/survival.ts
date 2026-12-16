@@ -326,7 +326,9 @@ function launchGroup(
   return false;
 }
 
-const budget = (s: number) => Math.floor(1.6 * s + (s * s) / 100);
+// Timed formations are funded separately. Increase the continuous stream
+// by about five gold per turn each minute, leaving room for those groups.
+const budget = (s: number) => Math.floor(1.5 * s + (s * s) / 240);
 
 // Integrate a continuous budget in whole credits. Crossing a simulation
 // second, rather than clicking End turn, drives both funding and launches.

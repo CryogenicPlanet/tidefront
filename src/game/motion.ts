@@ -1,9 +1,22 @@
-// Presentation paths only. Visibility, interception and hit tests use the simulation.
+// Paths shared by the board, replay and simulation.
 export type Point = { x: number; z: number };
 export const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 export function smooth(n: number) {
   const u = clamp01(n);
   return u * u * (3 - 2 * u);
+}
+// The laser contact and the last rendered sample use the same flight curve.
+export function missilePosition(start: Point, end: Point, t: number) {
+  const rise = Math.max(0, t - 0.131);
+  const f = t * (0.67 + 0.33 * t) * smooth((t - 0.203) / 0.298);
+  const deckHeight = 0.15 + Math.max(0, rise * 8 - 0.416);
+  return {
+    x: start.x + (end.x - start.x) * f,
+    z: start.z + (end.z - start.z) * f,
+    y:
+      deckHeight +
+      (0.46 + 3.5 * Math.sin(Math.PI * t) - deckHeight) * smooth(rise / 0.32),
+  };
 }
 export const angleDelta = (a: number, b: number) =>
   Math.atan2(Math.sin(b - a), Math.cos(b - a));

@@ -47,6 +47,9 @@ test("detected subs cannot dive, and only hidden friendly submarines accept dive
   const { g, sub, ship, hunter, ally } = encounter();
   expect(setDive(g, ally.id, true)).toBeFalse();
   expect(setDive(g, hunter.id, true)).toBeFalse();
+  // Adjacent enemy destroyer already exposes the sub at surface depth, preventing dive.
+  expect(setDive(g, sub.id, true)).toBeFalse();
+  ship.x = sub.x + Math.sqrt(3) * 2;
   ship.sonar = true;
   expect(setDive(g, sub.id, true)).toBeFalse();
   ship.sonar = false;
@@ -197,7 +200,11 @@ test("distant carrier hits give a temporary warning without a target or map pin"
 test("adjacent destroyers spot and deal 12 damage to a deep sub, losing contact outside one hex", () => {
   const { g, sub, ship } = encounter();
   g.units = [ship, sub];
+  // Dive while outside adjacent contact, then sail the destroyer alongside.
+  const adjacentX = ship.x;
+  ship.x = sub.x + Math.sqrt(3) * 2;
   expect(setDive(g, sub.id, true)).toBeTrue();
+  ship.x = adjacentX;
   expect(visible(g, sub, 1)).toBeTrue();
   expect(canHit(ship, sub)).toBeTrue();
   expect(engage(g, ship.id, sub.id, 1)).toBeTrue();

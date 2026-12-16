@@ -4,7 +4,14 @@ import { screening, protects, escortRadius } from "./fleet";
 import { inShallows } from "./matchups";
 
 export const sight = surfaceValues("sight");
-export const signalPoints = { base: 3, radar: 3, sonar: 4, boost: 2 };
+export const signalPoints = {
+  base: 3,
+  radar: 3,
+  sonar: 4,
+  boost: 2,
+  wake: 1,
+  flash: 3,
+};
 export const hasRadar = (u: Unit) => surfaceUnits[u.kind].radar;
 export type SensorPosture =
   | {
@@ -67,14 +74,47 @@ export const unitVision = (u: Unit) => {
 // Board-game signal points. An emitting piece can be visible outside charted terrain.
 export function emissions(g: State, u: Unit) {
   const posture = sensorPosture(u);
+  const wake =
+    hasRadar(u) && u.movedUntil !== undefined && u.movedUntil > g.time
+      ? signalPoints.wake
+      : 0;
+  const flash =
+    hasRadar(u) && u.firedUntil !== undefined && u.firedUntil > g.time
+      ? signalPoints.flash
+      : 0;
   if (posture._tag === "Jammed")
-    return { radar: 0, sonar: 0, boost: 0, total: 0, range: 3 };
-  const radar = u.radarOff ? 0 : signalPoints.radar;
+    return {
+      radar: 0,
+      sonar: 0,
+      boost: 0,
+      wake,
+      flash,
+      total: 0,
+      range: signalPoints.base + wake + flash,
+    };
+  const radar = hasRadar(u) && !u.radarOff ? signalPoints.radar : 0;
   const sonar = posture._tag === "ActiveSonar" ? signalPoints.sonar : 0;
   const boost = screening(g, u) ? signalPoints.boost : 0;
   const total = radar + sonar + boost;
-  return { radar, sonar, boost, total, range: signalPoints.base + total };
+  return {
+    radar,
+    sonar,
+    boost,
+    wake,
+    flash,
+    total,
+    range: signalPoints.base + total + wake + flash,
+  };
 }
+export function quietStealth(g: State, u: Unit) {
+  const e = emissions(g, u);
+  if (e.total > 0 || e.flash > 0) return 0;
+  return e.wake > 0 ? 2 : 3;
+}
+export const radarAirRange = (u: Unit) =>
+  hasRadar(u) && !u.radarOff && !u.jammedUntil
+    ? Math.min(15, unitVision(u) + 8)
+    : 0;
 export type SensorMode = "quiet" | "radar" | "active";
 
 export function sensorMode(u: Unit): SensorMode {

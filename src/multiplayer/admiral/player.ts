@@ -1,6 +1,7 @@
 import {
   cityBase,
   cityTileOfBase,
+  interceptorRange,
   patrolLimit,
   patrolRange,
 } from "../../game/air";
@@ -34,6 +35,7 @@ const PATROL_STEP_WORLD = patrolRange * SQ3 - 0.08;
 const PATROL_LIMIT_WORLD = patrolLimit * SQ3 - 0.08;
 const AIR_STRIKE_RANGE = 13 * SQ3 - 0.05;
 const AIR_COVER_RANGE = 9 * SQ3 + 0.05;
+const INTERCEPTOR_COVER_RANGE = interceptorRange * SQ3 + 0.05;
 const SUB_RANGE = surfaceUnits.submarine.range - 0.05;
 type UnitView = View["units"][number];
 type CityView = View["cities"][number];
@@ -199,7 +201,12 @@ export function createAdmiral(
       return sum;
     };
 
-    const enemyAirBases: { pos: Pt; cover: number }[] = [];
+    const enemyAirBases: {
+      pos: Pt;
+      cover: number;
+      multiCover: number;
+      interceptorCover: number;
+    }[] = [];
     const seenEnemyAirBase = new Set<number>();
     for (const ac of view.airCover) {
       const pos =
@@ -208,14 +215,23 @@ export function createAdmiral(
           : foes.find((f) => f.id === ac.base);
       if (!pos) continue;
       seenEnemyAirBase.add(ac.base);
+      const multiCover = ac.multirole;
+      const interceptorCover = ac.interceptor * 1.4;
       enemyAirBases.push({
         pos,
-        cover: ac.multirole + ac.interceptor * 1.4,
+        cover: multiCover + interceptorCover,
+        multiCover,
+        interceptorCover,
       });
     }
     for (const [fid, mem] of rememberedFoes) {
       if (mem.kind !== "carrier" || seenEnemyAirBase.has(fid)) continue;
-      enemyAirBases.push({ pos: { x: mem.x, z: mem.z }, cover: 2.5 });
+      enemyAirBases.push({
+        pos: { x: mem.x, z: mem.z },
+        cover: 2.5,
+        multiCover: 2.5,
+        interceptorCover: 0,
+      });
     }
     for (const c of nonOwnCities) {
       if (
@@ -223,12 +239,24 @@ export function createAdmiral(
         c.level >= 2 &&
         !seenEnemyAirBase.has(cityBase(c.tile))
       ) {
+        const cover = c.live ? 0 : 1;
         enemyAirBases.push({
           pos: grid.tilePos(c.tile),
-          cover: c.live ? 0 : 1,
+          cover,
+          multiCover: cover,
+          interceptorCover: 0,
         });
       }
     }
+
+    const baseCoverAt = (b: (typeof enemyAirBases)[number], p: Pt): number => {
+      const d = dist(p, b.pos);
+      let c = 0;
+      if (b.interceptorCover > 0 && d <= INTERCEPTOR_COVER_RANGE)
+        c += b.interceptorCover;
+      if (b.multiCover > 0 && d <= AIR_COVER_RANGE) c += b.multiCover;
+      return c;
+    };
 
     const enemySamSites = foes.flatMap((foe) => {
       const sam = surfaceUnits[foe.kind].sam;
@@ -243,18 +271,19 @@ export function createAdmiral(
     });
 
     const maxEnemyCoverAt = (p: Pt): number => {
-      let best = 0;
-      for (const b of enemyAirBases) {
-        if (dist(p, b.pos) <= AIR_COVER_RANGE && b.cover > best) {
-          best = b.cover;
-        }
-      }
+      let airTotal = 0;
+      for (const b of enemyAirBases) airTotal += baseCoverAt(b, p);
+      let samBest = 0;
       for (const s of enemySamSites) {
-        if (dist(p, s.pos) <= s.radius && s.cover > best) {
-          best = s.cover;
+        if (
+          dist(p, s.pos) <= s.radius &&
+          !grid.acrossKnownRidge(s.pos, p) &&
+          s.cover > samBest
+        ) {
+          samBest = s.cover;
         }
       }
-      return best;
+      return Math.max(airTotal, samBest);
     };
 
     // Uncharted frontier lattice (seat-symmetric).
@@ -390,20 +419,50 @@ export function createAdmiral(
         }
       }
 
-      // Keep emissions low while the patrol supplies visibility.
-      if (
-        (u.kind === "frigate" ||
-          u.kind === "destroyer" ||
-          u.kind === "carrier" ||
-          u.kind === "cruiser") &&
-        own.signal &&
-        own.signal.radar > 0 &&
-        !own.sonar &&
-        own.screenReady <= view.time + 20 &&
-        own.radarReady <= view.time &&
-        own.sonarUntil <= view.time
-      ) {
-        book.add({ kind: "emcon", id: u.id, on: true });
+      // Evaluate Destroyer active sonar BEFORE EMCON so quiet destroyers can wake
+      // up to hunt submarines, echoes, or cut routes over open water.
+      let wantsActiveSonar = false;
+      if (u.kind === "destroyer" && own.canPing && !u.jammedUntil) {
+        const nearEcho = view.echoes.some(
+          (e) => dist(u, grid.tilePos(e.tile)) <= 10 * SQ3,
+        );
+        const nearCut = cutRouteTiles.some((p) => dist(u, p) <= 10 * SQ3);
+        const nearEnemySub = foes.some(
+          (f) =>
+            f.kind === "submarine" &&
+            dist(u, f) <= 8 * SQ3 &&
+            grid.openKnownWater(u, f),
+        );
+        wantsActiveSonar = nearEcho || nearCut || nearEnemySub || own.warning;
+        if (wantsActiveSonar && !own.sonar) {
+          book.add({ kind: "sonar", id: u.id, on: true });
+        } else if (!wantsActiveSonar && own.sonar) {
+          book.add({ kind: "sonar", id: u.id, on: false });
+        }
+      }
+
+      // Radar discipline: keep radar ON for scouts (Frigates) and Carriers so
+      // their active surface radar and air-search early warning stay online.
+      // Only quiet Cruisers and non-pinging Destroyers when stealth helps.
+      if (own.signal && !u.jammedUntil) {
+        const spec = surfaceUnits[u.kind];
+        const wantsRadar =
+          spec.veteranSight > 0 ||
+          spec.aiRole === "carrier" ||
+          wantsActiveSonar;
+        if (wantsRadar && own.signal.radar === 0 && !own.sonar) {
+          book.add({ kind: "emcon", id: u.id, on: false });
+        } else if (
+          !wantsRadar &&
+          (u.kind === "destroyer" || u.kind === "cruiser") &&
+          own.signal.radar > 0 &&
+          !own.sonar &&
+          own.screenReady <= view.time + 20 &&
+          own.radarReady <= view.time &&
+          own.sonarUntil <= view.time
+        ) {
+          book.add({ kind: "emcon", id: u.id, on: true });
+        }
       }
 
       // Submarine depth & covert blockade.
@@ -422,23 +481,6 @@ export function createAdmiral(
           book.add({ kind: "blockade", id: u.id, on: true });
         } else if (own.blockade && hasTorpTarget) {
           book.add({ kind: u.area ? "area" : "blockade", id: u.id, on: false });
-        }
-      }
-
-      // Destroyer active sonar.
-      if (u.kind === "destroyer" && own.canPing) {
-        const nearEcho = view.echoes.some(
-          (e) => dist(u, grid.tilePos(e.tile)) <= 10 * SQ3,
-        );
-        const nearCut = cutRouteTiles.some((p) => dist(u, p) <= 10 * SQ3);
-        const nearEnemySub = foes.some(
-          (f) => f.kind === "submarine" && dist(u, f) <= 8 * SQ3,
-        );
-        const wantSonar = nearEcho || nearCut || nearEnemySub || own.warning;
-        if (wantSonar && !own.sonar && own.signal && own.signal.radar > 0) {
-          book.add({ kind: "sonar", id: u.id, on: true });
-        } else if (!wantSonar && own.sonar) {
-          book.add({ kind: "sonar", id: u.id, on: false });
         }
       }
     }
@@ -581,7 +623,12 @@ export function createAdmiral(
         let dangerPen = 0;
         for (const b of enemyAirBases) {
           const d = dist(tp, b.pos);
-          const pad = b.cover > 0 ? safeMinDist : 10.5 * SQ3;
+          const pad =
+            b.interceptorCover > 0
+              ? Math.max(safeMinDist, INTERCEPTOR_COVER_RANGE + 1.5 * SQ3)
+              : b.cover > 0
+                ? safeMinDist
+                : 10.5 * SQ3;
           if (d < pad) {
             dangerPen += (pad - d) * 45 + 220;
           }
@@ -800,16 +847,11 @@ export function createAdmiral(
         const d = dist(ab.pos, foe);
         if (d > AIR_STRIKE_RANGE) continue;
 
-        // Check strongest enemy airbase covering this target (skipping already-baited ones).
+        // Sum covering enemy airbases (multi-base scrambling, 18-hex interceptors).
         let enemyCover = 0;
         for (let i = 0; i < enemyAirBases.length; i++) {
           if (baitedEnemyBase.has(i)) continue;
-          if (
-            dist(foe, enemyAirBases[i].pos) <= AIR_COVER_RANGE &&
-            enemyAirBases[i].cover > enemyCover
-          ) {
-            enemyCover = enemyAirBases[i].cover;
-          }
+          enemyCover += baseCoverAt(enemyAirBases[i], foe);
         }
         const surviving = Math.max(0, ab.wingCount - enemyCover * 0.75);
         if (surviving < 0.65 && foe.hp > 25) continue; // don't feed fighters into heavy air cover for 0 damage!
@@ -866,12 +908,10 @@ export function createAdmiral(
               let maxC = 0;
               let idx = -1;
               for (let i = 0; i < enemyAirBases.length; i++) {
-                if (
-                  !baitedEnemyBase.has(i) &&
-                  dist(tFoe, enemyAirBases[i].pos) <= AIR_COVER_RANGE &&
-                  enemyAirBases[i].cover > maxC
-                ) {
-                  maxC = enemyAirBases[i].cover;
+                if (baitedEnemyBase.has(i)) continue;
+                const cover = baseCoverAt(enemyAirBases[i], tFoe);
+                if (cover > maxC) {
+                  maxC = cover;
                   idx = i;
                 }
               }

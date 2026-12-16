@@ -33,10 +33,10 @@ export function sensorPicker(
             : "Radar + sonar",
     detail:
       mode === "quiet"
-        ? "Passive listening only. Harder to detect."
+        ? "Passive listening only. Turns off air-search radar; moving (+1) or firing (+3) still raises signature."
         : mode === "radar"
-          ? "See further for one turn. Needed for defense boost."
-          : "Reveals nearby submarines for one turn.",
+          ? "Active surface and air-search radar (blocked by mountains). Needed for defense boost."
+          : "Reveals nearby submarines across open water for one turn.",
     disabled: mode !== current && !canSetSensors(g, ships, mode),
   }));
   const held = !choices.some((c) => !c.disabled && c.value !== current);

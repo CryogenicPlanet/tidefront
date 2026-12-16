@@ -9,6 +9,10 @@ import * as T from "three";
 import type { SculptKit } from "./palette";
 
 const box = new T.BoxGeometry();
+// Align the hub with the cap convention in inkArchitecture, so that
+// the rim gets a single ink outline instead of spokes on every facet.
+const scar = new T.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+scar.setIndex(Array.from({ length: 9 }, (_, i) => [i + 1, i + 2, 0]).flat());
 const drum = new T.CylinderGeometry(1, 1, 1, 12);
 const vault = new T.CylinderGeometry(1, 1, 1, 8, 1, false, 0, Math.PI);
 const ink = "#172e38",
@@ -25,6 +29,7 @@ export function airfield(
   trim: string,
   expanding = false,
   cratered = false,
+  runwayWear = 0,
 ) {
   const slab = (
     c: string,
@@ -47,13 +52,32 @@ export function airfield(
   ) => slab(c, x, y, z, w, 0.0018, d, yaw);
   const axis = stripAxis;
   const runwayEnd = stripEnd(upgraded);
+  // Burnt asphalt is flush with the strip once it reopens. Stagger the
+  // scars across the paint, preserving the same positions through repair.
+  const scars = cratered ? 3 : runwayWear;
+  for (let i = 0; i < scars; i++) {
+    const x = axis + [0.038, -0.043, 0.021][i];
+    const z = [0.282, -0.11, -0.468][i];
+    const r = [0.128, 0.154, 0.093][i] * (cratered ? 1.14 : 0.8);
+    site.add(scar, "#573f31", x, 0.338, z, r, 1, r, i);
+    site.add(scar, "#23232a", x, 0.34, z, r * 0.78, 1, r * 0.78, i);
+    for (let j = 0; j < 7; j++) {
+      const angle = i + j * 0.895;
+      const spread = r * (j % 2 ? 1.08 : 0.87);
+      line(
+        j % 3 ? "#343037" : "#a58a69",
+        x + Math.sin(angle) * spread,
+        z + Math.cos(angle) * spread,
+        j % 2 ? 0.014 : 0.027,
+        r * (j % 2 ? 0.63 : 0.38),
+        angle + 0.29,
+        0.342,
+      );
+    }
+  }
   if (cratered) {
     // Keep the closure visible even when the port label collapses at map zoom.
     for (const side of [-1, 1]) {
-      const x = axis + side * 0.041;
-      const z = side * 0.26;
-      site.add(drum, "#754631", x, 0.341, z, 0.134, 0.006, 0.11);
-      site.add(drum, "#241f24", x, 0.345, z, 0.105, 0.006, 0.081);
       for (const angle of [-0.76, 0.76])
         line(amber, axis, side * (runwayEnd - 0.19), 0.05, 0.32, angle, 0.342);
     }

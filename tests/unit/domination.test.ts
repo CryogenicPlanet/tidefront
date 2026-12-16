@@ -213,7 +213,8 @@ test("escort bubbles stack with a cap, fall off with distance and recharge", () 
   place(a, col + 4, row);
   const one = protection(g, deck);
   expect(one.missile).toBe(59);
-  expect(one.aa).toBe(21);
+  expect(one.aa).toBe(28);
+  expect(one.aaHitPercent).toBe(42);
   place(b, col + 10, row);
   expect(protection(g, deck).missile).toBe(77);
   expect(deploy(g, a)).toBeTrue();

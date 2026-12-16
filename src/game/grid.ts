@@ -87,12 +87,21 @@ export function openWater(
 ) {
   return clearSegment(map.islands, a, b, false, chart);
 }
+export function openWaterFrom(
+  map: Grid,
+  origin: Tile,
+  b: Point,
+  chart?: ReadonlySet<number>,
+) {
+  return clearSegment(map.islands, origin, b, false, chart, origin);
+}
 function clearSegment(
   obstacles: Tile[],
   a: Point,
   b: Point,
   skipEnds = false,
   chart?: ReadonlySet<number>,
+  ignore?: Tile,
 ) {
   const ax = a.x,
     az = a.z;
@@ -114,6 +123,7 @@ function clearSegment(
   const epsLimit = halfDx + 1e-8;
   for (let k = 0; k < obstacles.length; k++) {
     const tile = obstacles[k];
+    if (ignore && tile === ignore) continue;
     if (skipEnds && (tile === a || tile === b)) continue;
     const tx = tile.x,
       tz = tile.z;

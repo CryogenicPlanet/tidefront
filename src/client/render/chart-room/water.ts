@@ -1,3 +1,4 @@
+import { climateShader } from "./climate";
 import { reliefShader } from "./terrain-rays";
 import { hullRays, hullShader } from "./hull-rays";
 import { cloudField } from "./cinematic";
@@ -70,6 +71,7 @@ export function createPelagicOcean(opts: {
   const hulls = hullRays();
   const uniforms = {
     ...hulls.uniforms,
+    uClimate: { value: 0 },
     uTraceTerrain: { value: 0 },
     uRelief: { value: null as T.DataTexture | null },
     ...T.UniformsUtils.clone(T.ShaderLib.shadow.uniforms),
@@ -112,6 +114,7 @@ export function createPelagicOcean(opts: {
    uniform vec3 uPulse[4],uSunDir;
    uniform bool uMoving,uLighting,uWeather;
    uniform float uNight;
+   ${climateShader}
    ${cloudField}
    ${hullShader}
    ${reliefShader}
@@ -171,7 +174,7 @@ export function createPelagicOcean(opts: {
     vec4 wind=texture2D(uNoise,mat2(.087,-.072,.047,.205)*p+vec2(-.009*t,-.028*t)+swell.rg*.008);
     vec4 chop=texture2D(uNoise,p*vec2(.18,.51)+vec2(.014*t,-.051*t)+wind.rg*.009);
     vec4 grain=texture2D(uNoise,mat2(.37,.16,-.11,.68)*p+vec2(-.025*t,.068*t)+swell.rg*.007);
-    float farDetail=smoothstep(8.,44.,uScale);
+    float farDetail=smoothstep(9.,44.,uScale);
     vec2 slope=.19*groundswell.rg+.28*swell.rg+.26*wind.rg+.17*chop.rg+.10*grain.rg-.5;
     slope+=.046*vec2(sin(dot(p,vec2(1.51,4.88))-t*1.8+groundswell.a*6.),cos(dot(p,vec2(-2.41,9.12))+t*2.25+swell.a*4.));
     float d=(texture2D(uBathymetry,p/256.+.5+.5/vec2(textureSize(uBathymetry,0))).r*255.-32.)/55.;
@@ -202,7 +205,25 @@ export function createPelagicOcean(opts: {
     float sunPatch=smoothstep(.35,.67,weather.a+.22*(weather.b-.5));
     vec3 deep=mix(vec3(.037,.093,.189),vec3(.062,.319,.426),sunPatch);
     vec3 bank=mix(vec3(.019,.183,.296),vec3(.074,.484,.524),sunPatch);
+    // Mineral colour under the animated surface. Reuse the same broad
+    // weather field on land and sea to keep cloud breaks continuous.
+    if(uClimate==FJORDS){
+      deep=mix(vec3(.052,.104,.193),vec3(.16,.303,.401),sunPatch);
+      bank=mix(vec3(.072,.196,.285),vec3(.254,.467,.549),sunPatch);
+    }else if(uClimate==ATOLLS){
+      deep=mix(vec3(.018,.134,.265),vec3(.024,.365,.492),sunPatch);
+      bank=mix(vec3(.013,.298,.405),vec3(.083,.613,.629),sunPatch);
+    }else if(uClimate==LOCKS){
+      deep=mix(vec3(.065,.127,.176),vec3(.174,.315,.329),sunPatch);
+      bank=mix(vec3(.084,.225,.248),vec3(.264,.459,.413),sunPatch);
+    }
     vec3 water=mix(deep,bank,shelf);
+    // Chart scale suppresses high-frequency surf while retaining a painted
+    // bathymetric edge. The hex grid and transient firelight go on top.
+    float sailing=smoothstep(9.,16.,uScale);
+    vec3 chartBlue=mix(vec3(.077,.174,.249),water,.42);
+    chartBlue+=vec3(.049,.104,.11)*(1.-smoothstep(.21,1.61,d));
+    chartBlue+=vec3(.106,.16,.162)*(1.-smoothstep(.0,.28,d));
     float shallows=0.;
     vec4 geology=vec4(.5);
     if(d<3.2){
@@ -215,6 +236,9 @@ export function createPelagicOcean(opts: {
         float shoal=reef+.24*(brush.a-.5)+.12*(grain.b-.5);
         float sandbar=(1.-smoothstep(.52,.64,shoal))*.42+(1.-smoothstep(.91,1.06,shoal))*.25;
         lagoon=mix(lagoon,vec3(.28,.78,.73),sandbar*(.62+.38*sunPatch));
+        if(uClimate==FJORDS)lagoon=mix(lagoon,vec3(.29,.46,.56),.6);
+        if(uClimate==ATOLLS)lagoon+=vec3(.022,.119,.054)*(.58+.42*sunPatch);
+        if(uClimate==LOCKS)lagoon=mix(lagoon,vec3(.48,.56,.39),.51);
         water=mix(water,lagoon,shallows);
       }
       water+=vec3(.037,.080,.106)*(lightBand-.94*shadowBand)*(.58+.42*farDetail);
@@ -330,15 +354,16 @@ export function createPelagicOcean(opts: {
       }
     }
     #endif
+    vec3 sunshine=uClimate==FJORDS ? vec3(.86,.95,1.) : vec3(1.,.91,.683);
     if(spec>.45){
       float sparkle=pow(spec,480.)*smoothstep(.28,.65,grain.b);
       float flash=glitter*glitter*(.26+1.25*sun)*shadow*smoothstep(.05,.56,d);
-      water+=vec3(.98,.875,.654)*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
+      water+=sunshine*(.055*pow(spec,35.)*glitter+sparkle*(.08+1.75*flash));
     }
     // Sparse, warm flecks on the sunward edge of the painted strokes.
     if(farDetail>0.){
       float fleck=smoothstep(.675,.718,.43*brush.b+.37*wind.b+.2*wash.g);
-      water=mix(water,vec3(1.,.888,.716),fleck*sunPatch*shadow*farDetail*.62);
+      water=mix(water,sunshine,fleck*sunPatch*shadow*farDetail*.62);
     }
     // Breakers arrive in sets. A glassy ridge catches light before a thin
     // white lip curls over and fragments into receding patches of foam.
@@ -359,15 +384,27 @@ export function createPelagicOcean(opts: {
     // Broken shafts of peach light across the wave tops. The dark side of
     // each swell has a smaller hard-edged shadow in the same direction.
     float opening=smoothstep(.51,.755,weather.a*.67+wash.a*.33+.24*(weather.b-.48));
-    water=mix(water,vec3(.96,.59,.354),opening*(uMoving?.032:.14)*shadow);
+    water=mix(water,uClimate==FJORDS ? sunshine : vec3(.96,.59,.354),opening*(uMoving?.032:.14)*shadow);
     if(farDetail>0.){
       float chip=.39*brush.b+.36*wind.b+.25*grain.b;
       float glint=smoothstep(.54,.61,chip)*smoothstep(.42,.65,wash.b);
       float cap=smoothstep(.56,.585,.54*wind.b+.46*brush.b)*(1.-smoothstep(.585,.619,.54*wind.b+.46*brush.b));
       float scatter=(.16+.84*opening)*shadow*farDetail*smoothstep(.15,.64,d);
-      water=mix(water,vec3(1.,.91,.683),min(.94,scatter*(glint*.87+cap*.53*lightBand)));
+      water=mix(water,sunshine,min(.94,scatter*(glint*.87+cap*.53*lightBand)));
       if(shallows>0.)water=mix(water,vec3(.96,1.,.87),smoothstep(.61,.695,chip)*shallows*.57*farDetail);
     }
+    if(uClimate==FJORDS){
+      // Silver banks of low sea mist stretch along the lee of the cliffs.
+      float vapor=smoothstep(.43,.72,wash.a+.19*(brush.a-.5)+.12*(wind.b-.5));
+      float inshore=smoothstep(.19,.66,d)*(1.-smoothstep(2.,5.,d));
+      water=mix(water,vec3(.71,.81,.86),vapor*(.082+.24*inshore));
+    }else if(uClimate==LOCKS){
+      // Amber lanes in the gaps between haze banks, broken up by wind.
+      float haze=smoothstep(.44,.68,.58*weather.a+.42*wash.a);
+      float glint=smoothstep(.49,.67,paint+.19*slope.y);
+      water=mix(water,vec3(.96,.64,.37),shadow*haze*(.13+.28*glint));
+    }
+    water=mix(chartBlue*(.79+.21*shadow),water,sailing);
     float grid=1.-smoothstep(.0,max(.008,1.1/uScale),.8660254-edge);
     water=mix(water,vec3(.68,.92,.965),grid*mix(.133,.058,smoothstep(28.,99.,uScale))*smoothstep(5.,20.,uScale)*smoothstep(.05,.62,d));
     if(uMoving){

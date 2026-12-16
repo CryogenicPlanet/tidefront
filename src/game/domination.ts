@@ -336,9 +336,70 @@ export function expand(
     (d.options.format === "annihilation" && enemyPort(c) ? 32 : 0);
   const best = (u: Unit) => Math.min(...targets.map((c) => cost(u, c)));
   const independent = ships.filter((v) => v.leader === null);
+  // Keep land-only air defense units (Mobile AA) defending or capturing ports on
+  // their own island instead of embarking across open sea where lasers are disabled.
+  const sameIsland = (startTile: number): Set<number> => {
+    const start = g.grid.tiles[startTile];
+    const seen = new Set<number>();
+    if (!start?.land) return seen;
+    const queue = [startTile];
+    seen.add(startTile);
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const n of g.grid.neighbors[id]) {
+        if (seen.has(n)) continue;
+        const t = g.grid.tiles[n];
+        if (!t.land || t.mountain) continue;
+        seen.add(n);
+        queue.push(n);
+      }
+    }
+    return seen;
+  };
+  const samUnits = independent.filter((u) => surfaceUnits[u.kind].sam !== null);
+  const guardedPorts = new Set<number>();
+  for (const sam of samUnits) {
+    const cur = g.grid.nearest(sam.x, sam.z);
+    if (!cur.land) {
+      // Stranded at sea: head back to the nearest friendly port on land.
+      const shore = g.cities
+        .filter((c) => c.team === 1)
+        .sort((a, b) => distance(sam, a) - distance(sam, b))[0];
+      if (shore) move(sam, shore.tile);
+      continue;
+    }
+    const island = sameIsland(cur.id);
+    const localThreat = g.cities
+      .filter((c) => c.team === 1 && c.progress > 0 && island.has(c.tile))
+      .sort((a, b) => distance(sam, a) - distance(sam, b))[0];
+    const localTarget = targets
+      .filter((c) => island.has(c.tile) && !reserved.has(c.tile))
+      .sort((a, b) => cost(sam, a) - cost(sam, b))[0];
+    const localGarrison = g.cities
+      .filter(
+        (c) => c.team === 1 && island.has(c.tile) && !guardedPorts.has(c.tile),
+      )
+      .sort(
+        (a, b) =>
+          Number(b === d.capitals[1] || b.star || b.level >= 2) -
+            Number(a === d.capitals[1] || a.star || a.level >= 2) ||
+          distance(sam, a) - distance(sam, b),
+      )[0];
+    const goal = localThreat ?? localTarget ?? localGarrison;
+    if (!goal) continue;
+    guardedPorts.add(goal.tile);
+    if (localTarget && goal === localTarget) reserved.add(goal.tile);
+    if (distance(sam, goal) < 1.85) {
+      sam.path = [];
+      sam.waypoint = null;
+    } else {
+      move(sam, goal.tile);
+    }
+  }
   const capturers = independent.filter(
     (u) =>
       surfaceUnits[u.kind].capture > 0 &&
+      surfaceUnits[u.kind].sam === null &&
       (!surfaceUnits[u.kind].trialOnly || d.options.trials),
   );
   const holding = (u: Unit, c: City) =>
@@ -470,7 +531,9 @@ export function expand(
     d.options.format === "trade" || d.options.format === "annihilation"
       ? targets
       : targets.filter((c) => c.star);
-  const escorts = independent.filter((v) => !capturers.includes(v));
+  const escorts = independent.filter(
+    (v) => !capturers.includes(v) && surfaceUnits[v.kind].sam === null,
+  );
   const support = escorts.filter((u) => surfaceUnits[u.kind].support !== null);
   // Explore the interior with the carrier instead of parking every ship
   // at the first ordinary port discovered by the opening patrol.

@@ -1,7 +1,9 @@
+import { blastShader, blastDetails, dustSkirt } from "./blast";
+import { aftermathShader, impactFan } from "./aftermath";
 import { ascentArt } from "./ascent";
 import { releaseArt } from "./release";
 import { torpedoShader } from "./torpedo-art";
-import {hulls} from "./scale";
+import { hulls } from "./scale";
 import * as T from "three";
 import { seaNoise } from "./water";
 import type { cinemaRig } from "./cinematic";
@@ -18,7 +20,14 @@ type Kind =
   | "heavyLand"
   | "overhead"
   | "breakup";
-type Event = { x: number; z: number; age: number; kind: Kind; phase: number };
+type Event = {
+  x: number;
+  z: number;
+  age: number;
+  kind: Kind;
+  direction: number | undefined;
+  phase: number;
+};
 const Glow = 0,
   Mist = 1,
   Streak = 2,
@@ -59,7 +68,16 @@ export function effects(
   geo.setAttribute("tint", tint);
   geo.setAttribute("params", params);
   const material = new T.ShaderMaterial({
-    uniforms: { oils: cinema?.oils ?? {value:false}, fires: {value: cinema?.reflections ?? Array.from({length:3},()=>new T.Vector4(0,0,0,0))}, uNoise: { value: noise ?? seaNoise() }, tide: { value: 0 } },
+    uniforms: {
+      oils: cinema?.oils ?? { value: false },
+      fires: {
+        value:
+          cinema?.reflections ??
+          Array.from({ length: 3 }, () => new T.Vector4(0, 0, 0, 0)),
+      },
+      uNoise: { value: noise ?? seaNoise() },
+      tide: { value: 0 },
+    },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -105,6 +123,7 @@ export function effects(
      varying vec2 uvp,seed; varying vec4 rgba; varying float mode;uniform sampler2D uNoise; uniform float tide;
      void main(){
        vec2 v=uvp;
+       ${blastShader}
        if(mode< -1.5){
          if(dot(v,v)>1.21)discard;
          vec4 cloud=texture2D(uNoise,seed+v*.089);
@@ -132,6 +151,7 @@ export function effects(
                            rgba.a*min(1.,core+glow*1.45));
          return;
        }
+       ${aftermathShader}
        ${torpedoShader}
        // Opaque cel bands along the curled lip, with shards above the crest.
        if(mode>16.5){
@@ -367,9 +387,16 @@ export function effects(
   batch.renderOrder = 5;
   batch.visible = false;
   scene.add(batch);
-  function emit(x: number, z: number, kind: Kind) {
+  function emit(x: number, z: number, kind: Kind, direction?: number) {
     if (pending.length >= 24) pending.shift();
-    pending.push({ x, z, age: 0, kind, phase: x * 0.514 + z * 0.317 });
+    pending.push({
+      x,
+      z,
+      age: 0,
+      kind,
+      direction,
+      phase: x * 0.514 + z * 0.317,
+    });
   }
   let count = 0;
   let cull = false,
@@ -396,8 +423,7 @@ export function effects(
       let pad: number;
       if (mode < -0.5 && mode > -1.5) {
         // Tracer segment: (r, g, b) is the segment delta vector.
-        pad =
-          0.5 * (Math.abs(r) + Math.abs(b) + 0.75 * Math.abs(g)) + w + 0.5;
+        pad = 0.5 * (Math.abs(r) + Math.abs(b) + 0.75 * Math.abs(g)) + w + 0.5;
       } else {
         pad = (w > h ? w : h) * 0.85 + 0.5;
       }
@@ -409,8 +435,13 @@ export function effects(
       )
         return;
     }
-    if (cinema && (mode === Flame || (mode === Glow && r > .85 && b < .82)))
-      cinema.offer(x,y,z,Math.min(2.4, w * a * (mode === Flame ? 1.8 : .75)));
+    if (cinema && (mode === Flame || (mode === Glow && r > 0.85 && b < 0.82)))
+      cinema.offer(
+        x,
+        y,
+        z,
+        Math.min(2.4, w * a * (mode === Flame ? 1.8 : 0.75)),
+      );
     const i3 = count * 3;
     const i4 = count * 4;
     originArr[i3] = x;
@@ -448,9 +479,18 @@ export function effects(
       const event = pending[i],
         { x, z, kind, phase } = event;
       const heavy = kind === "heavy" || kind === "heavyLand";
-      const age = event.age * (heavy ? .78 : kind === "overhead" ? .82 : 1);
+      const age = event.age * (heavy ? 0.78 : kind === "overhead" ? 0.82 : 1);
       event.age += dt;
-      if (age > (kind === "order" ? 0.79 : kind === "spark" ? 0.28 : 2.26)) {
+      if (
+        age >
+        (kind === "order"
+          ? 0.79
+          : kind === "spark"
+            ? 0.28
+            : kind === "heavy"
+              ? 2.58
+              : 2.26)
+      ) {
         pending.splice(i, 1);
         continue;
       }
@@ -461,6 +501,7 @@ export function effects(
         continue;
       }
       if (kind === "breakup") {
+        blastDetails(stamp, kind, x, 1.62, z, age, phase, event.direction);
         stamp(
           x,
           1.62,
@@ -538,7 +579,8 @@ export function effects(
       }
       const air = kind === "air",
         deep = kind === "deep",
-        wet = kind === "heavy" || kind === "water" || deep || kind === "overhead";
+        wet =
+          kind === "heavy" || kind === "water" || deep || kind === "overhead";
       const y = air
         ? 3.1
         : deep
@@ -548,36 +590,128 @@ export function effects(
             : wet
               ? 0.29
               : 0.55;
+      if (!wet && !air) dustSkirt(stamp, x, z, age, phase, heavy);
       const flash = Math.exp(-age * 9);
-      if(kind==="overhead"){
-        const radius=.7+Math.sqrt(age)*5;
-        stamp(x,.026,z,radius,radius,phase,Surf,.84,.92,1,.92*Math.exp(-age*2));
-        stamp(x,y+.2,z,5.3,2.7,phase,Glow,1,.42,.12,flash*1.25);
-        for(let i=0;i<6;i++){
-          const t=age-.034*i;
-          if(t<0)continue;
-          const a=phase+i*2.4,r=.22+Math.sqrt(t)*.79;
-          const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;
-          const h=y+Math.sqrt(t)*(i%2?1.1:1.65);
-          const w=.53+Math.sqrt(t)*1.08;
-          stamp(px,h,pz,w,w*1.32,a,Smoke,Math.exp(-3*t),0,0,Math.min(.96,1.7-t));
-          if(t<.84)stamp(px,h-.18,pz,w,w*1.19,a,Flame,1-t,0,0,Math.min(1,(.84-t)*4));
+      if (kind === "overhead") {
+        const radius = 0.7 + Math.sqrt(age) * 5;
+        stamp(
+          x,
+          0.026,
+          z,
+          radius,
+          radius,
+          phase,
+          Surf,
+          0.84,
+          0.92,
+          1,
+          0.92 * Math.exp(-age * 2),
+        );
+        stamp(
+          x,
+          y + 0.2,
+          z,
+          5.3,
+          2.7,
+          phase,
+          Glow,
+          1,
+          0.42,
+          0.12,
+          flash * 1.25,
+        );
+        for (let i = 0; i < 6; i++) {
+          const t = age - 0.034 * i;
+          if (t < 0) continue;
+          const a = phase + i * 2.4,
+            r = 0.22 + Math.sqrt(t) * 0.79;
+          const px = x + Math.cos(a) * r,
+            pz = z + Math.sin(a) * r;
+          const h = y + Math.sqrt(t) * (i % 2 ? 1.1 : 1.65);
+          const w = 0.53 + Math.sqrt(t) * 1.08;
+          stamp(
+            px,
+            h,
+            pz,
+            w,
+            w * 1.32,
+            a,
+            Smoke,
+            Math.exp(-3 * t),
+            0,
+            0,
+            Math.min(0.96, 1.7 - t),
+          );
+          if (t < 0.84)
+            stamp(
+              px,
+              h - 0.18,
+              pz,
+              w,
+              w * 1.19,
+              a,
+              Flame,
+              1 - t,
+              0,
+              0,
+              Math.min(1, (0.84 - t) * 4),
+            );
         }
       }
       if (heavy) {
-        const wave = .8 + 6.5*Math.sqrt(age);
-        if (wet) stamp(x,.03,z,wave,wave,phase,Surf,1,.91,.78,.98*Math.exp(-age*1.65));
-        stamp(x,y+.26,z,6.2,2.5,0,Glow,1,.47,.09,flash);
+        const wave = 0.8 + 6.5 * Math.sqrt(age);
+        if (wet)
+          stamp(
+            x,
+            0.03,
+            z,
+            wave,
+            wave,
+            phase,
+            Surf,
+            1,
+            0.91,
+            0.78,
+            0.98 * Math.exp(-age * 1.65),
+          );
+        stamp(x, y + 0.26, z, 6.2, 2.5, 0, Glow, 1, 0.47, 0.09, flash);
         // A delayed crown rises above the initial flash and rolls outward.
-        for (let i=0;i<9;i++) {
-          const t=age-.05-.025*(i%4);
-          if(t<=0)continue;
-          const a=phase+i*2.4, r=Math.sqrt(t)*(.68+.36*(i%3));
-          const h=y+.3+Math.sqrt(t)*(i%3===0?2.2:1.3);
-          const px=x+r*Math.cos(a), pz=z+r*Math.sin(a);
-          const size=.64+Math.sqrt(t)*1.12;
-          stamp(px,h,pz,size,size*1.19,a,Smoke,Math.exp(-t*3),0,0,Math.min(.94,1.68-t));
-          if(t<.73)stamp(px,h-.13,pz,size,size*1.25,a,Flame,1-t*1.35,0,0,Math.min(1,(.73-t)*4));
+        for (let i = 0; i < 9; i++) {
+          const t = age - 0.05 - 0.025 * (i % 4);
+          if (t <= 0) continue;
+          const a = phase + i * 2.4,
+            r = Math.sqrt(t) * (0.68 + 0.36 * (i % 3));
+          const h = y + 0.3 + Math.sqrt(t) * (i % 3 === 0 ? 2.2 : 1.3);
+          const px = x + r * Math.cos(a),
+            pz = z + r * Math.sin(a);
+          const size = 0.64 + Math.sqrt(t) * 1.12;
+          stamp(
+            px,
+            h,
+            pz,
+            size,
+            size * 1.19,
+            a,
+            Smoke,
+            Math.exp(-t * 3),
+            0,
+            0,
+            Math.min(0.94, 1.68 - t),
+          );
+          if (t < 0.73)
+            stamp(
+              px,
+              h - 0.13,
+              pz,
+              size,
+              size * 1.25,
+              a,
+              Flame,
+              1 - t * 1.35,
+              0,
+              0,
+              Math.min(1, (0.73 - t) * 4),
+            );
         }
       }
       if (!deep && age < 0.26) {
@@ -598,6 +732,8 @@ export function effects(
         );
       }
       if (wet) {
+        if (event.direction !== undefined)
+          impactFan(stamp, x, z, age, event.direction, phase);
         const size = 0.58 + Math.sqrt(age) * 2.72;
         stamp(
           x,
@@ -664,14 +800,14 @@ export function effects(
           const t = age - f * 0.073;
           if (t <= 0) continue;
           const spire = j % 3 === 0;
-          const life = (spire ? 0.78 : 1.04) + f * 0.23;
+          const life = (spire ? 0.48 : 0.63) + f * 0.18;
           const u = t / life;
           if (u >= 1) continue;
           const reach = Math.sin(Math.PI * Math.sqrt(u));
-          const r = (0.19 + Math.sqrt(u) * 1.37) * (0.69 + 0.43 * f);
+          const r = (0.11 + Math.sqrt(u) * 0.91) * (0.69 + 0.43 * f);
           const h = reach * (spire ? 1.67 + 0.69 * f : 0.79 + 0.72 * f);
           const tilt = -Math.cos(a) * (spire ? 0.87 : 0.49) * (0.58 + u);
-          const w = (spire ? 0.39 : 1.03) * (0.7 + f * 0.44) * (0.51 + root);
+          const w = (spire ? 0.27 : 0.65) * (0.7 + f * 0.44) * (0.51 + root);
           stamp(
             x + Math.cos(a) * r,
             0.06 + h * 0.43,
@@ -686,6 +822,7 @@ export function effects(
             Math.min(1, (1 - u) * 3.5),
           );
         }
+        blastDetails(stamp, kind, x, y, z, age, phase, event.direction);
         const burn = age - 0.26;
         if (burn > 0) {
           const rise = Math.sqrt(burn);
@@ -707,8 +844,8 @@ export function effects(
               f = j / 12,
               t = burn - 0.18 * f;
             if (t < 0) continue;
-            const radius = rise * (0.19 + 0.53 * f);
-            const size = (0.21 + rise * 1.01) * (0.89 + 0.36 * f);
+            const radius = rise * (0.14 + 0.39 * f);
+            const size = (0.14 + rise * 0.69) * (0.89 + 0.36 * f);
             stamp(
               x + Math.cos(a) * radius + 0.32 * t * t,
               0.35 + rise * (0.53 + 0.81 * f),
@@ -720,7 +857,7 @@ export function effects(
               0.33 * Math.exp(-t * 3),
               0,
               0,
-              Math.min(0.99, (1.97 - burn) * 1.48),
+              Math.min(0.87, (1.97 - burn) * 1.48),
             );
           }
           for (let j = 0; j < 10; j++) {
@@ -728,7 +865,7 @@ export function effects(
               t = burn - 0.038 * (j % 5);
             if (t <= 0 || t > 1.14) continue;
             const size =
-              (0.23 + 0.71 * Math.sin((Math.PI * t) / 1.14) ** 0.55) *
+              (0.16 + 0.51 * Math.sin((Math.PI * t) / 1.14) ** 0.55) *
               (0.66 + 0.36 * Math.sin(j) ** 2);
             stamp(
               x + Math.cos(a) * rise * 0.6 + 0.14 * t,
@@ -819,7 +956,7 @@ export function effects(
         stamp(x, y + 0.27, z, 1.26, 1.13, 0, Glow, 1, 0.99, 0.77, flash * 1.62);
       }
       if (age < 1.05) {
-        for (let j = 0; j < 73; j++) {
+        for (let j = 0; j < (air ? 32 : heavy ? 60 : 44); j++) {
           const a = j * 2.399 + phase,
             f = (j * 0.714357) % 1,
             t = age * (1 + 0.53 * f);
@@ -861,6 +998,7 @@ export function effects(
             );
         }
       }
+      blastDetails(stamp, kind, x, y, z, age, phase, event.direction);
     }
     geo.instanceCount = count;
     batch.visible = count > 0;
@@ -878,77 +1016,192 @@ export function effects(
     }
   }
   type Spot = { x: number; y: number; z: number };
-  function tracer(a:Spot,b:Spot,width:number,opacity:number){
-    stamp((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,width,0,0,-1,b.x-a.x,b.y-a.y,b.z-a.z,opacity);
+  function tracer(a: Spot, b: Spot, width: number, opacity: number) {
+    stamp(
+      (a.x + b.x) / 2,
+      (a.y + b.y) / 2,
+      (a.z + b.z) / 2,
+      width,
+      0,
+      0,
+      -1,
+      b.x - a.x,
+      b.y - a.y,
+      b.z - a.z,
+      opacity,
+    );
   }
-  function tracerXYZ(ax:number,ay:number,az:number,bx:number,by:number,bz:number,width:number,opacity:number){
-    stamp((ax+bx)/2,(ay+by)/2,(az+bz)/2,width,0,0,-1,bx-ax,by-ay,bz-az,opacity);
+  function tracerXYZ(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    width: number,
+    opacity: number,
+  ) {
+    stamp(
+      (ax + bx) / 2,
+      (ay + by) / 2,
+      (az + bz) / 2,
+      width,
+      0,
+      0,
+      -1,
+      bx - ax,
+      by - ay,
+      bz - az,
+      opacity,
+    );
   }
-  function flash(a:Spot,b:Spot,t:number,size:number){
-    if(t<0 || t>=1)return;
-    const heat=Math.max(0,1-t*3.9);
-    const dx=b.x-a.x, dy=b.y-a.y, dz=b.z-a.z;
-    const length=size/Math.max(.001,Math.hypot(dx,dy,dz));
-    const ux=dx*length, uy=dy*length, uz=dz*length;
-    const bloom=1-Math.exp(-t*30);
-    stamp(a.x+ux*.38,a.y+uy*.38,a.z+uz*.38,size*3.5,size*3,0,Glow,1,.36,.08,heat);
-    stamp(a.x,.07,a.z,size*2.8,size*.64,0,Glow,1,.47,.12,.78*heat);
-    const smokeAlpha=.96*(1-t)**1.65;
-    for(let i=0;i<9;i++){
-      const f=.24+.39*bloom+.48*t+.22*Math.sin(i*3.7);
-      const qx=a.x+ux*f, qy=a.y+uy*f, qz=a.z+uz*f;
-      const r=size*(.065+.21*bloom+.26*t),w=size*(.29+.49*bloom+.46*t+.13*Math.cos(i*3));
-      stamp(qx+r*Math.cos(i*2.4)+size*t*.36,qy+size*t*.72+r*Math.sin(i*2.4),qz+r*Math.sin(i*4),w,w,i,-2,heat*(1.1-.057*i),0,0,smokeAlpha);
+  function flash(a: Spot, b: Spot, t: number, size: number) {
+    if (t < 0 || t >= 1) return;
+    const heat = Math.max(0, 1 - t * 3.9);
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      dz = b.z - a.z;
+    const length = size / Math.max(0.001, Math.hypot(dx, dy, dz));
+    const ux = dx * length,
+      uy = dy * length,
+      uz = dz * length;
+    const bloom = 1 - Math.exp(-t * 30);
+    stamp(
+      a.x + ux * 0.38,
+      a.y + uy * 0.38,
+      a.z + uz * 0.38,
+      size * 3.5,
+      size * 3,
+      0,
+      Glow,
+      1,
+      0.36,
+      0.08,
+      heat,
+    );
+    stamp(
+      a.x,
+      0.07,
+      a.z,
+      size * 2.8,
+      size * 0.64,
+      0,
+      Glow,
+      1,
+      0.47,
+      0.12,
+      0.78 * heat,
+    );
+    const smokeAlpha = 0.96 * (1 - t) ** 1.65;
+    for (let i = 0; i < 9; i++) {
+      const f = 0.24 + 0.39 * bloom + 0.48 * t + 0.22 * Math.sin(i * 3.7);
+      const qx = a.x + ux * f,
+        qy = a.y + uy * f,
+        qz = a.z + uz * f;
+      const r = size * (0.065 + 0.21 * bloom + 0.26 * t),
+        w = size * (0.29 + 0.49 * bloom + 0.46 * t + 0.13 * Math.cos(i * 3));
+      stamp(
+        qx + r * Math.cos(i * 2.4) + size * t * 0.36,
+        qy + size * t * 0.72 + r * Math.sin(i * 2.4),
+        qz + r * Math.sin(i * 4),
+        w,
+        w,
+        i,
+        -2,
+        heat * (1.1 - 0.057 * i),
+        0,
+        0,
+        smokeAlpha,
+      );
     }
-    if(heat>0){
-      const f0=.43+.43*heat;
-      tracerXYZ(a.x,a.y,a.z,a.x+ux*f0,a.y+uy*f0,a.z+uz*f0,size*.37,Math.sqrt(heat));
-      const r=size*(.13+1.94*t);
-      for(let i=0;i<7;i++){
-        const f=(.6+.16*i)*(.55+3*t);
-        const ex=a.x+ux*f+r*Math.sin(i*2);
-        const ey=a.y+uy*f+r*Math.cos(i*4);
-        const ez=a.z+uz*f+r*Math.cos(i*2);
-        tracerXYZ(ex+(a.x-ex)*.14,ey+(a.y-ey)*.14,ez+(a.z-ez)*.14,ex,ey,ez,.036,heat);
+    if (heat > 0) {
+      const f0 = 0.43 + 0.43 * heat;
+      tracerXYZ(
+        a.x,
+        a.y,
+        a.z,
+        a.x + ux * f0,
+        a.y + uy * f0,
+        a.z + uz * f0,
+        size * 0.37,
+        Math.sqrt(heat),
+      );
+      const r = size * (0.13 + 1.94 * t);
+      for (let i = 0; i < 7; i++) {
+        const f = (0.6 + 0.16 * i) * (0.55 + 3 * t);
+        const ex = a.x + ux * f + r * Math.sin(i * 2);
+        const ey = a.y + uy * f + r * Math.cos(i * 4);
+        const ez = a.z + uz * f + r * Math.cos(i * 2);
+        tracerXYZ(
+          ex + (a.x - ex) * 0.14,
+          ey + (a.y - ey) * 0.14,
+          ez + (a.z - ez) * 0.14,
+          ex,
+          ey,
+          ez,
+          0.036,
+          heat,
+        );
       }
     }
   }
-  function line(
-    a: Spot,
-    b: Spot,
-    kind: "vapor" | "gold",
-    strength: number,
-  ) {
+  function line(a: Spot, b: Spot, kind: "vapor" | "gold", strength: number) {
     if (kind === "gold") return tracer(b, a, 0.097, strength);
-    const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    const dx = a.x - b.x,
+      dy = a.y - b.y,
+      dz = a.z - b.z;
     const width = 0.113 + 0.34 * (1 - strength);
     // Sample in world space so orbit cameras never stretch the smoke into a ladder.
-    const steps = Math.min(12, Math.ceil(Math.hypot(dx, dy, dz) / (width * 0.32)));
+    const steps = Math.min(
+      12,
+      Math.ceil(Math.hypot(dx, dy, dz) / (width * 0.32)),
+    );
     for (let i = 0; i < steps; i++) {
       const f = (i + 0.5) / steps;
-      const px = b.x + dx * f, py = b.y + dy * f, pz = b.z + dz * f;
+      const px = b.x + dx * f,
+        py = b.y + dy * f,
+        pz = b.z + dz * f;
       const w = width * (1 + 0.11 * Math.sin(34 * px + 29 * py + 16 * pz));
-      stamp(px, py, pz, w, w, 0, 14, strength, 0.49, 0.24, Math.min(0.78, 2 * strength));
+      stamp(
+        px,
+        py,
+        pz,
+        w,
+        w,
+        0,
+        14,
+        strength,
+        0.49,
+        0.24,
+        Math.min(0.78, 2 * strength),
+      );
     }
   }
   // One continuous patch on the sea plane, from the first visible
   // ripple to the current leading edge, even when the camera banks.
   function wake(p: Spot, start: Spot, time: number) {
-    const dx = p.x - start.x, dz = p.z - start.z;
+    const dx = p.x - start.x,
+      dz = p.z - start.z;
     const distance = Math.hypot(dx, dz);
     if (distance < 0.001) return;
     const length = Math.min(1.58, distance);
-    const back = 0.5 * length / distance;
+    const back = (0.5 * length) / distance;
     const growth = Math.min(1, distance / 0.42);
-    stamp(p.x - back * dx, p.y, p.z - back * dz,
-      length, 0.31 * Math.sqrt(growth), Math.atan2(dz, dx),
-      18, time, 0.37, 0, growth);
+    stamp(
+      p.x - back * dx,
+      p.y,
+      p.z - back * dz,
+      length,
+      0.31 * Math.sqrt(growth),
+      Math.atan2(dz, dx),
+      18,
+      time,
+      0.37,
+      0,
+      growth,
+    );
   }
-  function head(
-    p: Spot,
-    angle: number,
-    kind: "vapor" | "gold",
-  ) {
+  function head(p: Spot, angle: number, kind: "vapor" | "gold") {
     const { x, y, z } = p;
     if (kind === "vapor") {
       const back = 0.16 * Math.sin(angle);
@@ -989,26 +1242,54 @@ export function effects(
       );
     }
   }
-  function ascent(p:T.Vector3,dir:T.Vector3,emerge:number,time:number){
-    ascents.draw(p,dir,emerge);
-    stamp(p.x,p.y,p.z,.32,.32,0,Glow,1,.32,.04,.92);
-    for(let i=0;i<24;i++){
-      const f=i/24,d=f*(.28+.03*Math.sin(time*49))*emerge;
-      const x=p.x-d*dir.x,y=p.y-d*dir.y,z=p.z-d*dir.z;
-      const w=.047+.035*f;
-      stamp(x,y,z,w*1.65,w*1.65,i,Glow,1,.36,.04,1-f);
-      stamp(x,y,z,w,w,i,Flame,1-.46*f,0,0,1-f*f);
+  function ascent(p: T.Vector3, dir: T.Vector3, emerge: number, time: number) {
+    ascents.draw(p, dir, emerge);
+    stamp(p.x, p.y, p.z, 0.32, 0.32, 0, Glow, 1, 0.32, 0.04, 0.92);
+    for (let i = 0; i < 24; i++) {
+      const f = i / 24,
+        d = f * (0.28 + 0.03 * Math.sin(time * 49)) * emerge;
+      const x = p.x - d * dir.x,
+        y = p.y - d * dir.y,
+        z = p.z - d * dir.z;
+      const w = 0.047 + 0.035 * f;
+      stamp(x, y, z, w * 1.65, w * 1.65, i, Glow, 1, 0.36, 0.04, 1 - f);
+      stamp(x, y, z, w, w, i, Flame, 1 - 0.46 * f, 0, 0, 1 - f * f);
     }
   }
-  function plume(x:number,y:number,z:number,t:number){
-    const fade=1-t*t*(3-2*t);
-    stamp(x,y+.04,z,.96,.83,0,Glow,1,.43,.13,fade);
-    for(let j=0;j<18;j++){
-      const a=j*2.399,r=(.04+.64*Math.sqrt(t))*(.37+.63*(j%7)/6);
-      const w=(.08+.48*Math.sqrt(t))*(1+.23*Math.sin(j*4));
-      stamp(x+r*Math.sin(a),y+.034+t*(.14+.45*(j%5)/5),z+r*Math.cos(a),w,w*.87,a,14,.72*fade,Math.sin(a),Math.cos(a),fade);
-      const s=t*(1.4+.75*Math.sin(j));
-      stamp(x+s*Math.sin(a),y+s*(1.1-t),z+s*Math.cos(a),.034,.012,a,Streak,1,.76,.32,fade);
+  function plume(x: number, y: number, z: number, t: number) {
+    const fade = 1 - t * t * (3 - 2 * t);
+    stamp(x, y + 0.04, z, 0.96, 0.83, 0, Glow, 1, 0.43, 0.13, fade);
+    for (let j = 0; j < 18; j++) {
+      const a = j * 2.399,
+        r = (0.04 + 0.64 * Math.sqrt(t)) * (0.37 + (0.63 * (j % 7)) / 6);
+      const w = (0.08 + 0.48 * Math.sqrt(t)) * (1 + 0.23 * Math.sin(j * 4));
+      stamp(
+        x + r * Math.sin(a),
+        y + 0.034 + t * (0.14 + (0.45 * (j % 5)) / 5),
+        z + r * Math.cos(a),
+        w,
+        w * 0.87,
+        a,
+        14,
+        0.72 * fade,
+        Math.sin(a),
+        Math.cos(a),
+        fade,
+      );
+      const s = t * (1.4 + 0.75 * Math.sin(j));
+      stamp(
+        x + s * Math.sin(a),
+        y + s * (1.1 - t),
+        z + s * Math.cos(a),
+        0.034,
+        0.012,
+        a,
+        Streak,
+        1,
+        0.76,
+        0.32,
+        fade,
+      );
     }
   }
   function twinkle(p: Spot, t: number) {
@@ -1025,7 +1306,7 @@ export function effects(
     strength: number,
   ) {
     material.uniforms.tide.value = time;
-    const { length, width } = hulls[kind] ?? { length: 1.19, width: .43 };
+    const { length, width } = hulls[kind] ?? { length: 1.19, width: 0.43 };
     stamp(
       x,
       -0.033,

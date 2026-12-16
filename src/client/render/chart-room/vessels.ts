@@ -687,6 +687,13 @@ export function buildVesselGeometry(
     const wing=profile([[0,-19],[15,-25],[52,-6],[52,-2],[10,26],[4,40],[0,59]]);
     layer(graphite,0,-1,0,wing,3,.96,.97);
     layer(topcoat,0,2,0,profile([[0,-16],[15,-22],[49,-5],[13,20],[0,34]]),2,.48,.8);
+    // Ventral facets break the flat delta silhouette when the jet rolls.
+    layer("#899da7",0,-5.6,0,profile([[2,-17],[4,-9],[5,9],[3,30],[0,47]]),5,1.65,1.09);
+    for (const side of sides) {
+      layer("#647784",12*side,-6.4,-9,profile([[3,-30],[4,-18],[4,10],[2,17],[0,21]]),6,1.65,1.26);
+      cabin(ink,12*side,-6.65,-34,6,1.3,10,1.2);
+      layer(alloy,23*side,-2.6,-4,profile([[.5,-12],[1.3,-4],[0,9]]),2,1.6,1);
+    }
     // A long tapered spine, faceted canopy and swept, raised tailplanes.
     layer(graphite,0,2,0,profile([[0,-23],[6,-18],[9,8],[6,34],[0,59]]),7,.63,.8,1);
     for(const s of sides){
@@ -742,7 +749,7 @@ export function buildVesselGeometry(
     for(const z of [-69,26,41]){
       rod(shadow,new T.Vector3(-25,15,z),new T.Vector3(-29,25,z-2),.14);
     }
-    rod(shadow,new T.Vector3(21,56,-23),new T.Vector3(22,22,-64),.12);
+    rod(shadow,new T.Vector3(21,56,-23),new T.Vector3(22,22,-38),.12);
     rod(shadow,new T.Vector3(21,47,-23),new T.Vector3(21,21,17),.1);
   } else if (kind === "destroyer" || kind === "cruiser") {
     const big = kind === "cruiser";

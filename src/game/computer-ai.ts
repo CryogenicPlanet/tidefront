@@ -1,8 +1,13 @@
 import { directRaiders } from "./survival";
-import { isNavalCapturer } from "./unit-spec";
+import { isNavalCapturer, isSupportAir, hasActiveSonar } from "./unit-spec";
 import {
   airfieldCapacity,
+  basePosition,
+  moveAwacs,
   orderPortAttack,
+  patrolCenter,
+  patrolLimit,
+  patrolRange,
   portTargetId,
   runwayClosed,
   runwayHP,
@@ -11,6 +16,7 @@ import {
   resupply,
   slotCount,
 } from "./air";
+import { openWater } from "./grid";
 import type { Contest } from "./domination";
 import {
   canJoin,
@@ -38,7 +44,15 @@ import {
 import { cruiserSiteDamage } from "./port-combat";
 import { canHit, matchups, targetClass } from "./matchups";
 import { wallHP } from "./capture";
-import { intelOf, patrol, seen, visible, type Operation } from "./missions";
+import {
+  intelOf,
+  passiveContact,
+  patrol,
+  seen,
+  setSonar,
+  visible,
+  type Operation,
+} from "./missions";
 import { embarked } from "./pathfinding";
 import {
   availableGold,
@@ -591,6 +605,57 @@ function considerSpecUnits(
   }
 }
 
+// Last Stand raiders actively ping sonar, boost escorts, and push AWACS
+// forward once early waves have established contact.
+function operateRaiderSensors(g: State, contest: Contest, fleet: Unit[]) {
+  if (g.time < 60) return;
+  const memory = intelOf(g, 1);
+  const contacts = [...(memory?.contacts.values() ?? [])];
+  for (const u of fleet) {
+    if (u.hp <= 0 || u.jammedUntil) continue;
+    if (
+      hasActiveSonar(u.kind) &&
+      surfaceUnits[u.kind].capture > 0 &&
+      g.time >= u.sonarUntil
+    ) {
+      const subNear =
+        passiveContact(g, u) ||
+        contacts.some(
+          (c) =>
+            surfaceUnits[c.kind].submersible &&
+            dist(u, c) <= 8 * dx &&
+            openWater(g.grid, u, c),
+        );
+      if (subNear && !u.sonar) setSonar(g, u.id, true, 1);
+      else if (!subNear && u.sonar) setSonar(g, u.id, false, 1);
+    }
+    if (
+      g.time >= 120 &&
+      provider(u) &&
+      g.units.some((v) => !v.team && dist(u, v) < 16 && visible(g, v, 1))
+    ) {
+      deploy(g, u);
+    }
+  }
+  if (g.time < 120) return;
+  const focus = g.grid.tiles[contest.capitals[0].tile];
+  for (const plane of g.air.fighters) {
+    if (plane.team !== 1 || !isSupportAir(plane.model) || plane.hp <= 0)
+      continue;
+    const home = basePosition(g, plane.home);
+    if (!home) continue;
+    const from = plane.orbit ? patrolCenter(plane.orbit, home, g.time) : home;
+    const dFocus = dist(from, focus);
+    if (dFocus <= 6 * dx) continue;
+    const step = Math.min((patrolRange - 1) * dx, dFocus - 5 * dx);
+    if (step <= dx) continue;
+    const tx = from.x + ((focus.x - from.x) * step) / dFocus;
+    const tz = from.z + ((focus.z - from.z) * step) / dFocus;
+    const to = g.grid.nearest(tx, tz);
+    if (dist(home, to) <= patrolLimit * dx) moveAwacs(g, plane, to.id, 1);
+  }
+}
+
 export function runOperationComputerTurn(
   g: State,
   op: Operation,
@@ -602,6 +667,7 @@ export function runOperationComputerTurn(
   if (contest.survival) {
     directRaiders(g, contest);
     coordinateComputerFleets(g, contest, fleet);
+    operateRaiderSensors(g, contest, fleet);
     if (op.policy || g.time >= 120) apportionFire(g, fleet);
     if (g.time >= 120) planPortPressure(g, fleet);
     return;

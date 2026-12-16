@@ -1,3 +1,4 @@
+import { climateShader } from "./climate";
 import { reliefShader } from "./terrain-rays";
 import { cloudField } from "./cinematic";
 import type * as T from "three";
@@ -14,9 +15,11 @@ export function groundFinish(
   night: { value: number },
   relief: { value: T.DataTexture | null },
   trace: { value: number },
+  climate: { value: number },
 ) {
   const out = material.clone();
   out.onBeforeCompile = (shader) => {
+    shader.uniforms.uClimate = climate;
     shader.uniforms.airTime = clock;
     shader.uniforms.uRelief = relief;
     shader.uniforms.uTraceTerrain = trace;
@@ -84,6 +87,7 @@ export function groundFinish(
     uniform vec3 chartSun;
     uniform float night;
     uniform bool movingSun, clouds;
+    ${climateShader}
     ${cloudField}
     ${reliefShader}
     uniform float airTime;
@@ -111,7 +115,7 @@ export function groundFinish(
       float falloff=max(.035,fwidth(facing));
       float ink=1.-smoothstep(.03,.075+falloff*.82,facing);
       float flecks=texture2D(grain,planar*2.2).b;
-      float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),movingSun ? chartSun : normalize(vec3(-13.,19.,-19.)));
+      float lit=dot(normalize(cross(dFdx(wp),dFdy(wp))),chartSun);
       diffuseColor.rgb=mix(vec3(.019,.061,.06),diffuseColor.rgb*vec3(1.06,1.13,.86),smoothstep(.13,.24,lit+.38*(dab-.5)+.7*(flecks-.5)));
       diffuseColor.rgb+=vec3(.059,.066,.018)*clearSky*smoothstep(.71,.79,lit+.52*(dab-.5)+.54*(flecks-.5));
     #else
@@ -147,7 +151,7 @@ export function groundFinish(
         grainMask*=1.+.26*bristle;
         diffuseColor.rgb*=1.+.18*bristle*(1.-beach);
       }
-      float sun=dot(n,movingSun ? chartSun : normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
+      float sun=dot(n,movingSun || uClimate!=0 ? chartSun : normalize(vec3(-.83,.92,-.28)))+.32*(dab-.5);
       float dry=rangeMask.y;
       float lit=movingSun ? smoothstep(.08,.51,sun) : smoothstep(.31,.44,sun);
       float edge=smoothstep(.72,.84,sun+.28*(detail.b-.5));
@@ -170,6 +174,12 @@ export function groundFinish(
       float contour=1.-smoothstep(.001,.002+.65*fwidth(shore),lip);
       diffuseColor.rgb*=1.-beach*contour*.65;
       float snow=smoothstep(1.73,1.81,wp.y+.19*(dab-.5)-.65*dry)*smoothstep(.77,.85,n.y);
+      // Broken snow line. Frost settles on ledges and leaves cliff faces bare.
+      if(uClimate==FJORDS){
+        float line=wp.y+.34*(seam-.5)+.16*(dab-.5);
+        snow=smoothstep(.78,1.03,line)*smoothstep(.47,.75,cut);
+        paint=paint*vec3(.58,.79,1.02)+vec3(.016,.039,.063);
+      }
       paint=mix(paint,vec3(.88,.86,.72),snow)*mix(vec3(.57,.72,.87),vec3(1.),clearSky);
       diffuseColor.rgb=mix(diffuseColor.rgb,paint*grainMask,mountain);
     #endif
@@ -188,6 +198,19 @@ export function groundFinish(
       outgoingLight=mix(outgoingLight,paint*grainMask*.91,mountain*.8);
       outgoingLight*=mix(vec3(.82,.96,.99),vec3(1.),clearSky);
     #endif
+    if(uClimate==FJORDS){
+      outgoingLight*=vec3(.78,.92,1.10);
+      outgoingLight+=vec3(.018,.035,.057)*(1.-clearSky*.6);
+    }else if(uClimate==ATOLLS){
+      outgoingLight*=vec3(1.02,1.08,.95);
+      #ifndef FOLIAGE
+        outgoingLight+=vec3(.09,.15,.18)*beach*clearSky;
+      #endif
+    }else if(uClimate==LOCKS){
+      float amber=smoothstep(.28,.71,dab)*clearSky;
+      outgoingLight*=mix(vec3(.96,.91,.87),vec3(1.32,1.02,.83),amber);
+      outgoingLight+=vec3(.035,.014,.004)*amber;
+    }
     if(movingSun){
       float dusk=(1.-night)*(1.-smoothstep(.34,.84,chartSun.y));
       float keyLight=dot(normalize(cross(dFdx(wp),dFdy(wp))),chartSun);

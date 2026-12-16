@@ -91,11 +91,7 @@ export function release(
   const auto = friendly && u.railTarget === undefined;
   for (const v of g.units) {
     if (v === u || v.hp <= 0) continue;
-    if (
-      pulse &&
-      v.kind !== "armor" &&
-      Math.hypot(v.x - center.x, v.z - center.z) <= 2 * hex + 1e-6
-    )
+    if (pulse && Math.hypot(v.x - center.x, v.z - center.z) <= 2 * hex + 1e-6)
       affected.push(v);
     if (targetClass(v) === "submarine" || (!friendly && u.team === v.team))
       continue;
@@ -139,6 +135,7 @@ export function release(
       pulse,
     });
   pending.push(() => {
+    u.firedUntil = Math.max(u.firedUntil ?? 0, g.time + 10);
     let earned = 0;
     for (const { ship, damage, credit } of hits) {
       if (credit) earned += Math.min(damage, Math.max(0, ship.hp));

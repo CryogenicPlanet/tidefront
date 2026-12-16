@@ -12,6 +12,7 @@ import { isPeak, steepEdge } from "./relief";
 import {
   wallHP,
   crownCapture,
+  captureRate,
   isCrown,
   productionRate,
   trialCapture,
@@ -194,6 +195,11 @@ import {
 export type Unit = {
   railTarget?: number;
   jammedUntil?: number;
+  movedUntil?: number;
+  firedUntil?: number;
+  shipShots?: number;
+  laserShots?: number;
+  laserTargets?: number[];
   disruptedAt?: number;
   resumeSonar?: boolean;
   radarOff: boolean;
@@ -243,6 +249,8 @@ export type State = {
     plane?: number;
     from: { x: number; z: number };
     to: { x: number; z: number };
+    missileHeight?: number;
+    missed?: true;
     time: number;
   }[];
   dice?: number;
@@ -759,6 +767,7 @@ export function fleetPreview(
   source: Unit,
   enemy: Unit,
   team: Team = 0,
+  ignoreRidge = false,
 ) {
   const ships: Unit[] = [];
   const missiles: (
@@ -793,7 +802,7 @@ export function fleetPreview(
       ? "invalid target"
       : distance > attackRange(g, v) + 1e-6
         ? "out of range"
-        : distance > attackRange(g, v, enemy) + 1e-6
+        : !ignoreRidge && distance > attackRange(g, v, enemy) + 1e-6
           ? "ridge"
           : ready > last
             ? "reloading"
@@ -926,14 +935,15 @@ function secondaryTarget(g: State, u: Unit) {
 function fire(g: State, airReady: boolean) {
   const exposed: Unit[] = [];
   const pending: Array<() => void> = [];
+  const fired: Unit[] = [];
   // All groups that were alive at the start of the volley act together.
   for (const u of g.units) {
     // Mobile AA responds to aircraft in advanceAir, never in the surface volley.
     if (u.kind === "armor") continue;
     const close = secondaryTarget(g, u);
-    if (close) {
-      launchSurface(g, u, close, true);
+    if (close && launchSurface(g, u, close, true)) {
       u.acted = true;
+      fired.push(u);
       g.shots.push({ from: u.id, to: close.id });
     }
     if (u.reloadAt > g.time + 1e-6) continue;
@@ -945,7 +955,7 @@ function fire(g: State, airReady: boolean) {
     if (u.target !== null && u.target < 0) {
       // One deliberate infrastructure sortie per order, even on a fast reload.
       if (u.kind === "carrier" && !airReady) continue;
-      launchPortAttack(g, u, u.target);
+      if (launchPortAttack(g, u, u.target)) fired.push(u);
       clearPursuit(u);
       continue;
     }
@@ -958,21 +968,26 @@ function fire(g: State, airReady: boolean) {
     if (target) {
       if (u.kind === "battleship") {
         if (targetClass(target) === "submarine") {
-          launchSurface(g, u, target);
+          if (launchSurface(g, u, target)) fired.push(u);
           u.acted = true;
           g.shots.push({ from: u.id, to: target.id });
         } else release(g, u, g.grid.nearest(target.x, target.z).id, pending);
         continue;
       }
-      if (u.kind === "carrier") launch(g, u, target);
-      else launchSurface(g, u, target);
+      const launched =
+        u.kind === "carrier"
+          ? launch(g, u, target)
+          : launchSurface(g, u, target);
       u.acted = true;
+      if (launched) fired.push(u);
 
       if (closeAttack(u, target)) exposed.push(u);
       g.shots.push({ from: u.id, to: target.id });
     }
   }
   for (const apply of pending) apply();
+  for (const u of fired)
+    u.firedUntil = Math.max(u.firedUntil ?? 0, g.time + 10);
   for (const u of exposed)
     u.revealedUntil = Math.ceil(g.time / 10) * 10 + 10.05;
 }
@@ -1180,7 +1195,7 @@ function capture(g: State, c: City, i: number, dt: number) {
   }
   if (g.claimants[i] !== t) c.progress = 0;
   g.claimants[i] = t;
-  c.progress += dt / captureDuration(c);
+  c.progress += (dt * captureRate(g, c, t)) / captureDuration(c);
   if (c.progress >= 1 - 1e-8) {
     for (const u of here) if (u.kind === "destroyer") u.xp += 20;
     transferPort(g, c, t);
@@ -1337,7 +1352,10 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
       d,
     );
     if (u.search) u.search.distance += step / dx;
-    if (step > 0) u.acted = true;
+    if (step > 0) {
+      u.acted = true;
+      u.movedUntil = Math.max(u.movedUntil ?? 0, g.time + 3);
+    }
     if (!u.crossing)
       u.remaining = Math.max(0, u.remaining - (step * weight) / dx);
     if (u.remaining < 1e-7) u.remaining = 0;
@@ -1368,7 +1386,10 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
             )) /
             dx,
       );
-      if (step > 0) v.acted = true;
+      if (step > 0) {
+        v.acted = true;
+        v.movedUntil = Math.max(v.movedUntil ?? 0, g.time + 3);
+      }
       moved.add(v);
     }
   }
@@ -1439,6 +1460,9 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
       if (healing > 0 && !u.acted && !u.blockading && trainingYard(g, u))
         u.xp = Math.min(40, u.xp + 20);
       if (!u.crossing) u.remaining = moveLimit(g, u);
+      delete u.shipShots;
+      delete u.laserShots;
+      delete u.laserTargets;
       u.acted = false;
     }
   }

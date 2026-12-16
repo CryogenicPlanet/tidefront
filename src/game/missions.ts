@@ -4,14 +4,18 @@ import { buoyFixRadius, dronePosition } from "./ornithopter";
 import {
   canSetSensors,
   modeForShip,
+  quietStealth,
+  radarAirRange,
   sensorMode,
+  sensorPosture,
+  signalPoints,
   type SensorMode,
   contactRange,
   hasRadar,
   unitVision,
 } from "./emissions";
 import { expand, resolveDomination, type Contest } from "./domination";
-import { openWater, acrossRidge } from "./grid";
+import { openWater, openWaterFrom, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows, targetClass } from "./matchups";
 import type { City, State, Team, Tile, Unit, Kind } from "./isles";
 import { updateSupply } from "./supply";
@@ -156,12 +160,21 @@ export const cityVision = (c: City, domination: boolean) =>
   domination
     ? 3 + c.level + (c.buildings.includes("tower") ? towerBonus : 0)
     : 4;
+export type SensorAltitude = "surface" | "low" | "high";
 export type Source = Point & {
   radius: number;
+  airRadius?: number;
+  altitude?: SensorAltitude;
   airborne?: boolean;
   ship?: boolean;
+  radar?: boolean;
+  sub?: boolean;
   tile?: Tile;
 };
+export const clearsRidge = (s: {
+  altitude?: SensorAltitude;
+  airborne?: boolean;
+}) => s.altitude === "high" || (s.altitude === undefined && !!s.airborne);
 export function sources(g: State, team: Team) {
   const list: Source[] = [];
   const tiles = g.grid.tiles;
@@ -169,22 +182,31 @@ export function sources(g: State, team: Team) {
     const c = g.cities[i];
     if (c.team === team) {
       const t = tiles[c.tile];
+      const vision = cityVision(c, true);
       list.push({
         x: t.x,
         z: t.z,
         tile: t,
-        radius: hex * cityVision(c, true),
+        altitude: "surface",
+        radius: hex * vision,
+        airRadius: hex * (vision + 4),
       });
     }
   }
   for (let i = 0; i < g.units.length; i++) {
     const u = g.units[i];
     if (u.team !== team) continue;
+    const vision = unitVision(u);
+    const radar = hasRadar(u) && !u.radarOff && !u.jammedUntil;
     list.push({
       x: u.x,
       z: u.z,
-      radius: hex * unitVision(u),
-      ship: !u.jammedUntil && u.kind !== "armor",
+      altitude: "surface",
+      radius: hex * vision,
+      airRadius: hex * Math.max(vision, radarAirRange(u)),
+      radar,
+      ship: !u.jammedUntil && surfaceUnits[u.kind].sam === null,
+      sub: !u.jammedUntil && surfaceUnits[u.kind].submersible,
     });
   }
   const drones = g.air.drones;
@@ -193,7 +215,14 @@ export function sources(g: State, team: Team) {
     if (d.team !== team) continue;
     const p = dronePosition(g, d);
     if (p)
-      list.push({ x: p.x, z: p.z, airborne: true, radius: hex * droneSight });
+      list.push({
+        x: p.x,
+        z: p.z,
+        altitude: "low",
+        airborne: true,
+        radius: hex * droneSight,
+        airRadius: hex * droneSight,
+      });
   }
   const fighters = g.air.fighters;
   for (let i = 0; i < fighters.length; i++) {
@@ -204,13 +233,17 @@ export function sources(g: State, team: Team) {
         (f.orbit && g.time - f.orbit.start >= 1))
     ) {
       const p = scoutPosition(g, f);
-      if (p)
+      if (p) {
+        const radius = hex * (f.orbit ? awacsSight : aircraft[f.model].sight);
         list.push({
           x: p.x,
           z: p.z,
+          altitude: "high",
           airborne: true,
-          radius: hex * (f.orbit ? awacsSight : aircraft[f.model].sight),
+          radius,
+          airRadius: f.orbit ? hex * interceptorRange : radius,
         });
+      }
     }
   }
   if (g.air.flights.size) {
@@ -224,11 +257,14 @@ export function sources(g: State, team: Team) {
         if (!fighter) continue;
         const p = flightPosition(g, key, flight, slot, tCombat);
         if (!p) continue;
+        const radius = hex * aircraft[fighter.model].flightSight;
         list.push({
           x: p.x,
           z: p.z,
+          altitude: "high",
           airborne: true,
-          radius: hex * aircraft[fighter.model].flightSight,
+          radius,
+          airRadius: radius,
         });
       }
     }
@@ -241,27 +277,56 @@ function inSightRaw(
   sz: number,
   sTile: Tile | undefined,
   rSq: number,
-  airborne: boolean,
+  highAltitude: boolean,
   p: Point,
 ) {
   const dx = sx - p.x,
     dz = sz - p.z;
   return (
     dx * dx + dz * dz <= rSq &&
-    (airborne || !acrossRidge(g.grid, sTile ?? { x: sx, z: sz }, p))
+    (highAltitude || !acrossRidge(g.grid, sTile ?? { x: sx, z: sz }, p))
   );
 }
 export function inSight(
   g: State,
-  s: Point & { radius: number; airborne?: boolean; tile?: Tile },
+  s: Point & {
+    radius: number;
+    altitude?: SensorAltitude;
+    airborne?: boolean;
+    tile?: Tile;
+  },
   p: Point,
 ) {
   const dx = s.x - p.x,
     dz = s.z - p.z;
   return (
     dx * dx + dz * dz <= s.radius * s.radius + 1e-6 &&
-    (!!s.airborne || !acrossRidge(g.grid, s.tile ?? s, p))
+    (clearsRidge(s) || !acrossRidge(g.grid, s.tile ?? s, p))
   );
+}
+export function inAirSight(g: State, s: Source, p: Point, stealth = false) {
+  const high = clearsRidge(s);
+  const base = s.airRadius ?? s.radius;
+  const radius = stealth && !high ? Math.min(s.radius, base * 0.5) : base;
+  const dx = s.x - p.x,
+    dz = s.z - p.z;
+  return (
+    dx * dx + dz * dz <= radius * radius + 1e-6 &&
+    (high || !acrossRidge(g.grid, s.tile ?? s, p))
+  );
+}
+export function airDetected(
+  g: State,
+  team: Team,
+  p: Point,
+  stealth = false,
+  precomputed?: Source[],
+) {
+  const srcs = precomputed ?? sources(g, team);
+  for (let i = 0; i < srcs.length; i++) {
+    if (inAirSight(g, srcs[i], p, stealth)) return true;
+  }
+  return false;
 }
 export function liveChart(g: State, team: Team) {
   if (!team && fogLifted(g)) return intelOf(g, 0).chart;
@@ -290,6 +355,47 @@ function inRange(a: Point, b: Point, radius: number) {
     lim = hex * radius + 1e-6;
   return dx * dx + dz * dz <= lim * lim;
 }
+function buoyFix(g: State, point: Point, team: Team) {
+  return !!g.buoys?.some(
+    (b) =>
+      b.team === team &&
+      b.expires > g.time &&
+      inRange(g.grid.tiles[b.tile], point, buoyFixRadius) &&
+      openWater(g.grid, g.grid.tiles[b.tile], point),
+  );
+}
+
+function portFix(g: State, point: Point, team: Team) {
+  return g.cities.some((c) => {
+    if (c.team !== team) return false;
+    const radius = portSonar(c);
+    const origin = g.grid.tiles[c.tile];
+    return (
+      radius > 0 &&
+      inRange(origin, point, radius) &&
+      openWaterFrom(g.grid, origin, point)
+    );
+  });
+}
+
+// Count independent sources of coverage. Extra copies extend the footprint.
+export function sonarCover(g: State, point: Point, team: Team): number {
+  const active = g.units.some(
+    (u) =>
+      u.team === team &&
+      u.hp > 0 &&
+      hasActiveSonar(u.kind) &&
+      sensorPosture(u)._tag === "ActiveSonar" &&
+      inRange(u, point, sonarRadius) &&
+      openWater(g.grid, u, point),
+  );
+  return (
+    Number(active) +
+    Number(portFix(g, point, team)) +
+    Number(buoyFix(g, point, team))
+  );
+}
+
 // A boolean hint only. Passive contacts never enter the map or targeting log.
 export function passiveContact(g: State, listener: Unit) {
   if (listener.jammedUntil || listener.sonar) return false;
@@ -306,6 +412,7 @@ export function passiveContact(g: State, listener: Unit) {
           v,
           v.warningUntil > g.time ? launchWarningRadius : sonarRadius,
         ) &&
+        openWater(g.grid, listener, v) &&
         !visible(g, v, listener.team),
     )
   );
@@ -418,66 +525,79 @@ export function visible(
     g.buoys?.length &&
     u.hp > 0 &&
     targetClass(u) !== "land" &&
-    g.buoys.some(
-      (b) =>
-        b.team === team &&
-        b.expires > g.time &&
-        inRange(g.grid.tiles[b.tile], u, buoyFixRadius) &&
-        openWater(g.grid, g.grid.tiles[b.tile], u),
-    )
+    buoyFix(g, u, team)
   )
     return true;
   if (hasRadar(u)) {
-    const range = contactRange(g, u) * hex;
-    const rangeSq = range * range + 1e-6;
+    const emit = contactRange(g, u);
+    const stealth = quietStealth(g, u);
     const srcs = precomputed ?? sources(g, team);
     for (let i = 0; i < srcs.length; i++) {
       const s = srcs[i];
-      if (
-        s.ship
-          ? inSightRaw(g, s.x, s.z, s.tile, rangeSq, false, u)
-          : inSight(g, s, u)
-      )
+      if (s.ship) {
+        const sHex = s.radius / hex;
+        const active = s.radar || s.sub ? Math.max(0, sHex - stealth) : 0;
+        const lim = Math.max(emit, active) * hex;
+        if (inSightRaw(g, s.x, s.z, s.tile, lim * lim + 1e-6, false, u))
+          return true;
+      } else if (inSight(g, s, u)) {
         return true;
+      }
     }
     return false;
   }
   if (u.kind === "submarine") {
     if (
-      g.air.drones.some(
-        (d) =>
-          d.team === team &&
-          d.state.mode === "patrol" &&
-          d.state.transfer === undefined &&
-          (d.state.from === d.state.tile || g.time - d.state.start >= 3) &&
-          inRange(g.grid.tiles[d.state.tile], u, droneSight),
+      g.air.drones.some((d) => {
+        if (
+          d.team !== team ||
+          d.state.mode !== "patrol" ||
+          d.state.transfer !== undefined ||
+          (d.state.from !== d.state.tile && g.time - d.state.start < 3)
+        )
+          return false;
+        const origin = g.grid.tiles[d.state.tile];
+        return (
+          inRange(origin, u, droneSight) && openWaterFrom(g.grid, origin, u)
+        );
+      })
+    )
+      return true;
+    if (portFix(g, u, team)) return true;
+    // Adjacent destroyers share a submarine contact at any depth across open water.
+    if (
+      g.units.some(
+        (v) =>
+          v.team === team &&
+          v.hp > 0 &&
+          !v.jammedUntil &&
+          adjacentDestroyer(v, u) &&
+          openWater(g.grid, v, u),
       )
     )
       return true;
-    for (const c of g.cities) {
-      if (c.team !== team) continue;
-      const radius = portSonar(c);
-      if (radius && inRange(g.grid.tiles[c.tile], u, radius)) return true;
-    }
   }
-  // Adjacent destroyers share a deep contact for as long as they stay alongside.
   if (u.submerged)
     return g.units.some(
       (v) =>
         v.team === team &&
         v.hp > 0 &&
-        (adjacentDestroyer(v, u) ||
-          (v.kind === "submarine" &&
-            ((v.sonar && inRange(v, u, sonarRadius)) ||
-              (u.sonar && inRange(v, u, signalRadius)) ||
-              (u.revealedUntil > g.time && inRange(v, u, 15))))),
+        !v.jammedUntil &&
+        v.kind === "submarine" &&
+        ((v.sonar && inRange(v, u, sonarRadius)) ||
+          (u.sonar && inRange(v, u, signalRadius)) ||
+          (u.revealedUntil > g.time && inRange(v, u, 15))) &&
+        openWater(g.grid, v, u),
     );
   if (
     u.sonar &&
     g.units.some(
       (v) =>
         v.team === team &&
-        inRange(v, u, hasActiveSonar(v.kind) ? signalRadius : 8),
+        v.hp > 0 &&
+        !v.jammedUntil &&
+        inRange(v, u, hasActiveSonar(v.kind) ? signalRadius : 8) &&
+        openWater(g.grid, v, u),
     )
   )
     return true;
@@ -488,8 +608,10 @@ export function visible(
           (v) =>
             v.team === team &&
             v.hp > 0 &&
+            !v.jammedUntil &&
             hasActiveSonar(v.kind) &&
-            inRange(v, u, 2),
+            inRange(v, u, 2) &&
+            openWater(g.grid, v, u),
         )) ||
       u.revealedUntil > g.time ||
       (u.sonar &&
@@ -497,7 +619,13 @@ export function visible(
           ? seenWithSources(g, precomputed, u)
           : seen(g, u, team))) ||
       g.units.some(
-        (v) => v.team === team && v.sonar && inRange(v, u, sonarRadius),
+        (v) =>
+          v.team === team &&
+          v.hp > 0 &&
+          !v.jammedUntil &&
+          v.sonar &&
+          inRange(v, u, sonarRadius) &&
+          openWater(g.grid, v, u),
       )
     );
   return precomputed ? seenWithSources(g, precomputed, u) : seen(g, u, team);
@@ -574,13 +702,13 @@ function surveySources(
     const sx = s.x,
       sz = s.z,
       sr = s.radius;
-    const airborne = !!s.airborne;
-    const needRidge = contest && !airborne;
+    const high = clearsRidge(s);
+    const needRidge = contest && !high;
     let originTile = s.tile;
     if (cache) {
       if (!originTile) originTile = grid.nearest(sx, sz);
       if (sx === originTile.x && sz === originTile.z) {
-        const maxR = airborne ? cache.maxAirR : cache.maxGroundR;
+        const maxR = high ? cache.maxAirR : cache.maxGroundR;
         if (maxR[originTile.id] >= sr) continue;
         maxR[originTile.id] = sr;
       }
@@ -658,9 +786,20 @@ function recordContacts(
       }
       if (g.time - p.seen > 0.1 && p.kind !== "submarine") {
         let cleared = false;
+        const canHide = surfaceUnits[p.kind].radar;
         for (let i = 0; i < srcs.length; i++) {
           const s = srcs[i];
-          const lim = s.radius - hex;
+          const lim =
+            s.ship && canHide
+              ? Math.min(
+                  s.radius - 0.1 * hex,
+                  (s.radar || s.sub
+                    ? Math.max(signalPoints.base, s.radius / hex - 3)
+                    : signalPoints.base) *
+                    hex -
+                    0.1 * hex,
+                )
+              : s.radius - hex;
           if (lim <= 0) continue;
           const ddx = p.x - s.x,
             ddz = p.z - s.z;

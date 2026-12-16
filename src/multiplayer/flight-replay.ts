@@ -11,9 +11,9 @@ import {
   type Fighter,
   type Flight,
 } from "../game/air";
-import { seen, visible } from "../game/missions";
+import { airDetected, seen, sources, visible } from "../game/missions";
 import type { State, Team } from "../game/isles";
-import { isSupportAir } from "../game/unit-spec";
+import { aircraft, isSupportAir } from "../game/unit-spec";
 import type { PlaneSample } from "../game/remote";
 
 export type { PlaneSample } from "../game/remote";
@@ -405,6 +405,7 @@ export function sampleFlights(
 ): PlaneSample[] {
   const samples: PlaneSample[] = [];
   const slots = new Map<number, number>();
+  const airSources = sources(g, team);
   for (const f of g.air.fighters) {
     const base = f.transit?.to ?? f.home;
     const support = isSupportAir(f.model);
@@ -429,7 +430,13 @@ export function sampleFlights(
     const point = flightPoint(g, f, time, { slot, origin: slot }, launchPose);
     if (!point || !point.size) continue;
     const shown = bankedPass(g, f, time, point);
-    if (f.team !== team && (!shown.lift || !seen(g, shown, team))) continue;
+    const stealth =
+      !aircraft[f.model].carrierCapable && aircraft[f.model].canStrike;
+    if (
+      f.team !== team &&
+      (!shown.lift || !airDetected(g, team, shown, stealth, airSources))
+    )
+      continue;
     if (f.team !== team)
       history?.lastPass.set(f, {
         slot,

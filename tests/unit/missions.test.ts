@@ -187,7 +187,7 @@ test("travel across a lane stays silent unless the player commits to a blockade"
   expect(lane.blockedAt).toBeNull();
 });
 
-test("a silent submarine is hidden even adjacent, sonar exposes both sides at different distances", () => {
+test("a silent submarine is spotted adjacent by a destroyer, hidden at two hexes, and sonar exposes both sides", () => {
   const g = create("domination", 13, undefined, "human");
   const { col, row } = openWaterRow(g, 16);
   const ship = g.units.find((u) => !u.team && u.kind === "destroyer")!;
@@ -195,6 +195,8 @@ test("a silent submarine is hidden even adjacent, sonar exposes both sides at di
   g.units = [ship, sub];
   relocate(ship, col + 2, row);
   relocate(sub, col + 3, row);
+  expect(visible(g, sub)).toBeTrue();
+  relocate(sub, col + 4, row);
   expect(visible(g, sub)).toBeFalse();
   expect(engage(g, ship.id, sub.id)).toBeFalse();
   relocate(sub, col + 12, row);
@@ -255,7 +257,7 @@ test("a 12-hex flight enters a guard circle mid-route and returns, with both com
     expect(g.air.events[0]?.blocked).toBe(roll === 0 ? 3 : 0);
     expect(target.hp).toBe(roll === 0 ? target.max : target.max - 75);
     expect(available(g, guard.id)[0].hp).toBe(roll === 0 ? 93 : 87);
-    expect(available(g, red.id)[0].hp).toBe(76);
+    expect(available(g, red.id)[0].hp).toBe(roll === 0 ? 76 : 94);
     g.time = 6.5;
     advanceAir(g);
     expect(g.air.flights.size).toBe(0);
@@ -461,6 +463,8 @@ test("a tank that lands before impact stops counting as a ship", () => {
   tank.z = land.z;
   cruiser.x = land.x;
   cruiser.z = land.z;
+  // Force an interception miss to isolate the change in target class on landing.
+  g.air.roll = () => 0.99;
   launchSurface(g, sub, tank);
   expect(g.air.rounds).toHaveLength(3);
   g.time = 3;

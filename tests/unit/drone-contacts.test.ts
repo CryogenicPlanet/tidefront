@@ -59,6 +59,7 @@ for (const team of [0, 1] as const) {
       updateDrones(g, 10);
       expect(visible(g, sub, team)).toBeTrue();
       const hp = sub.hp;
+      g.air.roll = () => 0.99; // Keep contact and attribution independent of evasion.
       g.time = 13;
       updateDrones(g, 12.95);
       expect(sub.hp).toBeLessThan(hp);
@@ -95,6 +96,7 @@ for (const team of [0, 1] as const) {
       expect(d.state.tile).not.toBe(t.id);
       expect(g.grid.tiles[d.state.tile].land).toBeFalse();
       const hp = sub.hp;
+      g.air.roll = () => 0.99; // Keep contact and attribution independent of evasion.
       g.time = 13;
       updateDrones(g, 12.95);
       expect(sub.hp).toBeLessThan(hp);
@@ -147,6 +149,7 @@ for (const team of [0, 1] as const) {
       expect(
         orderDrone(g, ship, { kind: "torpedo", tile: t.id + 1 }, team),
       ).toBeTrue();
+      g.air.roll = () => 0.99; // Keep target selection independent of surface torpedo cover.
       g.time = 13;
       updateDrones(g, 10);
       expect(carrier.hp).toBe(before - 70);
@@ -163,3 +166,21 @@ for (const team of [0, 1] as const) {
     ).toBeFalse();
   });
 }
+
+test("early drone contact permits evasion without recording damage", () => {
+  const { g, t, ship, sub, d } = setup(0);
+  d.state = { mode: "patrol", tile: t.id, start: 0 };
+  expect(
+    orderDrone(g, ship, { kind: "torpedo", tile: t.id + 2 }, 0),
+  ).toBeTrue();
+  g.air.roll = () => 0;
+  g.time = 10.05;
+  updateDrones(g, 10);
+  const hp = sub.hp;
+  g.time = 13;
+  updateDrones(g, 12.95);
+  expect(sub.hp).toBe(hp);
+  expect(g.air.droneSaves?.[0]?.target).toBe(sub);
+  expect(g.damageLog?.[0]).toHaveLength(0);
+  expect(d.warning).toBeUndefined();
+});

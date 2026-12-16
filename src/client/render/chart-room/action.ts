@@ -62,7 +62,7 @@ export function action(
       aim: { x: number; z: number };
     }
   >();
-  const contacts = new Map<number, { until: number; kind: string }>();
+  const contacts = new Map<number, { until: number; track: Track }>();
   let clock = 0;
   const defending = new Set<number>();
   const shown = new WeakSet<object>();
@@ -202,7 +202,7 @@ export function action(
       const pose = local && poses.get(local.from);
       const target = round && g.units.find((u) => u.id === round.to);
       if (target && visible(g, target) && round!.arrival - time < 0.2) {
-        contacts.set(target.id, { until: clock + 0.18, kind: s.kind });
+        contacts.set(target.id, { until: clock + 0.18, track });
       }
       if (local && pose && (missile || torpedo)) {
         const duration = local.torpedo?.duration ?? missileTime;
@@ -565,17 +565,26 @@ export function action(
     for (const key of departure.keys())
       if (!alive.has(key)) departure.delete(key);
   }
+  function arrival(track: Track) {
+    const end = track.points.at(-1);
+    const prev = track.points.at(-2) ?? track.start;
+    const direction =
+      end && prev && Math.hypot(end.x - prev.x, end.z - prev.z) > 0.001
+        ? Math.atan2(end.z - prev.z, end.x - prev.x)
+        : undefined;
+    return { kind: track.kind, direction };
+  }
   function impact(x: number, z: number) {
     for (const [key, hit] of contacts) {
       const pose = poses.get(key);
       if (pose && Math.hypot(pose.x - x, pose.z - z) < 0.67) {
         contacts.delete(key);
-        return hit.kind;
+        return arrival(hit.track);
       }
     }
     for (const track of tracks.values()) {
       const p = track.points.at(-1);
-      if (p && Math.hypot(x - p.x, z - p.z) < 1.27) return track.kind;
+      if (p && Math.hypot(x - p.x, z - p.z) < 1.27) return arrival(track);
     }
   }
   return {

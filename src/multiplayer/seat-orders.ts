@@ -143,7 +143,7 @@ export function seatOrders(
       // changes its local path, but is not an independent movement order.
       const salvo = u.targetMode === "salvo";
       if (u.kind === "armor" && u.target !== null)
-        return yield* invalid("Mobile AA automatically engages aircraft only.");
+        return yield* invalid("Mobile AA automatically engages aircraft and incoming missiles.");
       if (u.waypoint !== null && u.waypoint !== old.waypoint) {
         commands.push({ kind: "move", id, tile: u.waypoint });
       } else if (u.leader !== old.leader)

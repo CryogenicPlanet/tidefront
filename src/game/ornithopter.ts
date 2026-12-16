@@ -1,11 +1,22 @@
-import { droneSpec, surfaceDroneSlots } from "./unit-spec";
+import { droneSpec, surfaceDroneSlots, surfaceUnits } from "./unit-spec";
 export type DroneOrder =
   | { readonly kind: "patrol" | "buoy" | "torpedo"; readonly tile: number }
   | { readonly kind: "return" }
   | { readonly kind: "rebase"; readonly base: number };
 import { targetClass } from "./matchups";
-import { openWater } from "./grid";
-import { airspaceAt, cityBase, repairRate, samRadius, type Base } from "./air";
+import { acrossRidge, openWater } from "./grid";
+import {
+  airspaceAt,
+  airWarning,
+  torpedoWarning,
+  cityBase,
+  effectiveAirDefense,
+  repairRate,
+  fireLaser,
+  laserCovers,
+  type Base,
+} from "./air";
+import { protection } from "./fleet";
 import {
   availableGold,
   canOperatePort,
@@ -14,6 +25,7 @@ import {
 } from "./production";
 import { recordLoss } from "./history";
 import {
+  airDetected,
   controllerOf,
   intelOf,
   isPvpWorld,
@@ -44,6 +56,7 @@ export type Drone = {
   state: Heli;
   order?: DroneOrder;
   mission?: "torpedo" | "buoy";
+  warning?: number;
 };
 // Before damage was tracked, living drones in saved games had no HP field.
 export const droneHP = (d: { state: Heli; hp?: number | undefined }) =>
@@ -229,20 +242,36 @@ function shipCover(g: State, p: Point, team: Team, actual: boolean) {
     (v) =>
       v.team !== team &&
       v.hp > 0 &&
-      (v.kind === "frigate" ||
-        v.kind === "destroyer" ||
-        v.kind === "cruiser" ||
-        v.kind === "battleship") &&
+      !v.jammedUntil &&
+      surfaceUnits[v.kind].canJoinFleet &&
+      surfaceUnits[v.kind].support === null &&
       near(v, p, 2) &&
+      !acrossRidge(g.grid, v, p) &&
+      (actual || visible(g, v, team)),
+  );
+}
+function hostileAircraft(g: State, p: Point, team: Team, actual: boolean) {
+  const { airEnemy, airFriendly } = airspaceAt(g, p, team, actual);
+  if (airEnemy <= 0 || airFriendly >= 2 * airEnemy) return false;
+  if (actual && !airDetected(g, team ? 0 : 1, p, false)) return false;
+  return true;
+}
+function hostileLaser(g: State, p: Point, team: Team, actual: boolean) {
+  return g.units.some(
+    (v) =>
+      v.team !== team &&
+      v.hp > 0 &&
+      laserCovers(v, p) &&
+      !acrossRidge(g.grid, v, p) &&
       (actual || visible(g, v, team)),
   );
 }
 export function threatened(g: State, p: Point, team: Team = 0, actual = false) {
-  return hostileAir(g, p, team, actual) || !!shipCover(g, p, team, actual);
-}
-function hostileAir(g: State, p: Point, team: Team, actual: boolean) {
-  const { enemy, friendly } = airspaceAt(g, p, team, actual);
-  return enemy > 0 && friendly < 2 * enemy;
+  return (
+    hostileAircraft(g, p, team, actual) ||
+    hostileLaser(g, p, team, actual) ||
+    !!shipCover(g, p, team, actual)
+  );
 }
 export function droneDamage(target: Unit) {
   return droneSpec.weapons[
@@ -597,59 +626,98 @@ export function updateDrones(g: State, before: number) {
     d.flew = true;
     const age = g.time - state.start;
     const point = dronePosition(g, d);
+    if (point && d.mission === "torpedo" && age < seconds) {
+      const enemy = u.team ? 0 : 1;
+      const spotted = airWarning(g, enemy, point, age / seconds);
+      d.warning = Math.max(d.warning ?? 0, spotted);
+    }
     const exposed = point && Math.floor(before * 2) !== Math.floor(g.time * 2);
-    const air = exposed && hostileAir(g, point, u.team, true);
     const ship = exposed && shipCover(g, point, u.team, true);
-    if (point && (air || ship)) {
-      const aa =
-        ship ||
-        g.units.find(
-          (v) =>
-            v.team !== u.team &&
-            samRadius(v) > 0 &&
-            near(v, point, samRadius(v)),
+    const air = exposed && !ship && hostileAircraft(g, point, u.team, true);
+    if (point && exposed) {
+      let aa: Unit | undefined = ship || undefined;
+      let hit = false;
+      let damage = 0;
+      if (ship) {
+        hit = true;
+        damage = droneSpec.defense.shipDamage;
+        if (
+          isPvpWorld(g) ||
+          ((!ship.team || visible(g, ship)) && (!u.team || seen(g, point)))
+        ) {
+          (g.samEffects ??= []).push({
+            gun: true,
+            source: ship.id,
+            from: { x: ship.x, z: ship.z },
+            to: point,
+            time: g.time,
+          });
+        }
+      } else if (air) {
+        hit = true;
+        damage = droneSpec.defense.airDamage;
+      } else {
+        const droneKey = -1000000 - d.id;
+        for (const battery of g.units) {
+          const tries =
+            battery.laserTargets?.filter((id) => id === droneKey).length ?? 0;
+          if (
+            battery.team === u.team ||
+            !laserCovers(battery, point) ||
+            acrossRidge(g.grid, battery, point) ||
+            tries >= 2
+          )
+            continue;
+          (battery.laserTargets ??= []).push(droneKey);
+          aa = battery;
+          hit = fireLaser(
+            g,
+            battery,
+            "drone",
+            point,
+            undefined,
+            undefined,
+            d.warning,
+          );
+          if (hit) {
+            const full = surfaceUnits[battery.kind].sam?.stationaryPower ?? 45;
+            damage = Math.round(
+              (droneSpec.defense.airDamage * effectiveAirDefense(battery)) /
+                full,
+            );
+            break;
+          }
+        }
+      }
+      if (hit && damage > 0) {
+        const previousHP = droneHP(d);
+        const applied = Math.min(previousHP, damage);
+        d.hp = Math.max(0, previousHP - applied);
+        if (!aa)
+          (g.air.droneImpacts ??= []).push({
+            kind: "drone",
+            x: point.x,
+            z: point.z,
+            id: d.id,
+            team: u.team,
+            damage: applied,
+          });
+        logHit(
+          g,
+          aa ?? "defense",
+          { drone: point, id: d.id, team: u.team, host: u.id, slot },
+          point,
+          applied,
+          previousHP,
+          ship ? "Deck guns" : aa ? "Laser" : "Air cover",
         );
-      if (
-        aa &&
-        (isPvpWorld(g) ||
-          ((!aa.team || visible(g, aa)) && (!u.team || seen(g, point))))
-      )
-        (g.samEffects ??= []).push({
-          ...(ship ? { gun: true as const } : {}),
-          source: aa.id,
-          from: { x: aa.x, z: aa.z },
-          to: point,
-          time: g.time,
-        });
-      const previousHP = droneHP(d);
-      const damage = air
-        ? droneSpec.defense.airDamage
-        : droneSpec.defense.shipDamage;
-      d.hp = Math.max(0, previousHP - damage);
-      if (!aa)
-        (g.air.droneImpacts ??= []).push({
-          kind: "drone",
-          x: point.x,
-          z: point.z,
-          id: d.id,
-          team: u.team,
-          damage,
-        });
-      logHit(
-        g,
-        aa ?? "defense",
-        { drone: point, id: d.id, team: u.team, host: u.id, slot },
-        point,
-        damage,
-        previousHP,
-        ship ? "Deck guns" : aa ? "Laser" : "Air cover",
-      );
-      if (!d.hp) {
-        recordLoss(g, u.team, true, "drone");
-        d.state = { mode: "lost" };
-        delete d.mission;
-        destroyed.add(d);
-        continue;
+        if (!d.hp) {
+          recordLoss(g, u.team, true, "drone");
+          d.state = { mode: "lost" };
+          delete d.mission;
+          destroyed.add(d);
+          continue;
+        }
       }
     }
     if (age < seconds) continue;
@@ -698,30 +766,40 @@ export function updateDrones(g: State, before: number) {
         )
         .sort((a, b) => distance(a) - distance(b))[0];
       if (target) {
-        const damage = Math.min(droneDamage(target), target.hp);
-        logHit(
-          g,
-          { drone: tile, id: d.id, team: u.team, host: u.id, slot },
-          target,
-          target,
-          damage,
-          target.hp,
-          "Torpedo",
-        );
-        (g.air.droneImpacts ??= []).push({
-          kind: "unit",
-          x: target.x,
-          z: target.z,
-          id: target.id,
-          team: target.team,
-          damage,
-        });
-        target.hp -= damage;
-        if (u.kind !== "port") u.xp += damage;
+        const warning =
+          (d.warning ?? 0) + torpedoWarning(g, target.team, target, 0, false);
+        const cover =
+          targetClass(target) === "surface" ? protection(g, target).torpedo : 0;
+        const chance = Math.min(95, cover + warning);
+        if (chance && g.air.roll() * 100 < chance) {
+          (g.air.droneSaves ??= []).push({ target, threat: "torpedo" });
+        } else {
+          const damage = Math.min(droneDamage(target), target.hp);
+          logHit(
+            g,
+            { drone: tile, id: d.id, team: u.team, host: u.id, slot },
+            target,
+            target,
+            damage,
+            target.hp,
+            "Torpedo",
+          );
+          (g.air.droneImpacts ??= []).push({
+            kind: "unit",
+            x: target.x,
+            z: target.z,
+            id: target.id,
+            team: target.team,
+            damage,
+          });
+          target.hp -= damage;
+          if (u.kind !== "port") u.xp += damage;
+        }
       }
     }
     if (d.mission) {
       delete d.mission;
+      delete d.warning;
       // Replay records state transitions by identity, including mission completion.
       d.state = { ...state };
       delete d.state.aim;

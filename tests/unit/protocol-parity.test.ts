@@ -872,16 +872,16 @@ test("structural invariants: survivalRules, rangeRingAttr, formatRules non-defau
   );
   const customSurvival = {
     ...survivalRules,
-    bountyBasePercent: 15,
+    bountyBasePercent: 12,
     bountyEscalatedPercent: 35,
     incomeMidTierSeconds: 240,
     incomeHighTierSeconds: 480,
   };
-  expect(formatSurvivalBrief(customSurvival)).toContain("15%");
+  expect(formatSurvivalBrief(customSurvival)).toContain("12%");
   expect(formatSurvivalBrief(customSurvival)).toContain("35%");
   expect(formatSurvivalBrief(customSurvival)).toContain("4:00");
   expect(formatSurvivalBrief(customSurvival)).toContain("8:00");
-  expect(formatSurvivalRules(customSurvival)).toContain("15%");
+  expect(formatSurvivalRules(customSurvival)).toContain("12%");
   expect(formatSurvivalRules(customSurvival)).toContain("35%");
 
   expect(rangeRingAttr("droneSight")).toBe('data-drone-sight=""');

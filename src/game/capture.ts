@@ -43,6 +43,29 @@ export function groupStrength(units: Unit[]) {
 }
 
 const captureRangeSq = 1.85 * 1.85;
+export const defendedCaptureRate = 0.25;
+
+// Ships that cannot take a port can still defend their own harbor.
+// A garrison slows an incoming claim once, regardless of its size.
+export function portDefended(g: State, c: City) {
+  if (c.team === -1 || isCrown(g, c)) return false;
+  const p = g.grid.tiles[c.tile];
+  return g.units.some((u) => {
+    if (u.team !== c.team || u.hp <= 0 || u.submerged || u.crossing)
+      return false;
+    const dx = u.x - p.x,
+      dz = u.z - p.z;
+    if (dx * dx + dz * dz >= captureRangeSq) return false;
+    return (
+      surfaceUnits[u.kind].type !== "land" || g.grid.nearest(u.x, u.z).land
+    );
+  });
+}
+
+export function captureRate(g: State, c: City, team: Team) {
+  return team !== c.team && portDefended(g, c) ? defendedCaptureRate : 1;
+}
+
 function contributions(g: State, c: City) {
   const p = g.grid.tiles[c.tile];
   const groups: [Unit[], Unit[]] = [[], []];
@@ -133,15 +156,17 @@ export function capturePreview(g: State, c: City, team: Team = 0) {
   const strength = rounded(
     groupStrength(groups[team]) - groupStrength(groups[team === 0 ? 1 : 0]),
   );
+  const rate = captureRate(g, c, team);
   // A rival's partial claim must be cleared before building our own.
   const progress =
     g.claimants[g.cities.indexOf(c)] === team ? c.progress : -c.progress;
   return {
     strength,
+    rate,
     resistance,
     turns:
       strength > 0 && c.team !== team
-        ? Math.ceil(((1 - progress) * resistance) / strength - 1e-8)
+        ? Math.ceil(((1 - progress) * resistance) / (strength * rate) - 1e-8)
         : null,
   };
 }
@@ -167,7 +192,7 @@ export function trialCapture(
     return null;
   }
   g.claimants[index] = side;
-  c.progress += change;
+  c.progress += change * captureRate(g, c, side);
   if (c.progress < 1 - 1e-8) return null;
   for (const u of groups[side]) u.xp += 20;
   return side;

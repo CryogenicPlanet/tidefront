@@ -192,6 +192,11 @@ function runAttackOrSalvo(
   )
     return false;
   if (mode === "validate") {
+    if (
+      cmd.kind === "salvo" &&
+      !fleetPreview(g, u, target, t, true).ships.includes(u)
+    )
+      return false;
     u.target = target.id;
     u.targetMode = cmd.kind === "salvo" ? "salvo" : "pursue";
     return true;

@@ -1,3 +1,4 @@
+import { defendedCaptureRate } from "../game/capture";
 import { formats } from "../game/experiments";
 import { escortRadius, formationBonus, joinRadius } from "../game/fleet";
 import { unitDiscount } from "../game/isles";
@@ -36,7 +37,7 @@ export const glossary: Chapter[] = [
     entries: [
       [
         "Destroyer",
-        "Send it in first to capture a port, then leave it near the coast to protect arriving ships. An adjacent destroyer can spot a submerged submarine and hit it for half damage.",
+        "Send it in first to capture a port, then leave it near the coast to protect arriving ships. An adjacent destroyer spots a submarine at any depth across open water and hits deep subs for half damage.",
       ],
       [
         "Cruiser",
@@ -52,7 +53,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Mobile AA",
-        `Mobile AA units fire lasers at attacking aircraft only. They protect a ${surfaceUnits.armor.sam!.stationary}-hex radius when stationary, ${surfaceUnits.armor.sam!.moving} while moving and none at sea. Choose a destination across water to embark automatically. A mobile AA unit must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.`,
+        `Mobile AA fires lasers at aircraft and incoming missiles (blocked by mountains). Each battery gets ${surfaceUnits.armor.sam!.shots} shots per turn, shared across targets. Misses cost a shot. Overlapping batteries can try again if a missile gets through. Hit chances are ${surfaceUnits.armor.sam!.hitPercent.missile}% against missiles, ${surfaceUnits.armor.sam!.hitPercent.multirole}% against fighters, ${surfaceUnits.armor.sam!.hitPercent.interceptor}% against interceptors, ${surfaceUnits.armor.sam!.hitPercent.bomber}% against stealth bombers and ${surfaceUnits.armor.sam!.hitPercent.drone}% against drones and AWACS. Pulse EMP and jamming halve these odds. Mobile AA alone provides Air denial rather than aircraft Air superiority. They protect a ${surfaceUnits.armor.sam!.stationary}-hex radius when stationary, ${surfaceUnits.armor.sam!.moving} while moving and none at sea. Choose a destination across water to embark automatically. A mobile AA unit must finish landing to contribute to capture. Peaks block movement and the slope between neighboring hex centers cannot exceed 20 degrees.`,
       ],
       [
         "Frigate",
@@ -89,15 +90,15 @@ export const glossary: Chapter[] = [
       ],
       [
         "AWACS",
-        "This airborne radar plane sees 13 hexes. Each patrol order can shift it up to 14 hexes from its position while keeping it within 28 of home. Send it along the coast to see beyond ridges.",
+        "This high-altitude radar plane sees 13 hexes right over mountains and ridges, spotting ships, incoming strikes and stealth bombers that ship radar cannot see behind high ground. Each patrol order can shift it up to 14 hexes from its position while keeping it within 28 of home.",
       ],
       [
         "ASW drone",
-        `Carried by destroyers (1), cruisers (2–4 with experience) and level 2+ port runways (${droneSpec.portSlots} slots, ${droneCost} credits each). Moves ${droneSpec.moves} hexes per order within ${droneSpec.limit} of home, sees ${droneSpec.sight} hexes, spots nearby submarines, drops sonobuoys and fires torpedoes at ships and submarines up to ${droneSpec.range} hexes (${droneSpec.weapons.submarine} damage). It can fly over land to drop a torpedo into clear water and stays at the drop point. Starts with ${droneSpec.hp} HP and repairs on deck when idle. Hostile air cover deals ${droneSpec.defense.airDamage} HP and enemy warships within 2 hexes deal ${droneSpec.defense.shipDamage} HP per half-second.`,
+        `Carried by destroyers (1), cruisers (2–4 with experience) and level 2+ port runways (${droneSpec.portSlots} slots, ${droneCost} credits each). Flies low over the waves (mountains block its sight), moves ${droneSpec.moves} hexes per order within ${droneSpec.limit} of home, sees ${droneSpec.sight} hexes, spots submarines across open water, drops sonobuoys and fires torpedoes at ships and submarines up to ${droneSpec.range} hexes (${droneSpec.weapons.submarine} damage; surface targets apply fleet torpedo cover). It can cross land to drop a torpedo into clear water and hovers at the drop point. Starts with ${droneSpec.hp} HP and repairs on deck when idle. Hostile aircraft cover deals ${droneSpec.defense.airDamage} HP and unjammed enemy warships within 2 hexes deal ${droneSpec.defense.shipDamage} HP per half-second.`,
       ],
       [
         "Sonobuoy",
-        `Deployed by an ASW drone for three turns. Pinpoints ships and submarines across open water within ${buoyFixRadius} hexes, hears passive contacts within ${buoyRadius}, loud submarines within 6 and active sonar within ${buoySignalRadius}.`,
+        `Deployed by an ASW drone for three turns. Pinpoints ships and submarines across open water within ${buoyFixRadius} hexes (never through an island), hears passive contacts within ${buoyRadius}, loud submarines within 6 and active sonar within ${buoySignalRadius} (halved across low islets, blocked by mountain islands).`,
       ],
       [
         "Rebase",
@@ -105,7 +106,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Ridges",
-        "High ground blocks surface vision and reduces cruiser and city missile range by 40%. Aircraft can see over it, but spotting the target does not restore that lost range.",
+        "Mountains block surface vision, ship surface and air-search radar, Mobile AA lasers and low-hover ASW drones, and reduce cruiser and city missile range by 40%. High-altitude AWACS and aircraft see over ridges, while sonar fixes and passive sonar require open water with no intervening island.",
       ],
     ],
   },
@@ -130,7 +131,7 @@ export const glossary: Chapter[] = [
       ],
       [
         "Quiet (EMCON)",
-        "Emission control limits ship vision to three hexes and disables active sonar and defense boost. Leaving quiet mode restores radar. Newly activated sensors lock for one turn.",
+        "Emission control limits ship vision to three hexes and disables active surface radar, air-search radar, active sonar and defense boost. Moving (+1) and firing (+3) still temporarily raise your contact signature. Leaving quiet mode restores radar. Newly activated sensors lock for one turn.",
       ],
       [
         "Echoes & last sightings",
@@ -144,6 +145,10 @@ export const glossary: Chapter[] = [
       [
         "Capture strength",
         "A healthy rookie mobile AA contributes 125 strength, a destroyer 100 and a frigate 75. Each rank adds 10% to base strength. Multiply by remaining health fraction. A half-health rookie destroyer contributes 50.",
+      ],
+      [
+        "Defended ports",
+        `A friendly surface ship or landed Mobile AA on or adjacent to your port slows incoming capture to ${defendedCaptureRate * 100}% speed. Your capture units also subtract their strength. A tie stalls the attack. If you have the advantage, you clear enemy progress at full speed. Neutral ports and the Crown use their usual rules.`,
       ],
       [
         "Combined capture",

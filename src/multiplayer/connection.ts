@@ -164,6 +164,11 @@ const ReplyEnvelope = Schema.Union([
       Schema.Array(
         Schema.Struct({
           id: Schema.Int,
+          at: Schema.optional(Schema.Int),
+          team: Schema.optional(Schema.Literals([0, 1])),
+          kind: Schema.optional(Schema.String),
+          max: Schema.optional(Schema.Finite),
+          sunkAt: Schema.optional(Schema.Int),
           samples: Schema.NonEmptyArray(
             Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
           ),

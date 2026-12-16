@@ -69,14 +69,15 @@ export function linked(g: State, ship: Unit) {
   );
 }
 
-type Protection = { missile: number; torpedo: number; aa: number };
+type Protection = { missile: number; torpedo: number };
 export const profiles: Partial<Record<Kind, Protection>> = {
-  frigate: { missile: 25, torpedo: 15, aa: 18 },
-  battleship: { missile: 35, torpedo: 25, aa: 24 },
-  landing: { missile: 15, torpedo: 10, aa: 10 },
-  destroyer: { missile: 45, torpedo: 50, aa: 18 },
-  carrier: { missile: 25, torpedo: 25, aa: 12 },
-  cruiser: { missile: 15, torpedo: 0, aa: 14 },
+  frigate: { missile: 25, torpedo: 15 },
+  battleship: { missile: 35, torpedo: 25 },
+  supply: { missile: 0, torpedo: 0 },
+  landing: { missile: 15, torpedo: 10 },
+  destroyer: { missile: 45, torpedo: 50 },
+  carrier: { missile: 25, torpedo: 25 },
+  cruiser: { missile: 15, torpedo: 0 },
 };
 export const provider = (u: Unit) => surfaceUnits[u.kind].escortCover;
 export const screening = (g: State, u: Unit) => u.screenReady > g.time + 20;
@@ -102,30 +103,92 @@ export function protects(u: Unit, target: Unit) {
     dz = u.z - target.z;
   return dx * dx + dz * dz <= escortRadiusSq;
 }
+export const shipShotsPerTurn = 2;
+export function shipShotsLeft(u: Unit) {
+  return Math.max(0, shipShotsPerTurn - (u.shipShots ?? 0));
+}
+export function shipAA(u: Unit) {
+  const spec = surfaceUnits[u.kind];
+  if (u.submerged || spec.submersible)
+    return { aa: 0, aaHitPercent: 0, aaSource: u.id };
+  return {
+    aa: u.jammedUntil ? Math.floor(spec.airDefense / 2) : spec.airDefense,
+    aaHitPercent: shipShotsLeft(u) ? spec.aaHitPercent : 0,
+    aaSource: u.id,
+  };
+}
+
 // One roll per incoming game piece. Multiplicative stacking keeps extra
 // escorts useful while leaving a chance of a hit even at maximum coverage.
-export function protection(g: State, target: Unit) {
+export function protection(
+  g: State,
+  target: Unit,
+  missileSteps?: { unit: Unit; cumulative: number }[],
+) {
   let missile = 1,
     torpedo = 1,
-    aa = 0,
     escorts = 0,
-    bonus = 0;
+    bonus = 0,
+    missileBoost = 0;
+  let best = shipAA(target);
   const fleet = !target.jammedUntil && linked(g, target);
+  const screenedFlagship = fleet && target.leader === null;
+  const missileDefenders: {
+    unit: Unit;
+    rate: number;
+    shots: number;
+    escort: boolean;
+  }[] = [];
   if (targetClass(target) === "surface") {
     for (const u of g.units) {
+      if (u.team !== target.team || u.hp <= 0) continue;
+      const sharesCover = protects(u, target);
+      const linkedEscort =
+        fleet && u.leader === target.id && protects(target, u);
+      // Pair damage and accuracy from the same source, even for adjacent ships.
+      if (
+        u !== target &&
+        (sharesCover ||
+          linkedEscort ||
+          Math.hypot(u.x - target.x, u.z - target.z) <= 1.85)
+      ) {
+        const candidate = shipAA(u);
+        if (candidate.aa * candidate.aaHitPercent > best.aa * best.aaHitPercent)
+          best = candidate;
+      }
       const profile = profiles[u.kind];
-      if (!profile || !protects(u, target)) continue;
+      if (!profile || !sharesCover) continue;
+      const shots = shipShotsLeft(u);
+      if (profile.missile && shots) {
+        missileDefenders.push({
+          unit: u,
+          rate: profile.missile / (u.jammedUntil ? 200 : 100),
+          shots,
+          escort: u !== target,
+        });
+        if (!u.jammedUntil && screening(g, u)) missileBoost = 20;
+      }
       if (u.jammedUntil) {
-        missile *= 1 - profile.missile / 200;
         torpedo *= 1 - profile.torpedo / 200;
-        aa = Math.max(aa, Math.floor(profile.aa / 2));
         continue;
       }
       if (u !== target) escorts++;
-      missile *= 1 - profile.missile / 100;
       torpedo *= 1 - profile.torpedo / 100;
-      aa = Math.max(aa, profile.aa);
       if (screening(g, u)) bonus = 20;
+    }
+    missileDefenders.sort(
+      (a, b) =>
+        b.rate - a.rate ||
+        b.shots - a.shots ||
+        Number(b.escort) - Number(a.escort) ||
+        a.unit.id - b.unit.id,
+    );
+    for (const defender of missileDefenders) {
+      missile *= 1 - defender.rate;
+      missileSteps?.push({
+        unit: defender.unit,
+        cumulative: Math.round(100 * (1 - missile)),
+      });
     }
   }
   const cap = fleet
@@ -134,15 +197,43 @@ export function protection(g: State, target: Unit) {
       : formationBonus.cap
     : 85;
   const block = bonus + (fleet ? formationBonus.block : 0);
+  const missileBonus = missileBoost + (fleet ? formationBonus.block : 0);
+  const missileCap = fleet && !missileBoost ? formationBonus.cap : cap;
+  if (missileSteps) {
+    for (const step of missileSteps)
+      step.cumulative = Math.min(missileCap, step.cumulative + missileBonus);
+  }
   return {
-    missile: Math.min(cap, Math.round(100 * (1 - missile)) + block),
+    missile:
+      missile === 1
+        ? 0
+        : Math.min(missileCap, Math.round(100 * (1 - missile)) + missileBonus),
     torpedo: Math.min(cap, Math.round(100 * (1 - torpedo)) + block),
+    ...best,
     aa: Math.min(
-      fleet ? 40 : 32,
-      aa + escorts * 3 + bonus / 4 + (fleet ? formationBonus.aa : 0),
+      fleet ? 40 : Math.max(32, best.aa),
+      best.aa + escorts * 3 + bonus / 4 + (fleet ? formationBonus.aa : 0),
     ),
     fleet,
+    screenedFlagship,
     escorts,
     boosted: bonus > 0,
   };
+}
+
+// Use the same cumulative chance shown on the HUD. A ship only spends
+// a shot if the missile got past every earlier contributor.
+export function blockMissile(g: State, target: Unit, warning = 0) {
+  const steps: { unit: Unit; cumulative: number }[] = [];
+  if (!protection(g, target, steps).missile) return false;
+  const roll = g.air.roll() * 100;
+  let previous = 0;
+  for (const { unit, cumulative } of steps) {
+    const chance = Math.min(95, cumulative + warning);
+    if (chance <= previous) continue;
+    unit.shipShots = (unit.shipShots ?? 0) + 1;
+    if (roll < chance) return true;
+    previous = chance;
+  }
+  return false;
 }

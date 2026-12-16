@@ -1,5 +1,7 @@
+import { chartGroups, sailingEta } from "./chart-overview";
 import {
   droneSpec,
+  surfaceUnits,
   hasActiveSonar,
   hasSurfaceWeapons,
   isNavalCapturer,
@@ -52,6 +54,8 @@ import {
 } from "../game/rail";
 import {
   capturePreview,
+  defendedCaptureRate,
+  portDefended,
   crownContested,
   crownProgress,
   captureResistance,
@@ -76,6 +80,7 @@ import {
   blockadeRadius,
   contactRange,
   hasRadar,
+  radarAirRange,
   unitVision,
 } from "../game/emissions";
 import { echoes, signature } from "../game/submarine-search";
@@ -88,6 +93,8 @@ import {
   canJoin,
   formation,
   formationBonus,
+  shipShotsPerTurn,
+  shipShotsLeft,
   stations,
   stationAt,
   inStation,
@@ -166,6 +173,8 @@ import {
 import {
   owner,
   airspaceAt,
+  laserChance,
+  laserRemaining,
   samPower,
   samRadius,
   canPortAttack,
@@ -196,7 +205,6 @@ import {
   setDefense,
   cityBase,
   cityTileOfBase,
-  airDefense,
   slotCount,
   supportFull,
   awacsSight,
@@ -571,35 +579,39 @@ export function mountGame(
   <h3>Damage per hit</h3>
   <table><thead><tr><th>Attacker</th><th>Ship</th><th>Land</th><th>Sub</th><th>Reload</th></tr></thead>
   <tbody>${rows.map(([name, d, delay]) => `<tr><th scope="row">${name}</th>${hit(d.surface)}${hit(d.land)}${hit(d.submarine)}<td class="none">${delay ? delay + "s" : "Flight"}</td></tr>`).join("")}</tbody></table>
-  <p class="text-[12px] text-haze">— means it can't attack that target. Mobile AA fires lasers at aircraft only. It provides 45 AA within 6 hexes when stationary and 24 AA within 3 hexes when moving. Embarked units count as ships and lose their cover radius. ${expandedFleet ? "Order fighter and bomber strikes separately. Interceptors defend by default or escort one wing within " + interceptorRange + " hexes. Escorts engage defending aircraft and cannot attack the target." : "Every ready strike aircraft in range joins the attack."} Damage scales with the aircraft that get through.</p>
-  <p class="text-[12px] text-haze">ASW drones hover after each action. Recall them or give another order. Buoys last 3 turns. They pinpoint ships and submarines within ${buoyFixRadius} hexes, hear noise within ${buoyRadius}, loud submarines within 6 and active sonar within ${buoySignalRadius}. Enemy frigates, destroyers, cruisers and battleships shoot them down within 2 hexes, even under friendly air cover.</p>
-  <h3>Fleet cover</h3><table><thead><tr><th>Ship</th><th>AA</th><th>Missile</th><th>Torpedo</th></tr></thead><tbody>${(
+  <p class="text-[12px] text-haze">— means it can't attack that target. Mobile AA fires automatically at aircraft and incoming missiles. Stationary units provide ${surfaceUnits.armor.sam!.stationaryPower} AA within ${surfaceUnits.armor.sam!.stationary} hexes, moving units ${surfaceUnits.armor.sam!.movingPower} AA within ${surfaceUnits.armor.sam!.moving}. Each battery has ${surfaceUnits.armor.sam!.shots} shots per turn shared across aircraft and missiles. Misses spend a shot. Each battery in range can try until one stops the missile (${surfaceUnits.armor.sam!.hitPercent.missile}% per shot). Embarked units count as ships and lose their cover radius. ${expandedFleet ? "Order fighter and bomber strikes separately. Interceptors defend by default or escort one wing within " + interceptorRange + " hexes. Escorts engage defending aircraft and cannot attack the target." : "Every ready strike aircraft in range joins the attack."} Damage scales with the aircraft that get through.</p>
+  <p class="text-[12px] text-haze">ASW drones fly low over the waves (mountains block their sight) and hover after each action. Recall them or give another order. Buoys last 3 turns. They pinpoint ships and submarines across open water within ${buoyFixRadius} hexes, hear noise within ${buoyRadius}, loud submarines within 6 and active sonar within ${buoySignalRadius} (halved across low islets, blocked by mountains). Unjammed enemy frigates, destroyers, cruisers and battleships shoot drones down within 2 hexes, even under friendly air cover; surface ships apply fleet torpedo cover against drone torpedoes.</p>
+  <h3>Fleet cover</h3><table><thead><tr><th>Ship</th><th>AA hit · HP</th><th>Missile</th><th>Torpedo</th></tr></thead><tbody>${(
     [
       "destroyer",
       "carrier",
       "cruiser",
-      ...(expandedFleet ? (["frigate", "battleship"] as const) : []),
+      ...(expandedFleet
+        ? (["frigate", "battleship", "supply", "landing"] as const)
+        : []),
     ] as const
   )
     .map((k) => {
       const p = profiles[k]!;
-      return `<tr><th>${k[0].toUpperCase() + k.slice(1)}</th><td>${p.aa}</td><td>${p.missile}%</td><td>${p.torpedo}%</td></tr><tr><td colspan="4" class="guideRole">${roles[k]}</td></tr>`;
+      const spec = surfaceUnits[k];
+      return `<tr><th>${spec.label}</th><td>${spec.aaHitPercent}% · ${spec.airDefense}</td><td>${p.missile}%</td><td>${p.torpedo}%</td></tr><tr><td colspan="4" class="guideRole">${roles[k]}</td></tr>`;
     })
     .join("")}</tbody></table>
   <h3>How cover works</h3>
-  <p>Destroyers and carriers share protection with surface units within 3 hexes. AA damages attacking fighters. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
+  <p>Listed chances are base values. Spotting an attack early improves your odds. Ship radar provides active surface search and long-range air-search warning across open sightlines (blocked by mountains), while elevated AWACS sees over ridges and cuts through stealth bomber evasion. Moving (+1) and firing (+3) temporarily raise a ship’s signature. Interceptors scramble from multiple bases once an incoming raid is detected, and air superiority or supremacy shifts interception odds. Lasers, local ports and ships engage survivors. Active sonar, port sonar and sonobuoy fixes require open water (blocked by islands) and improve torpedo evasion.</p>
+  <p>Frigates, destroyers and carriers share protection within 3 hexes. Each attacking fighter rolls separately against the strongest available conventional cover. A hit removes the listed HP. A miss does no damage. Each ship has ${shipShotsPerTurn} shots per turn shared between aircraft and missiles. A fleet AA hit turns back a fighter attacking a linked carrier. Block chances cap at 85%, rising to ${formationBonus.cap}% in formation and ${formationBonus.boostedCap}% with a fleet boost.</p><p>Boost defense adds 20 percentage points to both block chances and 5 AA for one turn. It recharges every three turns. Overlapping boosts share one bonus.</p>
   <p>Subs use close attacks within 3 hexes and torpedoes out to 15. Both need clear water. Close attacks reveal the sub. Long shots only extend passive warnings to ${launchWarningRadius} hexes for 10s. Dive in open ocean to fight only other submarines. Adjacent destroyers can spot deep subs and hit for 12 HP. Littoral subs use the Ship column once spotted.${expandedFleet ? " The battleship’s auto gun ignores all submarines. It fires within two hexes even while the railgun reloads. Hold fire silences it." : ""} Surface to attack ships or blockade.</p><p>${expandedFleet ? "Capturing a port earns participating crews 20 XP. Veteran crews at 40 XP gain 1 move. At 100 XP, cruisers and battleships gain 2 range, frigates gain 2 vision and carriers repair aircraft faster. Legendary carriers at 200 XP have 4 fighter slots." : "Ships earn 1 XP per damage dealt. Destroyers earn 20 XP for capturing a port. Veteran crews at 40 XP get 1 extra movement point per turn. Elite crews at 100 XP get 2 extra."}</p>`;
       el("objective").textContent = missions[g.op.mode].goal;
       el("logo").querySelector("span")!.textContent = "Far Straits";
       if (contest) {
         el("damageGuide").insertAdjacentHTML(
           "beforeend",
-          `<p>${expandedFleet ? "Neutral ports require 150 capture strength, supplied enemy ports 300, plus up to 200 from intact walls. Wounded units contribute less. Isolation weakens resistance and after five turns the city becomes neutral." : "Walls extend capture to three turns."} Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
+          `<p>${expandedFleet ? "Neutral ports require 150 capture strength, supplied enemy ports 300, plus up to 200 from intact walls. Wounded units contribute less. Isolation weakens resistance and after five turns the city becomes neutral." : "Walls extend capture to three turns."} A surface ship or landed Mobile AA within one hex of its own city reduces enemy capture to ${defendedCaptureRate * 100}% speed. Supplied walls automatically hit one surface ship within ${coastalGuns.range} hexes for ${coastalGuns.damage} damage each turn.</p>`,
         );
         if (expandedFleet)
           el("damageGuide").insertAdjacentHTML(
             "beforeend",
-            `<h3>Railgun · ${effectLabel}</h3><p>Aim at a visible hex within ${railBaseRange} hexes. Ridges block the shot. Damage is ${shotValues.path} along the line, ${shotValues.splash} beside the target and ${shotValues.direct} at the center. A direct hit removes 60 wall HP. ${railRule === "friendly" ? "Manual fire can also hit friendly units and walls." : railRule === "pulse" ? "Ships on both sides within two hexes are jammed for 6 seconds. Vision drops to 2, cover is halved and rail, missile and torpedo attacks have a 50% chance to fail. Close attacks still work." : "Friendly units and walls are safe."}</p>`,
+            `<h3>Railgun · ${effectLabel}</h3><p>Aim at a visible hex within ${railBaseRange} hexes. Ridges block the shot. Damage is ${shotValues.path} along the line, ${shotValues.splash} beside the target and ${shotValues.direct} at the center. A direct hit removes 60 wall HP. ${railRule === "friendly" ? "Manual fire can also hit friendly units and walls." : railRule === "pulse" ? "Units on both sides within two hexes (including mobile AA) are jammed for 6 seconds. Vision drops to 2, cover and laser odds are halved and rail, missile and torpedo attacks have a 50% chance to fail. Close attacks still work." : "Friendly units and walls are safe."}</p>`,
           );
         document.body.classList.add("domination");
         el("rulesButton").hidden = false;
@@ -1658,9 +1670,12 @@ export function mountGame(
         b.button.classList.toggle("compact", crowded);
         const named = !!contest && !crowded && b.priority !== 2;
         b.button.classList.toggle("named", named);
-        let size = crowded
-          ? { x: b.x, y: b.y - 4, w: contest ? 19 : 16, h: 11 }
-          : b;
+        const grouped = b.button.dataset.flotilla !== undefined;
+        let size = grouped
+          ? { x: b.x, y: b.y - 2, w: 23, h: 13 }
+          : crowded
+            ? { x: b.x, y: b.y - 4, w: contest ? 19 : 16, h: 11 }
+            : b;
         // Stacked coastal units can have their normal badge obscured by a port.
         // Use the nearest free edge on the same column, within 50px of the unit.
         const obstacle = obstacles(size).find((r) => !fits(size, r, 1));
@@ -1668,8 +1683,20 @@ export function mountGame(
           const above = { ...size, y: obstacle.y - obstacle.h - size.h - 3 };
           const below = { ...size, y: obstacle.y + obstacle.h + size.h + 3 };
           const anchor = b.y - 15 - view.scale * 0.85;
-          const closest = [above, below]
-            .sort((a, b) => Math.abs(a.y - anchor) - Math.abs(b.y - anchor))
+          const candidates = [above, below];
+          if (grouped) {
+            for (const dx of [-50, 50]) {
+              const x = size.x + dx;
+              if (x < size.w || x > innerWidth - size.w) continue;
+              candidates.push({ ...size, x }, { ...above, x }, { ...below, x });
+            }
+          }
+          const closest = candidates
+            .sort(
+              (a, b) =>
+                Math.hypot(a.x - size.x, a.y - anchor) -
+                Math.hypot(b.x - size.x, b.y - anchor),
+            )
             .find(
               (p) =>
                 Math.abs(p.y - anchor) < 50 &&
@@ -1678,10 +1705,13 @@ export function mountGame(
           if (closest) {
             size = closest;
             b.button.style.top = size.y - size.h + "px";
+            if (grouped) b.button.style.left = size.x + "px";
           }
         }
         b.button.hidden =
-          !!obstacle && obstacles(size).some((r) => !fits(size, r, 1));
+          !grouped &&
+          !!obstacle &&
+          obstacles(size).some((r) => !fits(size, r, 1));
         if (!b.button.hidden) {
           if (dense) index(occupied, size);
           else placed.push(size);
@@ -1699,6 +1729,7 @@ export function mountGame(
       click: () => void,
       pct: number,
       level?: number,
+      chartSymbol?: string,
     ) {
       let b = marker.get(id);
       if (!b) {
@@ -1733,18 +1764,24 @@ export function mountGame(
       const className = label.startsWith("Flagship")
         ? "Carrier"
         : label.split(" · ")[0].split(" ★")[0];
-      const w = isUnit
-        ? contest && !active
-          ? Math.max(29, 3.4 * className.length + 12)
-          : Math.max(29, 3.6 * label.length + 10)
-        : Math.max(69, 4.5 * label.length + 40);
+      const w = chartSymbol
+        ? isUnit
+          ? 23
+          : Math.max(14, chartSymbol.length * 3.7 + 7)
+        : isUnit
+          ? contest && !active
+            ? Math.max(29, 3.4 * className.length + 12)
+            : Math.max(29, 3.6 * label.length + 10)
+          : Math.max(69, 4.5 * label.length + 40);
       // Slide labels that would straddle a screen edge back inside it, so a
       // ship or port near the border never shows a clipped name.
-      const half = isUnit
-        ? contest && !active
-          ? 3.4 * className.length + 12
-          : w
-        : 3.8 * label.length + (level !== undefined ? 36 : 16);
+      const half = chartSymbol
+        ? w
+        : isUnit
+          ? contest && !active
+            ? 3.4 * className.length + 12
+            : w
+          : 3.8 * label.length + (level !== undefined ? 36 : 16);
       const width = innerWidth;
       if (x > -half && x < width + half && width > 2 * half + 12)
         x = Math.min(Math.max(x, half + 6), width - half - 6);
@@ -1873,6 +1910,11 @@ export function mountGame(
         (["blue", "red"][team] || "neutral") +
         (active ? " sel" : "") +
         (compact.has(id) ? " compact" : "");
+      if (chartSymbol) {
+        if (isUnit) b.dataset.flotilla = chartSymbol;
+        else b.dataset.chartPort = chartSymbol;
+      } else if (isUnit) delete b.dataset.flotilla;
+      else delete b.dataset.chartPort;
       b.style.width = 2 * w + "px";
 
       b.style.left = x + "px";
@@ -1942,7 +1984,7 @@ export function mountGame(
       if (c === crown)
         return `Hold alone for ${contest!.rules.captureTurns} turns total. Leave a defender to keep it.`;
       if (!expandedFleet)
-        return "Hold for " + captureDuration(c) / 10 + " turns";
+        return "Hold uncontested for " + captureDuration(c) / 10 + " turns";
       if (!seen(g, tiles[c.tile])) return "Scout to see resistance";
       const strength = captureStrength(u);
       return (
@@ -2318,7 +2360,7 @@ export function mountGame(
         }
         if (source.kind === "armor")
           return notify(
-            "Mobile AA automatically engages attacking aircraft only.",
+            "Mobile AA automatically engages aircraft and incoming missiles.",
             true,
           );
         if (source.kind === "supply")
@@ -3258,7 +3300,7 @@ export function mountGame(
                         " hexes"
                       : u.submerged
                         ? "Deep · Active sonar exposes you only to enemy subs."
-                        : `Active · Reveals subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
+                        : `Active · Reveals subs within ${sonarRadius} across open water · Visible at 8 hexes · Subs and destroyers at ${signalRadius} hexes`
                     : "Passive · Nearby subs give a warning without a map pin.",
                 );
                 refresh();
@@ -3477,7 +3519,11 @@ export function mountGame(
           samRadius(u) +
           " hex air cover · " +
           samPower(u) +
-          " AA · Stop to deploy, embark to cross water"
+          " AA · " +
+          laserRemaining(u) +
+          " shots left · " +
+          laserChance(u) +
+          "% vs missiles"
         );
       if (compactOrders()) {
         if (receipt())
@@ -3570,6 +3616,9 @@ export function mountGame(
             " net strength / " +
             Math.round(preview.resistance) +
             " resistance · " +
+            (preview.rate < 1 && preview.turns !== null
+              ? `Defended · ${preview.rate * 100}% speed · `
+              : "") +
             (preview.turns === null
               ? "Contested"
               : preview.turns +
@@ -3708,7 +3757,7 @@ export function mountGame(
           return "Sub nearby · Passive warning only. Active sonar reveals it and can give away your position.";
         if (!contest && u.kind === "submarine" && u.sonar && !u.blockading)
           return (
-            `Active sonar · Spots subs within ${sonarRadius} · Visible at 8 hexes · Subs and destroyers at ${signalRadius}` +
+            `Active sonar · Spots subs within ${sonarRadius} across open water · Visible at 8 hexes · Subs and destroyers at ${signalRadius}` +
             (u.sonarUntil > g.time
               ? " · Locked " + durationLabel(u.sonarUntil - g.time)
               : "")
@@ -4313,6 +4362,9 @@ export function mountGame(
           inStation(u.kind === "carrier" ? v : u, u.kind === "carrier" ? u : v),
         ).length;
       const signal = u && contest && hasRadar(u);
+      const airRadar = u && signal ? radarAirRange(u) : 0;
+      const aaUnit =
+        u && cover ? (g.units.find((v) => v.id === cover.aaSource) ?? u) : u;
       const lead = u?.kind === "carrier" ? u : fleet?.[0];
       const zone = lead ? blockadeRadius(g, lead) : 0;
       const drone =
@@ -4327,10 +4379,13 @@ export function mountGame(
                 ? '<div class="unitOverview">' + hullBar(title(u), u.hp, u.max)
                 : title(u) + " · " + Math.ceil(u.hp)) +
               (g.op ? "<small>AA " : " HP · AA ") +
-              Math.max(
-                u.kind === "armor" ? samPower(u) : airDefense[u.kind],
-                cover?.aa ?? 0,
-              ) +
+              (samRadius(u)
+                ? `${laserChance(u, "multirole")}% × ${samPower(u)} HP · ${laserChance(u, "missile")}% msl · ${laserRemaining(u)} shots`
+                : cover?.aaHitPercent
+                  ? `${cover.aaHitPercent}% × ${cover.aa} HP · ${shipShotsLeft(aaUnit!)} shots`
+                  : surfaceUnits[u.kind].aaHitPercent
+                    ? `— · ${shipShotsLeft(u)} shots`
+                    : "—") +
               (g.op ? " · Vision " + unitVision(u) + "</small>" : "") +
               repairSummary +
               (repair
@@ -4365,7 +4420,7 @@ export function mountGame(
                 : "") +
               (g.op ? '</small></div><div class="unitReadout">' : "</small>") +
               (signal
-                ? `<small class="signalReadout" title="How far away enemy ships can spot you">Contact ${contactRange(g, u)} hexes${zone ? " · Blockade " + zone + " hexes" : ""}</small>`
+                ? `<small class="signalReadout" title="Emission signature range (active radar scouts can spot you further over open water; mountains block ship radar)">Emission ${contactRange(g, u)} hexes${airRadar ? " · Air radar " + airRadar : ""}${zone ? " · Blockade " + zone + " hexes" : ""}</small>`
                 : "") +
               "<small>" +
               (queued
@@ -4379,7 +4434,19 @@ export function mountGame(
               " · " +
               status +
               (contest && (u.kind === "carrier" || u.kind === "cruiser")
-                ? "</small><small>" + airspaceAt(g, u).label + " · Known cover"
+                ? (() => {
+                    const space = airspaceAt(g, u);
+                    const noHigh =
+                      g.rules.trials &&
+                      space.airFriendly > 0 &&
+                      !space.highFriendly;
+                    return (
+                      "</small><small>" +
+                      space.label +
+                      (noHigh ? " · No bomber intercept" : "") +
+                      " · Known cover"
+                    );
+                  })()
                 : "") +
               (cover && (cover.missile || cover.torpedo)
                 ? `</small><small class=protection>Missile ${cover.missile}% · Torpedo ${cover.torpedo}%${cover.escorts ? " · " + cover.escorts + " nearby" : ""}`
@@ -4925,6 +4992,32 @@ export function mountGame(
         if (visible(g, a, 0, vision)) visibleById.set(a.id, a);
       const u = unit(),
         focused = u ?? receipt();
+      const resolving = match?.replaying ?? running();
+      const overview =
+        !training &&
+        !revealing &&
+        view.scale < 14 &&
+        !resolving &&
+        !aiming &&
+        scouting === null &&
+        intent === "move" &&
+        selected.tag === "none";
+      const groups = overview
+        ? chartGroups(visibleById.values(), view.scale)
+        : undefined;
+      const routes = el("routes");
+      routes.classList.toggle("chartOverview", overview);
+      routes.classList.toggle(
+        "plotting",
+        !!u &&
+          !training &&
+          !resolving &&
+          intent === "move" &&
+          scouting === null &&
+          !aiming &&
+          !!(hover || u.path.length),
+      );
+      el("markers").classList.toggle("resolving", resolving && !training);
       let svg = "";
       const ellipse = (
         pos: { x: number; z: number },
@@ -5184,7 +5277,7 @@ export function mountGame(
             'data-yard="" fill="#56efa011" stroke="#73efae" stroke-width="2" stroke-dasharray="6 3"',
           );
         for (const effect of deflections) {
-          const p = view.project(effect.x, effect.z);
+          const p = view.project(effect.x, effect.z, effect.y);
           svg += `<text x="${p.x}" y="${p.y - 39}" text-anchor="middle" fill="#98ffe0" stroke="#092233" stroke-width="4" paint-order="stroke" font-family="B" font-size="18">${effect.text}</text>`;
         }
         if (g.remote?.projectiles)
@@ -5760,7 +5853,7 @@ export function mountGame(
         if (g.op && !svg.includes('id="knownRoute"'))
           svg +=
             '<defs><clipPath id="knownRoute"><use href="#explored"/></clipPath></defs>';
-        svg += `<g${masked} class="lane" ${crownLane ? 'data-crown-route=""' : ""} fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
+        svg += `<g${masked} class="lane${lane.blockedAt !== null ? " cut" : ""}" ${crownLane ? 'data-crown-route=""' : ""} fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline points="${points}" stroke="#102535" stroke-opacity=".55" stroke-width="6"/><polyline points="${points}" stroke="${ink}" stroke-width="3" stroke-dasharray="7 8" stroke-dashoffset="${!disconnected && lane.blockedAt === null ? -(g.time * 12) % 15 : 0}"/></g>`;
       }
       reserved.length = 0;
       badges.length = 0;
@@ -5817,6 +5910,8 @@ export function mountGame(
               false,
               () => cityClick(c.tile),
               -1,
+              undefined,
+              overview ? (capital ? "♛" : keyPort ? "★" : "◇") : undefined,
             );
             continue;
           }
@@ -5887,7 +5982,8 @@ export function mountGame(
                       ? " · Your capture "
                       : " · Enemy capture ") +
                     Math.round(c.progress * 100) +
-                    "%"
+                    "%" +
+                    (portDefended(g, c) ? " · Defended" : "")
                   : "") +
                 (c.team === 0 && c.jobs.length && supplied(g, c)
                   ? " · " +
@@ -5909,6 +6005,17 @@ export function mountGame(
                   ? 1 - c.jobs[0].remaining / c.jobs[0].duration
                   : -1),
           known.level,
+          overview
+            ? c.progress > 0 && (known.team === 0 || seen(g, p))
+              ? "⚑ " + Math.round(c.progress * 100) + "%"
+              : lane?.blockedAt != null
+                ? "Cut"
+                : capital
+                  ? "♛ " + c.name
+                  : keyPort
+                    ? "★"
+                    : "◆"
+            : undefined,
         );
       }
       for (const [key, b] of marker)
@@ -5919,6 +6026,35 @@ export function mountGame(
         }
       for (const a of visibleById.values()) {
         const v = projected(a);
+        const group = groups?.get(a.id);
+        if (group) {
+          if (group.anchor.id !== a.id) {
+            const member = marker.get("u" + a.id);
+            if (member) member.hidden = true;
+          } else {
+            const center = view.project(group.x, group.z);
+            pin(
+              "u" + a.id,
+              "Zoom to " +
+                group.count +
+                (a.team ? " enemy" : " friendly") +
+                " units",
+              a.team,
+              center.x,
+              center.y,
+              false,
+              () => {
+                manualCamera();
+                view.center(group.x, group.z);
+                if (view.scale < 24) view.magnify(24 / view.scale);
+              },
+              -1,
+              undefined,
+              String(group.count),
+            );
+          }
+          continue;
+        }
         const state = !a.team && progress(a);
         // Never draw a route to an unseen flagship or show hidden members.
         const enemyLeader =
@@ -6230,10 +6366,24 @@ export function mountGame(
           pts.map((p) => p.x + "," + p.y).join(" ");
         const current = [v, ...now.slice(1).map(point)];
         const stop = current.at(-1)!;
-        const color = preview ? "white" : a === focused ? "#ffda47" : "#c9eeff";
+        const color = a === focused ? "#ffda70" : "#c9eeff";
         if (later.length) {
           const tail = later.map(point),
             end = tail.at(-1)!;
+          if (
+            a === focused &&
+            !resolving &&
+            !training &&
+            Math.hypot(end.x - stop.x, end.y - stop.y) > 72
+          ) {
+            const eta = sailingEta(g, a, path);
+            if (eta)
+              svg += svgChip(
+                end.x,
+                end.y + (terrainTip && !stopAbove ? 28 : -28),
+                "≈ " + eta + " turns",
+              );
+          }
           svg +=
             '<polyline data-later="" points="' +
             coords(tail) +
@@ -6288,8 +6438,14 @@ export function mountGame(
         lastSvg = svg;
       }
     }
-    let deflections: { x: number; z: number; until: number; text: string }[] =
-      [];
+    const shownLaserBlocks = new WeakSet<object>();
+    let deflections: {
+      x: number;
+      z: number;
+      y?: number;
+      until: number;
+      text: string;
+    }[] = [];
     const ranks = new Map<number, number>();
     const developed = new Map<number, string>();
     let playback = 3;
@@ -6552,6 +6708,21 @@ export function mountGame(
               Math.hypot(v.x - u.x, v.z - u.z) <= attackRange(g, u, v),
           ),
         );
+      for (const beam of g.samEffects ?? []) {
+        if (
+          beam.missed ||
+          beam.missileHeight === undefined ||
+          shownLaserBlocks.has(beam)
+        )
+          continue;
+        shownLaserBlocks.add(beam);
+        deflections.push({
+          ...beam.to,
+          y: beam.missileHeight,
+          until: ms + 1300,
+          text: "Missile intercepted",
+        });
+      }
       if (deflections.length)
         deflections = deflections.filter((e) => e.until > ms);
       const warning = g.air.rounds.some(

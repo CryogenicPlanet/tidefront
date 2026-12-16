@@ -1,3 +1,4 @@
+import { harborLife } from "./harbor-life";
 import { cinemaRig, fullCinema, skyPhase, type Cinematic } from "./cinematic";
 import { construction } from "./construction";
 import { stripAxis } from "./runway";
@@ -20,18 +21,21 @@ import {
   buildSettlement,
   flagMaterial,
   portTime,
+  portDamage,
 } from "./settlement";
 import { createPelagicOcean } from "./water";
 import { cityBase } from "../../../game/air";
 import { runwayClosed } from "../../../game/port-combat";
 import { liveChart, seen } from "../../../game/missions";
 import { createCloudFogLayer } from "./fog";
-import { WORLD_COLORS as colors, createDioramaMaterials } from "./palette";
+import { chartLight } from "./climate";
+import { createDioramaMaterials } from "./palette";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 const materials = createDioramaMaterials();
 materials.architecture.customProgramCacheKey = () => "chart-architecture";
 materials.architecture.onBeforeCompile = portFinish;
+materials.architecture.shadowSide = T.DoubleSide;
 
 export function harbor(
   map: Grid,
@@ -43,6 +47,7 @@ export function harbor(
   yaw: number,
   reserved: Reservation[] = [],
   cratered = false,
+  damage = 0,
 ) {
   return buildSettlement(
     map,
@@ -55,6 +60,7 @@ export function harbor(
     yaw,
     reserved,
     cratered,
+    damage,
   );
 }
 export function chartBoard(
@@ -65,6 +71,9 @@ export function chartBoard(
   quality: "low" | "high" | "ultra" | "cinematic",
 ) {
   const map = g.grid;
+  const region = chartLight[g.op.contest.options.layout ?? "classic"];
+  // Keep the day heading shared with chartKey. Moving it opts the fleet
+  // and masonry into cinematic sunset grading.
   const sunDir = new T.Vector3(-13, 19, -19).normalize();
   const sunRight = new T.Vector3(0, 1, 0).cross(sunDir).normalize();
   const sunUp = new T.Vector3().crossVectors(sunDir, sunRight).normalize();
@@ -79,7 +88,7 @@ export function chartBoard(
   scene.environmentIntensity = 0.26;
   pmrem.dispose();
   env.dispose();
-  const sun = new T.DirectionalLight("#ffdfa9", 3.65);
+  const sun = new T.DirectionalLight(region.sun, region.power);
   sun.castShadow = true;
   // Ultra builds this shadow map during the mirror pass. It still
   // needs the shadow casters which only appear in the main view.
@@ -167,6 +176,7 @@ export function chartBoard(
       }
   }
   const angles = new Map<number, number>();
+  const portTraffic = harborLife(scene);
   const updateConstruction = construction(scene, materials.architecture);
   const airfields = new Map<number, { x: number; z: number; yaw: number }>();
   const plans = new Map<number, District[]>();
@@ -197,16 +207,13 @@ export function chartBoard(
     gridOffset: map.tiles[(map.tiles.length - 1) / 2].x,
   });
   const cinema = cinemaRig(scene, sea.uniforms.uNoise.value, sunDir);
+  sea.uniforms.uClimate.value = region.id;
   sea.uniforms.uSunDir.value = sunDir;
   sea.uniforms.uFires.value = cinema.reflections;
   const morning = new T.Color("#ffad69");
   const noon = sun.color.clone();
   const moon = new T.Color("#a6d6ff");
-  const skyFill = new T.HemisphereLight(
-    colors.skyZenith,
-    colors.seaBounce,
-    1.25,
-  );
+  const skyFill = new T.HemisphereLight(region.sky, region.bounce, 1.25);
   sea.uniforms.uNight = cinema.night;
   function ambient(night: number) {
     cinema.night.value = night;
@@ -242,7 +249,7 @@ export function chartBoard(
     }
     sunDir.set(-13, 19, -19).normalize();
     sun.color.copy(noon);
-    sun.intensity = 3.65;
+    sun.intensity = region.power;
     ambient(0);
     lastCamRight = -1;
   }
@@ -258,11 +265,17 @@ export function chartBoard(
       cinema.night,
       sea.uniforms.uRelief,
       sea.uniforms.uTraceTerrain,
+      sea.uniforms.uClimate,
     ),
   );
   if (mirror) sea.uniforms.uMirror.value = mirror.texture;
   const lights = beaconLights(sea.uniforms.uNoise.value, sea.uniforms.uScale);
-  const fog = createCloudFogLayer(visionTex, sea.uniforms.uNoise.value);
+  const fog = createCloudFogLayer(
+    visionTex,
+    sea.uniforms.uNoise.value,
+    sea.uniforms.uClimate,
+    sea.uniforms.uScale,
+  );
 
   scene.add(
     sun,
@@ -364,6 +377,7 @@ export function chartBoard(
       }
       mixInt(info.level * 17 + info.team + 7);
       if (info.team === 0 && c.team === 0) {
+        mixInt(portDamage(c));
         if (strips.has(c.tile)) mixInt(-3001);
         for (const job of c.jobs) {
           if (job.remaining <= 0) continue;
@@ -438,6 +452,7 @@ export function chartBoard(
           angles.set(c.tile, portAngle(g, c.tile));
         }
       }
+      portTraffic.refresh(g, angles, plans, reserved);
       lights.refresh(g, angles);
       airfields.clear();
       for (const [id, lots] of plans) {
@@ -512,6 +527,7 @@ export function chartBoard(
       visionTex.needsUpdate = true;
     }
     updateConstruction(g, angles, plans);
+    portTraffic.draw(time, scale, x, centerZ, cam, visibility);
     terrain.detail(scale, cam, centerZ);
     terrain.setCoarse(scale < 24);
     lights.mesh.visible = scale > 10 && lights.mesh.geometry.instanceCount > 0;
@@ -579,6 +595,7 @@ export function chartBoard(
     portGeo.dispose();
   }
   function dispose() {
+    portTraffic.dispose();
     visionTex.dispose();
     sea.uniforms.uNoise.value.dispose();
     fog.uniforms.uClouds.value.dispose();

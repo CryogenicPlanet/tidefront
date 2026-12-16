@@ -958,3 +958,59 @@ body.compactOrders #selection .unitReadout {
   width: 5px;
   height: 5px;
 }
+
+/* Wide nautical chart. Keep full accessible names on the underlying buttons. */
+#markers .pin.city[data-chart-port]:not(:hover):not(:focus-visible) {
+  font-size:0;
+  gap:0;
+  height:23px;
+  padding:0 6px;
+  min-width:23px;
+  color:#9bdcff;
+}
+#markers .pin.city.red[data-chart-port] {color:#ffac94}
+#markers .pin.city.neutral[data-chart-port] {color:#ffdc8a}
+#markers .pin.city[data-chart-port]:not(:hover):not(:focus-visible) strong {display:none}
+#markers .pin.city[data-chart-port]:not(:hover):not(:focus-visible)::before {
+  width:auto;
+  height:auto;
+  rotate:none;
+  background:none;
+  content:attr(data-chart-port);
+  font:600 12px/20px I,sans-serif;
+}
+#markers .pin.unit[data-flotilla] {
+  width:46px !important;
+  min-height:25px;
+  padding:0;
+  font-size:0;
+  background:#092232;
+  border:1px solid #80d9ff;
+  color:#9fe4ff;
+  border-radius:4px;
+  cursor:zoom-in;
+}
+#markers .pin.unit.red[data-flotilla] {border-color:#ff9078;color:#ffad95}
+#markers .pin.unit[data-flotilla] .team-symbol {display:none}
+#markers .pin.unit[data-flotilla]::before {
+  content:attr(data-flotilla);
+  font:600 13px/22px I,sans-serif;
+  padding-left:18px;
+}
+#markers .pin.unit[data-flotilla]::after {
+  content:"";
+  position:absolute;
+  left:7px;
+  top:6px;
+  width:12px;
+  height:12px;
+  background:currentColor;
+  clip-path:polygon(50% 0,100% 32%,100% 55%,50% 23%,0 55%,0 32%,50% 0,50% 45%,100% 77%,100% 100%,50% 68%,0 100%,0 77%,50% 45%);
+}
+#routes.chartOverview .lane:not(.cut) {opacity:.48}
+#routes.plotting [data-key-ring]:not(.litRange):not(.mutedRange),
+#routes.plotting .lane:not(.cut) {opacity:.38}
+#markers.resolving .pin:not(.sel):not(:hover):not(:focus-visible) {opacity:.65}
+@media (prefers-reduced-motion:no-preference) {
+  #markers .pin {transition:opacity .22s ease}
+}
