@@ -1359,6 +1359,123 @@ test("H2 / M-C: full airfield rebase-out + buy and rebase-in + rebase-out succee
       expect(res.message).toContain("Invalid order 2 (rebase)");
     }
   }
+
+  // B1: ground off + escort on the same interceptor succeeds in LegalBook and duel
+  {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const home = g.cities.find((c) => c.team === 0)!;
+    const base = cityBase(home.tile);
+    const intc = addFighter(g, base, "interceptor", 0);
+    intc.hp = 60;
+    intc.grounded = true;
+    const m = match(g);
+    const v = m.view(0);
+    const pubIntc = v.planes.find(
+      (p) => p.team === 0 && p.home === base && p.model === "interceptor",
+    )!;
+    const book = new LegalBook(v, true);
+    expect(book.add({ kind: "ground", id: pubIntc.id, on: false })).toBeTrue();
+    expect(
+      book.add({ kind: "escort", id: pubIntc.id, role: "air" }),
+    ).toBeTrue();
+    expect(m.submitPlan(0, 0, book.orders)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    const settled = m.view(0).planes.find((p) => p.id === pubIntc.id)!;
+    expect(settled.grounded).toBeFalse();
+    expect(settled.escort).toBe("air");
+  }
+
+  // B2: DFS fallback succeeds with a rush in the plan across all 6 plane-ID orderings
+  for (const order of [
+    ["A", "B", "C"],
+    ["A", "C", "B"],
+    ["B", "A", "C"],
+    ["B", "C", "A"],
+    ["C", "A", "B"],
+    ["C", "B", "A"],
+  ] as const) {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const [portA, portB, portC] = g.cities.slice(0, 3);
+    portA.team = portB.team = portC.team = 0;
+    portA.level = portB.level = portC.level = 2;
+    g.cash[0] = 200;
+    refreshWorld(g);
+    const bases = {
+      A: cityBase(portA.tile),
+      B: cityBase(portB.tile),
+      C: cityBase(portC.tile),
+    };
+    g.air.fighters = g.air.fighters.filter((f) => f.team !== 0 || f.home >= 0);
+    // Add the 3 moving planes in each permutation order to vary seatOrders plane order.
+    const movers = new Map<string, number>();
+    for (const key of order) {
+      movers.set(key, addFighter(g, bases[key], "multirole", 0).id);
+    }
+    while (slotCount(g, bases.A) < capacity(bases.A, g) - 1) {
+      addFighter(g, bases.A, "multirole", 0);
+    }
+    while (slotCount(g, bases.B) < capacity(bases.B, g) - 1) {
+      addFighter(g, bases.B, "multirole", 0);
+    }
+    while (slotCount(g, bases.C) < capacity(bases.C, g)) {
+      addFighter(g, bases.C, "multirole", 0);
+    }
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const draft = createProductionDraft(v);
+    const pick = (base: number) =>
+      after.air.fighters.find(
+        (f) => f.team === 0 && f.home === base && f.model === "multirole",
+      )!;
+    expect(rebase(after, pick(bases.C).id, bases.B)).toBeTrue();
+    expect(rebase(after, pick(bases.B).id, bases.C)).toBeTrue();
+    expect(rebase(after, pick(bases.A).id, bases.B)).toBeTrue();
+    expect(buy(after, portA.tile, "fighter")).toBeTrue();
+    draft.recordBuy(portA.tile, "fighter");
+    expect(
+      rush(
+        after,
+        after.cities.find((c) => c.tile === portA.tile)!,
+        0,
+      ),
+    ).toBeTrue();
+    draft.recordRush(portA.tile, 0);
+    const plan = Result.getOrThrow(
+      seatOrders(before, after, v, draft.commands()),
+    );
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    expect(slotCount(g, bases.A)).toBe(capacity(bases.A, g) - 1);
+    expect(slotCount(g, bases.B)).toBe(capacity(bases.B, g));
+    expect(slotCount(g, bases.C)).toBe(capacity(bases.C, g));
+  }
+
+  // Non-blocking failedIndex: [buy at full port, invalid escort X, rebase X] blames the escort
+  {
+    const { g, home, base, other } = setup();
+    const m = match(g);
+    const v = m.view(0);
+    const multirole = v.planes.find(
+      (f) => f.team === 0 && f.home === base && f.model === "multirole",
+    )!;
+    const res = m.submitPlan(0, 0, [
+      { kind: "buy", id: home.tile, job: "fighter" },
+      { kind: "escort", id: multirole.id, role: "air" },
+      { kind: "rebase", id: multirole.id, base: cityBase(other.tile) },
+    ]);
+    expect(res._tag).toBe("Rejected");
+    if (res._tag === "Rejected") {
+      expect(res.message).toContain("Invalid order 2 (escort)");
+    }
+  }
 });
 
 test("H1: pre-architecture f86bb97-era checkpoint without state.rules, op.seats, or air.drones restores and plays a turn", () => {
