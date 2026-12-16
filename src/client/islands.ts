@@ -1055,8 +1055,9 @@ export function mountGame(
         : undefined;
     }
     function rankLabel(u: Unit) {
-      const level = rank(u);
-      if (!u.trial) return ["Crew", "Veteran +1 move", "Elite +2 moves"][level];
+      const level = rank(g, u);
+      if (!g.rules.trials)
+        return ["Crew", "Veteran +1 move", "Elite +2 moves"][level];
       if (!level) return "Crew";
       if (level === 1)
         return u.kind === "carrier"
@@ -4358,7 +4359,7 @@ export function mountGame(
               "<small class=budget>" +
               Number(u.remaining.toFixed(1)) +
               " / " +
-              moveLimit(u) +
+              moveLimit(g, u) +
               (u.kind === "armor"
                 ? " points · " +
                   (atSea(u)
@@ -4403,9 +4404,9 @@ export function mountGame(
                   rankLabel(u) +
                   " · " +
                   Math.floor(u.xp) +
-                  (rank(u) >= (u.trial ? 3 : 2)
+                  (rank(g, u) >= (g.rules.trials ? 3 : 2)
                     ? ""
-                    : " / " + [40, 100, 200][rank(u)]) +
+                    : " / " + [40, 100, 200][rank(g, u)]) +
                   " XP" +
                   (trainingYard(g, u) && unitRepair(g, u)
                     ? " · Training +" + Math.min(20, 40 - u.xp)
@@ -5108,7 +5109,7 @@ export function mountGame(
             const p = tiles[c.tile];
             if (
               Math.hypot(u.x - p.x, u.z - p.z) >
-              (radius + moveLimit(u) * (u.kind === "armor" ? 1 : 1.25)) *
+              (radius + moveLimit(g, u) * (u.kind === "armor" ? 1 : 1.25)) *
                 Math.sqrt(3)
             )
               continue;
@@ -5958,7 +5959,7 @@ export function mountGame(
         svg += pin(
           "u" + a.id,
           (g.op?.flagships[a.team] === a.id ? "Flagship · Carrier" : title(a)) +
-            (!a.team && rank(a) > 0 ? " " + "★".repeat(rank(a)) : "") +
+            (!a.team && rank(g, a) > 0 ? " " + "★".repeat(rank(g, a)) : "") +
             (a.kind === "carrier"
               ? " " +
                 (g.op?.flagships[a.team] === a.id ? "" : a.id) +
@@ -6744,9 +6745,10 @@ export function mountGame(
           );
         if (g.op) {
           for (const ship of g.units) {
-            if (ship.team || !rank(ship) || ranks.get(ship.id) === rank(ship))
+            const shipRank = rank(g, ship);
+            if (ship.team || !shipRank || ranks.get(ship.id) === shipRank)
               continue;
-            ranks.set(ship.id, rank(ship));
+            ranks.set(ship.id, shipRank);
             notify(names[ship.kind] + " · " + rankLabel(ship));
           }
           for (const port of g.cities) {

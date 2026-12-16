@@ -51,7 +51,7 @@ export function footprint(g: State, u: Unit, id: number) {
 }
 export function queueRail(g: State, u: Unit, tile: Tile) {
   if (
-    !g.op?.contest?.options.trials ||
+    !g.rules.trials ||
     u.kind !== "battleship" ||
     u.hp <= 0 ||
     g.winner !== null ||

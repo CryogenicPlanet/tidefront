@@ -308,7 +308,7 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
       (a) => a.team === t && a.id === ids.plane(cmd.id),
     );
     if (
-      !g.op?.contest?.options.trials ||
+      !g.rules.trials ||
       !f ||
       f.model !== "interceptor" ||
       f.transit ||
@@ -480,7 +480,7 @@ const commandHandlers: { [K in Command["kind"]]: CommandHandler<K> } = {
     // Reject invalid inputs using observable information only. Hidden
     // ridges along the path are checked by queueRail at resolution.
     if (
-      !g.op?.contest?.options.trials ||
+      !g.rules.trials ||
       u.kind !== "battleship" ||
       u.hp <= 0 ||
       u.reloadAt > (Math.floor(g.time / 10) + 1) * 10 ||

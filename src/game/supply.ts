@@ -20,7 +20,7 @@ export function fastWaters(
   g: State | undefined,
   team: Team,
 ): ReadonlySet<number> | undefined {
-  const network = g?.op?.contest?.network;
+  const network = g?.op.contest.network;
   if (!g || !network?.routes.length) return;
   const { openWaters } = g.scratch;
   const { routes, connected } = network;
@@ -79,9 +79,7 @@ function reachableHubs(
 }
 export const reserveSeconds = 10;
 export const supplied = (g: State, c: City) =>
-  g.op?.contest?.options.trials
-    ? isolationTurns(c) < 2
-    : g.lanes?.get(c.tile)?.reserve !== 0;
+  g.rules.trials ? isolationTurns(c) < 2 : g.lanes.get(c.tile)?.reserve !== 0;
 export const score = (g: State, team: Team) =>
   g.cities.filter((c) => c.team === team && supplied(g, c)).length;
 
@@ -754,7 +752,7 @@ export function updateSupply(
         cache.hubs,
       ))
         network.connected.add(tile);
-      const contest = g.op!.contest!;
+      const contest = g.op.contest;
       const crown =
         contest.options.format === "crown" ? contest.objectives[0] : undefined;
       if (crown && crown.team === team && network.connected.has(crown.tile)) {

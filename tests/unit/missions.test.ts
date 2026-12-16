@@ -615,13 +615,13 @@ test("a ship only earns XP for actual damage and gets its promoted movement at r
   g.time = 1;
   advanceAir(g);
   expect(ship.xp).toBe(42);
-  expect(rank(ship)).toBe(1);
+  expect(rank(g, ship)).toBe(1);
   expect(ship.remaining).toBe(initial);
-  expect(moveLimit(ship)).toBe(initial + 1);
+  expect(moveLimit(g, ship)).toBe(initial + 1);
   run(g, 9);
   expect(ship.remaining).toBe(initial + 1);
   ship.xp = 100;
-  expect(moveLimit(ship)).toBe(initial + 2);
+  expect(moveLimit(g, ship)).toBe(initial + 2);
 });
 
 test("a capture promotion on the turn boundary grants the extra move immediately", () => {
@@ -644,7 +644,7 @@ test("a capture promotion on the turn boundary grants the extra move immediately
   tick(g, 0.05);
   expect(port.team).toBe(0);
   expect(ship.xp).toBe(40);
-  expect(ship.remaining).toBe(moveLimit(ship));
+  expect(ship.remaining).toBe(moveLimit(g, ship));
   expect(cityIncome(g, port)).toBeGreaterThan(0);
 });
 

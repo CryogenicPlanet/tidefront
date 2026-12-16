@@ -42,7 +42,10 @@ export type Survival = {
 const distance = (a: Pick<Tile, "x" | "z">, b: Pick<Tile, "x" | "z">) =>
   Math.hypot(a.x - b.x, a.z - b.z) / Math.sqrt(3);
 
-export function prepareDefense(g: State, seed: number) {
+export function prepareDefense(
+  g: Pick<State, "grid" | "cities">,
+  seed: number,
+) {
   const { tiles, neighbors } = g.grid;
   const choices = g.cities.filter(
     (c) => !c.canal && neighbors[c.tile].some((id) => !tiles[id].land),

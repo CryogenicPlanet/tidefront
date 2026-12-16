@@ -155,7 +155,7 @@ export function quote(g: State, city: City, kind: JobKind) {
       ),
       duration: buildTime.repairWalls,
     };
-  return buildQuote(city, kind, !!g.op?.contest, recoveryTurns(g, city));
+  return buildQuote(city, kind, true, recoveryTurns(g, city));
 }
 
 export function buildQuote(
@@ -243,38 +243,28 @@ export function canBuy(
     kind in surfaceUnits
       ? surfaceUnits[kind as SurfaceKind].trialOnly
       : (jobAirSpec(kind)?.trialOnly ?? false);
-  if (jobTrialOnly && !g.op?.contest?.options.trials) return false;
+  if (jobTrialOnly && !g.rules.trials) return false;
   if (
     kind === "repairWalls" &&
-    (!g.op?.contest ||
-      !city.buildings.includes("walls") ||
+    (!city.buildings.includes("walls") ||
       wallHP(city) >= 100 ||
       city.progress > 0 ||
       city.jobs.some((j) => j.kind === kind))
   )
     return false;
   const { paid } = quote(g, city, kind);
-  if (g.op?.contest && buildLock(city, kind, recoveryTurns(g, city)))
-    return false;
-  if (
-    !g.op?.contest &&
-    (kind === "tower" || kind === "battery" || kind === "walls")
-  )
-    return false;
+  if (buildLock(city, kind, recoveryTurns(g, city))) return false;
   const ignoreAirSlots = !!options?.ignoreAirSlots;
   if (
     !canOperatePort(g, city, t) ||
     (isSpecialty(kind) &&
-      (!g.op ||
-        !canSpecialize(city) ||
+      (!canSpecialize(city) ||
         reservedBuilding(city, kind) ||
         (kind === "aviation" && city.level < 2))) ||
-    (!g.op && (kind === "submarine" || kind === "cruiser")) ||
     city.jobs.length >= buildSlots(city) ||
     budget < paid ||
     (kind === "awacs" &&
-      (!g.op?.contest ||
-        city.level < 2 ||
+      (city.level < 2 ||
         (!ignoreAirSlots && supportFull(g, cityBase(city.tile))))) ||
     ((kind === "fighter" || kind === "interceptor" || kind === "bomber") &&
       (city.level < 2 ||
@@ -282,8 +272,7 @@ export function canBuy(
           slotCount(g, cityBase(city.tile)) >=
             capacity(cityBase(city.tile), g)))) ||
     (kind === "upgrade" &&
-      (city.level >= (g.op ? 4 : 3) ||
-        city.jobs.some((j) => j.kind === "upgrade")))
+      (city.level >= 4 || city.jobs.some((j) => j.kind === "upgrade")))
   )
     return false;
   return true;
@@ -367,15 +356,14 @@ function completeJob(
     const ship = g.units.at(-1);
     if (
       ship &&
-      g.op?.contest &&
       kind !== "armor" &&
       city.level >= 3 &&
       city.buildings.includes("shipyard")
     ) {
       ship.xp = 40;
-      ship.remaining = moveLimit(ship);
+      ship.remaining = moveLimit(g, ship);
     }
-    if (ship && kind === "carrier" && g.op?.contest)
+    if (ship && kind === "carrier")
       for (let i = 0; i < 2; i++) commission(g, team, ship.id);
   }
   return true;

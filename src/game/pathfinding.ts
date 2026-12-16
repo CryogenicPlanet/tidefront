@@ -146,14 +146,13 @@ export function targetBlocked(g: State, u: Unit, target: number) {
   if (terrainBlocked(isArmor, tile) || gateClosed(tile, u.team)) return true;
   const start = nearest(u.x, u.z).id;
   if (target === start) return true;
-  const srcs = g.op ? sources(g, u.team) : undefined;
+  const srcs = sources(g, u.team);
   const ships: Unit[] = [];
   for (let k = 0; k < g.units.length; k++) {
     const v = g.units[k];
     if (v.id === u.id || v.leader === u.id) continue;
     if (!visible(g, v, u.team, srcs)) continue;
-    const occTile =
-      !g.op || v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
+    const occTile = v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
     if (occTile === target) return true;
     if (atSea(v)) ships.push(v);
   }
@@ -211,11 +210,11 @@ export function search(
   } = routeWorkspace(tiles, g);
   const start = u.crossing?.to ?? nearest(u.x, u.z).id;
   const origin = u.crossing ? tiles[start] : u;
-  const max = moveLimit(u);
+  const max = g ? moveLimit(g, u) : stats[u.kind].moves + 1;
   const isArmor = u.kind === "armor";
   const uAtSea = atSea(u);
   const originLand = isArmor ? nearest(origin.x, origin.z).land : false;
-  const checkLanding = isArmor && !!g?.op?.contest?.options.trials;
+  const checkLanding = isArmor && !!g?.rules.trials;
 
   let shipCount = 0;
   let landCount = 0;
@@ -225,7 +224,7 @@ export function search(
   let maxSZ = -Infinity;
 
   if (g) {
-    const srcs: Source[] | undefined = g.op ? sources(g, u.team) : undefined;
+    const srcs: Source[] = sources(g, u.team);
     const units = g.units;
     for (let k = 0; k < units.length; k++) {
       const v = units[k];
@@ -242,8 +241,7 @@ export function search(
       }
       if (v.leader === u.id) continue;
       if (!visible(g, v, u.team, srcs)) continue;
-      const occTile =
-        !g.op || v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
+      const occTile = v.team === u.team ? destination(v) : nearest(v.x, v.z).id;
       occ[occTile] = stamp;
       if (atSea(v)) {
         const vx = v.x;
@@ -527,11 +525,7 @@ export function reachable(g: State, u: Unit) {
   if (u.crossing) return [];
   const available = search(u, g).available;
   const minCost =
-    u.kind === "armor" || !g.op?.contest
-      ? 1
-      : fastWaters(g, u.team)?.size
-        ? 0.6
-        : 0.8;
+    u.kind === "armor" ? 1 : fastWaters(g, u.team)?.size ? 0.6 : 0.8;
   return (10 - (g.time % 10)) * stats[u.kind].speed >=
     (dx * u.remaining) / minCost - 1e-6
     ? available

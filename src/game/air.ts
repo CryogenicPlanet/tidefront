@@ -58,14 +58,14 @@ import {
 
 export const interceptorRange = aircraft.interceptor.moves;
 export function coverHexes(g: State, base?: Base) {
-  if (base !== undefined && g.op?.contest?.options.trials) {
+  if (base !== undefined && g.rules.trials) {
     const wing = interceptors(g, base).filter((f) => !committedToStrike(g, f));
     if (!wing.length) return 0;
     if (wing.some((f) => f.model === "interceptor")) return interceptorRange;
   }
-  return g.op ? 9 : 3;
+  return 9;
 }
-export const strikeHexes = (g: State) => (g.op ? 13 : 5);
+export const strikeHexes = (_g?: State) => 13;
 export const bomberRange = aircraft.bomber.moves;
 export const bomberHeavyBonus = 20;
 export const bomberDamage = aircraft.bomber.weapons;
@@ -89,10 +89,7 @@ export function capacity(base: Base, g?: State) {
       ? airfieldCapacity(city.level)
       : 4;
   }
-  return carrierCapacity(
-    !!g?.op?.contest?.options.trials,
-    (g && shipAt(g, base)?.xp) ?? 0,
-  );
+  return carrierCapacity(!!g?.rules.trials, (g && shipAt(g, base)?.xp) ?? 0);
 }
 export const airDefense = { ...surfaceValues("airDefense"), city: 16 };
 export const samRadius = (u: Unit) => {
@@ -625,7 +622,7 @@ export function setEscort(
 ) {
   const f = g.air.fighters.find((f) => f.id === id);
   if (
-    !g.op?.contest?.options.trials ||
+    !g.rules.trials ||
     g.winner !== null ||
     !f ||
     f.team !== team ||
@@ -649,7 +646,7 @@ export function available(
   if (
     !runwayAvailable(g, base) ||
     kind === "battery" ||
-    (kind === "bomber" && (base >= 0 || !g.op?.contest?.options.trials))
+    (kind === "bomber" && (base >= 0 || !g.rules.trials))
   )
     return [];
   return stationed(g, base).filter(
@@ -657,7 +654,7 @@ export function available(
       f.model === (kind === "bomber" ? "bomber" : "multirole") &&
       (!f.grounded || !!ungrounded?.has(f.id)) &&
       !f.scout &&
-      (!g.op?.contest?.options.trials || !flightFor(g, f)),
+      (!g.rules.trials || !flightFor(g, f)),
   );
 }
 export function setGrounded(
@@ -692,13 +689,13 @@ export function repairRate(
   if (base >= 0) {
     const ship = g.units.find((u) => u.id === base && u.hp > 0);
     return ship &&
-      (logisticsAt(g, ship, "supply") || (ship.trial && ship.xp >= 100))
+      (logisticsAt(g, ship, "supply") || (g.rules.trials && ship.xp >= 100))
       ? rates.suppliedDeck
       : rates.deck;
   }
   const c = cityAt(g, base);
   if (!c || !supplied(g, c)) return 0;
-  if (g.op?.contest && c.buildings.includes("aviation"))
+  if (c.buildings.includes("aviation"))
     return rates.airworks[c.level >= 4 ? 2 : c.level === 3 ? 1 : 0];
   return rates.port;
 }
@@ -907,7 +904,7 @@ export function launchPortAttack(g: State, u: Unit, id: number) {
     if (!canLaunch(g, u)) return;
     startStrike(g, u.id, target);
   } else {
-    u.reloadAt = g.time + (u.trial && u.xp >= 200 ? 6 : missileCooldown);
+    u.reloadAt = g.time + (g.rules.trials && u.xp >= 200 ? 6 : missileCooldown);
     if (u.jammedUntil && g.air.roll() >= 0.5) u.disruptedAt = g.time;
     else
       g.air.rounds.push({
@@ -932,10 +929,10 @@ export function airCoverCounts(g: State, base: Base) {
   const ship = base >= 0 ? shipAt(g, base) : undefined;
   if (
     ship?.stance === "hold" ||
-    (!g.op?.contest?.options.trials &&
+    (!g.rules.trials &&
       (ship?.target != null ||
         g.air.flights.has(base) ||
-        g.op?.contest?.cityOrders.get(base)?.air))
+        g.op.contest.cityOrders.get(base)?.air))
   )
     return counts;
   for (const f of interceptors(g, base)) {
@@ -1181,7 +1178,6 @@ function startStrike(
     target: target.id,
   });
   g.strikes.push({ from: key, to: target.id, arrival: g.time + leg });
-  if (!g.op) scramble(g, key, target.team, aim, leg);
 }
 function readyInterceptor(g: State, f: Fighter) {
   return (
@@ -1189,8 +1185,8 @@ function readyInterceptor(g: State, f: Fighter) {
     (f.model === "interceptor" || f.model === "multirole") &&
     !f.grounded &&
     !f.scout &&
-    (!g.op?.contest || !f.attacked) &&
-    (!g.op?.contest?.options.trials || (!flightFor(g, f) && !reserved(g, f)))
+    !f.attacked &&
+    (!g.rules.trials || (!flightFor(g, f) && !reserved(g, f)))
   );
 }
 export function interceptors(g: State, base: Base) {
@@ -1211,9 +1207,7 @@ function inEscortRange(g: State, base: Base, target: Point) {
   );
 }
 export function defenseOnly(g: State, base: Base) {
-  return base < 0
-    ? !!g.op?.contest?.guardOnly.has(base)
-    : g.air.defense.has(base);
+  return base < 0 ? g.op.contest.guardOnly.has(base) : g.air.defense.has(base);
 }
 // Assignments follow a mission type. The first matching launch claims the
 // ready escorts that can reach its target from their own runways or decks.
@@ -1223,7 +1217,7 @@ export function strikeEscorts(
   kind: "air" | "bomber",
   target?: Point,
 ): Fighter[] {
-  if (!g.op?.contest?.options.trials) return [];
+  if (!g.rules.trials) return [];
   const team = owner(g, base);
   return g.air.fighters
     .filter(
@@ -1242,7 +1236,7 @@ export function strikeEscorts(
 }
 // An earlier incoming flight must not steal aircraft from a queued sortie.
 function committedToStrike(g: State, f: Fighter) {
-  if (!g.op?.contest?.options.trials) return false;
+  if (!g.rules.trials) return false;
   const kind = f.model === "multirole" ? "air" : f.escort;
   if (!kind || (f.model === "interceptor" && defenseOnly(g, f.home)))
     return false;
@@ -1287,9 +1281,7 @@ function defendingBase(g: State, team: Team, aim: Point, high = false) {
           v.team === team &&
           v.kind === "carrier" &&
           v.stance === "auto" &&
-          (guarding(g, v) ||
-            (g.op?.contest &&
-              (v.target === null || g.op.contest.options.trials))),
+          (guarding(g, v) || v.target === null || g.rules.trials),
       )
       .map((v) => v.id),
     ...g.cities
@@ -1302,16 +1294,14 @@ function defendingBase(g: State, team: Team, aim: Point, high = false) {
     const p = basePosition(g, base);
     if (
       !p ||
-      (!g.op?.contest?.options.trials &&
-        (g.op?.contest?.cityOrders.get(base)?.air || g.air.flights.has(base)))
+      (!g.rules.trials &&
+        (g.op.contest.cityOrders.get(base)?.air || g.air.flights.has(base)))
     )
       continue;
     const distance = Math.hypot(p.x - aim.x, p.z - aim.z);
     if (
       distance >
-      (g.op?.contest?.options.trials ? interceptorRange : coverHexes(g)) *
-        Math.sqrt(3) +
-        1e-7
+      (g.rules.trials ? interceptorRange : coverHexes(g)) * Math.sqrt(3) + 1e-7
     )
       continue;
     // Return only aircraft that can reach this contact. Dispatching the
@@ -1365,9 +1355,9 @@ function intercept(
     attacker = aircraft[fighter.model];
   const evasion =
     fighter.model === "bomber" && target && !awacsCovers(g, target) ? 0.15 : 0;
-  const stopped = !g.op || g.air.roll() < defender.interception - evasion;
-  const counter = g.op ? attacker.returnDamage + (stopped ? -2 : 4) : 8;
-  const hit = g.op ? (stopped ? defender.defenseDamage : 6) : 16;
+  const stopped = g.air.roll() < defender.interception - evasion;
+  const counter = attacker.returnDamage + (stopped ? -2 : 4);
+  const hit = stopped ? defender.defenseDamage : 6;
   logHit(
     g,
     fighter,
@@ -1472,7 +1462,7 @@ export function launchSurface(
   const missile = u.kind === "cruiser" ? { x: u.x, z: u.z } : null;
   if (u.kind === "battleship" && !secondary) u.reloadAt = g.time + 4;
   if (missile)
-    u.reloadAt = g.time + (u.trial && u.xp >= 200 ? 6 : missileCooldown);
+    u.reloadAt = g.time + (g.rules.trials && u.xp >= 200 ? 6 : missileCooldown);
   if (u.jammedUntil && (missile || torpedo) && g.air.roll() >= 0.5) {
     u.disruptedAt = g.time;
     return;

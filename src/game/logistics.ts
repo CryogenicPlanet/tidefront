@@ -29,8 +29,9 @@ export function logisticsAt(
       if (ddx * ddx + ddz * ddz <= supportRadiusSq) return other;
       // Escorts on opposite flanks share the same fleet's supply ship.
       if (kind === "supply" && u.leader !== null && other.leader === u.leader) {
-        const leader = units.find(v => v.id === u.leader && v.hp > 0);
-        if (leader && inStation(u, leader) && inStation(other, leader)) return other;
+        const leader = units.find((v) => v.id === u.leader && v.hp > 0);
+        if (leader && inStation(u, leader) && inStation(other, leader))
+          return other;
       }
     }
   }
@@ -38,7 +39,7 @@ export function logisticsAt(
 }
 
 export function supplyNodes(g: State) {
-  if (!g.op?.contest?.options.trials) return [];
+  if (!g.rules.trials) return [];
   const out: { tile: number; team: Team }[] = [];
   const units = g.units;
   for (let i = 0; i < units.length; i++) {
@@ -50,7 +51,6 @@ export function supplyNodes(g: State) {
   }
   return out;
 }
-
 
 // One sea search per ship, not one per destination. Both ends of a relay
 // can be blockaded, unlike the land endpoints of ordinary trade routes.
@@ -90,9 +90,9 @@ export function relayRoutes(
           path.push(ship.tile);
           // A local ferry can bridge a small gap, never the entire board.
           const mode = g.op?.contest?.options.format;
-          const reach = mode === "trade" ? 8 : mode === "expedition" ? 18 : Infinity;
-          if (path.length - Number(!tiles[j].land) > reach)
-            continue;
+          const reach =
+            mode === "trade" ? 8 : mode === "expedition" ? 18 : Infinity;
+          if (path.length - Number(!tiles[j].land) > reach) continue;
           routes.push({
             team,
             source: ship.tile,

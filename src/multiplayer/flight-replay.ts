@@ -124,7 +124,7 @@ export function bankedPass(
   p: RestingPose & { lift: number },
   flight = flightFor(g, f),
 ) {
-  if (f.model !== "interceptor" || !g.op?.contest?.options.trials) return p;
+  if (f.model !== "interceptor" || !g.rules.trials) return p;
   if (flight?.role !== "intercept" || flight.leg < 1.6) return p;
   const t = (time - flight.start - flight.leg) / Math.min(1, flight.leg / 3.2);
   if (t <= -1.45 || t >= 1.48) return p;

@@ -72,7 +72,6 @@ export function grid(
     nearest,
     width,
     height,
-    classic: false,
   };
 }
 export type Grid = ReturnType<typeof grid>;

@@ -66,58 +66,6 @@ const dist = (a: Point, b: Point) => {
   return Math.sqrt(x * x + z * z);
 };
 
-// Classic / navy mode AI turn planning.
-export function planClassicTurn(
-  g: State,
-  assign: (g: State, u: Unit, tile: number) => boolean,
-) {
-  const { nearest, tiles } = g.grid;
-  const cities = g.cities.filter((c) => c.team === 1);
-  const goals = g.cities.filter((c) => c.team !== 1);
-  if (!goals.length) return;
-  const troops = g.units.filter((u) => u.team === 1);
-  const armor = troops.filter((u) => u.kind === "armor");
-  const base = cities.at(-1);
-  const airfield = resupply(g);
-  if (base) {
-    if (g.lanes && troops.filter((u) => u.kind === "destroyer").length < 2)
-      purchase(g, 1, base, "destroyer");
-    else if (armor.length < 3) purchase(g, 1, base, "armor");
-    else if (airfield) purchase(g, 1, airfield, "fighter");
-    else if (base.level < 3) purchase(g, 1, base, "upgrade");
-    else if (troops.length < 6) purchase(g, 1, base, "destroyer");
-  }
-  const claimed = new Set<number>();
-  for (const u of armor) {
-    const target = goals
-      .filter((c) => !claimed.has(c.tile))
-      .sort((a, b) => dist(u, tiles[a.tile]) - dist(u, tiles[b.tile]))[0];
-    if (!target) continue;
-    claimed.add(target.tile);
-    if (!nearest(u.x, u.z).land || dist(u, tiles[target.tile]) > 1.8)
-      assign(g, u, target.tile);
-  }
-  const targets = [...claimed];
-  const ships = troops.filter((u) => u.kind === "destroyer");
-  const lanes = [...(g.lanes?.values() ?? [])];
-  const raid = lanes.find((l) => l.team === 0);
-  const escort = lanes.find((l) => l.team === 1 && l.blockedAt !== null);
-
-  troops
-    .filter((u) => u.kind !== "armor")
-    .forEach((u, i) => {
-      if (u === ships[0] && escort?.blockedAt != null) {
-        assign(g, u, escort.path[Math.floor(escort.path.length / 2)]);
-        return;
-      }
-      if (u === ships.at(-1) && raid) {
-        assign(g, u, raid.path[Math.floor(raid.path.length / 2)]);
-        return;
-      }
-      if (targets.length) assign(g, u, targets[i % targets.length]);
-    });
-}
-
 // Fund one project at a time out of the normal treasury. Allow a full
 // production cycle between investments when escorts are taking losses.
 function developPort(g: State, d: Contest, ports: City[], escorts: number) {
@@ -181,7 +129,7 @@ function rebuildExpedition(
       c.progress > 0 || contacts.some((v) => dist(v, dock) < 8 * dx);
     return (
       quote(g, c, kind).duration / 10 +
-      dist(dock, objective) / (dx * baseMoves(g.grid, kind)) +
+      dist(dock, objective) / (dx * baseMoves(kind)) +
       (exposed ? 10 : 0)
     );
   };
@@ -646,123 +594,118 @@ export function runOperationComputerTurn(
 ) {
   const { tiles } = g.grid;
   const fleet = g.units.filter((u) => u.team === 1);
-  let saving = false;
-  if (op.contest) {
-    const contest = op.contest;
-    if (contest.survival) {
-      directRaiders(g, contest);
-      coordinateComputerFleets(g, contest, fleet);
-      if (op.policy || g.time >= 120) apportionFire(g, fleet);
-      if (g.time >= 120) planPortPressure(g, fleet);
-      return;
-    }
-    const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
-    for (const city of cities) {
-      if (!city.progress) continue;
-      const paused = city.jobs.findIndex((job) => job.kind === "repairWalls");
-      if (paused !== -1) cancelBuild(g, city.tile, paused, 1);
-    }
-    const desired = op.policy
-      ? Math.min(16, 4 + cities.length)
-      : Math.min(8, 3 + cities.length);
-    const homePort = tiles[contest.capitals[1].tile];
-    let front = cities.sort((a, b) =>
-      contest.options.variedStarts
-        ? dist(tiles[b.tile], homePort) - dist(tiles[a.tile], homePort)
-        : tiles[a.tile].x - tiles[b.tile].x,
+  const contest = op.contest;
+  if (contest.survival) {
+    directRaiders(g, contest);
+    coordinateComputerFleets(g, contest, fleet);
+    if (op.policy || g.time >= 120) apportionFire(g, fleet);
+    if (g.time >= 120) planPortPressure(g, fleet);
+    return;
+  }
+  const cities = g.cities.filter((c) => c.team === 1 && supplied(g, c));
+  for (const city of cities) {
+    if (!city.progress) continue;
+    const paused = city.jobs.findIndex((job) => job.kind === "repairWalls");
+    if (paused !== -1) cancelBuild(g, city.tile, paused, 1);
+  }
+  const desired = op.policy
+    ? Math.min(16, 4 + cities.length)
+    : Math.min(8, 3 + cities.length);
+  const homePort = tiles[contest.capitals[1].tile];
+  let front = cities.sort((a, b) =>
+    contest.options.variedStarts
+      ? dist(tiles[b.tile], homePort) - dist(tiles[a.tile], homePort)
+      : tiles[a.tile].x - tiles[b.tile].x,
+  );
+  let reinforced = false;
+  if (
+    (op.policy && g.rules.format !== "expedition") ||
+    g.rules.format === "annihilation"
+  ) {
+    // Avoid launching one replacement at a time straight into a known
+    // fight. If the last port is under attack, still let it defend itself.
+    const contacts = [...(op.computerIntel?.contacts.values() ?? [])];
+    const safe = cities.filter(
+      (c) =>
+        contest.network.connected.has(c.tile) &&
+        !c.progress &&
+        !recoveryTurns(g, c) &&
+        !contacts.some((v) => dist(v, tiles[c.tile]) < 6 * dx),
     );
-    let reinforced = false;
-    if (
-      (op.policy && contest.options.format !== "expedition") ||
-      contest.options.format === "annihilation"
-    ) {
-      // Avoid launching one replacement at a time straight into a known
-      // fight. If the last port is under attack, still let it defend itself.
-      const contacts = [...(op.computerIntel?.contacts.values() ?? [])];
-      const safe = cities.filter(
-        (c) =>
-          contest.network.connected.has(c.tile) &&
-          !c.progress &&
-          !recoveryTurns(g, c) &&
-          !contacts.some((v) => dist(v, tiles[c.tile]) < 6 * dx),
-      );
-      if (safe.length) front = safe;
-      if (op.policy) invest(g, contest, front, fleet);
-      reinforced = reinforceFleet(
-        g,
-        contest,
-        fleet,
-        op.policy ? front : safe,
-        desired,
-      );
-    }
-    const escorts = fleet.filter(
-      (u) =>
-        surfaceUnits[u.kind].capture > 0 &&
-        surfaceUnits[u.kind].type === "ship",
-    ).length;
-    const destroyers = fleet.filter((u) => u.kind === "destroyer").length;
-    const pending = (kind: JobKind) =>
-      cities.some((c) => c.jobs.some((j) => j.kind === kind));
-    saving = rebuildExpedition(g, op, contest, fleet, cities);
-    if (!saving) {
+    if (safe.length) front = safe;
+    if (op.policy) invest(g, contest, front, fleet);
+    reinforced = reinforceFleet(
+      g,
+      contest,
+      fleet,
+      op.policy ? front : safe,
+      desired,
+    );
+  }
+  const escorts = fleet.filter(
+    (u) =>
+      surfaceUnits[u.kind].capture > 0 && surfaceUnits[u.kind].type === "ship",
+  ).length;
+  const destroyers = fleet.filter((u) => u.kind === "destroyer").length;
+  const pending = (kind: JobKind) =>
+    cities.some((c) => c.jobs.some((j) => j.kind === kind));
+  const saving =
+    rebuildExpedition(g, op, contest, fleet, cities) ||
+    (() => {
       if (destroyers && (!op.policy || g.cash[1] >= 40))
         developPort(g, contest, cities, escorts);
-      saving = trialProduction(g, op, contest, fleet, front);
+      return trialProduction(g, op, contest, fleet, front);
+    })();
+  if (!saving && !reinforced) {
+    const needsEscort = escorts < desired || destroyers < 2;
+    const wantsScout =
+      g.rules.trials &&
+      !fleet.some((u) => u.kind === "frigate") &&
+      destroyers >= 3;
+    const heavy =
+      g.rules.trials &&
+      !fleet.some((u) => u.kind === "battleship") &&
+      !front.some((c) => c.jobs.some((j) => j.kind === "battleship"));
+    const trade = g.rules.format === "trade" || g.rules.format === "expedition";
+    const replaceSub =
+      trade &&
+      destroyers >= 3 &&
+      !fleet.some((u) => u.kind === "submarine") &&
+      !pending("submarine") &&
+      front.some((c) => canBuy(g, 1, c, "submarine"));
+    if (replaceSub) {
+      front.some((c) => purchase(g, 1, c, "submarine"));
+    } else if (wantsScout && !pending("frigate")) {
+      front.some((c) => purchase(g, 1, c, "frigate"));
+    } else if (needsEscort) {
+      front.some((c) => purchase(g, 1, c, "destroyer"));
+    } else if (fleet.length < desired + 5) {
+      const buildHeavy = () => {
+        const yards = front.filter((c) => c.level === 4);
+        if (yards.some((c) => reservedBuilding(c, "shipyard")))
+          return yards.some((c) => purchase(g, 1, c, "battleship"));
+        return yards.some((c) => purchase(g, 1, c, "shipyard"));
+      };
+      if (!heavy || !buildHeavy())
+        front.some((c) => purchase(g, 1, c, "cruiser"));
     }
-    if (!saving && !reinforced) {
-      const needsEscort = escorts < desired || destroyers < 2;
-      const wantsScout =
-        contest.options.trials &&
-        !fleet.some((u) => u.kind === "frigate") &&
-        destroyers >= 3;
-      const heavy =
-        contest.options.trials &&
-        !fleet.some((u) => u.kind === "battleship") &&
-        !front.some((c) => c.jobs.some((j) => j.kind === "battleship"));
-      const trade =
-        contest.options.format === "trade" ||
-        contest.options.format === "expedition";
-      const replaceSub =
-        trade &&
-        destroyers >= 3 &&
-        !fleet.some((u) => u.kind === "submarine") &&
-        !pending("submarine") &&
-        front.some((c) => canBuy(g, 1, c, "submarine"));
-      if (replaceSub) {
-        front.some((c) => purchase(g, 1, c, "submarine"));
-      } else if (wantsScout && !pending("frigate")) {
-        front.some((c) => purchase(g, 1, c, "frigate"));
-      } else if (needsEscort) {
-        front.some((c) => purchase(g, 1, c, "destroyer"));
-      } else if (fleet.length < desired + 5) {
-        const buildHeavy = () => {
-          const yards = front.filter((c) => c.level === 4);
-          if (yards.some((c) => reservedBuilding(c, "shipyard")))
-            return yards.some((c) => purchase(g, 1, c, "battleship"));
-          return yards.some((c) => purchase(g, 1, c, "shipyard"));
-        };
-        if (!heavy || !buildHeavy())
-          front.some((c) => purchase(g, 1, c, "cruiser"));
-      }
-    }
-    if (!saving) {
-      considerSpecUnits(g, op, contest, fleet, front);
-    }
+  }
+  if (!saving) {
+    considerSpecUnits(g, op, contest, fleet, front);
   }
   const airfield = resupply(g);
   if (airfield && !saving) {
     const special =
-      op.contest?.options.trials &&
+      g.rules.trials &&
       airfield.level >= 3 &&
       purchase(g, 1, airfield, "interceptor");
     if (!special) purchase(g, 1, airfield, "fighter");
   }
-  if (op.contest) formComputerFleets(g, op, op.contest, fleet);
+  formComputerFleets(g, op, contest, fleet);
   patrol(g, (u, t) => assign(g, u, t));
-  if (op.contest) coordinateComputerFleets(g, op.contest, fleet);
+  coordinateComputerFleets(g, contest, fleet);
   if (op.policy) apportionFire(g, fleet);
-  if (op.policy || op.contest?.options.format === "annihilation")
+  if (op.policy || g.rules.format === "annihilation")
     planPortPressure(g, fleet);
   for (const u of fleet)
     if (

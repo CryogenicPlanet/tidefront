@@ -93,7 +93,7 @@ export function crownCapture(
   dt: number,
 ): City["team"] | null {
   const groups = contributions(g, c);
-  const rules = g.op!.contest!.rules;
+  const rules = g.op.contest.rules;
   const side = groups[0].length ? 0 : groups[1].length ? 1 : null;
   if (
     (c.team !== -1 && groups[c.team].length) ||

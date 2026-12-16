@@ -4,7 +4,8 @@ import { surfaceUnits } from "./unit-spec";
 
 export const roles: Record<Kind, string> = {
   supply: "Mobile supply hub · Fleet repairs · +5 HP active, +20 idle",
-  landing: "Assault transport · Faster sea crossings for nearby mobile AA units",
+  landing:
+    "Assault transport · Faster sea crossings for nearby mobile AA units",
   frigate: "Fast scout · fleet air cover, fragile alone",
   battleship: "Railgun · line and blast, needs a spotter",
   destroyer: "Captures ports · Carries one ASW drone",
@@ -81,7 +82,6 @@ export const provider = (u: Unit) => surfaceUnits[u.kind].escortCover;
 export const screening = (g: State, u: Unit) => u.screenReady > g.time + 20;
 export function deploy(g: State, u: Unit) {
   if (
-    !g.op ||
     g.winner !== null ||
     !provider(u) ||
     u.jammedUntil ||
@@ -110,8 +110,8 @@ export function protection(g: State, target: Unit) {
     aa = 0,
     escorts = 0,
     bonus = 0;
-  const fleet = !!g.op && !target.jammedUntil && linked(g, target);
-  if (g.op && targetClass(target) === "surface") {
+  const fleet = !target.jammedUntil && linked(g, target);
+  if (targetClass(target) === "surface") {
     for (const u of g.units) {
       const profile = profiles[u.kind];
       if (!profile || !protects(u, target)) continue;

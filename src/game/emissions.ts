@@ -109,12 +109,7 @@ export function canSetSensors(
   mode: SensorMode,
   team: Unit["team"] = 0,
 ) {
-  if (
-    !g.op ||
-    g.winner !== null ||
-    !ships.length ||
-    !modesFor(g, ships).includes(mode)
-  )
+  if (g.winner !== null || !ships.length || !modesFor(g, ships).includes(mode))
     return false;
   return ships.every((u) => {
     const posture = sensorPosture(u);
@@ -130,7 +125,7 @@ export function canSetSensors(
     if (
       next === "quiet" &&
       hasRadar(u) &&
-      (!g.op?.contest || screening(g, u) || g.time < u.radarReady)
+      (screening(g, u) || g.time < u.radarReady)
     )
       return false;
     return (
@@ -143,7 +138,7 @@ export function canSetSensors(
 // Only escorts inside the formation count. A detached or straggling escort
 // cannot enlarge the zone or turn a quiet group's blockade back on.
 export function blockadeRadius(g: State, carrier: Unit) {
-  if (!g.op?.contest || carrier.kind !== "carrier" || carrier.hp <= 0) return 0;
+  if (carrier.kind !== "carrier" || carrier.hp <= 0) return 0;
   let count = 0,
     active = emissions(g, carrier).total > 0;
   for (const u of g.units) {

@@ -1,7 +1,34 @@
-import type { Format } from "../schema";
+import type { Format, Layout, MatchConfig } from "../schema";
 
 // Pure leaf mode and format rules. Never imports from simulation modules
 // (breaks the survival -> isles -> capture -> experiments -> survival cycle).
+
+export type MatchRules = {
+  readonly format: Format;
+  readonly trials: boolean;
+  readonly rail: MatchConfig["rail"];
+  readonly layout: Layout;
+  readonly survival: boolean;
+  readonly expedition: boolean;
+};
+
+export function matchRules(options: {
+  readonly format?: Format | undefined;
+  readonly trials?: boolean | undefined;
+  readonly rail?: MatchConfig["rail"] | undefined;
+  readonly layout?: Layout | undefined;
+}): MatchRules {
+  const format = options.format ?? "domination";
+  const spec = formatSpecs[format];
+  return {
+    format,
+    trials: !!options.trials,
+    rail: options.rail ?? "standard",
+    layout: options.layout ?? "atolls",
+    survival: spec.survival,
+    expedition: spec.expedition,
+  };
+}
 
 export type SurvivalRules = {
   readonly zoneIntervalSeconds: number;
@@ -87,6 +114,8 @@ export function formatSurvivalRules(r: SurvivalRules = survivalRules) {
 export type FormatSpec = {
   readonly forcesTrials: boolean;
   readonly soloOnly: boolean;
+  readonly survival: boolean;
+  readonly expedition: boolean;
   readonly publicSites: "none" | "center" | "all";
 };
 
@@ -94,31 +123,43 @@ export const formatSpecs = {
   domination: {
     forcesTrials: false,
     soloOnly: false,
+    survival: false,
+    expedition: false,
     publicSites: "all",
   },
   crown: {
     forcesTrials: false,
     soloOnly: false,
+    survival: false,
+    expedition: false,
     publicSites: "center",
   },
   trade: {
     forcesTrials: false,
     soloOnly: false,
+    survival: false,
+    expedition: false,
     publicSites: "none",
   },
   annihilation: {
     forcesTrials: false,
     soloOnly: false,
+    survival: false,
+    expedition: false,
     publicSites: "none",
   },
   expedition: {
     forcesTrials: true,
     soloOnly: false,
+    survival: false,
+    expedition: true,
     publicSites: "center",
   },
   survival: {
     forcesTrials: true,
     soloOnly: true,
+    survival: true,
+    expedition: false,
     publicSites: "none",
   },
 } as const satisfies Record<Format, FormatSpec>;

@@ -44,10 +44,9 @@ for (const [format, layout] of [
       expect(contest.options.trials).toBeTrue();
       expect(contest.options.rail).toBe("friendly");
       expect(board.grid.width).toBe(format === "expedition" ? 145 : 73);
+      expect(board.rules.trials).toBeTrue();
       expect(
-        board.units.some(
-          (u) => u.kind === "frigate" && u.team === 0 && u.trial,
-        ),
+        board.units.some((u) => u.kind === "frigate" && u.team === 0),
       ).toBeTrue();
       const home = contest.capitals[0];
       expect(home.tile).toBe(world.op!.contest!.capitals[team].tile);

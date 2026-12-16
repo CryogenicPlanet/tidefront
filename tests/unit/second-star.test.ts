@@ -21,7 +21,7 @@ test("level three specializes production and level four trains returning ships w
   advance(g);
   const ship = g.units.find((u) => !ids.has(u.id))!;
   expect(ship.xp).toBe(40);
-  expect(ship.remaining).toBe(moveLimit(ship));
+  expect(ship.remaining).toBe(moveLimit(g, ship));
   ship.xp = 0;
   c.level = 4;
   expect(repairRate(g, base)).toBe(100);

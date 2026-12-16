@@ -50,7 +50,6 @@ export function signature(u: Unit) {
 }
 const hex = Math.sqrt(3);
 export function resolveSearch(g: State) {
-  if (!g.op) return;
   for (const u of g.units) {
     const s = u.search;
     if (!s) continue;

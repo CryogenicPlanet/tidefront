@@ -2,6 +2,7 @@ import { seatDrones } from "./drone-replay";
 import { basePosition, cityBase, createAir, type Fighter } from "../game/air";
 import { defaults } from "../game/archipelago-map";
 import { createContest } from "../game/domination";
+import { matchRules } from "../game/mode-rules";
 import { grid, resetSight } from "../game/grid";
 import {
   route,
@@ -37,9 +38,19 @@ const unknownCapital = (): City => ({
 });
 
 export function seatState(v: View): State {
+  const contest = createContest([unknownCapital(), unknownCapital()], {
+    ...defaults,
+    seed: 0,
+    format: v.format ?? "domination",
+    layout: v.layout,
+    trials: v.trials ?? false,
+    rail: v.rail ?? "standard",
+    size: v.width === 73 ? "compact" : v.width >= 121 ? "vast" : "large",
+  });
   const g: State = {
     scratch: simulationScratch(),
     grid: grid(v.width, v.height, () => false),
+    rules: matchRules(contest.options),
     op: {
       mode: "domination",
       visionVersion: 0,
@@ -50,15 +61,7 @@ export function seatState(v: View): State {
       target: -1,
       approach: 0,
       progress: 0,
-      contest: createContest([unknownCapital(), unknownCapital()], {
-        ...defaults,
-        seed: 0,
-        format: v.format ?? "domination",
-        layout: v.layout,
-        trials: v.trials ?? false,
-        rail: v.rail ?? "standard",
-        size: v.width === 73 ? "compact" : v.width >= 121 ? "vast" : "large",
-      }),
+      contest,
     },
     air: createAir(noRemoteRng),
     lanes: new Map(),
@@ -87,7 +90,6 @@ function piece(g: State, v: View, u: View["units"][number]): Unit {
     id: u.id,
     team: side(v, u.team),
     kind: u.kind,
-    trial: v.trials,
     ...(u.jammedUntil !== undefined ? { jammedUntil: u.jammedUntil } : {}),
     ...(a?.resumeSonar !== undefined ? { resumeSonar: a.resumeSonar } : {}),
     ...(a?.railTarget !== undefined ? { railTarget: a.railTarget } : {}),

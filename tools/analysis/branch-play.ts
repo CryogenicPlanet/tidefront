@@ -29,7 +29,12 @@ import { intel } from "../../src/game/missions";
 import { newSearch } from "../../src/game/submarine-search";
 import { updateSupply } from "../../src/game/supply";
 import { trainedCandidate, type Policy } from "../../src/game/tactics";
-import { match, world, type Command, type View } from "../../src/multiplayer/duel";
+import {
+  match,
+  world,
+  type Command,
+  type View,
+} from "../../src/multiplayer/duel";
 import { plan as neonPlan } from "../arena/neon-player";
 import { plan as opusPlan } from "../arena/opus-player";
 import { moveProbability } from "./player-style";
@@ -326,14 +331,13 @@ function buildUnit(g: State, snap: SnapshotUnit, trials: boolean): Unit {
     targetMode: "pursue",
     ...(snap.rail !== undefined ? { railTarget: snap.rail } : {}),
   };
-  unit.remaining = moveLimit(unit);
+  unit.remaining = moveLimit(g, unit);
   return unit;
 }
 
 function buildPlane(g: State, snap: SnapshotPlane, time: number): Fighter {
   const homePos = basePosition(g, snap.home);
-  const scoutTile =
-    snap.scout != null ? g.grid.tiles[snap.scout] : undefined;
+  const scoutTile = snap.scout != null ? g.grid.tiles[snap.scout] : undefined;
   return {
     id: snap.id,
     team: snap.team,
@@ -660,10 +664,7 @@ function teamPower(ports: number, fleetHp: number, planes: number): number {
   return fleetHp + ports * 160 + planes * 45;
 }
 
-function sampleState(
-  g: State,
-  prevOwners: Map<number, Team | -1>,
-): TurnTrace {
+function sampleState(g: State, prevOwners: Map<number, Team | -1>): TurnTrace {
   const ports: [number, number] = [0, 0];
   let portFlips = 0;
   for (const c of g.cities) {
@@ -764,8 +765,7 @@ export function scoreBranch(trace: TurnTrace[]): BranchMetrics {
     Math.abs(first.advantage) >= 0.03 ? Math.sign(first.advantage) : 0;
 
   for (const s of steps) {
-    const active =
-      s.damageTaken[0] + s.damageTaken[1] > 0 || s.portFlips > 0;
+    const active = s.damageTaken[0] + s.damageTaken[1] > 0 || s.portFlips > 0;
     if (active) {
       activeTurns++;
       deadStreak = 0;
@@ -796,7 +796,9 @@ export function scoreBranch(trace: TurnTrace[]): BranchMetrics {
       : Math.max(0, maxAdv - startAdvantage);
 
   const swingNorm = clamp01(swingMagnitude / 0.45);
-  const comebackNorm = clamp01(comebackGain / 0.25 + (leadChanges > 0 ? 0.35 : 0));
+  const comebackNorm = clamp01(
+    comebackGain / 0.25 + (leadChanges > 0 ? 0.35 : 0),
+  );
   const funRaw =
     0.32 * engagementRate +
     0.28 * contestedRate +
@@ -838,7 +840,7 @@ export function runBranch(params: {
 }): BranchResult {
   const { log, startTurn, horizon, seed, cpu, proxy } = params;
   const profile = CPU_PROFILES[cpu];
-  const dice = ((Math.abs(seed * 48271 + startTurn * 7919) % 2147483646) || 1);
+  const dice = Math.abs(seed * 48271 + startTurn * 7919) % 2147483646 || 1;
   const restored = restoreBranchState(log, startTurn, dice, profile.policy);
   const g = restored.state;
   const d = g.op!.contest!;
@@ -998,12 +1000,7 @@ async function runBatchParallel(
     const chunk = await Promise.all(
       slice.map(async (t) => {
         const proc = Bun.spawn(
-          [
-            process.execPath,
-            import.meta.path,
-            "--worker",
-            JSON.stringify(t),
-          ],
+          [process.execPath, import.meta.path, "--worker", JSON.stringify(t)],
           { stdout: "pipe", stderr: "inherit" },
         );
         const text = await new Response(proc.stdout).text();
@@ -1049,8 +1046,7 @@ function formatTable(summaries: GroupSummary[]) {
           7,
         ),
         (
-          (s.cpuAdvantageDelta >= 0 ? "+" : "") +
-          s.cpuAdvantageDelta.toFixed(2)
+          (s.cpuAdvantageDelta >= 0 ? "+" : "") + s.cpuAdvantageDelta.toFixed(2)
         ).padStart(7),
         (
           (s.portDiffDelta >= 0 ? "+" : "") + s.portDiffDelta.toFixed(1)
@@ -1182,7 +1178,9 @@ if (import.meta.main) {
     console.log(
       `=== Branch-Play Experiment (${results.length} branches, ${elapsedSec}s) ===`,
     );
-    console.log(`Log: ${logPath} | Turns: [${turns.join(", ")}] | Horizon: ${horizon} | Seeds: ${seedCount}`);
+    console.log(
+      `Log: ${logPath} | Turns: [${turns.join(", ")}] | Horizon: ${horizon} | Seeds: ${seedCount}`,
+    );
     console.log("\n--- Restored Starting Positions ---");
     for (const diag of diagnostics) {
       console.log(
@@ -1193,9 +1191,7 @@ if (import.meta.main) {
     formatTable(summaries);
     for (const t of turns) {
       console.log(`\n--- Breakdown: Start Turn ${t} ---`);
-      formatTable(
-        summarizeBranches(results.filter((r) => r.startTurn === t)),
-      );
+      formatTable(summarizeBranches(results.filter((r) => r.startTurn === t)));
     }
     console.log("\n--- Restoration Approximations ---");
     for (const note of RESTORATION_APPROXIMATIONS) console.log(`- ${note}`);

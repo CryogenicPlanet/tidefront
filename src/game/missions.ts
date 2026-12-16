@@ -14,7 +14,7 @@ import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows, targetClass } from "./matchups";
 import type { City, State, Team, Tile, Unit, Kind } from "./isles";
-import { nearLane, updateSupply } from "./supply";
+import { updateSupply } from "./supply";
 import {
   flightFor,
   combatTime,
@@ -51,7 +51,7 @@ export type Operation = {
   computerIntel?: Intelligence;
   visionVersion: number;
   mode: Mission;
-  contest: Contest | null;
+  contest: Contest;
   flagships: [number, number];
   target: number;
   progress: number;
@@ -238,9 +238,7 @@ function inSightRaw(
     dz = sz - p.z;
   return (
     dx * dx + dz * dz <= rSq &&
-    (!g.op?.contest ||
-      airborne ||
-      !acrossRidge(g.grid, sTile ?? { x: sx, z: sz }, p))
+    (airborne || !acrossRidge(g.grid, sTile ?? { x: sx, z: sz }, p))
   );
 }
 export function inSight(
@@ -252,11 +250,11 @@ export function inSight(
     dz = s.z - p.z;
   return (
     dx * dx + dz * dz <= s.radius * s.radius + 1e-6 &&
-    (!g.op?.contest || !!s.airborne || !acrossRidge(g.grid, s.tile ?? s, p))
+    (!!s.airborne || !acrossRidge(g.grid, s.tile ?? s, p))
   );
 }
 export function liveChart(g: State, team: Team) {
-  if (!team && fogLifted(g)) return g.op!.chart;
+  if (!team && fogLifted(g)) return g.op.chart;
   if (g.remote && !team) return g.remote.lit;
   const live = new Set<number>();
   surveySources(g, sources(g, team), live, false);
@@ -271,7 +269,7 @@ function seenWithSources(g: State, srcs: Source[], p: Point) {
 export function seen(g: State, p: Point, team: Team = 0) {
   if (!team && fogLifted(g)) return true;
   if (g.remote && !team) return g.remote.lit.has(g.grid.nearest(p.x, p.z).id);
-  return !g.op || seenWithSources(g, sources(g, team), p);
+  return seenWithSources(g, sources(g, team), p);
 }
 export const sonarRadius = 4;
 export const launchWarningRadius = 6;
@@ -287,7 +285,6 @@ export function passiveContact(g: State, listener: Unit) {
   if (listener.jammedUntil || listener.sonar) return false;
   if (g.remote && !listener.team) return g.remote.warnings.has(listener.id);
   return (
-    !!g.op &&
     hasActiveSonar(listener.kind) &&
     g.units.some(
       (v) =>
@@ -305,7 +302,6 @@ export function passiveContact(g: State, listener: Unit) {
 }
 function changeDepth(g: State, u: Unit, submerged: boolean) {
   if (
-    !g.op ||
     g.winner !== null ||
     u.kind !== "submarine" ||
     u.hp <= 0 ||
@@ -346,7 +342,7 @@ export function setSensors(
   mode: SensorMode,
   team: Team = 0,
 ) {
-  if (!g.op || !canSetSensors(g, ships, mode, team)) return false;
+  if (!canSetSensors(g, ships, mode, team)) return false;
   const changes = ships.filter((u) => sensorMode(u) !== modeForShip(u, mode));
   if (!changes.length) return false;
   // Validate the whole fleet before changing any member. Switching a sensor on
@@ -361,7 +357,7 @@ export function setSensors(
     u.sonar = next === "active";
   }
   g.op.visionVersion++;
-  if (g.op.contest && changes.some(hasRadar))
+  if (changes.some(hasRadar))
     updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   intel(g);
   return true;
@@ -370,14 +366,6 @@ export function setSensors(
 export function setSonar(g: State, id: number, on: boolean, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
   if (!u || u.sonar === on || !hasActiveSonar(u.kind)) return false;
-  if (!g.op?.contest && u.kind === "destroyer") {
-    if (!g.op || g.winner !== null || u.hp <= 0 || g.time < u.sonarUntil)
-      return false;
-    u.sonar = on;
-    if (on) u.sonarUntil = g.time + 10;
-    intel(g);
-    return true;
-  }
   return setSensors(
     g,
     [u],
@@ -731,13 +719,13 @@ export function patrol(
   g: State,
   move: (u: Unit, tile: number) => boolean | void,
 ) {
-  const op = g.op!;
+  const op = g.op;
 
   const red = g.units.filter((u) => u.team);
   const phase = Math.floor(g.time / 10);
-  const alarm = (
-    op.contest?.network.routes ?? [...(g.lanes?.values() ?? [])]
-  ).some((l) => l.team === 1 && l.blockedAt !== null);
+  const alarm = op.contest.network.routes.some(
+    (l) => l.team === 1 && l.blockedAt !== null,
+  );
   for (const ship of red)
     if (
       !ship.jammedUntil &&
@@ -768,7 +756,7 @@ export function patrol(
   }
   const eastSources = sources(g, 1);
   const foes = g.units.filter((u) => !u.team && visible(g, u, 1, eastSources));
-  if (op.contest?.options.trials) {
+  if (g.rules.trials) {
     // Commit one specialist against known air cover. Keep spares at home.
     const assigned = new Set<number>();
     for (const jet of g.air.fighters) {
@@ -799,15 +787,10 @@ export function patrol(
     }
   }
   if (op.computerIntel) surveyFront(g, op.computerIntel);
-  if (op.contest) expand(g, op.contest, red, move);
-  if (op.contest && op.policy && op.policy !== "rules")
+  expand(g, op.contest, red, move);
+  if (op.policy && op.policy !== "rules")
     maneuver(g, red, foes, op.policy, move);
   for (const u of red) {
-    if (u.kind === "submarine" && nearLane(g, u) && !op.contest) {
-      u.blockading = "covert";
-      u.path = [];
-      continue;
-    }
     const close = foes
       .filter(
         (v) =>
@@ -818,16 +801,13 @@ export function patrol(
           Math.hypot(u.x - a.x, u.z - a.z) - Math.hypot(u.x - b.x, u.z - b.z),
       )[0];
     if (u.kind === "carrier") {
-      const inReach =
-        close && (!op.contest || inRange(u, close, strikeHexes(g)));
+      const inReach = close && inRange(u, close, strikeHexes(g));
       if (!inReach && phase % 3 === 1) g.air.defense.add(u.id);
       else g.air.defense.delete(u.id);
       const f = (
-        op.contest?.options.trials ? interceptors(g, u.id) : available(g, u.id)
+        g.rules.trials ? interceptors(g, u.id) : available(g, u.id)
       ).find((f) => !flightFor(g, f));
-      if (f && !op.contest && !close) {
-        scout(g, f.id, g.grid.nearest(u.x - 18, u.z).id, 1);
-      } else if (f && !inReach && !g.air.defense.has(u.id)) {
+      if (f && !inReach && !g.air.defense.has(u.id)) {
         const distance =
           f.model === "interceptor" ? (scoutHexes(f) - 1) * hex : 18;
         // Probe ahead and to either side, favoring unseen water and
@@ -851,7 +831,7 @@ export function patrol(
       }
     }
     if (
-      op.contest?.options.format === "annihilation" &&
+      g.rules.format === "annihilation" &&
       close &&
       !g.cities.some((c) => c.team === 0)
     ) {

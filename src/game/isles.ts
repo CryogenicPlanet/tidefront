@@ -6,6 +6,7 @@ import {
   type Specialty,
 } from "../schema";
 import { isNavalCapturer, rankOf, surfaceUnits } from "./unit-spec";
+import { matchRules, type MatchRules } from "./mode-rules";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
 import {
@@ -53,13 +54,7 @@ import {
   outcome,
 } from "./missions";
 import { ridgeRange, openWater, type Grid } from "./grid";
-import {
-  score,
-  supplied,
-  tradePartners,
-  updateSupply,
-  type Lane,
-} from "./supply";
+import { supplied, tradePartners, updateSupply, type Lane } from "./supply";
 import {
   strikeHexes,
   capacity,
@@ -80,7 +75,7 @@ import {
   createAir,
   nextRoll,
 } from "./air";
-import { planClassicTurn, runOperationComputerTurn } from "./computer-ai";
+import { runOperationComputerTurn } from "./computer-ai";
 import {
   blocks,
   clear,
@@ -200,7 +195,6 @@ export type Unit = {
   jammedUntil?: number;
   disruptedAt?: number;
   resumeSonar?: boolean;
-  trial?: boolean;
   radarOff: boolean;
   radarReady: number;
   screenReady: number;
@@ -263,9 +257,10 @@ export type State = {
     lit: Set<number>;
     echoes: Echo[];
   };
-  op: Operation | null;
+  op: Operation;
+  rules: MatchRules;
   grid: Grid;
-  lanes: Map<number, Lane> | null;
+  lanes: Map<number, Lane>;
   air: ReturnType<typeof createAir>;
   cities: City[];
   units: Unit[];
@@ -306,59 +301,43 @@ export function attackRange(
     u.kind === "carrier"
       ? strikeHexes(g) * dx
       : stats[u.kind].range +
-        (u.trial && u.kind === "cruiser" && u.xp >= 100 ? 2 * dx : 0);
-  return target && g.op?.contest && u.kind === "cruiser"
+        (g.rules.trials && u.kind === "cruiser" && u.xp >= 100 ? 2 * dx : 0);
+  return target && u.kind === "cruiser"
     ? ridgeRange(g.grid, from, target, max)
     : max;
 }
 export function tradeBonus(g: State, c: City) {
-  const lane = g.lanes?.get(c.tile);
+  const lane = g.lanes.get(c.tile);
   const market = c.buildings.includes("market");
-  if (g.op?.contest) {
-    const partners = tradePartners(g, c);
-    const count = partners <= 4 ? partners : 4 + Math.floor((partners - 4) / 2);
-    if (!lane) return market ? count : 0;
-    if (!count || lane.team !== c.team) return 0;
-    const hubBonus = c.level >= 2 && count >= 2 ? 1 : 0;
-    return hubBonus + (market ? 3 + (c.level >= 2 ? count - 1 : 0) : 1);
-  }
-  if (g.op && !lane && market)
-    return [...(g.lanes?.values() ?? [])].filter(
-      (l) => l.source === c.tile && l.blockedAt === null,
-    ).length;
-  return g.op && lane && lane.team === c.team && lane.blockedAt === null
-    ? market
-      ? 7
-      : 3
-    : 0;
+  const partners = tradePartners(g, c);
+  const count = partners <= 4 ? partners : 4 + Math.floor((partners - 4) / 2);
+  if (!lane) return market ? count : 0;
+  if (!count || lane.team !== c.team) return 0;
+  const hubBonus = c.level >= 2 && count >= 2 ? 1 : 0;
+  return hubBonus + (market ? 3 + (c.level >= 2 ? count - 1 : 0) : 1);
 }
 export function cityIncome(g: State, c: City) {
-  if (c.team === -1 || (!g.op?.contest?.options.trials && !supplied(g, c)))
-    return 0;
-  const base = g.op?.contest
-    ? c.level +
-      (g.lanes?.has(c.tile) ? 0 : 2) +
-      tradeBonus(g, c) +
-      (c.buildings.includes("factory") ? 2 : 0)
-    : 3 * c.level +
-      tradeBonus(g, c) +
-      (c.buildings.includes("factory") ? 3 : 0);
-  return g.op?.contest?.options.trials
-    ? Math.ceil(base * productionRate(c))
-    : base;
+  if (c.team === -1 || (!g.rules.trials && !supplied(g, c))) return 0;
+  const base =
+    c.level +
+    (g.lanes.has(c.tile) ? 0 : 2) +
+    tradeBonus(g, c) +
+    (c.buildings.includes("factory") ? 2 : 0);
+  return g.rules.trials ? Math.ceil(base * productionRate(c)) : base;
 }
-export const rank = (u: Unit) => rankOf(u.xp, !!u.trial);
-export function baseMoves(grid: Grid, kind: Kind) {
-  return stats[kind].moves + (grid.classic ? 0 : 1);
+export const rank = (g: Pick<State, "rules">, u: Unit) =>
+  rankOf(u.xp, g.rules.trials);
+export function baseMoves(kind: Kind) {
+  return stats[kind].moves + 1;
 }
-export const moveLimit = (u: Unit) =>
-  baseMoves(u.grid, u.kind) + (u.trial ? Math.min(1, rank(u)) : rank(u));
+export const moveLimit = (g: Pick<State, "rules">, u: Unit) =>
+  baseMoves(u.kind) + (g.rules.trials ? Math.min(1, rank(g, u)) : rank(g, u));
 export function income(g: State, t: Team) {
   const base = g.cities.reduce(
     (sum, c) => sum + (c.team === t ? cityIncome(g, c) : 0),
     0,
   );
-  return t === 0 && g.op?.contest?.survival
+  return t === 0 && g.rules.survival
     ? Math.round(base * defenderIncomeMultiplier(g.time))
     : base;
 }
@@ -367,13 +346,9 @@ export const startingHP = (kind: Kind, trials: boolean) =>
 
 export function spawn(g: State, t: Team, kind: Kind, at: number) {
   const { x, z } = g.grid.tiles[at],
-    max = startingHP(kind, !!g.op?.contest?.options.trials);
-  const trial = g.op?.contest?.options.trials;
+    max = startingHP(kind, g.rules.trials);
   g.units.push({
-    ...(surfaceUnits[kind].droneSlots && g.op?.contest
-      ? { drones: [newDrone(g)] }
-      : {}),
-    ...(trial !== undefined ? { trial } : {}),
+    ...(surfaceUnits[kind].droneSlots ? { drones: [newDrone(g)] } : {}),
     radarOff: false,
     radarReady: 0,
     screenReady: 0,
@@ -400,10 +375,10 @@ export function spawn(g: State, t: Team, kind: Kind, at: number) {
     max,
     blocked: false,
     crossing: null,
-    remaining: baseMoves(g.grid, kind),
+    remaining: baseMoves(kind),
     path: [],
     stance:
-      kind === "submarine" && (t === 0 || g.op?.eastIntel) ? "hold" : "auto",
+      kind === "submarine" && (t === 0 || g.op.eastIntel) ? "hold" : "auto",
     target: null,
     targetMode: "pursue",
   });
@@ -427,27 +402,12 @@ export function create(
     };
   const generated = generateMap(options);
   const pos = generated.map.id;
-  const g: State = {
-    scratch: simulationScratch(),
-    op: null,
-    grid: generated.map,
-    lanes: new Map(),
-    dice: options.seed,
-    air: createAir(() => nextRoll(g)),
-    cities: generated.cities,
-    units: [],
-    cash: [32, 32],
-    time: 0,
-    settling: null,
-    hold: [0, 0],
-    winner: null,
-    shots: [],
-    strikes: [],
-    nextId: 0,
-    claimants: generated.cities.map(() => null),
-  };
-  if (survival) prepareDefense(g, options.seed);
-  const contest = createContest(g.cities, options);
+  if (survival)
+    prepareDefense(
+      { grid: generated.map, cities: generated.cities },
+      options.seed,
+    );
+  const contest = createContest(generated.cities, options);
   const op: Operation = {
     contest,
     ...(opponent !== "human"
@@ -469,13 +429,32 @@ export function create(
     mode,
     flagships: [0, 0],
     progress: 0,
-    target: g.cities[2].tile,
+    target: generated.cities[2].tile,
     contacts: new Map(),
     chart: new Set(),
     ports: new Map(),
     approach,
   };
-  g.op = op;
+  const g: State = {
+    scratch: simulationScratch(),
+    op,
+    rules: matchRules(contest.options),
+    grid: generated.map,
+    lanes: new Map(),
+    dice: options.seed,
+    air: createAir(() => nextRoll(g)),
+    cities: generated.cities,
+    units: [],
+    cash: [32, 32],
+    time: 0,
+    settling: null,
+    hold: [0, 0],
+    winner: null,
+    shots: [],
+    strikes: [],
+    nextId: 0,
+    claimants: generated.cities.map(() => null),
+  };
   if (survival) startDefense(g, contest);
   else
     for (const t of [0, 1] as const) {
@@ -658,12 +637,7 @@ export function setLeader(
   carrier: Unit | null,
   team: Team = 0,
 ) {
-  if (
-    !g.op ||
-    g.winner !== null ||
-    ship.team !== team ||
-    !g.units.includes(ship)
-  )
+  if (g.winner !== null || ship.team !== team || !g.units.includes(ship))
     return false;
   if (
     carrier
@@ -698,7 +672,7 @@ export function setLeader(
   ship.blocked = false;
   ship.waypoint = null;
   if (carrier) follow(g, ship, carrier);
-  if (g.op.contest) updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
+  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
   return true;
 }
 export function order(g: State, id: number, tile: number, team: Team = 0) {
@@ -832,7 +806,7 @@ export function fleetPreview(
     if (reason) continue;
     if (
       v.kind === "carrier" &&
-      ((!g.op?.contest?.options.trials && g.air.flights.has(v.id)) ||
+      ((!g.rules.trials && g.air.flights.has(v.id)) ||
         !available(g, v.id).length)
     )
       continue;
@@ -1227,30 +1201,22 @@ export function tick(g: State, dt: number, mode: "turn" | "live" = "live") {
   const phase = turnPhase(g);
   if (phase._tag === "Finished" || dt <= 0) return;
   g.shots = [];
-  if (g.op?.contest) g.op.contest.strikeReports.length = 0;
+  g.op.contest.strikeReports.length = 0;
   if (phase._tag === "Settling" && g.settling) {
     g.settling.now += dt;
     resolveStep(g, phase.step, "turn");
     return;
   }
   const before = g.time;
-  g.time = Math.min(
-    g.op?.contest ? Infinity : 300,
-    Math.round((before + dt) * 1e6) / 1e6,
-  );
+  g.time = Math.round((before + dt) * 1e6) / 1e6;
   if (g.flashes?.length)
     g.flashes = g.flashes.filter((f) => g.time - f.time < 2);
-  if (g.op?.contest?.options.trials) updatePulse(g);
+  if (g.rules.trials) updatePulse(g);
   const crossed = (n: number) =>
     Math.floor(before / n) !== Math.floor(g.time / n);
-  if (g.op) {
-    if (!g.op.eastIntel && !g.op.admiral && before % 10 === 0)
-      runOperationComputerTurn(g, g.op, assign);
-    if (g.op.contest?.survival) advancePressure(g, g.op.contest, before);
-  } else if (before === 0 && !g.lanes) {
-    const target = g.cities[3].tile;
-    for (const u of g.units) if (u.team === 1) assign(g, u, target);
-  } else if (before % 10 === 0) planClassicTurn(g, assign);
+  if (!g.op.eastIntel && !g.op.admiral && before % 10 === 0)
+    runOperationComputerTurn(g, g.op, assign);
+  if (g.op.contest.survival) advancePressure(g, g.op.contest, before);
   updateDrones(g, before);
   const moved = new Set<Unit>();
   const yielding = new Set<Unit>();
@@ -1462,43 +1428,24 @@ function resolveStep(g: State, dt: number, boundary: "live" | "turn" | null) {
       newHub = true;
     if (level === 1 && c.level >= 2) newHub = true;
   }
-  if (newHub && g.op?.contest) updateSupply(g, 0, tiles, neighbors);
+  if (newHub) updateSupply(g, 0, tiles, neighbors);
   refreshBases(g);
   if (boundary) {
     resolveSearch(g);
     recoverFighters(g);
-    if (g.op?.contest) recoverDrones(g);
-    if (g.op?.contest) repairInfrastructure(g);
+    recoverDrones(g);
+    repairInfrastructure(g);
     for (const u of g.units) {
       const healing = unitRepair(g, u);
       u.hp = Math.min(u.max, u.hp + healing);
-      if (
-        g.op?.contest &&
-        healing > 0 &&
-        !u.acted &&
-        !u.blockading &&
-        trainingYard(g, u)
-      )
+      if (healing > 0 && !u.acted && !u.blockading && trainingYard(g, u))
         u.xp = Math.min(40, u.xp + 20);
-      if (!u.crossing) u.remaining = moveLimit(u);
+      if (!u.crossing) u.remaining = moveLimit(g, u);
       u.acted = false;
     }
   }
-  if (g.op) {
-    intel(g);
-    if (boundary) for (const t of [0, 1] as const) g.cash[t] += income(g, t);
-    outcome(g, dt);
-    if (g.op.contest && (boundary || g.winner !== null))
-      recordTurnStats(g, g.op.contest, income);
-    return;
-  }
-  const counts = [0, 0];
-  for (const t of [0, 1] as const) {
-    if (boundary) g.cash[t] += income(g, t);
-    counts[t] = score(g, t);
-    g.hold[t] = counts[t] >= 3 ? Math.round((g.hold[t] + dt) * 1e6) / 1e6 : 0;
-    if (g.hold[t] >= 30) g.winner = t;
-  }
-  if (g.time >= 300)
-    g.winner = counts[0] === counts[1] ? -1 : counts[0] > counts[1] ? 0 : 1;
+  intel(g);
+  if (boundary) for (const t of [0, 1] as const) g.cash[t] += income(g, t);
+  outcome(g, dt);
+  if (boundary || g.winner !== null) recordTurnStats(g, g.op.contest, income);
 }

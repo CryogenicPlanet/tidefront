@@ -198,7 +198,7 @@ function project(g: State, team: Team, s: Seat, final = false) {
             radarReady: u.radarReady,
             reloadAt: u.reloadAt,
             sonarUntil: u.sonarUntil,
-            moves: moveLimit(u),
+            moves: moveLimit(g, u),
             hold: u.stance === "hold",
             blocked: u.blocked,
             sonar: u.sonar,

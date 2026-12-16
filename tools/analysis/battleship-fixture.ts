@@ -5,7 +5,7 @@ export function stageBattleships(g: State): void {
   for (const ship of g.units) {
     if (ship.kind !== "cruiser") continue;
     ship.kind = "battleship";
-    ship.hp = ship.max = startingHP(ship.kind, !!ship.trial);
-    ship.remaining = moveLimit(ship);
+    ship.hp = ship.max = startingHP(ship.kind, g.rules.trials);
+    ship.remaining = moveLimit(g, ship);
   }
 }
