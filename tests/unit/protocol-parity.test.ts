@@ -12,6 +12,7 @@ import {
   runwayClosed,
   runwayHP,
   setDefense,
+  setEscort,
   setGrounded,
   slotCount,
   type Fighter,
@@ -1148,16 +1149,228 @@ test("H2 / M-C: full airfield rebase-out + buy and rebase-in + rebase-out succee
     // The rushed job at index 0 was the fighter; the cruiser completes next turn (duration 20 -> 10 left).
     expect(home.jobs.map((j) => j.kind)).toEqual(["cruiser"]);
   }
+
+  // Opus #1: cross-city rush ID ordering stays locked to global economy click order
+  {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const [portA, portB, portC] = g.cities.slice(0, 3);
+    portA.team = portB.team = portC.team = 0;
+    portA.level = portB.level = portC.level = 2;
+    g.cash[0] = 300;
+    refreshWorld(g);
+    const baseA = cityBase(portA.tile);
+    const baseB = cityBase(portB.tile);
+    const baseC = cityBase(portC.tile);
+    while (slotCount(g, baseA) < capacity(baseA, g)) {
+      addFighter(g, baseA, "multirole", 0);
+    }
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const draft = createProductionDraft(v);
+    const departing = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseA && f.model === "multirole",
+    )!;
+    expect(rebase(after, departing.id, baseC)).toBeTrue();
+    expect(buy(after, portA.tile, "fighter")).toBeTrue();
+    draft.recordBuy(portA.tile, "fighter");
+    expect(
+      rush(
+        after,
+        after.cities.find((c) => c.tile === portA.tile)!,
+        0,
+      ),
+    ).toBeTrue();
+    draft.recordRush(portA.tile, 0);
+    const rushedA = after.air.fighters.at(-1)!;
+    expect(rushedA.home).toBe(baseA);
+    expect(buy(after, portB.tile, "fighter")).toBeTrue();
+    draft.recordBuy(portB.tile, "fighter");
+    expect(
+      rush(
+        after,
+        after.cities.find((c) => c.tile === portB.tile)!,
+        0,
+      ),
+    ).toBeTrue();
+    draft.recordRush(portB.tile, 0);
+    const rushedB = after.air.fighters.at(-1)!;
+    expect(rushedB.home).toBe(baseB);
+    expect(scout(after, rushedA.id, portA.tile)).toBeTrue();
+    const plan = Result.getOrThrow(
+      seatOrders(before, after, v, draft.commands()),
+    );
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    const next = m.view(0);
+    const serverA = next.planes.find((p) => p.id === rushedA.id)!;
+    const serverB = next.planes.find((p) => p.id === rushedB.id)!;
+    expect(serverA.home).toBe(baseA);
+    expect(serverB.home).toBe(baseB);
+  }
+
+  // Opus #2: escort + rebase on the same interceptor succeeds via UI, seatOrders, and LegalBook
+  {
+    const { g, base, other } = setup();
+    const intc = addFighter(g, cityBase(other.tile), "interceptor", 0);
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const departing = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === base && f.model === "multirole",
+    )!;
+    const localIntc = after.air.fighters.find(
+      (f) =>
+        f.team === 0 &&
+        f.model === "interceptor" &&
+        f.home === cityBase(other.tile),
+    )!;
+    expect(intc).toBeDefined();
+    expect(setEscort(after, localIntc.id, "air")).toBeTrue();
+    expect(rebase(after, departing.id, cityBase(other.tile))).toBeTrue();
+    expect(rebase(after, localIntc.id, base)).toBeTrue();
+    const plan = Result.getOrThrow(seatOrders(before, after, v, []));
+    const book = new LegalBook(v, true);
+    expect(
+      book.add({ kind: "escort", id: localIntc.id, role: "air" }),
+    ).toBeTrue();
+    expect(
+      book.add({
+        kind: "rebase",
+        id: departing.id,
+        base: cityBase(other.tile),
+      }),
+    ).toBeTrue();
+    expect(book.add({ kind: "rebase", id: localIntc.id, base })).toBeTrue();
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    const settled = m.view(0).planes.find((p) => p.id === localIntc.id)!;
+    expect(settled.home).toBe(base);
+  }
+
+  // Opus #3a (swap + buy): A is 3/4, B is 4/4; rebase B->A, A->B, buy fighter at A
+  {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const [portA, portB] = g.cities.slice(0, 2);
+    portA.team = portB.team = 0;
+    portA.level = portB.level = 2;
+    g.cash[0] = 200;
+    refreshWorld(g);
+    const baseA = cityBase(portA.tile);
+    const baseB = cityBase(portB.tile);
+    while (slotCount(g, baseA) < capacity(baseA, g) - 1) {
+      addFighter(g, baseA, "multirole", 0);
+    }
+    while (slotCount(g, baseB) < capacity(baseB, g)) {
+      addFighter(g, baseB, "multirole", 0);
+    }
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const draft = createProductionDraft(v);
+    const planeB = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseB && f.model === "multirole",
+    )!;
+    const planeA = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseA && f.model === "multirole",
+    )!;
+    expect(rebase(after, planeB.id, baseA)).toBeTrue();
+    expect(rebase(after, planeA.id, baseB)).toBeTrue();
+    expect(buy(after, portA.tile, "fighter")).toBeTrue();
+    draft.recordBuy(portA.tile, "fighter");
+    const plan = Result.getOrThrow(
+      seatOrders(before, after, v, draft.commands()),
+    );
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+    expect(slotCount(g, baseA)).toBe(capacity(baseA, g));
+    expect(slotCount(g, baseB)).toBe(capacity(baseB, g));
+  }
+
+  // Opus #3b (3-way rebases): A is 3/4, B is 4/4; #1 C->A, #2 B->A, #3 A->B
+  {
+    const g = world(178, 37, "human", { ...defaults, trials: true });
+    const [portA, portB, portC] = g.cities.slice(0, 3);
+    portA.team = portB.team = portC.team = 0;
+    portA.level = portB.level = portC.level = 2;
+    refreshWorld(g);
+    const baseA = cityBase(portA.tile);
+    const baseB = cityBase(portB.tile);
+    const baseC = cityBase(portC.tile);
+    // Add C's plane first so it has the lowest ID and appears first in seatOrders.
+    addFighter(g, baseC, "multirole", 0);
+    while (slotCount(g, baseA) < capacity(baseA, g) - 1) {
+      addFighter(g, baseA, "multirole", 0);
+    }
+    while (slotCount(g, baseB) < capacity(baseB, g)) {
+      addFighter(g, baseB, "multirole", 0);
+    }
+    const m = match(g);
+    const v = m.view(0);
+    const before = seatState(v);
+    const after = seatState(v);
+    const planeC = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseC && f.model === "multirole",
+    )!;
+    const planeB = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseB && f.model === "multirole",
+    )!;
+    const planeA = after.air.fighters.find(
+      (f) => f.team === 0 && f.home === baseA && f.model === "multirole",
+    )!;
+    expect(planeC.id).toBeLessThan(planeB.id);
+    expect(rebase(after, planeB.id, baseA)).toBeTrue();
+    expect(rebase(after, planeA.id, baseB)).toBeTrue();
+    expect(rebase(after, planeC.id, baseA)).toBeTrue();
+    const plan = Result.getOrThrow(seatOrders(before, after, v, []));
+    expect(m.submitPlan(0, 0, plan)).toEqual({ _tag: "Waiting" });
+    expect(m.submitPlan(1, 0, [])).toEqual({
+      _tag: "Resolved",
+      failed: [[], []],
+    });
+  }
+
+  // Opus Low #1: [buy fighter at full port, rebase to invalid base] blames the invalid rebase (order 2)
+  {
+    const { g, home, base } = setup();
+    const m = match(g);
+    const v = m.view(0);
+    const departing = v.planes.find(
+      (f) => f.team === 0 && f.home === base && f.model === "multirole",
+    )!;
+    const res = m.submitPlan(0, 0, [
+      { kind: "buy", id: home.tile, job: "fighter" },
+      { kind: "rebase", id: departing.id, base: 999999 },
+    ]);
+    expect(res._tag).toBe("Rejected");
+    if (res._tag === "Rejected") {
+      expect(res.message).toContain("Invalid order 2 (rebase)");
+    }
+  }
 });
 
 test("H1: pre-architecture f86bb97-era checkpoint without state.rules, op.seats, or air.drones restores and plays a turn", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
+  const origMatch = match(g, true);
+  const origNextPlaneId = origMatch.view(0).nextPlaneId;
   const saved = checkpoint({
     code: "1".repeat(32),
     active: 1,
     names: ["Alice", "Bob"],
     proofs: ["p0", "p1"],
-    game: match(g, true),
+    game: origMatch,
     failed: [[], []],
   });
   // Simulate a pre-overhaul serialized save (like commit f86bb97):
@@ -1205,10 +1418,29 @@ test("H1: pre-architecture f86bb97-era checkpoint without state.rules, op.seats,
     delete c.runwayCratered;
     delete c.abandonedFor;
   }
+  // Legacy damageLog entries lacked DroneRef.id and stored slot numbers in lostDrones.
+  rawState.damageLog = [
+    [
+      {
+        source: null,
+        target: { kind: "unit", model: "cruiser", id: 1, own: true },
+        amount: 100,
+        destroyed: true,
+        lostDrones: [0, 1],
+        method: "Guns",
+        x: 0,
+        z: 0,
+      },
+    ],
+    [],
+  ];
 
   const restored = restore(raw as unknown as Parameters<typeof restore>[0]);
   const game = restored.game!;
-  expect(game.view(0).team).toBe(0);
+  const restoredView0 = game.view(0);
+  expect(restoredView0.team).toBe(0);
+  expect(restoredView0.damage).toEqual([]);
+  expect(restoredView0.nextPlaneId).toBe(origNextPlaneId);
   expect(game.view(1).team).toBe(1);
   expect(game.submitPlan(0, 0, [])).toEqual({ _tag: "Waiting" });
   expect(game.submitPlan(1, 0, [])).toEqual({

@@ -220,6 +220,10 @@ export function restoreCheckpoint(data: Checkpoint): RestoredCheckpoint {
       },
     };
     if (world.dice === undefined) throw Error("Missing random state");
+    // Pre-flat saves stored slot indices in damageLog.lostDrones and omitted
+    // DroneRef.id; drop stale logs on upgrade so seatDamage never mints bogus
+    // plane IDs.
+    if (!hasFlatDrones && world.damageLog) world.damageLog = [[], []];
     // Migrate any pre-flat checkpoints that stored drones on units/cities.
     const migrateHost = (
       host: { drones?: LegacyDrone[]; buyDrone?: boolean | number | undefined },

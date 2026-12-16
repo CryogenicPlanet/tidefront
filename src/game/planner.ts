@@ -70,10 +70,10 @@ import {
   findDrone,
   orderDrone,
 } from "./ornithopter";
-import { availableGold, canBuy } from "./production";
+import { availableGold, canBuy, unitBranch } from "./production";
 import { queueRail, railReach } from "./rail";
 import { nearLane, setBlockade } from "./supply";
-import { hasActiveSonar, hasSurfaceWeapons } from "./unit-spec";
+import { hasActiveSonar, hasSurfaceWeapons, isSupportAir } from "./unit-spec";
 import {
   commandPhase,
   maxOrders,
@@ -703,6 +703,156 @@ export type PlanOutcome =
     }
   | { readonly ok: false; readonly failedIndex: number };
 
+type IndexedCommand<C extends Command = Command> = {
+  readonly index: number;
+  readonly command: C;
+};
+
+function isAirCapacityBuy(cmd: Command): boolean {
+  return cmd.kind === "buy" && unitBranch(cmd.job) === "air";
+}
+
+function rebaseHome(
+  g: State,
+  t: Team,
+  ids: IdResolver,
+  cmd: CommandOf<"rebase">,
+): Base | undefined {
+  const internal = ids.plane(cmd.id);
+  if (internal === undefined) return undefined;
+  const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
+  if (f) return f.home;
+  const found = findDrone(g, internal);
+  return found && found.host.team === t ? found.host.id : undefined;
+}
+
+function isRebaseBlockedByCapacity(
+  g: State,
+  t: Team,
+  ids: IdResolver,
+  cmd: CommandOf<"rebase">,
+): boolean {
+  const internal = ids.plane(cmd.id);
+  const to = hostId(ids, cmd.base);
+  if (internal === undefined || to === undefined) return false;
+  const f = g.air.fighters.find((a) => a.team === t && a.id === internal);
+  if (f) {
+    return isSupportAir(f.model)
+      ? supportFull(g, to)
+      : slotCount(g, to) >= capacity(to, g);
+  }
+  const arrival = droneHost(g, to);
+  return !!arrival && arrival.team === t && !droneSpace(g, arrival, 1);
+}
+
+// Bounded DFS over alternative setup orders when greedy stalls after making a
+// speculative rebase choice (for example, two full airfields competing for one
+// spare berth). Only rebases, escorts, and non-rush buys branch; economy stays
+// strictly serialized so rush IDs never reorder, and backtracking runs on a
+// read-only IdResolver before replaying the winning plan onto the real ledger.
+function searchSetupOrder(
+  baseWorld: State,
+  baseUsed: ReadonlySet<string>,
+  team: Team,
+  ids: IdResolver,
+  economy: readonly IndexedCommand[],
+  escorts: readonly IndexedCommand<CommandOf<"escort">>[],
+  rebases: readonly IndexedCommand<CommandOf<"rebase">>[],
+): IndexedCommand[] | null {
+  const readOnlyIds: IdResolver = {
+    unit: ids.unit,
+    plane: ids.plane,
+  };
+  let states = 0;
+  const maxStates = 64;
+
+  function dfs(
+    state: State,
+    used: ReadonlySet<string>,
+    econIdx: number,
+    remEscorts: readonly IndexedCommand<CommandOf<"escort">>[],
+    remRebases: readonly IndexedCommand<CommandOf<"rebase">>[],
+    prefix: readonly IndexedCommand[],
+  ): IndexedCommand[] | null {
+    if (
+      econIdx >= economy.length &&
+      remEscorts.length === 0 &&
+      remRebases.length === 0
+    ) {
+      return [...prefix];
+    }
+    if (states >= maxStates) return null;
+
+    // 1. Deterministically advance any ready escort or non-air-buy economy step.
+    for (let i = 0; i < remEscorts.length; i++) {
+      const next = new PlanLedger(cloneWorld(state), team, readOnlyIds);
+      for (const k of used) next.used.add(k);
+      if (next.tryAdd(remEscorts[i].command)) {
+        return dfs(
+          next.world,
+          next.used,
+          econIdx,
+          remEscorts.filter((_, j) => j !== i),
+          remRebases,
+          [...prefix, remEscorts[i]],
+        );
+      }
+    }
+    const nextEcon = economy[econIdx];
+    if (nextEcon && !isAirCapacityBuy(nextEcon.command)) {
+      if (nextEcon.command.kind === "rush") {
+        // Cannot branch across rush because rush registers new IDs; only run
+        // if no rebases are left to search before it.
+        return null;
+      }
+      const next = new PlanLedger(cloneWorld(state), team, readOnlyIds);
+      for (const k of used) next.used.add(k);
+      if (next.tryAdd(nextEcon.command)) {
+        return dfs(next.world, next.used, econIdx + 1, remEscorts, remRebases, [
+          ...prefix,
+          nextEcon,
+        ]);
+      }
+    }
+
+    // 2. Branch over ready rebases (and, if eligible, an air-capacity buy).
+    const escortIds = new Set(remEscorts.map((e) => e.command.id));
+    for (let i = 0; i < remRebases.length; i++) {
+      const entry = remRebases[i];
+      if (escortIds.has(entry.command.id)) continue;
+      const next = new PlanLedger(cloneWorld(state), team, readOnlyIds);
+      for (const k of used) next.used.add(k);
+      states++;
+      if (!next.tryAdd(entry.command)) continue;
+      const found = dfs(
+        next.world,
+        next.used,
+        econIdx,
+        remEscorts,
+        remRebases.filter((_, j) => j !== i),
+        [...prefix, entry],
+      );
+      if (found) return found;
+      if (states >= maxStates) return null;
+    }
+
+    if (nextEcon && isAirCapacityBuy(nextEcon.command)) {
+      const next = new PlanLedger(cloneWorld(state), team, readOnlyIds);
+      for (const k of used) next.used.add(k);
+      states++;
+      if (next.tryAdd(nextEcon.command)) {
+        return dfs(next.world, next.used, econIdx + 1, remEscorts, remRebases, [
+          ...prefix,
+          nextEcon,
+        ]);
+      }
+    }
+    return null;
+  }
+
+  return dfs(baseWorld, baseUsed, 0, escorts, rebases, []);
+}
+
 // Single authoritative order validator and scheduler shared by the duel server,
 // solo rival, and Admiral's LegalBook. Validates in canonical phase order on a
 // cloned draft world so multi-build, buy+rush, and same-turn orders on rushed
@@ -717,12 +867,18 @@ export function planOrders(
   if (orders.length > maxOrders) {
     return { ok: false, failedIndex: maxOrders };
   }
-  const ledger = new PlanLedger(cloneWorld(g), t, ids);
-  const indexed = orders.map((command, index) => ({ command, index }));
+  let ledger = new PlanLedger(cloneWorld(g), t, ids);
+  const indexed: IndexedCommand[] = orders.map((command, index) => ({
+    command,
+    index,
+  }));
   const ordered = orderCommandsByPhase(indexed, (entry) => entry.command);
+  const cancelSteps: IndexedCommand[] = [];
   const steps: PlannedStep[] = [];
-  const setup: typeof indexed = [];
-  const afterSetup: typeof indexed = [];
+  const economy: IndexedCommand[] = [];
+  const escorts: IndexedCommand<CommandOf<"escort">>[] = [];
+  const rebases: IndexedCommand<CommandOf<"rebase">>[] = [];
+  const afterSetup: IndexedCommand[] = [];
 
   for (const entry of ordered) {
     const phase = commandPhase(entry.command);
@@ -730,41 +886,166 @@ export function planOrders(
       if (!ledger.tryAdd(entry.command)) {
         return { ok: false, failedIndex: entry.index };
       }
+      cancelSteps.push(entry);
       steps.push(entry);
-    } else if (phase === "economy" || entry.command.kind === "rebase") {
-      setup.push(entry);
+    } else if (phase === "economy") {
+      economy.push(entry);
+    } else if (entry.command.kind === "escort") {
+      escorts.push({ index: entry.index, command: entry.command });
+    } else if (entry.command.kind === "rebase") {
+      rebases.push({ index: entry.index, command: entry.command });
     } else {
       afterSetup.push(entry);
     }
   }
 
-  // Economy and rebase can enable each other in either direction: rebasing out
-  // frees a hangar slot for a buy or incoming rebase, while rushing aviation,
-  // a carrier, or a fighter enables a rebase. Resolve them to a fixed point
-  // while serializing economy commands per city so queue indices never shift.
-  let pending = setup;
-  while (pending.length > 0) {
-    const deferred: typeof indexed = [];
-    const blockedCities = new Set<number>();
+  const initialEscorts = [...escorts];
+  const initialRebases = [...rebases];
+  let ranRush = false;
+
+  // Resolve economy, interceptor escort role, and rebase together:
+  // 1. Economy commands stay strictly in global input order so predicted IDs
+  //    for rushed units/planes match client click order across all cities.
+  // 2. Escort runs before rebase for the same plane (escort rejects transit).
+  // 3. Rebases that free a base needed by another pending rebase or air buy
+  //    run before air-slot buys and non-freeing rebases, avoiding false
+  //    capacity deadlocks during swaps or rebase-out + buy plans.
+  let econIdx = 0;
+  while (econIdx < economy.length || escorts.length > 0 || rebases.length > 0) {
     let progressed = false;
-    for (const entry of pending) {
-      const isCityEconomy = commandPhase(entry.command) === "economy";
-      if (isCityEconomy && blockedCities.has(entry.command.id)) {
-        deferred.push(entry);
-        continue;
-      }
-      if (ledger.tryAdd(entry.command)) {
-        steps.push(entry);
+
+    // 1. Run any ready escort commands first (zero slots/gold; enables rebase).
+    for (let i = 0; i < escorts.length;) {
+      if (ledger.tryAdd(escorts[i].command)) {
+        steps.push(escorts[i]);
+        escorts.splice(i, 1);
         progressed = true;
       } else {
-        if (isCityEconomy) blockedCities.add(entry.command.id);
-        deferred.push(entry);
+        i++;
       }
     }
-    if (!progressed) {
-      return { ok: false, failedIndex: deferred[0].index };
+    if (progressed) continue;
+
+    // 2. Run the next economy command immediately if it cannot steal an air
+    //    berth needed by a pending rebase (rush / building / ship / buyDrone).
+    const nextEcon = economy[econIdx];
+    if (nextEcon && !isAirCapacityBuy(nextEcon.command)) {
+      if (ledger.tryAdd(nextEcon.command)) {
+        if (nextEcon.command.kind === "rush") ranRush = true;
+        steps.push(nextEcon);
+        econIdx++;
+        continue;
+      }
     }
-    pending = deferred;
+
+    // 3. Run any ready rebase whose home base is needed by another pending
+    //    rebase or air-capacity buy (frees a blocked berth first).
+    const pendingEscortIds = new Set(escorts.map((e) => e.command.id));
+    const neededBases = new Set<Base>();
+    for (const r of rebases) {
+      const to = hostId(ids, r.command.base);
+      if (to !== undefined) neededBases.add(to);
+    }
+    if (nextEcon && isAirCapacityBuy(nextEcon.command)) {
+      neededBases.add(cityBase(nextEcon.command.id));
+    }
+
+    let pickedRebase = -1;
+    for (let i = 0; i < rebases.length; i++) {
+      const entry = rebases[i];
+      if (pendingEscortIds.has(entry.command.id)) continue;
+      const home = rebaseHome(ledger.world, t, ids, entry.command);
+      if (home === undefined || !neededBases.has(home)) continue;
+      if (ledger.tryAdd(entry.command)) {
+        steps.push(entry);
+        pickedRebase = i;
+        break;
+      }
+    }
+    if (pickedRebase !== -1) {
+      rebases.splice(pickedRebase, 1);
+      continue;
+    }
+
+    // 4. Try the next economy command before non-freeing rebases so economy
+    //    keeps priority when competing with a non-freeing transfer for a berth.
+    if (nextEcon && ledger.tryAdd(nextEcon.command)) {
+      if (nextEcon.command.kind === "rush") ranRush = true;
+      steps.push(nextEcon);
+      econIdx++;
+      continue;
+    }
+
+    // 5. Run any remaining ready non-freeing rebase.
+    for (let i = 0; i < rebases.length; i++) {
+      const entry = rebases[i];
+      if (pendingEscortIds.has(entry.command.id)) continue;
+      if (ledger.tryAdd(entry.command)) {
+        steps.push(entry);
+        pickedRebase = i;
+        break;
+      }
+    }
+    if (pickedRebase !== -1) {
+      rebases.splice(pickedRebase, 1);
+      continue;
+    }
+
+    // 5. Bounded backtracking fallback if greedy chose a suboptimal rebase
+    //    order across multiple competing airfields (only when no rush ran yet).
+    if (!ranRush && initialRebases.length >= 2) {
+      const fresh = new PlanLedger(cloneWorld(g), t, {
+        unit: ids.unit,
+        plane: ids.plane,
+      });
+      for (const c of cancelSteps) fresh.tryAdd(c.command);
+      const solved = searchSetupOrder(
+        fresh.world,
+        fresh.used,
+        t,
+        ids,
+        economy,
+        initialEscorts,
+        initialRebases,
+      );
+      if (solved) {
+        ledger = new PlanLedger(cloneWorld(g), t, ids);
+        steps.length = 0;
+        for (const c of cancelSteps) {
+          ledger.tryAdd(c.command);
+          steps.push(c);
+        }
+        for (const entry of solved) {
+          if (!ledger.tryAdd(entry.command)) {
+            return { ok: false, failedIndex: entry.index };
+          }
+          steps.push(entry);
+        }
+        econIdx = economy.length;
+        escorts.length = 0;
+        rebases.length = 0;
+        break;
+      }
+    }
+
+    // 6. Report the root failing command: if no rush is pending and a rebase
+    //    failed for a non-capacity reason (invalid plane/base/etc.), blame it
+    //    ahead of an air buy that was only waiting for a freed berth.
+    const hasPendingRush = economy
+      .slice(econIdx)
+      .some((e) => e.command.kind === "rush");
+    if (!hasPendingRush) {
+      const brokenRebase = rebases.find(
+        (r) =>
+          !pendingEscortIds.has(r.command.id) &&
+          !isRebaseBlockedByCapacity(ledger.world, t, ids, r.command),
+      );
+      if (brokenRebase) {
+        return { ok: false, failedIndex: brokenRebase.index };
+      }
+    }
+    const first = nextEcon ?? escorts[0] ?? rebases[0];
+    return { ok: false, failedIndex: first.index };
   }
 
   for (const entry of afterSetup) {
