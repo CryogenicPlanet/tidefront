@@ -50,7 +50,7 @@ import {
   tradeRoutes,
   updateSupply,
 } from "../../src/game/supply";
-import { createPreviewGuard } from "../../src/client/hangar";
+import { createProductionDraft } from "../../src/multiplayer/production-draft";
 import {
   publicPlaceholderViolations,
   unresolvedPlaceholders,
@@ -789,7 +789,7 @@ test("LegalBook defaults trials from view, computes buy/rush costs when omitted,
   ).toBeFalse();
 });
 
-test("createPreviewGuard blocks hangar & unit orders on entities rushed only in multiplayer preview", () => {
+test("ProductionDraft + seatOrders round-trip multi-build, buy+rush, cancel+rush shifts, and same-turn orders on rushed units/airfields", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const home = g.cities.find((c) => c.team === 0)!;
   home.level = 3;
@@ -797,44 +797,60 @@ test("createPreviewGuard blocks hangar & unit orders on entities rushed only in 
   lv1.team = 0;
   lv1.level = 1;
   refreshWorld(g);
-  g.cash[0] = 400;
-  expect(purchase(g, 0, lv1, "upgrade")).toBeTrue();
+  g.cash[0] = 600;
+  expect(purchase(g, 0, home, "destroyer")).toBeTrue();
   expect(purchase(g, 0, home, "cruiser")).toBeTrue();
-  expect(purchase(g, 0, home, "fighter")).toBeTrue();
 
   const m = match(g);
   const v = m.view(0);
+  const draft = createProductionDraft(v);
   const preview = seatState(v);
-  const guard = createPreviewGuard(() => v);
+  const pHome = preview.cities.find((c) => c.tile === home.tile)!;
+  const pLv1 = preview.cities.find((c) => c.tile === lv1.tile)!;
 
-  const previewLv1 = preview.cities.find((c) => c.tile === lv1.tile)!;
-  const previewHome = preview.cities.find((c) => c.tile === home.tile)!;
-
-  expect(rush(preview, previewLv1, 0)).toBeTrue();
-  expect(previewLv1.level).toBe(2);
-  // Rushed Lv 1 -> Lv 2 port is not orderable as airfield/base until next turn
-  expect(guard.airfield(lv1.tile)).toBeFalse();
-  expect(guard.base(cityBase(lv1.tile))).toBeFalse();
-
+  // At home: rush original job 1 (cruiser), cancel original job 0 (destroyer),
+  // buy+cancel a frigate (no-op), then buy 2 ships (Lv 3 has 2 build slots).
   const unitCountBefore = preview.units.length;
-  expect(rush(preview, previewHome, 0)).toBeTrue();
+  expect(rush(preview, pHome, 1)).toBeTrue();
+  draft.recordRush(pHome.tile, 1);
   const rushedCruiser = preview.units[unitCountBefore];
   expect(rushedCruiser?.kind).toBe("cruiser");
-  expect(guard.unit(rushedCruiser.id)).toBeFalse();
-  expect(guard.base(rushedCruiser.id)).toBeFalse();
 
-  const planeCountBefore = preview.air.fighters.length;
-  // Reset rushed set to simulate rushing a fighter in a second port / preview
-  preview.op!.contest!.rushed.delete(previewHome.tile);
-  expect(rush(preview, previewHome, 0)).toBeTrue();
-  const rushedFighter = preview.air.fighters[planeCountBefore];
-  expect(rushedFighter).toBeDefined();
-  expect(guard.plane(rushedFighter.id)).toBeFalse();
+  expect(cancelBuild(preview, pHome.tile, 0, 0)).toBeTrue();
+  draft.recordCancel(pHome.tile, 0);
 
-  // Existing authoritative entities remain orderable
-  expect(guard.airfield(home.tile)).toBeTrue();
-  expect(guard.unit(v.units[0].id)).toBeTrue();
-  expect(guard.plane(v.planes[0].id)).toBeTrue();
+  expect(purchase(preview, 0, pHome, "frigate")).toBeTrue();
+  draft.recordBuy(pHome.tile, "frigate");
+  expect(cancelBuild(preview, pHome.tile, 0, 0)).toBeTrue();
+  draft.recordCancel(pHome.tile, 0);
+
+  expect(purchase(preview, 0, pHome, "destroyer")).toBeTrue();
+  draft.recordBuy(pHome.tile, "destroyer");
+  expect(purchase(preview, 0, pHome, "frigate")).toBeTrue();
+  draft.recordBuy(pHome.tile, "frigate");
+
+  // Move the newly rushed cruiser in the SAME turn!
+  const destWater = waterNear(preview, rushedCruiser.x, rushedCruiser.z, 2, 4);
+  expect(order(preview, rushedCruiser.id, destWater.id, 0)).toBeTrue();
+
+  // At lv1: buy upgrade, rush it to Lv 2, then buy fighter + set cityGuard in same turn!
+  expect(purchase(preview, 0, pLv1, "upgrade")).toBeTrue();
+  draft.recordBuy(pLv1.tile, "upgrade");
+  expect(rush(preview, pLv1, 0)).toBeTrue();
+  draft.recordRush(pLv1.tile, 0);
+  expect(purchase(preview, 0, pLv1, "fighter")).toBeTrue();
+  draft.recordBuy(pLv1.tile, "fighter");
+  preview.op!.contest!.guardOnly.add(cityBase(pLv1.tile));
+
+  const encoded = seatOrders(seatState(v), preview, v, draft.commands());
+  expect(Result.isSuccess(encoded)).toBeTrue();
+  if (Result.isFailure(encoded)) return;
+  expect(m.submitPlan(0, 0, encoded.success)._tag).toBe("Waiting");
+  const resolved = m.submitPlan(1, 0, []);
+  expect(resolved._tag).toBe("Resolved");
+  if (resolved._tag === "Resolved") {
+    expect(resolved.failed[0]).toEqual([]);
+  }
 });
 
 test("structural invariants: survivalRules, rangeRingAttr, formatRules non-default prices, and asset placeholder guardrail", () => {
@@ -893,39 +909,59 @@ test("structural invariants: survivalRules, rangeRingAttr, formatRules non-defau
   ).toHaveLength(1);
 });
 
-test("M-A: PreviewGuard blocks rushed battery strikes and rushed airfield capacity expansions", () => {
+test("M-A: rushing aviation expands airfield capacity and rushing battery enables same-turn strikes in multiplayer", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const home = g.cities.find((c) => c.team === 0)!;
   const base = cityBase(home.tile);
   const other = g.cities.find((c) => c.team === -1)!;
   other.team = 0;
   other.level = 2;
+  const enemy = g.units.find((u) => u.team === 1 && u.kind === "destroyer")!;
+  const nearOther = waterNear(
+    g,
+    g.grid.tiles[other.tile].x,
+    g.grid.tiles[other.tile].z,
+    2,
+    6,
+  );
+  enemy.x = nearOther.x;
+  enemy.z = nearOther.z;
   refreshWorld(g);
   g.cash[0] = 400;
-  // Fill home airfield to 4/4 before queuing aviation
+  // Fill home airfield to 4/4 before queuing aviation, and park a 5th fighter at other.
   while (slotCount(g, base) < capacity(base, g)) {
     addFighter(g, base, "multirole", 0);
   }
+  addFighter(g, cityBase(other.tile), "multirole", 0);
   expect(purchase(g, 0, home, "aviation")).toBeTrue();
   expect(purchase(g, 0, other, "battery")).toBeTrue();
 
   const m = match(g);
   const v = m.view(0);
+  const draft = createProductionDraft(v);
   const preview = seatState(v);
-  const guard = createPreviewGuard(() => v);
   const previewHome = preview.cities.find((c) => c.tile === home.tile)!;
   const previewOther = preview.cities.find((c) => c.tile === other.tile)!;
 
   expect(rush(preview, previewHome, 0)).toBeTrue();
-  expect(previewHome.buildings.includes("aviation")).toBeTrue();
-  // Live preview capacity grew to 5, but authoritative airCapacity remains 4 until next turn
+  draft.recordRush(previewHome.tile, 0);
   expect(capacity(base, preview)).toBe(5);
-  expect(guard.airCapacity(base, preview)).toBe(4);
-  expect(guard.canAcceptPlane(base, preview, false)).toBeFalse();
+  const fifth = preview.air.fighters.find(
+    (f) => f.team === 0 && f.home === cityBase(other.tile),
+  )!;
+  expect(rebase(preview, fifth.id, base, 0)).toBeTrue();
 
   expect(rush(preview, previewOther, 0)).toBeTrue();
-  expect(previewOther.buildings.includes("battery")).toBeTrue();
-  expect(guard.battery(other.tile)).toBeFalse();
+  draft.recordRush(previewOther.tile, 0);
+  const pubEnemy = v.units.find((u) => !u.own)!;
+  expect(
+    orderCityStrike(preview, previewOther, "battery", pubEnemy.id, 0),
+  ).toBeTrue();
+
+  const encoded = seatOrders(seatState(v), preview, v, draft.commands());
+  expect(Result.isSuccess(encoded)).toBeTrue();
+  if (Result.isFailure(encoded)) return;
+  expect(m.submitPlan(0, 0, encoded.success)._tag).toBe("Waiting");
 });
 
 test("M-B: resuming a grounded fighter and striking in the same turn round-trips for city and carrier", () => {
@@ -1002,7 +1038,7 @@ test("M-B: resuming a grounded fighter and striking in the same turn round-trips
   });
 });
 
-test("M-C: PreviewGuard keeps departing planes counted so full airfields reject same-turn refill", () => {
+test("M-C: full airfield swap succeeds when departure precedes arrival, while economy buy runs before rebase", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const home = g.cities.find((c) => c.team === 0)!;
   const base = cityBase(home.tile);
@@ -1017,70 +1053,26 @@ test("M-C: PreviewGuard keeps departing planes counted so full airfields reject 
 
   const m = match(g);
   const v = m.view(0);
-  const preview = seatState(v);
-  const guard = createPreviewGuard(() => v);
-  const departing = preview.air.fighters.find(
+  const departing = v.planes.find(
     (f) => f.team === 0 && f.home === base && f.model === "multirole",
   )!;
-  // Rebase one fighter OUT of full home airfield to other port
-  expect(rebase(preview, departing.id, cityBase(other.tile), 0)).toBeTrue();
-  expect(slotCount(preview, base)).toBe(3);
-  // Authoritative server does not credit same-turn departures -> PreviewGuard stays full
-  expect(guard.airOccupied(base, preview, false)).toBe(4);
-  expect(guard.canAcceptPlane(base, preview, false)).toBeFalse();
-  // Rebase departing -> other runs before incoming -> home, so swap succeeds
-  // while [rebase out, buy] still rejects because economy runs before order.
   const incoming = v.planes.find(
     (p) => p.home === cityBase(other.tile) && p.model === "multirole",
   )!;
+  // Economy (buy) runs before order (rebase), so buying on a full airfield rejects.
   expect(
     m.submitPlan(0, 0, [
       { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
       { kind: "buy", id: home.tile, job: "fighter" },
     ])._tag,
   ).toBe("Rejected");
+  // Rebase departure frees the slot for the incoming plane in the same phase.
   expect(
     m.submitPlan(0, 0, [
       { kind: "rebase", id: departing.id, base: cityBase(other.tile) },
       { kind: "rebase", id: incoming.id, base },
     ])._tag,
   ).toBe("Waiting");
-
-  // M-2: rushing a queued fighter at a full 4/4 airfield keeps the slot occupied
-  const gRush = world(178, 37, "human", { ...defaults, trials: true });
-  const rushHome = gRush.cities.find((c) => c.team === 0)!;
-  const rushBase = cityBase(rushHome.tile);
-  const rushOther = gRush.cities.find((c) => c.team === -1)!;
-  rushOther.team = 0;
-  rushOther.level = 2;
-  refreshWorld(gRush);
-  gRush.cash[0] = 200;
-  while (slotCount(gRush, rushBase) < capacity(rushBase, gRush) - 1) {
-    addFighter(gRush, rushBase, "multirole", 0);
-  }
-  expect(purchase(gRush, 0, rushHome, "fighter")).toBeTrue();
-  addFighter(gRush, cityBase(rushOther.tile), "multirole", 0);
-
-  const mRush = match(gRush);
-  const vRush = mRush.view(0);
-  const rushPreview = seatState(vRush);
-  const rushGuard = createPreviewGuard(() => vRush);
-  const rushPreviewHome = rushPreview.cities.find(
-    (c) => c.tile === rushHome.tile,
-  )!;
-  expect(rush(rushPreview, rushPreviewHome, 0)).toBeTrue();
-  const rushDepart = rushPreview.air.fighters.find(
-    (f) =>
-      f.team === 0 &&
-      f.home === rushBase &&
-      vRush.planes.some((p) => p.id === f.id),
-  )!;
-  expect(
-    rebase(rushPreview, rushDepart.id, cityBase(rushOther.tile), 0),
-  ).toBeTrue();
-  // Even after rushing job 0 and moving an existing plane out, server still counts 4/4
-  expect(rushGuard.airOccupied(rushBase, rushPreview, false)).toBe(4);
-  expect(rushGuard.canAcceptPlane(rushBase, rushPreview, false)).toBeFalse();
 });
 
 test("M-1: syncSeat clears omitted optional city fields to match fresh seatState", () => {
@@ -1191,20 +1183,18 @@ test("P0.1/P0.2/P0.3 & audit bugs 3-5 + checkpoint resilience", () => {
   ).toBeTrue();
   expect(m3.submitPlan(0, 0, book3.orders)._tag).toBe("Waiting");
 
-  // Bug #3: Changing repair status in multiplayer preview locks transfer for that turn
-  // (while already-grounded planes can still rebase in sim).
-  const guard3 = createPreviewGuard(() => v3);
-  expect(guard3.planeGroundChanged(pubPlane)).toBeFalse();
-  expect(
-    guard3.planeGroundChanged({
-      id: pubPlane.id,
-      grounded: !pubPlane.grounded,
-    }),
-  ).toBeTrue();
+  // Bug #3: Already-grounded planes can still rebase in sim, while same-turn
+  // repair+transfer stays blocked by the shared plane command slot.
   const otherPort = g3.cities.find((c) => c !== home3)!;
   otherPort.team = 0;
   otherPort.level = 2;
   expect(canRebase(g3, plane3.id, cityBase(otherPort.tile), 0)).toBeTrue();
+  expect(
+    m3.submitPlan(0, 0, [
+      { kind: "ground", id: pubPlane.id, on: false },
+      { kind: "rebase", id: pubPlane.id, base: cityBase(otherPort.tile) },
+    ])._tag,
+  ).toBe("Rejected");
 
   // Bug #4: Ending covert or area blockade preserves stance ("auto")
   const g4 = world(178, 37, "human", { ...defaults, trials: true });

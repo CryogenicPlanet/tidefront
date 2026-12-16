@@ -467,7 +467,7 @@ const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/client/GameHud.tsx": 21,
   "src/game/pathfinding.ts": 19,
   "src/game/production.ts": 16,
-  "src/client/hangar.ts": 16,
+  "src/client/hangar.ts": 15,
   "src/game/supply.ts": 15,
   "src/multiplayer/duel.ts": 14,
   "src/multiplayer/lobby.tsx": 13,

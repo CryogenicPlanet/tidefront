@@ -107,7 +107,6 @@ import {
   survivalClock,
   zoneInterval,
 } from "../game/survival";
-import { isAirSlotJob, isSupportAirJob } from "../schema";
 import {
   experiment,
   finishAt,
@@ -158,7 +157,7 @@ import {
   setBlockade,
 } from "../game/supply";
 import { rangeKey, rangeRingAttr } from "./rangeKey";
-import { createPreviewGuard, hangar } from "./hangar";
+import { hangar } from "./hangar";
 import {
   executeDroneOrder,
   type DroneOrderKind,
@@ -885,8 +884,10 @@ export function mountGame(
       p.tag === "unit" ? g.units.find((u) => u.id === p.id) : undefined;
     const city = (p = selected) =>
       p.tag === "city" ? g.cities.find((c) => c.tile === p.id) : undefined;
-    const previewGuard = createPreviewGuard(() => match?.view);
-    const previewOnlyUnit = (id: number) => !previewGuard.unit(id);
+    const planeGroundChanged = (f: { id: number; grounded: boolean }) => {
+      const prev = match?.view.planes.find((p) => p.id === f.id);
+      return prev !== undefined && prev.grounded !== f.grounded;
+    };
     const running = () => until !== null;
     const locked = () => match?.locked ?? running();
     let lastEchoTurn = -1;
@@ -974,7 +975,7 @@ export function mountGame(
         showReport(false);
         refresh();
       },
-      previewGuard,
+      planeGroundChanged,
     );
     let intent: "move" | "attack" | "fleet" | "rail" = "move";
     function atSea(u: Unit) {
@@ -1191,14 +1192,7 @@ export function mountGame(
           battery: [],
         };
         for (const kind of strikeKinds) {
-          const orderableStrike =
-            kind === "battery"
-              ? previewGuard.battery(c.tile)
-              : previewGuard.airfield(c.tile) &&
-                available(g, cityBase(c.tile), kind).some((f) =>
-                  previewGuard.plane(f.id),
-                );
-          if (cityReady(g, c, kind) && orderableStrike) {
+          if (cityReady(g, c, kind)) {
             targets[kind] = g.units.filter((t) => cityTarget(g, c, kind, t));
             // A port is one opportunity. Choose the actual site after inspecting it.
             for (const enemy of g.cities) {
@@ -1226,7 +1220,7 @@ export function mountGame(
       }
       const list: Ready[] = [];
       for (const u of g.units) {
-        if (u.team || alerts.active(u.id) || previewOnlyUnit(u.id)) continue;
+        if (u.team || alerts.active(u.id)) continue;
         if (alerts.pending.has(u.id)) {
           list.push({ tag: "unit", id: u.id });
           continue;
@@ -1276,16 +1270,13 @@ export function mountGame(
         const droneHostForCity = contest
           ? droneHost(g, cityBase(c.tile))
           : undefined;
-        const levelPreviewOnly = c.level >= 2 && !previewGuard.airfield(c.tile);
         if (
           !skipped.has("city" + c.tile) &&
           ((c.jobs.length < buildSlots(c) &&
             (["armor", "upgrade", "fighter", "repairWalls"] as const).some(
               (kind) => canBuy(g, 0, c, kind),
             )) ||
-            (droneHostForCity &&
-              !levelPreviewOnly &&
-              canBuyDrone(g, droneHostForCity, 0)))
+            (droneHostForCity && canBuyDrone(g, droneHostForCity, 0)))
         )
           list.push({ tag: "city", id: c.tile });
       }
@@ -1996,8 +1987,6 @@ export function mountGame(
         choose({ tag: "none" });
         return;
       }
-      if (previewOnlyUnit(u.id))
-        return notify("Rushed this turn · Ready for orders next turn.", true);
       if (intent === "rail") {
         if (!queueRail(g, u, tiles[tile]))
           return notify(
@@ -2331,8 +2320,6 @@ export function mountGame(
         const source = unit();
         if (!source) return notify("Select a blue unit first.", true);
         if (locked()) return notify("Orders open when this turn ends.", true);
-        if (previewOnlyUnit(source.id))
-          return notify("Rushed this turn · Ready for orders next turn.", true);
         if (intent === "fleet") {
           const note = missileNote(fleetPreview(g, source, u).missiles);
           const ships = fleetAttack(g, source, u);
@@ -2437,15 +2424,12 @@ export function mountGame(
       const targets = aiming && c ? (openings.get(c.tile)?.[aiming] ?? []) : [];
       const members = u && g.op ? formation(g, u) : [];
       const candidates =
-        u && g.op && !previewOnlyUnit(u.id)
+        u && g.op
           ? g.units
-              .filter(
-                (v) =>
-                  !previewOnlyUnit(v.id) &&
-                  (u.kind === "carrier"
-                    ? canJoin(v, u)
-                    : canJoin(u, v) &&
-                      formation(g, v).length < stations.length),
+              .filter((v) =>
+                u.kind === "carrier"
+                  ? canJoin(v, u)
+                  : canJoin(u, v) && formation(g, v).length < stations.length,
               )
               .sort(
                 (a, b) =>
@@ -2646,10 +2630,6 @@ export function mountGame(
           return orders();
         }
         if (c) {
-          const original = match?.view.cities.find(
-            (port) => port.tile === c.tile,
-          )?.own?.jobs;
-          const changed = original && original.length !== c.jobs.length;
           const buildings = production !== "units";
           const port: Port = {
             kind: "port",
@@ -2724,10 +2704,11 @@ export function mountGame(
                     () => {
                       if (!buy(g, c.tile, "repairWalls"))
                         return notify("Cannot repair walls here.", true);
+                      match?.recordBuy(c.tile, "repairWalls");
                       notify("Wall repairs queued at " + c.name);
                       refresh();
                     },
-                    changed || !canBuy(g, 0, c, "repairWalls"),
+                    !canBuy(g, 0, c, "repairWalls"),
                   );
                   repair.detail = queued
                     ? "Queued"
@@ -2750,6 +2731,7 @@ export function mountGame(
                   () => {
                     if (!buy(g, c.tile, kind))
                       return notify("Cannot build here.", true);
+                    match?.recordBuy(c.tile, kind);
                     if (!training) production = "units";
                     notify(
                       names[kind] +
@@ -2760,7 +2742,7 @@ export function mountGame(
                     );
                     refresh();
                   },
-                  changed || !canBuy(g, 0, c, kind),
+                  !canBuy(g, 0, c, kind),
                 );
                 item.detail = existing
                   ? c.buildings.includes(kind)
@@ -2799,15 +2781,12 @@ export function mountGame(
             };
           }
           c.jobs.forEach((job, i) => {
-            const cancel = command(
-              "Cancel",
-              () => {
-                cancelBuild(g, c.tile, i);
-                notify("Order cancelled and refunded.");
-                refresh();
-              },
-              !!changed && i < (original?.length ?? 0),
-            );
+            const cancel = command("Cancel", () => {
+              if (!cancelBuild(g, c.tile, i)) return;
+              match?.recordCancel(c.tile, i);
+              notify("Order cancelled and refunded.");
+              refresh();
+            });
             cancel.title = "Cancel and refund ◆" + job.paid;
             let rushOrder: Command | undefined;
             if (
@@ -2817,8 +2796,7 @@ export function mountGame(
                   g.units.some((v) => v.kind === "destroyer"))) &&
               !(job.kind === "repairWalls" && c.progress > 0) &&
               !contest.rushed.has(c.tile) &&
-              job.remaining &&
-              !changed
+              job.remaining
             ) {
               const price = rushCost(job);
               const recovering = unitOrder(job.kind) && recoveryTurns(g, c) > 0;
@@ -2830,6 +2808,7 @@ export function mountGame(
                       "Cannot rush · Check funds and space at the port.",
                       true,
                     );
+                  match?.recordRush(c.tile, i);
                   notify(names[job.kind] + " ready at " + c.name);
                   refresh();
                 },
@@ -2903,15 +2882,6 @@ export function mountGame(
                 ? buildLock(c, kind, recoveryTurns(g, c))
                 : null;
               const duration = lock ?? durationLabel(seconds);
-              const airJob = isSupportAirJob(kind) || isAirSlotJob(kind);
-              const airSlotBlocked =
-                airJob &&
-                (!previewGuard.airfield(c.tile) ||
-                  !previewGuard.canAcceptPlane(
-                    cityBase(c.tile),
-                    g,
-                    isSupportAirJob(kind),
-                  ));
               const choice = command(
                 kind === "upgrade" && c.level === 2
                   ? "Upgrade · 2 builds"
@@ -2925,12 +2895,13 @@ export function mountGame(
                 () => {
                   if (!buy(g, c.tile, kind))
                     return notify("Cannot build here.", true);
+                  match?.recordBuy(c.tile, kind);
                   notify(
                     names[kind] + " queued at " + c.name + " · " + duration,
                   );
                   refresh();
                 },
-                changed || !canBuy(g, 0, c, kind) || airSlotBlocked,
+                !canBuy(g, 0, c, kind),
               );
               choice.detail = lock ?? "◆ " + paid + " · " + duration;
               if (kind === "frigate")
@@ -2977,8 +2948,6 @@ export function mountGame(
             c.team === 0
           ) {
             const host = droneHost(g, cityBase(c.tile));
-            const levelPreviewOnly =
-              c.level >= 2 && !previewGuard.airfield(c.tile);
             const drones = host?.drones ?? [];
             const queued = c.buyDrone !== undefined;
             const spaces = host ? droneCapacity(host) : 4;
@@ -2996,27 +2965,24 @@ export function mountGame(
                 );
                 refresh();
               },
-              !queued &&
-                (levelPreviewOnly || !host || !canBuyDrone(g, host, 0)),
+              !queued && (!host || !canBuyDrone(g, host, 0)),
             );
             item.detail = queued
               ? `Refund ◆ ${droneCost}`
-              : levelPreviewOnly
-                ? "Ready next turn"
-                : !host
-                  ? "Level 2 runway"
-                  : !supplied(g, c)
-                    ? "Cut off"
-                    : runwayClosed(c)
-                      ? "Runway closed"
-                      : !droneSpace(g, host)
-                        ? "Hangar full"
-                        : "◆ " +
-                          droneCost +
-                          " · " +
-                          drones.filter((d) => d.state.mode !== "lost").length +
-                          "/" +
-                          spaces;
+              : !host
+                ? "Level 2 runway"
+                : !supplied(g, c)
+                  ? "Cut off"
+                  : runwayClosed(c)
+                    ? "Runway closed"
+                    : !droneSpace(g, host)
+                      ? "Hangar full"
+                      : "◆ " +
+                        droneCost +
+                        " · " +
+                        drones.filter((d) => d.state.mode !== "lost").length +
+                        "/" +
+                        spaces;
             port.items.push(item);
           }
           return port;
@@ -3102,7 +3068,6 @@ export function mountGame(
             },
           };
         }
-        if (u && previewOnlyUnit(u.id)) return orders();
         if (u) {
           add(
             "Move",
@@ -3532,8 +3497,6 @@ export function mountGame(
       }
       if (focusedDrone !== null)
         return "Choose water to patrol or use a flight deck order.";
-      if (u && previewOnlyUnit(u.id))
-        return "Rushed this turn · Ready for orders next turn.";
       if (u && samRadius(u) && intent === "move")
         return (
           "Automatic laser · " +
@@ -4263,7 +4226,6 @@ export function mountGame(
           : c && (c.level >= 2 || (contest && c.buildings.includes("battery")))
             ? cityBase(c.tile)
             : selectedUnit &&
-                !previewOnlyUnit(selectedUnit.id) &&
                 (selectedUnit.kind === "carrier" ||
                   (!training && selectedUnit.drones?.length))
               ? selectedUnit.id

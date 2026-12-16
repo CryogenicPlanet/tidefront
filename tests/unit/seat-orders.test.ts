@@ -169,7 +169,7 @@ test("a changed city queue retains job indices and rejects ambiguous multi-edits
     _tag: "Failure",
     failure: {
       _tag: "InvalidPlan",
-      message: expect.stringContaining("one production change"),
+      message: expect.stringContaining("Could not encode production changes"),
     },
   });
 });

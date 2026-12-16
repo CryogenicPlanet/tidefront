@@ -13,6 +13,8 @@ import { hasReplayActivity } from "./turn-replay";
 import type { Reply } from "./duel";
 import { seatState, syncSeat } from "./seat-state";
 import { seatOrders } from "./seat-orders";
+import { createProductionDraft } from "./production-draft";
+import type { JobKind } from "../schema";
 
 type Snapshot = Extract<Reply, { type: "state" }>;
 
@@ -144,12 +146,14 @@ export function createSession(
   seat: Seat,
 ) {
   const state = seatState(first.view);
+  const production = createProductionDraft(first.view);
   let session: SessionState = initialState(first);
   let peer: Presence = { _tag: "Here", ready: Boolean(first.peerReady) };
   let changed = (_reset: boolean) => {};
 
   const restore = () => {
     syncSeat(state, session.snapshot.view);
+    production.reset(session.snapshot.view);
     changed(true);
   };
 
@@ -480,6 +484,15 @@ export function createSession(
         if (changed === fn) changed = () => {};
       };
     },
+    recordBuy(tile: number, job: JobKind) {
+      production.recordBuy(tile, job);
+    },
+    recordCancel(tile: number, index: number) {
+      production.recordCancel(tile, index);
+    },
+    recordRush(tile: number, index: number) {
+      production.recordRush(tile, index);
+    },
     reset() {
       if (session._tag === "Planning") {
         session = { _tag: "Planning", snapshot: session.snapshot, notice: "" };
@@ -494,7 +507,9 @@ export function createSession(
         try: () => seatState(view),
         catch: () => new SendFailed({ message: "Could not submit orders" }),
       }).pipe(
-        Result.flatMap((baseline) => seatOrders(baseline, state, view)),
+        Result.flatMap((baseline) =>
+          seatOrders(baseline, state, view, production.commands()),
+        ),
         Result.flatMap((orders) =>
           Result.try({
             try: () =>
