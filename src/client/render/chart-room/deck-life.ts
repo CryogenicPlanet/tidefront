@@ -151,17 +151,19 @@ export function deckLife(scene: T.Scene, g: State) {
     const z = parking(0),
       y = floor - 0.067 * drop;
     // Ease the gantry out from the hull as the view enters close-up.
-    at(ship, 0.225 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
+    at(ship, 0.27 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
+    // Fixed sill bridges the tapered deck. Only the outboard tray descends.
+    box(steel, 0.251, floor - 0.005, z - 0.028, 0.037, 0.01, 0.225);
     for (const side of [-1, 1]) {
-      box(ink, 0.249, 0.105, z + 0.03 + side * 0.162, 0.033, 0.12, 0.013);
-      box(steel, 0.363, y - 0.029, z + 0.03 + side * 0.138, 0.235, 0.02, 0.016);
+      box(ink, 0.261, 0.105, z + 0.03 + side * 0.162, 0.016, 0.12, 0.013);
+      box(steel, 0.372, y - 0.029, z + 0.03 + side * 0.138, 0.225, 0.02, 0.016);
     }
-    box(ink, 0.356, y - 0.012, z + 0.03, 0.262, 0.024, 0.34);
-    box(steel, 0.356, y + 0.0005, z + 0.03, 0.26, 0.003, 0.334);
+    box(ink, 0.386, y - 0.012, z + 0.03, 0.232, 0.024, 0.34);
+    box(steel, 0.386, y + 0.0005, z + 0.03, 0.23, 0.003, 0.334);
     for (const side of [-1, 1]) {
-      box(ivory, 0.356, y + 0.003, z + 0.03 + side * 0.158, 0.25, 0.002, 0.003);
-      for (let j = 0; j < 7; j++)
-        box(amber, 0.48, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
+      box(ivory, 0.386, y + 0.003, z + 0.03 + side * 0.151, 0.14, 0.002, 0.003);
+      for (let j = 0; j < 5; j++)
+        box(amber, 0.49, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
     }
     if (tug < 0.01) return;
     const x = apron(0) + travel * tow;

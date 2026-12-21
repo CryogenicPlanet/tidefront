@@ -39,7 +39,7 @@ export function billow(g: T.BufferGeometry, time: number) {
       const phase = time * 2.45 - 5 * z + 3 * y;
       const gust = Math.sin(phase) + 0.32 * Math.sin(phase * 1.63);
       const flutter = Math.sin(phase * 2.65 - 15 * x + 8 * y);
-      const d = weights[i] * (0.014 + gust * 0.021 + flutter * 0.007);
+      const d = weights[i] * (0.018 + gust * 0.027 + flutter * 0.01);
       p.setXYZ(start + i, x - (jib ? 1 : 0.545) * d,
         y + 0.16 * d, z + (jib ? 0.2 : 0.838) * d);
     }

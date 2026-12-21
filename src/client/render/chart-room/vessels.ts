@@ -397,15 +397,22 @@ export function buildVesselGeometry(
       for(const z of [54,58])disc(shadow,side*4,12,z,1,2);
     }
     // Shallow curved panels have a distinct front and back even in the mirror.
-    const windWeight=(u:number,v:number,jib:boolean)=>
-      Math.sin(Math.PI*u)*(jib?Math.sin(Math.PI*v)*(1-v):Math.sin(Math.PI*(.26+.74*v)));
-    // Match the two rings of each hem segment to the neighbouring cloth samples.
-    function hem(a:T.Vector3,b:T.Vector3,w0:number,w1:number){
+    // The yard and forestay are fixed. The sheets let the lower corners
+    // travel a little, while the free edges carry the gust through the sail.
+    const windWeight = (u:number, v:number, jib:boolean) => jib
+      ? (1-u)*(1-v)*(.64+.45*Math.sin(Math.PI*v))
+      : (.38*(1-v)+.79*Math.sin(Math.PI*u))*Math.sin(Math.PI*(.26+.74*v));
+    function hem(a:T.Vector3,b:T.Vector3,w0:number,w1:number,r=.165,jib=false,c=shadow){
       const start=vertexCount();
-      line(a,b,.165);
+      line(a,b,r,c);
+      if (!w0 && !w1) return;
       const pos=k.parts.at(-1)!.attributes.position;
-      const weights=Array.from({length:pos.count},(_,i)=>pos.getX(i)>(a.x+b.x)/2?w1:w0);
-      panels.push({start,weights,jib:false});
+      const axis=b.clone().sub(a);
+      const mid=a.clone().lerp(b,.5);
+      const vertex=new T.Vector3();
+      const weights=Array.from({length:pos.count},(_,i)=>
+        vertex.fromBufferAttribute(pos,i).sub(mid).dot(axis)>0?w1:w0);
+      panels.push({start,weights,jib});
     }
     function cloth(c:string,point:(u:number,v:number)=>T.Vector3,cols:number,rows:number,jib=false){
       const faces:number[]=[];
@@ -463,9 +470,10 @@ export function buildVesselGeometry(
         line(sail(-.052,1),sail(1.052,1),.44);
         for(const u of [0,1]){
           line(sail(u,1),new T.Vector3(0,y+pitch+6,z),.125);
-          if(!i)line(sail(u,0),new T.Vector3((u*2-1)*12,12,z-12),.19);
+          if(!i)hem(sail(u,0),new T.Vector3((u*2-1)*12,12,z-12),windWeight(u,0,false),0,.19);
           if(i===count-1)line(sail(u,1),new T.Vector3(0,h,z),.14);
-          for(let n=0;n<5;n++)line(sail(u,n/5),sail(u,(n+1)/5),.14);
+          for(let n=0;n<5;n++)hem(sail(u,n/5),sail(u,(n+1)/5),
+            windWeight(u,n/5,false),windWeight(u,(n+1)/5,false),.14);
         }
         for(let j=0;j<8;j++)hem(sail(j/8,0),sail((j+1)/8,0),
           windWeight(j/8,0,false),windWeight((j+1)/8,0,false));
@@ -485,21 +493,16 @@ export function buildVesselGeometry(
       };
       cloth(end>50?"#d4c2a0":"#b5b3a2",jib,8,8,true);
       for(const u of [0,1]){
-        for(let n=0;n<8;n++)line(jib(u,n/8),jib(u,(n+1)/8),.245);
-        line(jib(u,0),new T.Vector3(u?-2:offset,12,u?end+3:heel-3),.19);
+        for(let n=0;n<8;n++)hem(jib(u,n/8),jib(u,(n+1)/8),
+          windWeight(u,n/8,true),windWeight(u,(n+1)/8,true),.245,true);
+        hem(jib(u,0),new T.Vector3(u?-2:offset,12,u?end+3:heel-3),
+          windWeight(u,0,true),0,.19,true);
       }
       for(let j=0;j<8;j++){
-        line(jib(j/8,0),jib((j+1)/8,0),.2);
-        // The stitched seams share the cloth motion and baked vertex order.
-        for(const u of [.32,.68]){
-          const a=jib(u,j/8), b=jib(u,(j+1)/8);
-          const start=vertexCount();
-          line(a,b,.055,"#91765c");
-          const pos=k.parts.at(-1)!.attributes.position;
-          const weights=Array.from({length:pos.count},(_,i)=>
-            windWeight(u,(j+Number(pos.getY(i)>(a.y+b.y)/2))/8,true));
-          panels.push({start,weights,jib:true});
-        }
+        hem(jib(j/8,0),jib((j+1)/8,0),
+          windWeight(j/8,0,true),windWeight((j+1)/8,0,true),.2,true);
+        for(const u of [.32,.68])hem(jib(u,j/8),jib(u,(j+1)/8),
+          windWeight(u,j/8,true),windWeight(u,(j+1)/8,true),.055,true,"#91765c");
       }
       line(jib(0,1),new T.Vector3(0,peak+2,0),.22);
     }
@@ -773,14 +776,14 @@ export function buildVesselGeometry(
       }
     }
     for(let i=0;i<9;i++){
-      const z=-39+i*5;
+      const z=-34+i*4.4;
       block(shadow,31.8,19,z,.82,1.8,3.7);
       block(i===2?"#ff7543":roof,32,20.4,z,.62,.7,1.4);
     }
     for(const z of [-69,26,41]){
       rod(shadow,new T.Vector3(-25,15,z),new T.Vector3(-29,25,z-2),.14);
     }
-    rod(shadow,new T.Vector3(21,56,-23),new T.Vector3(22,22,-38),.12);
+    rod(shadow,new T.Vector3(21,56,-23),new T.Vector3(22,22,-33),.12);
     rod(shadow,new T.Vector3(21,47,-23),new T.Vector3(21,21,17),.1);
   } else if (kind === "destroyer" || kind === "cruiser") {
     const big = kind === "cruiser";
