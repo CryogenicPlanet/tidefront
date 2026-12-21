@@ -511,7 +511,7 @@
 
   /* Range legend: folded under its own heading after the controls. */
   #rangeLegend { border-top: 1px solid var(--hud-line); }
-  #rangeLegend:has(> #rangeKey[hidden]), body.compactOrders #rangeLegend { display: none; }
+  #rangeLegend:has(> #rangeKey[hidden]) { display: none; }
   #rangeLegend > summary {
     display: flex;
     align-items: center;

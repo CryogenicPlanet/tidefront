@@ -394,9 +394,7 @@ export function createSheetController(sheet: HTMLElement): SheetController {
       if (
         event.target instanceof Element &&
         // React toggles Stats at the root, after this native listener.
-        event.target.closest(
-          '.cmd-details, #orderDetails[aria-expanded="true"]',
-        )
+        event.target.closest(".cmd-details")
       ) {
         apply({ _tag: "OpenDetails" });
       }
@@ -538,7 +536,8 @@ export function createSheetController(sheet: HTMLElement): SheetController {
 
   return {
     state: () => current,
-    openPlanes: () => apply({ _tag: "OpenPlanes", available: hangarAvailable() }),
+    openPlanes: () =>
+      apply({ _tag: "OpenPlanes", available: hangarAvailable() }),
     select: () => apply({ _tag: "SelectionChanged" }),
     setWatchingBattle: (watching: boolean) => {
       if (watching === watchingBattle) return;

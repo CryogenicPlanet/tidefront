@@ -138,8 +138,6 @@ if (import.meta.main) {
       page.locator('.unit.blue[data-name^="Carrier"]').first();
     async function openFleet(page: Page) {
       await carrier(page).click();
-      const more = page.getByRole("button", { name: "More orders" });
-      if (await more.isVisible()) await more.click();
     }
     for (const page of pages) {
       const capital = views.get(page)?.cities.find((c) => c.own && c.capital);

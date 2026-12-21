@@ -116,18 +116,12 @@ try {
   await shot("open");
   await go.click();
   await page.locator("[data-move-dots]").waitFor({ state: "attached" });
-  assert(await page.locator("#rangeKey").isHidden());
-  assert(await page.locator("#emissionMode").isHidden());
+  await page.locator("#rangeKey").waitFor();
+  await page.locator("#emissionMode").waitFor();
   await shot("move");
   await page.locator('.unit.blue[data-name^="Carrier"]').first().click();
-  await button("More orders").waitFor();
-  assert(await page.locator("#hangar").isHidden());
-  await shot("deck");
-  await button("More orders").click();
   await page.locator("#hangar .planeRow").first().waitFor();
-  await page.locator("#rangeKey").waitFor();
-  await button("Fewer orders").click();
-  await page.locator("#hangar").waitFor({ state: "hidden" });
+  await shot("deck");
   await page.locator(".city.blue").first().click();
   await shot("city");
   await page
@@ -136,10 +130,8 @@ try {
     .first()
     .click();
   await page.locator(".productionJob").first().waitFor();
-  await page.locator("#logo").click();
-  await page.locator("#simpleControls").click();
   await page.locator("#hangar").waitFor();
-  assert(await page.locator("#orderDetails").isHidden());
+  assert.equal(await page.locator("#simpleControls, #orderDetails").count(), 0);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

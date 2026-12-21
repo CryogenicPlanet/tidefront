@@ -429,17 +429,10 @@ export function mountGame(
 
     const el = (id: string) => document.getElementById(id)!;
     // A presentation choice only. Both seats keep exactly the same legal orders.
-    let guided =
+    const guided =
       !!contest &&
       !training &&
       (!!match || new URLSearchParams(location.search).get("guided") === "1");
-    let showDetails = false;
-    const compactOrders = () =>
-      guided &&
-      !showDetails &&
-      scouting === null &&
-      !aiming &&
-      intent === "move";
     const touch = matchMedia("(pointer: coarse)");
     const director = combatCamera();
     el("visualSettings").hidden = !contest;
@@ -523,20 +516,6 @@ export function mountGame(
       },
       { capture: true, signal },
     );
-    const controls = el("simpleControls");
-    const details = el("orderDetails");
-    controls.hidden = !contest || !!training;
-    controls.onclick = () => {
-      guided = !guided;
-      showDetails = false;
-      el("gameMenu").hidePopover();
-      refresh();
-    };
-    details.onclick = () => {
-      showDetails = !showDetails;
-      expires = 0;
-      refresh();
-    };
     if (g.op) {
       document.body.classList.add("operation");
       const rows: [string, Record<TargetClass, number>, number][] = [
@@ -1032,7 +1011,6 @@ export function mountGame(
         p.tag !== selected.tag ||
         (p.tag !== "none" && selected.tag !== "none" && p.id !== selected.id)
       ) {
-        showDetails = false;
         if (p.tag === "unit" || p.tag === "city") {
           if (!getSheet?.()) el("unitWindow").classList.remove("folded");
           if (focus === null) frameSelection(p);
@@ -1591,6 +1569,7 @@ export function mountGame(
     const badges: Badge[] = [];
     // Touch screens keep ship names clear of the score bar and the map rail
     // (home, minimap, log). Measure them outside the per-frame marker loop.
+    let commandBounds: DOMRect | undefined;
     let scoreBounds: DOMRect | undefined;
     let railBounds: DOMRect | undefined;
     const scorePanel = document.querySelector<HTMLElement>("#root > header")!;
@@ -1600,6 +1579,7 @@ export function mountGame(
       el("cycle"),
     ];
     const measureChrome = () => {
+      commandBounds = el("unitWindow").getBoundingClientRect();
       scoreBounds = scorePanel.getBoundingClientRect();
       const boxes = railParts
         .map((part) => part.getBoundingClientRect())
@@ -1616,7 +1596,7 @@ export function mountGame(
         : undefined;
     };
     const measureScore = new ResizeObserver(measureChrome);
-    [scorePanel, ...railParts, el("root")].forEach((part) =>
+    [scorePanel, ...railParts, el("root"), el("unitWindow")].forEach((part) =>
       measureScore.observe(part),
     );
     cleanups.push(() => measureScore.disconnect());
@@ -1809,6 +1789,19 @@ export function mountGame(
       ) {
         // Slide the tag left of the map rail rather than under it.
         x = railBounds.left - half - 6;
+      }
+      // A taller command window can cover nearby port and ship labels.
+      if (
+        !touch.matches &&
+        commandBounds &&
+        commandBounds.width &&
+        x + half > commandBounds.left &&
+        x - half < commandBounds.right &&
+        top < commandBounds.bottom &&
+        bottom > commandBounds.top &&
+        top < commandBounds.top + 100
+      ) {
+        y = commandBounds.top - (isUnit ? 36 : 4);
       }
       const center = y + (isUnit ? 15 : -22);
       if (isUnit)
@@ -2460,9 +2453,7 @@ export function mountGame(
               )
               .slice(0, stations.length - members.length)
           : [];
-      const compact = compactOrders();
       const key = [
-        compact,
         members.map((v) => [
           v.id,
           v.radarOff,
@@ -2552,7 +2543,6 @@ export function mountGame(
       const rows: Command[] = [];
       let sensors: Picker | undefined;
       let stance: Picker | undefined;
-      let advanced = false;
       // Labels arrive as "Name<small>detail</small>"; the window shows the
       // detail on the right edge of the row.
       function command(
@@ -2578,7 +2568,6 @@ export function mountGame(
         tone: Tone | "" = "",
       ) {
         const b = command(label, fn, disabled, tone);
-        if (compact && advanced) return b;
         if (training && u && !c && scouting === null) {
           const action = b.label;
           if (
@@ -3121,13 +3110,7 @@ export function mountGame(
             if (u.railTarget !== undefined)
               add("Cancel shot", () => cancelShot(u));
           }
-          advanced = true;
-          if (
-            !compact &&
-            !training &&
-            contest &&
-            (hasRadar(u) || u.kind === "submarine")
-          ) {
+          if (!training && contest && (hasRadar(u) || u.kind === "submarine")) {
             const ships = u.kind === "carrier" ? [u, ...members] : [u];
             sensors = sensorPicker(g, ships, locked(), refresh);
           }
@@ -3334,7 +3317,6 @@ export function mountGame(
               !interceptors(g, u.id).length,
               guarding(g, u) ? "defending" : undefined,
             );
-          advanced = false;
           const canAttack = hasSurfaceWeapons(u.kind);
           if (canAttack)
             add(
@@ -3350,15 +3332,9 @@ export function mountGame(
                 ? "attacking"
                 : "",
             );
-          if (
-            contest &&
-            !compact &&
-            !training &&
-            u.blockading !== "covert" &&
-            canAttack
-          )
+          if (contest && !training && u.blockading !== "covert" && canAttack)
             stance = stancePicker(u);
-          else if (!compact && u.blockading !== "covert" && canAttack)
+          else if (u.blockading !== "covert" && canAttack)
             add(u.stance === "auto" ? "Hold fire" : "Auto fire", () => {
               setDefense(g, u, false);
               clearShot(u);
@@ -3371,7 +3347,7 @@ export function mountGame(
               );
               refresh();
             });
-          if (!compact && contest && canCapture(u) && u.leader === null)
+          if (contest && canCapture(u) && u.leader === null)
             add(
               u.kind === "armor"
                 ? "Stand ground<small>Air cover</small>"
@@ -3525,7 +3501,7 @@ export function mountGame(
           laserChance(u) +
           "% vs missiles"
         );
-      if (compactOrders()) {
+      if (guided && !aiming && scouting === null && intent === "move") {
         if (receipt())
           return "Order queued. Select another unit, or end the turn to carry out your orders.";
         if (
@@ -3574,7 +3550,7 @@ export function mountGame(
             }
           }
           if (u.kind === "carrier")
-            return "Click a highlighted hex to sail. Open More orders to launch aircraft or form a fleet.";
+            return "Click a highlighted hex to sail. Use the flight deck to launch aircraft.";
           if (u.kind !== "armor" && u.railTarget === undefined)
             return "Click a highlighted hex to sail this turn. A longer course continues next turn.";
         }
@@ -4162,49 +4138,15 @@ export function mountGame(
         '<span class="font-sans text-[12px] font-normal text-mist">+' +
         (match?.view.income ?? income(g, 0)) +
         '<span class="cash-per"> / turn</span></span>';
-      const compact = compactOrders();
-      document.body.classList.toggle("compactOrders", compact);
-      controls.setAttribute("aria-pressed", String(guided));
-      controls.textContent = guided ? "Simple controls ✓" : "Simple controls";
-      details.hidden =
-        !guided ||
-        !!aiming ||
-        scouting !== null ||
-        intent !== "move" ||
-        (!selectedUnit &&
-          !(c && (c.level >= 2 || c.buildings.includes("battery"))));
-      details.setAttribute("aria-expanded", String(showDetails));
-      // The phone's quick-order rail has room for one short word.
-      el("orderCaption").textContent = touch.matches
-        ? showDetails
-          ? "Fewer"
-          : "More"
-        : showDetails
-          ? "Fewer orders"
-          : "More orders";
-      details.title = showDetails
-        ? "Back to movement and basic orders"
-        : c
-          ? "Open airfield and view ranges"
-          : "Show ranges, sensors, fleet and aircraft controls";
       const selectedUnitDrones = selectedUnit
         ? dronesAt(g, selectedUnit.id)
         : [];
-      const selectedCityDrones = c ? dronesAt(g, cityBase(c.tile)) : [];
       renderHangar(
-        // Phones keep the deck one tap away in the sheet even in simple controls.
-        (compact &&
-          !touch.matches &&
-          !selectedUnitDrones.length &&
-          !(
-            c &&
-            (hasStrike(c.tile) || selectedCityDrones.length || c.buyDrone)
-          )) ||
-          (training &&
-            (training.index < 3 ||
-              training.index === 4 ||
-              (training.index === 5 &&
-                g.op.seats[0].intel.ports.has(training.atlas.tile)))) ||
+        (training &&
+          (training.index < 3 ||
+            training.index === 4 ||
+            (training.index === 5 &&
+              g.op.seats[0].intel.ports.has(training.atlas.tile)))) ||
           aiming ||
           scouting !== null ||
           intent !== "move"
@@ -5716,7 +5658,7 @@ export function mountGame(
           Math.sin((i * Math.PI) / 3) * r,
           0.8 * Math.cos((i * Math.PI) / 3) * r,
         ]);
-        const dots = compactOrders() && view.scale > 9;
+        const dots = guided && view.scale > 9;
         const points: string[] = [];
         const region = reachable(g, u)
           .filter((t) => g.op.seats[0].intel.chart.has(t.id))

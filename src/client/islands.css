@@ -795,22 +795,6 @@ body:not(.operation) #damageToggle {
   }
 }
 
-/* Keep actual targets, routes, and order feedback visible while planning. */
-body.compactOrders #routes [data-key-ring],
-body.compactOrders #rangeKey:not([hidden]),
-body.compactOrders #selection .unitReadout {
-  display: none;
-}
-#orderDetails {
-  flex-shrink: 0;
-  color: #b3e4ff;
-}
-#orderDetails[aria-expanded="true"] {
-  color: #ffd27a;
-}
-#orderDetails[hidden], #simpleControls[hidden] {
-  display: none;
-}
 
 #markers button[data-suggested] {
   outline: 2px solid #93f4dd;

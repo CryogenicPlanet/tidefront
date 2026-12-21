@@ -235,12 +235,10 @@ body:not(.duel) .goal #objective {
 }
 
 /* Secondary order buttons stay quiet until needed. */
-body:not(.duel) #orderDetails,
 body:not(.duel) #unitAlert {
   color: var(--color-mist);
   background: transparent;
 }
-body:not(.duel) #orderDetails:hover,
 body:not(.duel) #unitAlert:hover {
   color: var(--color-foam);
 }

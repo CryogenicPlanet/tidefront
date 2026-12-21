@@ -3,7 +3,6 @@ import {
   ChartNoAxesColumn,
   ChevronLeft,
   ChevronUp,
-  Ellipsis,
   Expand,
   House,
   Map as MapIcon,
@@ -188,18 +187,6 @@ function GameMenu() {
           className={action}
         >
           Damage guide
-        </Button>
-        <Button
-          id="simpleControls"
-          hidden
-          aria-pressed="false"
-          variant="outline"
-          className={
-            action +
-            " aria-pressed:border-teal/40 aria-pressed:bg-teal/10 aria-pressed:text-teal"
-          }
-        >
-          Simple controls
         </Button>
         <MenuSettings />
         <div className="col-span-2 mx-2 my-1 h-px bg-rule" />
@@ -932,15 +919,6 @@ function CommandDock({
             <div id="actionBar" className="has-[#actions:empty]:hidden">
               <div id="actions"></div>
               <div className="cmd-window-foot">
-                <button
-                  id="orderDetails"
-                  className="hud-action"
-                  hidden
-                  aria-expanded="false"
-                >
-                  <Ellipsis className="orderGlyph" aria-hidden />
-                  <span id="orderCaption">More orders</span>
-                </button>
                 {touch && (
                   <button
                     id="planesButton"

@@ -85,10 +85,13 @@ try {
   await join(b);
   async function plan(p: Page, east: boolean) {
     const port = east ? "Caldera" : "Haven";
+    await p.locator(".city.blue").filter({ hasText: port }).click();
+    await p.locator("#hangar .planeRow").first().waitFor();
+    await p.keyboard.press("Escape");
     await buyDestroyer(p, port);
     await p.keyboard.press("Escape");
     await p.locator('.unit.blue[data-name^="Carrier"]').first().click();
-    await p.getByRole("button", { name: "More orders" }).click();
+    await p.locator("#hangar .planeRow").first().waitFor();
     await p
       .locator("#hangar .planeRow")
       .filter({ hasText: "✈" })
