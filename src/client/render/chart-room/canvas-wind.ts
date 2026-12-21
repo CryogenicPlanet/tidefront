@@ -32,15 +32,16 @@ export function billow(g: T.BufferGeometry, time: number) {
     n = g.attributes.normal;
   for (const attr of [p,n]) if (attr instanceof T.BufferAttribute) attr.clearUpdateRanges();
   for (const { start, weights, jib, rest } of rig.panels) {
-    const phase = time * 2.15 + (jib ? 0 : -rest[2] * 4 + rest[1] * 2);
-    const pressure = 0.013 * Math.sin(phase) + 0.005 * Math.sin(phase * 1.63);
+    // A gust runs up the rig and across the cloth. Evaluate at rest
+    // coordinates so neighbouring seams and panels move together.
     for (let i = 0; i < weights.length; i++) {
-      const x = rest[3 * i],
-        z = rest[3 * i + 2];
-      const ripple = 0.004 * Math.sin(phase * 3.1 - 13 * x + 9 * rest[3 * i + 1]);
-      const d = weights[i] * (pressure + ripple);
-      p.setX(start + i, x - (jib ? 1 : 0.545) * d);
-      p.setZ(start + i, z + (jib ? 0.2 : 0.838) * d);
+      const x = rest[3 * i], y = rest[3 * i + 1], z = rest[3 * i + 2];
+      const phase = time * 2.45 - 5 * z + 3 * y;
+      const gust = Math.sin(phase) + 0.32 * Math.sin(phase * 1.63);
+      const flutter = Math.sin(phase * 2.65 - 15 * x + 8 * y);
+      const d = weights[i] * (0.014 + gust * 0.021 + flutter * 0.007);
+      p.setXYZ(start + i, x - (jib ? 1 : 0.545) * d,
+        y + 0.16 * d, z + (jib ? 0.2 : 0.838) * d);
     }
     // Refresh just the non-indexed cloth triangles for moving highlights.
     for (let i = start; i < start + weights.length; i += 3) {

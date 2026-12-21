@@ -17,7 +17,7 @@ test("idle wind moves only rigged canvas, with no accumulated displacement", () 
     if (first[3 * i] === p.getX(i)) continue;
     moving++;
     expect(p.getY(i)).toBeGreaterThan(0.15);
-    expect(Math.abs(p.getX(i) - rest[3 * i])).toBeLessThan(0.023);
+    expect(Math.abs(p.getX(i) - rest[3 * i])).toBeLessThan(0.035);
   }
   expect(moving).toBeGreaterThan(500);
   billow(g, 1);

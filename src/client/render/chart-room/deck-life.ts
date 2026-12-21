@@ -18,6 +18,9 @@ export function apronCycle(time: number) {
 
 type Watch = { idle: number; clear: number; work: number; offset: T.Vector3 };
 const floor = 0.167;
+// Leave a full interceptor half-span outside the carrier before descending.
+export const liftCenter = 0.382;
+const travel = liftCenter - apron(0);
 const amber = 0xffb429,
   ivory = 0xfff4c6,
   steel = 0x577078,
@@ -151,17 +154,17 @@ export function deckLife(scene: T.Scene, g: State) {
     at(ship, 0.225 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
     for (const side of [-1, 1]) {
       box(ink, 0.249, 0.105, z + 0.03 + side * 0.162, 0.033, 0.12, 0.013);
-      box(steel, 0.294, y - 0.029, z + 0.03 + side * 0.138, 0.149, 0.02, 0.016);
+      box(steel, 0.363, y - 0.029, z + 0.03 + side * 0.138, 0.235, 0.02, 0.016);
     }
-    box(ink, 0.313, y - 0.012, z + 0.03, 0.176, 0.024, 0.34);
-    box(steel, 0.313, y + 0.0005, z + 0.03, 0.174, 0.003, 0.334);
+    box(ink, 0.356, y - 0.012, z + 0.03, 0.262, 0.024, 0.34);
+    box(steel, 0.356, y + 0.0005, z + 0.03, 0.26, 0.003, 0.334);
     for (const side of [-1, 1]) {
-      box(ivory, 0.312, y + 0.003, z + 0.03 + side * 0.158, 0.162, 0.002, 0.003);
+      box(ivory, 0.356, y + 0.003, z + 0.03 + side * 0.158, 0.25, 0.002, 0.003);
       for (let j = 0; j < 7; j++)
-        box(amber, 0.394, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
+        box(amber, 0.48, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
     }
     if (tug < 0.01) return;
-    const x = apron(0) + 0.201 * tow;
+    const x = apron(0) + travel * tow;
     at(ship, x, y, z + 0.16, Math.PI * 0.5, tug);
     box(ink, 0, 0.009, 0, 0.037, 0.012, 0.064);
     box(amber, 0, 0.017, 0, 0.035, 0.011, 0.061);
@@ -175,7 +178,10 @@ export function deckLife(scene: T.Scene, g: State) {
         box(ink, 0.018 * sign, 0.008, 0.021 * end, 0.008, 0.016, 0.013);
         box(steel, 0.023 * sign, 0.008, 0.021 * end, 0.003, 0.009, 0.007);
       }
-    box(ink, 0.04, 0.007, 0, 0.054, 0.005, 0.006);
+    // Connect the drawbar to a small nose strut under the fuselage.
+    box(steel, 0.051, 0.009, 0, 0.08, 0.006, 0.007);
+    box(ink, 0.088, 0.014, 0, 0.006, 0.024, 0.007);
+    box(ink, 0.088, 0.006, 0, 0.01, 0.01, 0.013);
     at(ship, 0.034, floor, -0.365, 2.6, tug);
     crew(amber, 0, 0.58 + 0.34 * Math.sin(time * 5));
   }
@@ -276,7 +282,7 @@ export function deckLife(scene: T.Scene, g: State) {
           offsets.set(
             plane.id,
             watch.offset
-              .set(0.201 * transfer, -0.067 * lower, 0)
+              .set(travel * transfer, -0.067 * lower, 0)
               .applyQuaternion(ship.quaternion),
           );
         }

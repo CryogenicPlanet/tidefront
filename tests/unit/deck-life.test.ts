@@ -2,8 +2,11 @@ import { expect, test } from "bun:test";
 import { Mesh, Scene } from "three";
 import {
   apronCycle,
+  liftCenter,
   deckLife,
 } from "../../src/client/render/chart-room/deck-life";
+import { parkedSize } from "../../src/client/render/chart-room/deck";
+import { finishedHull } from "../../src/client/render/chart-room/finish";
 import { buildStudioWorld } from "../../tools/studio/scenarios";
 
 test("the carrier lift moves vertically only when towing is complete", () => {
@@ -63,4 +66,17 @@ test("an established patrol frees the deck but an incoming transfer clears it", 
   draw(0.4);
   expect(crew.offsets.size).toBe(0);
   crew.dispose();
+});
+
+test("both fighter wings clear the carrier before the lift descends", () => {
+  const carrier = finishedHull("carrier", 0);
+  carrier.computeBoundingBox();
+  for (const variant of [undefined, "interceptor"] as const) {
+    const jet = finishedHull("fighter", 0, variant);
+    jet.computeBoundingBox();
+    const span = -jet.boundingBox!.min.x * parkedSize * (variant ? 0.81 : 1);
+    expect(liftCenter - span).toBeGreaterThan(carrier.boundingBox!.max.x);
+    jet.dispose();
+  }
+  carrier.dispose();
 });

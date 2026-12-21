@@ -398,7 +398,15 @@ export function buildVesselGeometry(
     }
     // Shallow curved panels have a distinct front and back even in the mirror.
     const windWeight=(u:number,v:number,jib:boolean)=>
-      Math.sin(Math.PI*u)*Math.sin(Math.PI*v)*(jib?1-v:1);
+      Math.sin(Math.PI*u)*(jib?Math.sin(Math.PI*v)*(1-v):Math.sin(Math.PI*(.26+.74*v)));
+    // Match the two rings of each hem segment to the neighbouring cloth samples.
+    function hem(a:T.Vector3,b:T.Vector3,w0:number,w1:number){
+      const start=vertexCount();
+      line(a,b,.165);
+      const pos=k.parts.at(-1)!.attributes.position;
+      const weights=Array.from({length:pos.count},(_,i)=>pos.getX(i)>(a.x+b.x)/2?w1:w0);
+      panels.push({start,weights,jib:false});
+    }
     function cloth(c:string,point:(u:number,v:number)=>T.Vector3,cols:number,rows:number,jib=false){
       const faces:number[]=[];
       const weights:number[]=[];
@@ -459,7 +467,8 @@ export function buildVesselGeometry(
           if(i===count-1)line(sail(u,1),new T.Vector3(0,h,z),.14);
           for(let n=0;n<5;n++)line(sail(u,n/5),sail(u,(n+1)/5),.14);
         }
-        for(let j=0;j<8;j++)line(sail(j/8,0),sail((j+1)/8,0),.165);
+        for(let j=0;j<8;j++)hem(sail(j/8,0),sail((j+1)/8,0),
+          windWeight(j/8,0,false),windWeight((j+1)/8,0,false));
       }
     }
     // Both stays meet the foremast. The leeward clews pull outboard;
