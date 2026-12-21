@@ -23,6 +23,7 @@ import { sailing, motionClock } from "./chart-room/sailing";
 import { JetTurn, jetTurns, flightStyles } from "./chart-room/jet-turn";
 import { hullImpact } from "./chart-room/hull-impact";
 import { animateFittings, fitMast } from "./chart-room/ambient-rig";
+import { billow } from "./chart-room/canvas-wind";
 import { rig, animateRig } from "./chart-room/rig";
 import { action } from "./chart-room/action";
 import {
@@ -1557,6 +1558,7 @@ export function board(
       obj.scale.setScalar(
         kind === "armor" ? (chart ? 0.64 : 0.68) : chart ? 1 : fleetScale,
       );
+      if (variant === "frigate") billow(obj.geometry, time);
       const hull = hulls[variant ?? kind];
       if (chart && hull) obj.scale.set(...hull.scale);
       // Feedback from a previous hit must not compound at high refresh rates.

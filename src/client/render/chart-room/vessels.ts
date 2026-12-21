@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bindCanvas, type CanvasPanel } from "./canvas-wind";
 import { SculptKit } from "./palette";
 
 // Coordinates in hundredths of a board unit. Bow / nose is +Z.
@@ -102,6 +103,7 @@ export function buildVesselGeometry(
   team: 0 | 1,variant?:Variant,
 ): T.BufferGeometry {
   const k = new SculptKit();
+  const panels: CanvasPanel[] = [];
   const vertexCount = () =>
     k.parts.reduce((n, geo) => n + geo.attributes.position.count, 0);
   let doorStart = 0, doorMiddle = 0, doorEnd = 0;
@@ -395,22 +397,33 @@ export function buildVesselGeometry(
       for(const z of [54,58])disc(shadow,side*4,12,z,1,2);
     }
     // Shallow curved panels have a distinct front and back even in the mirror.
+    const windWeight=(u:number,v:number,jib:boolean)=>
+      Math.sin(Math.PI*u)*Math.sin(Math.PI*v)*(jib?1-v:1);
     function cloth(c:string,point:(u:number,v:number)=>T.Vector3,cols:number,rows:number,jib=false){
       const faces:number[]=[];
+      const weights:number[]=[];
+      const pins=new Map<T.Vector3,number>();
+      function sample(u:number,v:number){
+        const p=point(u,v);
+        pins.set(p,windWeight(u,v,jib));
+        return p;
+      }
       function face(a:T.Vector3,b:T.Vector3,d:T.Vector3){
-        if(!b.equals(d))for(const p of [a,b,d]) faces.push(p.x,p.y,p.z);
+        if(!b.equals(d))for(const p of [a,b,d]) {faces.push(p.x,p.y,p.z);weights.push(pins.get(p)!);}
       }
       for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
-        const a=point(i/cols,j/rows), b=point((i+1)/cols,j/rows);
-        const d=point(i/cols,(j+1)/rows), e=point((i+1)/cols,(j+1)/rows);
+        const a=sample(i/cols,j/rows), b=sample((i+1)/cols,j/rows);
+        const d=sample(i/cols,(j+1)/rows), e=sample((i+1)/cols,(j+1)/rows);
         face(a,b,d);face(b,e,d);
       }
       // Keep each side contiguous for crease detection and skip collapsed jib tips.
       for(let i=faces.length-3;i>=0;i-=3){
+        weights.push(weights[i/3]);
         faces.push(faces[i]+(jib?.016:0),faces[i+1],faces[i+2]-(jib?0:.016));
       }
       const g=new T.BufferGeometry();
       g.setAttribute("position",new T.Float32BufferAttribute(faces,3));
+      panels.push({start:vertexCount(),weights,jib});
       k.add(g,c);
     }
     // The yards are braced together on a diagonal, with the leeward clews
@@ -468,7 +481,16 @@ export function buildVesselGeometry(
       }
       for(let j=0;j<8;j++){
         line(jib(j/8,0),jib((j+1)/8,0),.2);
-        for(const u of [.32,.68])line(jib(u,j/8),jib(u,(j+1)/8),.055,"#91765c");
+        // The stitched seams share the cloth motion and baked vertex order.
+        for(const u of [.32,.68]){
+          const a=jib(u,j/8), b=jib(u,(j+1)/8);
+          const start=vertexCount();
+          line(a,b,.055,"#91765c");
+          const pos=k.parts.at(-1)!.attributes.position;
+          const weights=Array.from({length:pos.count},(_,i)=>
+            windWeight(u,(j+Number(pos.getY(i)>(a.y+b.y)/2))/8,true));
+          panels.push({start,weights,jib:true});
+        }
       }
       line(jib(0,1),new T.Vector3(0,peak+2,0),.22);
     }
@@ -1598,7 +1620,7 @@ export function buildVesselGeometry(
   }
   const g = k.buildGeometry().scale(beam * 0.01, height * 0.01, length * 0.01);
   if (hullParts.length) g.userData.hullParts = hullParts;
-  if(variant==="frigate")g.scale(1.32,1,.88);
+  if(variant==="frigate") bindCanvas(g.scale(1.32,1,.88),panels);
   if (end > start||variant==="frigate")
     g.userData.articulation = { start, end, watchStart, watchEnd, doorStart, doorMiddle, doorEnd, bow:variant==="frigate",rail:variant==="battleship" };
   return g;

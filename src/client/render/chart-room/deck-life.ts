@@ -148,50 +148,34 @@ export function deckLife(scene: T.Scene, g: State) {
     const z = parking(0),
       y = floor - 0.067 * drop;
     // Ease the gantry out from the hull as the view enters close-up.
-    at(
-      ship,
-      0.225 * (1 - detail),
-      y * (1 - detail),
-      z * (1 - detail),
-      0,
-      detail,
-    );
+    at(ship, 0.225 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
     for (const side of [-1, 1]) {
-      box(ink, 0.249, 0.105, z + side * 0.132, 0.033, 0.12, 0.013);
-      box(steel, 0.294, y - 0.029, z + side * 0.108, 0.149, 0.02, 0.016);
+      box(ink, 0.249, 0.105, z + 0.03 + side * 0.162, 0.033, 0.12, 0.013);
+      box(steel, 0.294, y - 0.029, z + 0.03 + side * 0.138, 0.149, 0.02, 0.016);
     }
-    box(ink, 0.313, y - 0.012, z, 0.176, 0.024, 0.28);
-    box(steel, 0.313, y + 0.0005, z, 0.174, 0.003, 0.274);
+    box(ink, 0.313, y - 0.012, z + 0.03, 0.176, 0.024, 0.34);
+    box(steel, 0.313, y + 0.0005, z + 0.03, 0.174, 0.003, 0.334);
     for (const side of [-1, 1]) {
-      box(ivory, 0.312, y + 0.003, z + side * 0.126, 0.162, 0.002, 0.003);
-      for (let j = 0; j < 6; j++)
-        box(
-          amber,
-          0.394,
-          y + 0.003,
-          z + side * (0.01 + 0.021 * j),
-          0.009,
-          0.002,
-          0.011,
-        );
+      box(ivory, 0.312, y + 0.003, z + 0.03 + side * 0.158, 0.162, 0.002, 0.003);
+      for (let j = 0; j < 7; j++)
+        box(amber, 0.394, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
     }
     if (tug < 0.01) return;
     const x = apron(0) + 0.201 * tow;
-    at(ship, x, y, z + 0.112, Math.PI * 0.5, tug);
+    at(ship, x, y, z + 0.16, Math.PI * 0.5, tug);
     box(ink, 0, 0.009, 0, 0.037, 0.012, 0.064);
     box(amber, 0, 0.017, 0, 0.035, 0.011, 0.061);
     box(steel, 0, 0.027, -0.005, 0.03, 0.014, 0.02);
     box(ivory, 0, 0.035, -0.005, 0.034, 0.004, 0.024);
     box(ink, 0, 0.024, -0.023, 0.027, 0.004, 0.016);
-    for (const end of [-1, 1])
-      box(ivory, end * 0.011, 0.016, 0.03, 0.006, 0.005, 0.004);
+    for (const end of [-1, 1]) box(ivory, end * 0.011, 0.016, 0.03, 0.006, 0.005, 0.004);
     box(0xff7023, 0.011, 0.039, -0.006, 0.006, 0.006, 0.006);
     for (const sign of [-1, 1])
       for (const end of [-1, 1]) {
         box(ink, 0.018 * sign, 0.008, 0.021 * end, 0.008, 0.016, 0.013);
         box(steel, 0.023 * sign, 0.008, 0.021 * end, 0.003, 0.009, 0.007);
       }
-    box(ink, 0.025, 0.007, 0, 0.03, 0.005, 0.006);
+    box(ink, 0.04, 0.007, 0, 0.054, 0.005, 0.006);
     at(ship, 0.034, floor, -0.365, 2.6, tug);
     crew(amber, 0, 0.58 + 0.34 * Math.sin(time * 5));
   }
