@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Mesh } from "three";
+import { Mesh, Raycaster, Vector3 } from "three";
 import { finishedHull } from "../../src/client/render/chart-room/finish";
 import { rig } from "../../src/client/render/chart-room/rig";
 import { trialLight } from "../../src/client/render/chart-room/trial-light";
@@ -46,3 +46,13 @@ for (const variant of Object.keys(variants) as Variant[])
       }
     },
   );
+
+test("frigate aft cabin stays below the visible roof", () => {
+  const ray = new Raycaster(new Vector3(0.012, 1, -0.185), new Vector3(0, -1, 0));
+  for (const team of [0, 1] as const) {
+    const hull = finishedHull("destroyer", team, "frigate");
+    const [roof, cabin] = ray.intersectObject(new Mesh(hull));
+    expect(roof!.point.y - cabin!.point.y).toBeGreaterThan(0.003);
+    hull.dispose();
+  }
+});

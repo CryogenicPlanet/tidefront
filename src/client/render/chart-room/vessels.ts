@@ -381,7 +381,8 @@ export function buildVesselGeometry(
     rail(outline.map(([x,z])=>[x*.85,z*.96]),11.2);
     cabin(plate,0,11,-13,22,6,65,.83);
     bridge(0,11,12,20,17);
-    cabin(shadow,0,16,-19,11,6,15,.76,-2);
+    // End the cabin inside the cap, clear of the visible roof at 22.
+    cabin(shadow,0,16,-19,11,5.35,15,.76,-2);
     cabin(roof,0,21,-21,9,1,12);
     for(const side of sides){
       cabin(plate,side*12,6,-17,7,8,17,.87);

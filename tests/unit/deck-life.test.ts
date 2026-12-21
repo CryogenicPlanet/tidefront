@@ -3,9 +3,10 @@ import { Mesh, Scene } from "three";
 import {
   apronCycle,
   liftCenter,
+  towAft,
   deckLife,
 } from "../../src/client/render/chart-room/deck-life";
-import { parkedSize } from "../../src/client/render/chart-room/deck";
+import { parkedSize, parking } from "../../src/client/render/chart-room/deck";
 import { finishedHull } from "../../src/client/render/chart-room/finish";
 import { buildStudioWorld } from "../../tools/studio/scenarios";
 
@@ -71,11 +72,23 @@ test("an established patrol frees the deck but an incoming transfer clears it", 
 test("both fighter wings clear the carrier before the lift descends", () => {
   const carrier = finishedHull("carrier", 0);
   carrier.computeBoundingBox();
+  // The flight deck flares forward of the aft lift. Check each wing vertex
+  // against the straight stern section or the full beam, as appropriate.
+  const hull = carrier.attributes.position;
+  let stern = 0;
+  for (let i = 0; i < hull.count; i++)
+    if (hull.getZ(i) < -0.56) stern = Math.max(stern, hull.getX(i));
   for (const variant of [undefined, "interceptor"] as const) {
     const jet = finishedHull("fighter", 0, variant);
-    jet.computeBoundingBox();
-    const span = -jet.boundingBox!.min.x * parkedSize * (variant ? 0.81 : 1);
-    expect(liftCenter - span).toBeGreaterThan(carrier.boundingBox!.max.x);
+    const p = jet.attributes.position;
+    const scale = parkedSize * (variant ? 0.81 : 1);
+    let gap = Infinity;
+    for (let i = 0; i < p.count; i++) {
+      const z = parking(0) - towAft + p.getZ(i) * scale;
+      const edge = z < -0.57 ? stern : carrier.boundingBox!.max.x;
+      gap = Math.min(gap, liftCenter + p.getX(i) * scale - edge);
+    }
+    expect(gap).toBeGreaterThan(0.004);
     jet.dispose();
   }
   carrier.dispose();

@@ -19,7 +19,9 @@ export function apronCycle(time: number) {
 type Watch = { idle: number; clear: number; work: number; offset: T.Vector3 };
 const floor = 0.167;
 // Leave a full interceptor half-span outside the carrier before descending.
-export const liftCenter = 0.382;
+export const liftCenter = 0.344;
+// Roll aft into the straight section of deck before crossing the gunwale.
+export const towAft = 0.085;
 const travel = liftCenter - apron(0);
 const amber = 0xffb429,
   ivory = 0xfff4c6,
@@ -148,26 +150,26 @@ export function deckLife(scene: T.Scene, g: State) {
     tug: number,
     detail: number,
   ) {
-    const z = parking(0),
-      y = floor - 0.067 * drop;
-    // Ease the gantry out from the hull as the view enters close-up.
-    at(ship, 0.27 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
-    // Fixed sill bridges the tapered deck. Only the outboard tray descends.
-    box(steel, 0.251, floor - 0.005, z - 0.028, 0.037, 0.01, 0.225);
+    const z = parking(0) - towAft + 0.032;
+    const y = floor - 0.067 * drop;
+    at(ship, 0.242 * (1 - detail), y * (1 - detail), z * (1 - detail), 0, detail);
+    // A fixed threshold spans the gap without descending through the hull.
+    box(steel, 0.244, floor - 0.004, z - 0.01, 0.023, 0.009, 0.235);
     for (const side of [-1, 1]) {
-      box(ink, 0.261, 0.105, z + 0.03 + side * 0.162, 0.016, 0.12, 0.013);
-      box(steel, 0.372, y - 0.029, z + 0.03 + side * 0.138, 0.225, 0.02, 0.016);
+      box(ink, 0.248, 0.105, z + side * 0.135, 0.015, 0.12, 0.013);
+      box(steel, 0.317, y - 0.029, z + side * 0.108, 0.149, 0.02, 0.016);
     }
-    box(ink, 0.386, y - 0.012, z + 0.03, 0.232, 0.024, 0.34);
-    box(steel, 0.386, y + 0.0005, z + 0.03, 0.23, 0.003, 0.334);
+    box(ink, liftCenter, y - 0.012, z, 0.176, 0.024, 0.3);
+    box(steel, liftCenter, y + 0.0005, z, 0.174, 0.003, 0.296);
     for (const side of [-1, 1]) {
-      box(ivory, 0.386, y + 0.003, z + 0.03 + side * 0.151, 0.14, 0.002, 0.003);
-      for (let j = 0; j < 5; j++)
-        box(amber, 0.49, y + 0.003, z + 0.03 + side * (0.011 + 0.023 * j), 0.009, 0.002, 0.011);
+      box(ivory, liftCenter, y + 0.003, z + side * 0.124, 0.13, 0.002, 0.003);
+      for (let j = 0; j < 6; j++)
+        box(amber, liftCenter + 0.079, y + 0.003, z + side * (0.009 + 0.017 * j), 0.009, 0.002, 0.011);
     }
     if (tug < 0.01) return;
     const x = apron(0) + travel * tow;
-    at(ship, x, y, z + 0.16, Math.PI * 0.5, tug);
+    const nose = parking(0) - towAft * smooth(tow * 2) + 0.16;
+    at(ship, x, y, nose, Math.PI * 0.5, tug);
     box(ink, 0, 0.009, 0, 0.037, 0.012, 0.064);
     box(amber, 0, 0.017, 0, 0.035, 0.011, 0.061);
     box(steel, 0, 0.027, -0.005, 0.03, 0.014, 0.02);
@@ -284,7 +286,7 @@ export function deckLife(scene: T.Scene, g: State) {
           offsets.set(
             plane.id,
             watch.offset
-              .set(travel * transfer, -0.067 * lower, 0)
+              .set(travel * transfer, -0.067 * lower, -towAft * smooth(transfer * 2))
               .applyQuaternion(ship.quaternion),
           );
         }
