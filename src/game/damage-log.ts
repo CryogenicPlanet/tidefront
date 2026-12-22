@@ -1,7 +1,8 @@
 import { surfaceUnits } from "./unit-spec";
-import { cityTileOfBase, type Fighter } from "./air";
+import type { Fighter } from "./air";
 import type { City, State, Team, Unit } from "./isles";
-import { seen, visible } from "./missions";
+import { cityTileOfBase } from "./flights";
+import { seen, visible } from "./vision";
 
 // Only the drone owner gets the base and slot. Seeing a drone must never
 // reveal where it launched from.

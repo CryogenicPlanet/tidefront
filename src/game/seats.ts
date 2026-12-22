@@ -1,4 +1,5 @@
-import type { Kind, State, Team } from "./isles";
+import type { State, Team } from "./isles";
+import type { Kind } from "../schema";
 
 // Seat intel and controllers. Only type imports: supply reads intel from here
 // so it never has to import missions, which imports supply.

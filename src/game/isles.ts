@@ -5,12 +5,7 @@ import {
   type Kind,
   type Specialty,
 } from "../schema";
-import {
-  isNavalCapturer,
-  rankOf,
-  rankThresholds,
-  surfaceUnits,
-} from "./unit-spec";
+import { isNavalCapturer, rankThresholds, surfaceUnits } from "./unit-spec";
 import { matchRules, type MatchRules } from "./mode-rules";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
@@ -23,25 +18,15 @@ import {
   trialCapture,
   updateIsolation,
 } from "./capture";
-import { railReach, release, updatePulse, type Flash } from "./rail";
+import { type Flash, release, updatePulse } from "./rail";
 import { logisticsAt } from "./logistics";
-import { acrossRidge, gateClosed } from "./grid";
-import {
-  newSearch,
-  resolveSearch,
-  type Echo,
-  type SearchState,
-} from "./submarine-search";
+import { gateClosed } from "./grid";
+import { type Echo, resolveSearch, type SearchState } from "./submarine-search";
 import type { Damage } from "./damage-log";
 import type { DroneSample, PlaneSample, ProjectileSample } from "./remote";
 import { simulationScratch } from "./simulation-scratch";
-import { canJoin, stations, stationAt, inStation, formation } from "./fleet";
-import {
-  prepareDefense,
-  startDefense,
-  advancePressure,
-  defenderIncomeMultiplier,
-} from "./survival";
+import { formation, inStation, stationAt } from "./fleet";
+import { advancePressure, prepareDefense, startDefense } from "./survival";
 import { generateMap, defaults } from "./archipelago-map";
 import { recordTurnStats, recordLoss } from "./history";
 import { createContest } from "./domination";
@@ -52,38 +37,25 @@ import {
   secondaryGun,
   targetClass,
 } from "./matchups";
+import { type Mission, type Operation, outcome } from "./missions";
+import { type Grid, openWater } from "./grid";
+import { type Lane, supplied, updateSupply } from "./supply";
 import {
-  type Mission,
-  type Operation,
-  controllerOf,
-  intel,
-  intelOf,
-  isPvpWorld,
-  newIntel,
-  visible,
-  outcome,
-} from "./missions";
-import { ridgeRange, openWater, type Grid } from "./grid";
-import { supplied, tradePartners, updateSupply, type Lane } from "./supply";
-import {
-  strikeHexes,
-  capacity,
-  cityBase,
-  available,
-  recordFlights,
-  flightsAt,
-  flightFor,
-  recoverFighters,
-  commission,
-  refreshBases,
+  advanceAir,
   autoCities,
+  available,
+  canLaunch,
+  commission,
+  createAir,
+  flightFor,
+  flightsAt,
+  launch,
   launchPortAttack,
   launchSurface,
-  advanceAir,
-  canLaunch,
-  launch,
-  createAir,
   nextRoll,
+  recordFlights,
+  recoverFighters,
+  refreshBases,
 } from "./air";
 import { runOperationComputerTurn } from "./computer-ai";
 import {
@@ -95,7 +67,6 @@ import {
   reachable,
   route,
   search,
-  separation,
   splitRoute,
   targetBlocked,
   transfer,
@@ -182,12 +153,32 @@ export type City = {
 };
 export { specialties, isSpecialty, type Specialty, type JobKind, type Kind };
 import {
-  commissionDrone,
+  type Buoy,
   dronesAt,
   recoverDrones,
   updateDrones,
-  type Buoy,
 } from "./ornithopter";
+import { dist } from "./hex";
+import { attackRange, clearPursuit, moveLimit, spawn, stats } from "./units";
+import { income } from "./income";
+import { detachEscort, follow, setLeader } from "./formation";
+import { fleetPreview, queueSalvo } from "./salvo";
+import { controllerOf, intelOf, isPvpWorld, newIntel } from "./seats";
+import { intel } from "./intel";
+import { visible } from "./vision";
+import { capacity, cityBase } from "./flights";
+export {
+  attackRange,
+  defaultStance,
+  moveLimit,
+  rank,
+  spawn,
+  startingHP,
+  stats,
+} from "./units";
+export { setLeader } from "./formation";
+export { fleetPreview, queueSalvo } from "./salvo";
+export { cityIncome, income, tradeBonus } from "./income";
 export type Unit = {
   railTarget?: number;
   jammedUntil?: number;
@@ -278,126 +269,8 @@ export type State = {
   nextId: number;
   claimants: (Team | null)[];
 };
-type Point = Pick<Tile, "x" | "z">;
-const dist = (a: Point, b: Point) => {
-  const x = a.x - b.x,
-    z = a.z - b.z;
-  return Math.sqrt(x * x + z * z);
-};
 const dx = Math.sqrt(3);
-export const stats = surfaceUnits;
-export function attackRange(
-  g: State,
-  u: Unit,
-  target?: Point,
-  from: Point = u,
-) {
-  if (u.kind === "battleship") {
-    if (
-      target &&
-      (isPeak(g.grid.nearest(target.x, target.z)) ||
-        acrossRidge(g.grid, from, target))
-    )
-      return 0;
-    return railReach(u) * dx;
-  }
-  const max =
-    u.kind === "carrier"
-      ? strikeHexes(g) * dx
-      : stats[u.kind].range +
-        (g.rules.trials && u.kind === "cruiser" && rankOf(u.xp) >= 2
-          ? 2 * dx
-          : 0);
-  return target && u.kind === "cruiser"
-    ? ridgeRange(g.grid, from, target, max)
-    : max;
-}
-export function tradeBonus(g: State, c: City) {
-  const lane = g.lanes.get(c.tile);
-  const market = c.buildings.includes("market");
-  const partners = tradePartners(g, c);
-  const count = partners <= 4 ? partners : 4 + Math.floor((partners - 4) / 2);
-  if (!lane) return market ? count : 0;
-  if (!count || lane.team !== c.team) return 0;
-  const hubBonus = c.level >= 2 && count >= 2 ? 1 : 0;
-  return hubBonus + (market ? 3 + (c.level >= 2 ? count - 1 : 0) : 1);
-}
-export function cityIncome(g: State, c: City) {
-  if (c.team === -1 || (!g.rules.trials && !supplied(g, c))) return 0;
-  const base =
-    c.level +
-    (g.lanes.has(c.tile) ? 0 : 2) +
-    tradeBonus(g, c) +
-    (c.buildings.includes("factory") ? 2 : 0);
-  return g.rules.trials ? Math.ceil(base * productionRate(c)) : base;
-}
-export const rank = (g: Pick<State, "rules">, u: Unit) =>
-  rankOf(u.xp, g.rules.trials);
-export function baseMoves(kind: Kind) {
-  return stats[kind].moves + 1;
-}
-export const moveLimit = (g: Pick<State, "rules">, u: Unit) =>
-  baseMoves(u.kind) + (g.rules.trials ? Math.min(1, rank(g, u)) : rank(g, u));
-export function income(g: State, t: Team) {
-  const base = g.cities.reduce(
-    (sum, c) => sum + (c.team === t ? cityIncome(g, c) : 0),
-    0,
-  );
-  return t === 0 && g.rules.survival
-    ? Math.round(base * defenderIncomeMultiplier(g.time))
-    : base;
-}
-export const startingHP = (kind: Kind, trials: boolean) =>
-  stats[kind].hp + (trials ? stats[kind].trialHP : 0);
 
-export const defaultStance = (
-  g: Pick<State, "op">,
-  kind: Kind,
-  team: Team,
-): Unit["stance"] =>
-  kind === "submarine" && (team === 0 || g.op.seats[1].controller === "human")
-    ? "hold"
-    : "auto";
-
-export function spawn(g: State, t: Team, kind: Kind, at: number) {
-  const { x, z } = g.grid.tiles[at],
-    max = startingHP(kind, g.rules.trials);
-  const id = g.nextId++;
-  g.units.push({
-    radarOff: false,
-    radarReady: 0,
-    screenReady: 0,
-    xp: 0,
-    submerged: false,
-    blockading: false,
-    search: kind === "submarine" ? newSearch() : null,
-    reloadAt: 0,
-    waypoint: null,
-    sonar: false,
-    sonarUntil: 0,
-    revealedUntil: 0,
-    warningUntil: 0,
-    grid: g.grid,
-    id,
-    team: t,
-    kind,
-    x,
-    z,
-    hp: max,
-    acted: false,
-    leader: null,
-    station: -1,
-    max,
-    blocked: false,
-    crossing: null,
-    remaining: baseMoves(kind),
-    path: [],
-    stance: defaultStance(g, kind, t),
-    target: null,
-    targetMode: "pursue",
-  });
-  if (surfaceUnits[kind].droneSlots) commissionDrone(g, t, id);
-}
 export function create(
   mode: Mission = "domination",
   approach = 13,
@@ -569,37 +442,6 @@ function giveWay(g: State, leader: Unit, goal: Tile, wing: Unit[]) {
   return waiting;
 }
 
-function follow(g: State, u: Unit, leader: Unit) {
-  if (inStation(u, leader) && !leader.blocked) {
-    u.path = [];
-    return;
-  }
-  const next = u.grid.tiles[u.path[0]];
-  if (next && !u.blocked && dist(u, next) < dx - 1e-6) return;
-  const center = splitRoute(g, leader, leader.path).now.at(-1)!;
-  const point = stationAt(u, center);
-  const goal = u.grid.nearest(point.x, point.z);
-  const here = u.grid.nearest(u.x, u.z);
-  const occupied = blocks(g, u).some(
-    (v) =>
-      visible(g, v, u.team) && dist(goal, v) < separation(u.kind, u.team, v),
-  );
-  const range =
-    goal.land || gateClosed(goal, u.team) || occupied ? dx + 1e-6 : 0;
-  u.path = search(u, g, goal, range).path;
-  // Never circle a landmass to recover a slot just across the channel.
-  if (leader.path.length && u.path.length > dist(u, goal) / dx + 4) {
-    u.path = search(u, g, leader, 2 * dx + 1e-6).path;
-  }
-  if (
-    !u.path.length &&
-    !here.land &&
-    dist(here, goal) <= range &&
-    dist(here, u) > 1e-6
-  )
-    u.path = [here.id];
-}
-
 // Translate formed ships by the same vector. An obstructed station leaves
 // the group for this edge and regroups using ordinary per-ship navigation.
 function movingWing(g: State, leader: Unit, goal: Tile) {
@@ -623,60 +465,6 @@ function movingWing(g: State, leader: Unit, goal: Tile) {
     } else i++;
   }
   return wing;
-}
-function detachEscort(g: State, ship: Unit) {
-  if (ship.leader === null) return;
-  const carrier = g.units.find((v) => v.id === ship.leader);
-  ship.leader = null;
-  ship.station = -1;
-  if (carrier?.targetMode === "salvo" && !formation(g, carrier).length) {
-    carrier.target = null;
-    carrier.targetMode = "formation";
-  }
-}
-export function setLeader(
-  g: State,
-  ship: Unit,
-  carrier: Unit | null,
-  team: Team = 0,
-) {
-  if (g.winner !== null || ship.team !== team || !g.units.includes(ship))
-    return false;
-  if (
-    carrier
-      ? !g.units.includes(carrier) || !canJoin(ship, carrier)
-      : ship.leader === null
-  )
-    return false;
-  if (carrier) {
-    const used = new Set(formation(g, carrier).map((v) => v.station));
-    const slot = stations
-      .map((offset, i) => {
-        const point = { x: carrier.x + offset.x, z: carrier.z + offset.z };
-        const tile = g.grid.nearest(point.x, point.z);
-        const blocked =
-          tile.land ||
-          gateClosed(tile, ship.team) ||
-          dist(point, tile) > 1e-6 ||
-          g.units.some(
-            (v) => v !== ship && v.hp > 0 && dist(v, tile) < dx * 0.5,
-          );
-        return { i, d: dist(ship, point), blocked };
-      })
-      .filter((s) => !used.has(s.i))
-      .sort((a, b) => Number(a.blocked) - Number(b.blocked) || a.d - b.d)[0];
-    if (!slot) return false;
-    ship.station = slot.i;
-    ship.leader = carrier.id;
-  } else detachEscort(g, ship);
-  ship.target = null;
-  delete ship.railTarget;
-  ship.path = [];
-  ship.blocked = false;
-  ship.waypoint = null;
-  if (carrier) follow(g, ship, carrier);
-  updateSupply(g, 0, g.grid.tiles, g.grid.neighbors);
-  return true;
 }
 export function order(g: State, id: number, tile: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);
@@ -707,10 +495,6 @@ export function standGround(g: State, u: Unit) {
   u.blocked = false;
   u.path = [];
   return true;
-}
-export function clearPursuit(u: Unit) {
-  if (u.target !== null && u.targetMode === "pursue") u.path = [];
-  u.target = null;
 }
 export function setStance(
   g: State,
@@ -759,65 +543,6 @@ function pursuit(g: State, u: Unit, enemy: Unit) {
     ? next
     : null;
 }
-// A formation target changes firing priority without replacing the course.
-export function fleetPreview(
-  g: State,
-  source: Unit,
-  enemy: Unit,
-  team: Team = 0,
-  ignoreRidge = false,
-) {
-  const ships: Unit[] = [];
-  const missiles: (
-    number | "out of range" | "ridge" | "reloading" | "invalid target"
-  )[] = [];
-  const result = { ships, missiles };
-  if (
-    g.winner !== null ||
-    source.team !== team ||
-    !g.units.includes(source) ||
-    !g.units.includes(enemy) ||
-    enemy.team === team ||
-    enemy.hp <= 0 ||
-    !visible(g, enemy, team)
-  )
-    return result;
-  const leader =
-    source.kind === "carrier"
-      ? source
-      : g.units.find((v) => v.id === source.leader);
-  if (!leader || leader.hp <= 0) return result;
-  const escorts = formation(g, leader);
-  if (!escorts.length) return result;
-  // The final volley at the turn boundary resolves before planning resumes.
-  const first = (Math.floor(g.time / 2) + 1) * 2;
-  const last = (Math.floor(g.time / 10) + 1) * 10;
-  for (const v of [leader, ...escorts]) {
-    if (v.hp <= 0) continue;
-    const ready = Math.max(first, Math.ceil((v.reloadAt - 1e-6) / 2) * 2);
-    const distance = dist(v, enemy);
-    const reason = !canHit(v, enemy)
-      ? "invalid target"
-      : distance > attackRange(g, v) + 1e-6
-        ? "out of range"
-        : !ignoreRidge && distance > attackRange(g, v, enemy) + 1e-6
-          ? "ridge"
-          : ready > last
-            ? "reloading"
-            : null;
-    if (v.kind === "cruiser")
-      missiles.push(reason ?? Math.ceil(ready - g.time));
-    if (reason) continue;
-    if (
-      v.kind === "carrier" &&
-      ((!g.rules.trials && g.air.flights.has(v.id)) ||
-        !available(g, v.id).length)
-    )
-      continue;
-    ships.push(v);
-  }
-  return result;
-}
 export function fleetAttackers(g: State, source: Unit, enemy: Unit) {
   return fleetPreview(g, source, enemy).ships;
 }
@@ -825,18 +550,6 @@ export function fleetAttack(g: State, source: Unit, enemy: Unit) {
   const ships = fleetAttackers(g, source, enemy);
   for (const v of ships) queueSalvo(g, v, enemy);
   return ships;
-}
-// Apply only the participant the player committed, never re-enlist a ship
-// that received a different individual order later in planning.
-export function queueSalvo(g: State, ship: Unit, enemy: Unit) {
-  if (ship.kind === "armor") return false;
-  clearPursuit(ship);
-  if (ship.kind === "carrier") g.air.defense.delete(ship.id);
-  ship.stance = "auto";
-  ship.target = enemy.id;
-  delete ship.railTarget;
-  ship.targetMode = "salvo";
-  return true;
 }
 export function engage(g: State, id: number, enemyId: number, team: Team = 0) {
   const u = g.units.find((v) => v.id === id && v.team === team);

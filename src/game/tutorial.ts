@@ -1,17 +1,17 @@
-import {
-  create,
-  income,
-  quote,
-  type JobKind,
-  setLeader,
-  type Unit,
-} from "./isles";
+import { create, type Unit } from "./isles";
 import { defaults } from "./archipelago-map";
-import { intel, intelOf, visible } from "./missions";
 import { updateSupply } from "./supply";
 import { newHistory, recordTurnStats } from "./history";
-import { available, moveAwacs, patrolCenter, patrolIssue } from "./air";
+import { available, moveAwacs, patrolIssue } from "./air";
 import { formation } from "./fleet";
+import { income } from "./income";
+import { quote } from "./production";
+import type { JobKind } from "../schema";
+import { setLeader } from "./formation";
+import { intel } from "./intel";
+import { intelOf } from "./seats";
+import { visible } from "./vision";
+import { patrolCenter } from "./flights";
 
 export const lessons = [
   "Map & movement",

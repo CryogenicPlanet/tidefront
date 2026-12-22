@@ -1,20 +1,13 @@
 import { gateClosed } from "./grid";
 import { CAPTURE_REACH, dist, HEX, type Point } from "./hex";
 import { isNavalCapturer } from "./unit-spec";
-import {
-  attackRange,
-  moveLimit,
-  stats,
-  type Kind,
-  type State,
-  type Team,
-  type Tile,
-  type Unit,
-} from "./isles";
+import type { State, Team, Tile, Unit } from "./isles";
 import { logisticsAt, supportRadius } from "./logistics";
-import { sources, visible, type Source } from "./missions";
 import { isPeak, steepEdge } from "./relief";
 import { fastWaters } from "./supply";
+import { attackRange, moveLimit, stats } from "./units";
+import type { Kind } from "../schema";
+import { type Source, sources, visible } from "./vision";
 
 const dx = HEX;
 const landingRadiusSq = (supportRadius * dx + 1e-6) ** 2;

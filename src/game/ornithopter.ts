@@ -1,4 +1,4 @@
-import { droneSpec, surfaceDroneSlots, surfaceUnits } from "./unit-spec";
+import { droneSpec, surfaceUnits } from "./unit-spec";
 export type DroneOrder =
   | { readonly kind: "patrol" | "buoy" | "torpedo"; readonly tile: number }
   | { readonly kind: "return" }
@@ -8,13 +8,11 @@ import { acrossRidge, openWater } from "./grid";
 import {
   airspaceAt,
   airWarning,
-  torpedoWarning,
-  cityBase,
   effectiveAirDefense,
-  repairRate,
   fireLaser,
   laserCovers,
-  type Base,
+  repairRate,
+  torpedoWarning,
 } from "./air";
 import { protection } from "./fleet";
 import {
@@ -24,17 +22,37 @@ import {
   refundGold,
 } from "./production";
 import { recordLoss } from "./history";
-import {
-  airDetected,
-  controllerOf,
-  intelOf,
-  isPvpWorld,
-  visible,
-  passiveContact,
-  seen,
-} from "./missions";
 import { logHit } from "./damage-log";
 import type { City, State, Team, Unit } from "./isles";
+import {
+  commissionDrone,
+  droneCapacity,
+  droneCost,
+  droneHost,
+  droneLimit,
+  dronePosition,
+  droneRange,
+  droneTorpedoRange,
+  portHost,
+  seconds,
+} from "./drone-hosts";
+import { type Base, cityBase } from "./flights";
+import { airDetected, passiveContact, seen, visible } from "./vision";
+import { controllerOf, intelOf, isPvpWorld } from "./seats";
+export {
+  buoyFixRadius,
+  buoyRadius,
+  buoySignalRadius,
+  commissionDrone,
+  droneCapacity,
+  droneCost,
+  droneHost,
+  droneLimit,
+  dronePosition,
+  droneRange,
+  droneReleaseTime,
+  droneTorpedoRange,
+} from "./drone-hosts";
 
 export type Heli =
   | { mode: "deck" }
@@ -62,26 +80,6 @@ export type Drone = {
 export const droneHP = (d: { state: Heli; hp?: number | undefined }) =>
   d.state.mode === "lost" ? 0 : (d.hp ?? droneSpec.hp);
 
-export function commissionDrone(
-  g: Pick<State, "air">,
-  team: Team,
-  home: Base,
-  overrides?: Partial<
-    Pick<Drone, "hp" | "state" | "order" | "mission" | "flew">
-  >,
-): Drone {
-  const drone: Drone = {
-    id: g.air.nextId++,
-    home,
-    team,
-    state: { mode: "deck" },
-    hp: droneSpec.hp,
-    ...overrides,
-  };
-  g.air.drones.push(drone);
-  return drone;
-}
-
 export function dronesAt(g: Pick<State, "air">, home: Base): Drone[] {
   return g.air.drones.filter((d) => d.home === home);
 }
@@ -99,13 +97,6 @@ export function recoverDrones(g: State) {
 }
 
 export type Buoy = { tile: number; team: Team; expires: number };
-export const droneCost = droneSpec.cost,
-  droneRange = droneSpec.moves,
-  droneTorpedoRange = droneSpec.range,
-  droneLimit = droneSpec.limit,
-  buoyRadius = 4,
-  buoyFixRadius = 2,
-  buoySignalRadius = 8;
 
 export type PortDroneHost = {
   readonly kind: "port";
@@ -116,28 +107,6 @@ export type PortDroneHost = {
   readonly city: City;
 };
 export type DroneHost = Unit | PortDroneHost;
-export const droneCapacity = (u: DroneHost) =>
-  u.kind === "port" ? droneSpec.portSlots : surfaceDroneSlots(u.kind, u.xp);
-
-function portHost(g: State, c: City): PortDroneHost | undefined {
-  if (c.team === -1 || c.level < 2) return;
-  const { x, z } = g.grid.tiles[c.tile];
-  return {
-    kind: "port",
-    id: cityBase(c.tile),
-    team: c.team,
-    x,
-    z,
-    city: c,
-  };
-}
-
-export function droneHost(g: State, id: number): DroneHost | undefined {
-  if (id >= 0)
-    return g.units.find((u) => u.id === id && u.hp > 0 && droneCapacity(u) > 0);
-  const c = g.cities.find((c) => cityBase(c.tile) === id);
-  return c && portHost(g, c);
-}
 
 export function droneHosts(g: State, activeOnly = false): DroneHost[] {
   const hosts: DroneHost[] = g.units.filter(
@@ -191,41 +160,9 @@ export function droneSpace(g: State, host: DroneHost, count = 1) {
   return used + count <= droneCapacity(host);
 }
 
-const seconds = 3;
-export const droneReleaseTime = 1.88;
 type Point = { x: number; z: number };
 const near = (a: Point, b: Point, r: number) =>
   Math.hypot(a.x - b.x, a.z - b.z) <= r * Math.sqrt(3) + 1e-6;
-
-export function dronePosition(
-  g: State,
-  drone: Drone,
-  clock = g.remote?.playbackTime ?? g.time,
-): Point | undefined {
-  const state = drone.state;
-  if (state.mode === "deck" || state.mode === "lost") return;
-  const origin =
-    state.from === undefined
-      ? droneHost(g, drone.home)
-      : g.grid.tiles[state.from];
-  if (!origin) return;
-  const dest =
-    (state.transfer === undefined ? undefined : droneHost(g, state.transfer)) ??
-    g.grid.tiles[state.tile];
-  const progress = Math.min(
-    1,
-    Math.max(
-      0,
-      (clock - state.start) /
-        (state.aim === undefined ? seconds : droneReleaseTime),
-    ),
-  );
-  const t = state.mode === "return" ? 1 - progress : progress;
-  return {
-    x: origin.x + (dest.x - origin.x) * t,
-    z: origin.z + (dest.z - origin.z) * t,
-  };
-}
 
 export function heliPosition(
   g: State,

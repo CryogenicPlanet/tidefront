@@ -1,14 +1,11 @@
 import {
-  aircraftHP,
   available,
   canPatrol,
   canPortAttack,
   canRebase,
-  capacity,
-  cityBase,
   cityReady,
   cityTarget,
-  cityTileOfBase,
+  type Fighter,
   flightFor,
   interceptors,
   moveAwacs,
@@ -22,8 +19,6 @@ import {
   setOrbit,
   slotCount,
   supportFull,
-  type Base,
-  type Fighter,
 } from "./air";
 import { cloneWorld } from "./clone";
 import {
@@ -34,38 +29,22 @@ import {
 } from "./emissions";
 import { canJoin, deploy, formation, provider, stations } from "./fleet";
 import {
-  buy,
   canCapture,
-  cancelBuild,
-  canRush,
+  type City,
   engage,
-  fleetPreview,
   order,
-  queueSalvo,
-  rush,
-  setLeader,
   setStance,
   standGround,
-  type City,
   type State,
   type Team,
   type Unit,
 } from "./isles";
 import { canHit, inShallows } from "./matchups";
-import {
-  scout,
-  scoutHexes,
-  scoutPosition,
-  seen,
-  setDive,
-  setSensors,
-  visible,
-} from "./missions";
+import { scout, scoutHexes, setDive, setSensors } from "./missions";
 import {
   buyDrone,
   canBuyDrone,
   canOrderDrone,
-  droneHost,
   droneSpace,
   findDrone,
   orderDrone,
@@ -83,6 +62,13 @@ import {
   type Command,
   type CommandOf,
 } from "../schema";
+import { aircraftHP } from "./unit-spec";
+import { type Base, capacity, cityBase, cityTileOfBase } from "./flights";
+import { buy, cancelBuild, canRush, rush } from "./production";
+import { fleetPreview, queueSalvo } from "./salvo";
+import { setLeader } from "./formation";
+import { scoutPosition, seen, visible } from "./vision";
+import { droneHost } from "./drone-hosts";
 
 export type IdResolver = {
   readonly unit: (publicId: number) => number | undefined;

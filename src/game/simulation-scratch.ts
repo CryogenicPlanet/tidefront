@@ -1,9 +1,9 @@
 import type { Flight } from "./air";
 import type { RouteBuffers } from "./pathfinding";
-import type { SurveyCache } from "./missions";
 import type { Point } from "./motion";
 import { traversalBuffers } from "./search-buffers";
 import type { NetworkCache, TradeRoute } from "./supply";
+import type { SurveyCache } from "./intel";
 
 // Per-world derived data only. A restored game starts cold, so no object
 // identities or working buffers have to survive a checkpoint.

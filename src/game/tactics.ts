@@ -1,7 +1,8 @@
-import { attackRange, type State, type Unit, type Tile } from "./isles";
+import type { State, Tile, Unit } from "./isles";
 import { canHit } from "./matchups";
 import { splitRoute } from "./pathfinding";
 import { surfaceThreatPower, surfaceUnits } from "./unit-spec";
+import { attackRange } from "./units";
 
 export type Policy = Readonly<{
   star: number;

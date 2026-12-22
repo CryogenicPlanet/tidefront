@@ -1,5 +1,6 @@
 import { surfaceUnits } from "./unit-spec";
-import type { Kind, Unit } from "./isles";
+import type { Unit } from "./isles";
+import type { Kind } from "../schema";
 
 export type TargetClass = "surface" | "land" | "submarine";
 type Damage = Record<TargetClass, number>;

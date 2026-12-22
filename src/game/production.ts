@@ -1,30 +1,21 @@
 import { aircraft, surfaceUnits, type SurfaceKind } from "./unit-spec";
 import { wallHP } from "./capture";
-import {
-  capacity,
-  cityBase,
-  commission,
-  runwayClosed,
-  slotCount,
-  supportFull,
-} from "./air";
+import { commission, slotCount, supportFull } from "./air";
 import { gateClosed } from "./grid";
-import {
-  isSpecialty,
-  moveLimit,
-  spawn,
-  type City,
-  type JobKind,
-  type Kind,
-  type Specialty,
-  type State,
-  type Team,
-  type Tile,
-} from "./isles";
-import { intel } from "./missions";
+import type { City, State, Team, Tile } from "./isles";
 import { atSea, destination, separation } from "./pathfinding";
 import { isPeak, steepEdge } from "./relief";
 import { supplied, updateSupply } from "./supply";
+import { capacity, cityBase } from "./flights";
+import { runwayClosed } from "./port-combat";
+import {
+  isSpecialty,
+  type JobKind,
+  type Kind,
+  type Specialty,
+} from "../schema";
+import { moveLimit, spawn } from "./units";
+import { intel } from "./intel";
 
 type Point = Pick<Tile, "x" | "z">;
 

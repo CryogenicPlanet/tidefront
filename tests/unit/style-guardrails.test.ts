@@ -457,12 +457,12 @@ test("treasury debits go through debitGold in src/game/production.ts and no publ
 const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/client/islands.ts": 182,
   "src/multiplayer/admiral/player.ts": 87,
-  "src/game/air.ts": 61,
-  "src/game/isles.ts": 43,
+  "src/game/air.ts": 59,
+  "src/game/isles.ts": 32,
   "src/game/computer-ai.ts": 30,
   "src/game/domination.ts": 29,
   "src/client/GameHud.tsx": 21,
-  "src/game/missions.ts": 20,
+  "src/game/missions.ts": 11,
   "src/game/pathfinding.ts": 19,
   "src/game/supply.ts": 15,
   "src/client/hangar.ts": 14,
@@ -470,7 +470,12 @@ const literalComparisonCaps: Readonly<Record<string, number>> = {
   "src/multiplayer/duel.ts": 14,
   "src/multiplayer/lobby.tsx": 13,
   "src/game/matchups.ts": 9,
-  "src/game/ornithopter.ts": 7,
+  "src/game/flights.ts": 1,
+  "src/game/vision.ts": 7,
+  "src/game/intel.ts": 1,
+  "src/game/units.ts": 6,
+  "src/game/salvo.ts": 5,
+  "src/game/ornithopter.ts": 3,
   "src/game/planner.ts": 7,
   "src/client/unit-audio.ts": 6,
   "src/game/archipelago-map.ts": 6,
@@ -533,9 +538,9 @@ test("unit-kind, air-model, and format literal comparisons do not grow past the 
   expect(violations).toEqual([]);
 });
 
-test("city-base ID arithmetic stays inside src/game/air.ts (use cityBase / cityTileOfBase)", () => {
+test("city-base ID arithmetic stays inside src/game/flights.ts (use cityBase / cityTileOfBase)", () => {
   const allowed = new Set([
-    "src/game/air.ts",
+    "src/game/flights.ts",
     "src/game/port-combat.ts",
     // Negative mesh/ribbon map keys for fighter visuals (-1 - f.id), not city bases.
     "src/client/render/archipelago.ts",
@@ -575,7 +580,7 @@ test("city-base ID arithmetic stays inside src/game/air.ts (use cityBase / cityT
   expect(violations).toEqual([]);
 });
 
-test("src/game leaf modules have zero internal deps and value-import cycles stay within ratchet", () => {
+test("src/game leaf modules have zero internal deps and no module sits in a value-import cycle", () => {
   const gameDir = join(root, "src/game");
   const files = collectFiles(gameDir);
   const fileSet = new Set(files);
@@ -641,5 +646,5 @@ test("src/game leaf modules have zero internal deps and value-import cycles stay
   for (const leaf of ["mode-rules.ts", "hex.ts", "unit-spec.ts"]) {
     expect(adj.get(join(gameDir, leaf))).toEqual([]);
   }
-  expect(inCycles).toBeLessThanOrEqual(16);
+  expect(inCycles).toBe(0);
 });

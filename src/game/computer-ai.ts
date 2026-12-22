@@ -1,18 +1,9 @@
 import { directRaiders } from "./survival";
 import { isNavalCapturer, isSupportAir, hasActiveSonar } from "./unit-spec";
 import {
-  airfieldCapacity,
-  basePosition,
+  bomberRange,
   moveAwacs,
   orderPortAttack,
-  patrolCenter,
-  patrolLimit,
-  patrolRange,
-  portTargetId,
-  runwayClosed,
-  runwayHP,
-  bomberRange,
-  cityBase,
   resupply,
   slotCount,
 } from "./air";
@@ -26,33 +17,11 @@ import {
   linked,
   provider,
 } from "./fleet";
-import {
-  attackRange,
-  baseMoves,
-  clearPursuit,
-  fleetPreview,
-  income,
-  queueSalvo,
-  setLeader,
-  type City,
-  type JobKind,
-  type Kind,
-  type State,
-  type Tile,
-  type Unit,
-} from "./isles";
+import type { City, State, Tile, Unit } from "./isles";
 import { cruiserSiteDamage } from "./port-combat";
 import { canHit, matchups, targetClass } from "./matchups";
 import { wallHP } from "./capture";
-import {
-  intelOf,
-  passiveContact,
-  patrol,
-  seen,
-  setSonar,
-  visible,
-  type Operation,
-} from "./missions";
+import { type Operation, patrol, setSonar } from "./missions";
 import { embarked } from "./pathfinding";
 import {
   availableGold,
@@ -67,14 +36,25 @@ import {
   reservedBuilding,
 } from "./production";
 import { supplied, tradePartners } from "./supply";
-import {
-  buyDrone,
-  droneCapacity,
-  droneCost,
-  droneHost,
-  dronesAt,
-} from "./ornithopter";
+import { buyDrone, dronesAt } from "./ornithopter";
 import { airKinds, aircraft, surfaceKinds, surfaceUnits } from "./unit-spec";
+import {
+  airfieldCapacity,
+  basePosition,
+  cityBase,
+  patrolCenter,
+  patrolLimit,
+  patrolRange,
+} from "./flights";
+import { portTargetId, runwayClosed, runwayHP } from "./port-combat";
+import { attackRange, baseMoves, clearPursuit } from "./units";
+import { fleetPreview, queueSalvo } from "./salvo";
+import { income } from "./income";
+import { setLeader } from "./formation";
+import type { JobKind, Kind } from "../schema";
+import { intelOf } from "./seats";
+import { passiveContact, seen, visible } from "./vision";
+import { droneCapacity, droneCost, droneHost } from "./drone-hosts";
 
 type Point = Pick<Tile, "x" | "z">;
 

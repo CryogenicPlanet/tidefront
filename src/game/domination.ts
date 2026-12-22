@@ -1,4 +1,4 @@
-import { survivalClock, type Survival } from "./survival";
+import type { Survival } from "./survival";
 import { supportRadius } from "./logistics";
 import { crownContested } from "./capture";
 import {
@@ -13,6 +13,7 @@ import type { State, Unit, Team, City } from "./isles";
 import { setBlockade, supplied, type TradeRoute } from "./supply";
 import { surfaceUnits } from "./unit-spec";
 import type { Command } from "../schema";
+import { survivalClock } from "./mode-rules";
 export type CityStrike = Extract<Command["kind"], "air" | "bomber" | "battery">;
 export type CityOrders = {
   bomber?: { target: number; ids: number[] };

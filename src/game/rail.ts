@@ -1,7 +1,6 @@
 import { isPeak } from "./relief";
 import { logHit } from "./damage-log";
 import type { State, Unit, Tile } from "./isles";
-import { isPvpWorld, seen, visible } from "./missions";
 import { acrossRidge } from "./grid";
 import { damageWalls, wallHP } from "./capture";
 import { matchups, targetClass } from "./matchups";
@@ -9,6 +8,8 @@ import { matchups, targetClass } from "./matchups";
 import type { MatchConfig } from "../schema";
 export type RailRule = NonNullable<MatchConfig["rail"]>;
 import { railBaseRange, rankOf } from "./unit-spec";
+import { isPvpWorld } from "./seats";
+import { seen, visible } from "./vision";
 export { railBaseRange };
 export const railReach = (u: Unit) =>
   railBaseRange + (rankOf(u.xp) >= 2 ? 2 : 0);

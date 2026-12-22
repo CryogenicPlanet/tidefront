@@ -1,8 +1,8 @@
 import type { State, Team, Unit } from "./isles";
 import { acrossRidge, openWater } from "./grid";
-import { buoyRadius, buoySignalRadius } from "./ornithopter";
 import { targetClass } from "./matchups";
-import { visible } from "./missions";
+import { buoyRadius, buoySignalRadius } from "./drone-hosts";
+import { visible } from "./vision";
 
 // These are fictional board-game points. Keep the result of a search stable
 // for the entire planning phase, independent of frame rate and view requests.

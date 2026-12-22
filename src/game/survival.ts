@@ -1,10 +1,9 @@
-import { cityBase, commission, setOrbit } from "./air";
+import { commission, setOrbit } from "./air";
 import type { Contest } from "./domination";
-import { setLeader, spawn, type State, type Tile, type Unit } from "./isles";
+import type { State, Tile, Unit } from "./isles";
 import {
   activeZoneCount,
   bountyRatePercent,
-  defenderIncomeMultiplier,
   formatSurvivalBrief,
   formatSurvivalRules,
   survivalClock,
@@ -14,11 +13,13 @@ import {
 import { atSea, clear, search } from "./pathfinding";
 import { costs, debitGold, purchase } from "./production";
 import { isNavalCapturer } from "./unit-spec";
+import { cityBase } from "./flights";
+import { setLeader } from "./formation";
+import { spawn } from "./units";
 
 export {
   activeZoneCount,
   bountyRatePercent,
-  defenderIncomeMultiplier,
   formatSurvivalBrief,
   formatSurvivalRules,
   survivalClock,

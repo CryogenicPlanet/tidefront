@@ -1,6 +1,7 @@
-import type { State, Unit, Kind } from "./isles";
+import type { State, Unit } from "./isles";
 import { targetClass } from "./matchups";
 import { surfaceUnits } from "./unit-spec";
+import type { Kind } from "../schema";
 
 export const roles: Record<Kind, string> = {
   supply: "Mobile supply hub · Fleet repairs · +5 HP active, +20 idle",
