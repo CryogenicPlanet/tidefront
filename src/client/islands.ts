@@ -7018,7 +7018,11 @@ export function mountGame(
     if (match) {
       back.onclick = () => {
         if (g.winner !== null) return true;
-        if (!confirm("Leave this match? This ends the game for both players."))
+        if (
+          !confirm(
+            "Leave this match? It ends if you don’t come back within 5 minutes.",
+          )
+        )
           return false;
         tracker?.leave("forfeit");
         match.leave();

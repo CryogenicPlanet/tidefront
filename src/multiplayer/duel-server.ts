@@ -28,14 +28,27 @@ import {
   dispatchPlan,
   generate,
   interactGuest,
+  isLive,
   join as seatGuest,
   proof,
   resolveSeatClaim,
   snapshot,
   unavailable,
 } from "./room-core";
+import {
+  bothOnline,
+  endsAt,
+  isAway,
+  reconcile,
+  withSeat,
+  type Presence,
+  type SeatPresence,
+} from "./presence";
 
-type Room = SavedRoom & { players: (WebSocket | undefined)[] };
+type Room = SavedRoom & {
+  players: (WebSocket | undefined)[];
+  presence: Presence;
+};
 function rawText(data: RawData): string {
   if (typeof data === "string") return data;
   if (Buffer.isBuffer(data)) return data.toString("utf8");
@@ -196,7 +209,10 @@ export function openDuel({
       return now() - connected.active < ttl ? connected : undefined;
     const room = store.load(code);
     if (!room || now() - room.active >= ttl) return;
-    const restored: Room = { ...room, players: [] };
+    // Presence is not stored. Nobody is known to be gone, so both count as
+    // just seen and have the full limit to show up.
+    const seen: SeatPresence = { _tag: "Polling", seen: now() };
+    const restored: Room = { ...room, players: [], presence: [seen, seen] };
     rooms.set(code, restored);
     return restored;
   }
@@ -220,8 +236,27 @@ export function openDuel({
     rooms.delete(room.code);
     room.players.forEach((p) => p?.terminate());
   }
+  // Call after a seat or its socket changes.
+  function settle(room: Room, presence = room.presence) {
+    room.presence = reconcile(
+      presence,
+      [!!room.players[0], !!room.players[1]],
+      now(),
+    );
+  }
+  // Tells the other seat. "ready" comes last, so it stays on screen.
+  function announceReturn(room: Room, team: Team) {
+    const peer = room.players[1 - team];
+    if (!peer) return;
+    send(peer, { type: "returned" });
+    if (room.pending?.team === team) send(peer, { type: "ready", team });
+  }
   function publish(room: Room, replay: boolean) {
-    const states = [snapshot(room, 0, replay), snapshot(room, 1, replay)];
+    const [west, east] = room.presence;
+    const states = [
+      snapshot(room, 0, replay, isAway(east)),
+      snapshot(room, 1, replay, isAway(west)),
+    ];
     save(room);
     room.players.forEach((p, i) => {
       if (p) send(p, states[i]);
@@ -231,8 +266,14 @@ export function openDuel({
       room.players.forEach((p) => p?.close(1000));
     }
   }
-  function join(room: Room, token: string, name?: string) {
+  function join(
+    room: Room,
+    token: string,
+    name: string | undefined,
+    guest: SeatPresence,
+  ) {
     seatGuest(room, create, token, name);
+    settle(room, withSeat(bothOnline, 1, guest));
     publish(room, false);
   }
   function submit(
@@ -258,7 +299,16 @@ export function openDuel({
     return Effect.try({
       try: (): Reply =>
         interactGuest(room, code, token, action, {
-          join: (target, guestToken, name) => join(target, guestToken, name),
+          join: (target, guestToken, name) =>
+            join(target, guestToken, name, { _tag: "Polling", seen: now() }),
+          seen: (target) => {
+            const returned = isAway(target.presence[1]);
+            settle(
+              target,
+              withSeat(target.presence, 1, { _tag: "Polling", seen: now() }),
+            );
+            if (returned) announceReturn(target, 1);
+          },
           submit: (target, round, orders) => submit(target, 1, round, orders),
         }),
       catch: (cause) => new InteractError({ cause }),
@@ -268,6 +318,8 @@ export function openDuel({
   function sweep() {
     for (const room of rooms.values())
       if (now() - room.active >= ttl) finish(room, "Room expired");
+      else if (isLive(room) && now() >= endsAt(room.presence))
+        finish(room, "Opponent left the match");
     store.expire(now() - ttl);
     for (const p of sockets.clients) {
       if (!alive.delete(p)) p.terminate();
@@ -291,7 +343,8 @@ export function openDuel({
         if (rooms.get(room.code) !== room) return;
         const peer = room.players[1 - team];
         if (peer) send(peer, { type: "away" });
-        else rooms.delete(room.code);
+        if (isLive(room)) settle(room);
+        else if (!peer) rooms.delete(room.code);
       }
     });
     p.on("error", () => p.terminate());
@@ -302,8 +355,18 @@ export function openDuel({
       if (room && (rooms.get(room.code) !== room || room.players[team] !== p))
         return p.close();
       if (m.type === "leave") {
-        if (room) finish(room, "Opponent left the match");
-        return;
+        if (!room) return;
+        if (!isLive(room)) return finish(room, "Opponent left the match");
+        room.players[team] = undefined;
+        settle(
+          room,
+          withSeat(room.presence, team, { _tag: "Left", since: now() }),
+        );
+        const peer = room.players[1 - team];
+        if (now() >= endsAt(room.presence))
+          finish(room, "Opponent left the match");
+        else if (peer) send(peer, { type: "away" });
+        return p.close(1000);
       }
       if (m.type === "submit") {
         if (!room?.game) return error("Room unavailable");
@@ -320,6 +383,7 @@ export function openDuel({
         room = {
           ...createHostedRoom(code, token, now(), m.name, m.map),
           players: [p],
+          presence: bothOnline,
         };
         save(room);
         rooms.set(code, room);
@@ -335,7 +399,7 @@ export function openDuel({
           room = found;
           team = 1;
           room.players[1] = p;
-          join(room, token, claim.name);
+          join(room, token, claim.name, { _tag: "Online" });
           return;
         case "Resume":
           room = found;
@@ -349,9 +413,9 @@ export function openDuel({
         old.close();
       }
       if (!room.game) return send(p, { type: "invite", code: room.code });
-      const other = room.players[1 - team];
-      if (other && !old) send(other, { type: "returned" });
-      send(p, snapshot(room, team));
+      settle(room);
+      if (!old) announceReturn(room, team);
+      send(p, snapshot(room, team, false, isAway(room.presence[1 - team])));
     }
     let window = now(),
       count = 0;

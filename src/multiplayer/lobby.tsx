@@ -1182,8 +1182,8 @@ export function Lobby({ code: initialCode, onStart, failure }: LobbyProps) {
             stage.kind === "waiting" ? "text-shoal/80" : "text-slate"
           }`}
         >
-          Reopen the match link in this browser to reconnect. Rooms expire after
-          24 hours without a turn.
+          Reopen the match link in this browser to reconnect. A match ends if
+          either player is away for 5 minutes.
         </p>
       </div>
     );

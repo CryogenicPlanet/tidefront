@@ -85,6 +85,7 @@ export type Reply =
       view: View;
       locked?: boolean;
       peerReady?: boolean;
+      peerAway?: boolean;
       tracks?: Track[];
       replay?: TurnReplay;
       names: [string, string];

@@ -21,6 +21,7 @@ import {
   dispatchPlan,
   generate,
   interactGuest,
+  isLive,
   join,
   proof,
   resolveSeatClaim,
@@ -29,6 +30,15 @@ import {
 } from "../src/multiplayer/room-core";
 import type { Action } from "../src/multiplayer/agent-api";
 import type { Team } from "../src/game/isles";
+import {
+  bothOnline,
+  endsAt,
+  isAway,
+  reconcile,
+  withSeat,
+  type Presence,
+  type SeatPresence,
+} from "../src/multiplayer/presence";
 
 const ttl = roomTtlMs;
 const handshake = handshakeTimeoutMs;
@@ -81,27 +91,59 @@ export class TidefrontRoom extends DurableObject<Env> {
 
   private finish(message: string) {
     this.ctx.storage.kv.delete("room.v1");
+    this.ctx.storage.kv.delete("presence.v1");
     for (const ws of this.ctx.getWebSockets()) {
       send(ws, { type: "closed", message });
       ws.close(1000);
     }
   }
 
-  // Each new socket schedules a handshake check. Once seated, only the
-  // next idle expiry needs an alarm. Reading state never extends a match.
+  private savedPresence() {
+    return this.ctx.storage.kv.get<Presence>("presence.v1") ?? bothOnline;
+  }
+
+  // Call after a seat or its socket changes. Kept apart from the room, so it
+  // never rewrites the board or extends the idle expiry.
+  private settle(saved: Presence, next = saved, closing?: WebSocket) {
+    const seated = this.seated().filter((ws) => ws !== closing);
+    const online = (team: Team) => seated.some((ws) => state(ws).team === team);
+    const presence = reconcile(next, [online(0), online(1)], Date.now());
+    this.ctx.storage.kv.put("presence.v1", presence);
+    // A newer request only moves the deadline later. The alarm rechecks it.
+    if (presence.some((seat, team) => seat._tag !== saved[team]._tag))
+      this.ctx.waitUntil(this.schedule());
+    return presence;
+  }
+
+  // One alarm covers unseated sockets, an absent player and idle expiry.
+  private async schedule() {
+    const data = this.ctx.storage.kv.get<Checkpoint>("room.v1");
+    const next = Math.min(
+      data ? data.active + ttl : Infinity,
+      data?.state?.winner === null ? endsAt(this.savedPresence()) : Infinity,
+      ...this.ctx
+        .getWebSockets()
+        .filter((ws) => ws.readyState === WebSocket.OPEN)
+        .map(state)
+        .filter((info) => info.team === undefined)
+        .map((info) => info.connected + handshake),
+    );
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
+  }
+
+  // Reading state never extends the idle expiry.
   async alarm() {
     const now = Date.now();
     const data = this.ctx.storage.kv.get<Checkpoint>("room.v1");
-    let next = data ? data.active + ttl : Infinity;
-    if (next <= now) return this.finish("Room expired");
+    if (data && data.active + ttl <= now) return this.finish("Room expired");
+    if (data?.state?.winner === null && endsAt(this.savedPresence()) <= now)
+      return this.finish("Opponent left the match");
     for (const ws of this.ctx.getWebSockets()) {
       const info = state(ws);
-      if (info.team !== undefined) continue;
-      const deadline = info.connected + handshake;
-      if (deadline <= now) ws.close(1008);
-      else next = Math.min(next, deadline);
+      if (info.team === undefined && info.connected + handshake <= now)
+        ws.close(1008);
     }
-    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
+    await this.schedule();
   }
 
   async fetch(request: Request) {
@@ -120,9 +162,7 @@ export class TidefrontRoom extends DurableObject<Env> {
       window: now,
       count: 0,
     } satisfies SocketState);
-    const deadline = now + handshake;
-    if (((await this.ctx.storage.getAlarm()) ?? Infinity) > deadline)
-      await this.ctx.storage.setAlarm(deadline);
+    await this.schedule();
     const protocol = request.headers.get("Sec-WebSocket-Protocol");
     return new Response(null, {
       status: 101,
@@ -132,7 +172,11 @@ export class TidefrontRoom extends DurableObject<Env> {
   }
 
   private publish(room: SavedRoom, replay: boolean) {
-    const states = [snapshot(room, 0, replay), snapshot(room, 1, replay)];
+    const [west, east] = this.savedPresence();
+    const states = [
+      snapshot(room, 0, replay, isAway(east)),
+      snapshot(room, 1, replay, isAway(west)),
+    ];
     this.save(room);
     for (const ws of this.seated()) {
       const team = state(ws).team;
@@ -140,6 +184,13 @@ export class TidefrontRoom extends DurableObject<Env> {
       send(ws, states[team]);
       if (states[0].view.winner !== null) ws.close(1000);
     }
+  }
+
+  // Save first: the alarm reads the stored room to see that a match is on.
+  private begin(room: SavedRoom, guest: SeatPresence) {
+    this.save(room);
+    this.settle(bothOnline, withSeat(bothOnline, 1, guest));
+    this.publish(room, false);
   }
 
   private submit(
@@ -167,7 +218,15 @@ export class TidefrontRoom extends DurableObject<Env> {
     return interactGuest(this.load(), code, token, action, {
       join: (room, guestToken, name) => {
         join(room, generate, guestToken, name);
-        this.publish(room, false);
+        this.begin(room, { _tag: "Polling", seen: Date.now() });
+      },
+      seen: (room) => {
+        const saved = this.savedPresence();
+        this.settle(
+          saved,
+          withSeat(saved, 1, { _tag: "Polling", seen: Date.now() }),
+        );
+        if (isAway(saved[1])) this.announceReturn(room, 1);
       },
       submit: (room, round, orders) => this.submit(room, 1, round, orders),
     });
@@ -206,8 +265,10 @@ export class TidefrontRoom extends DurableObject<Env> {
     const room = this.load();
     if (info.team !== undefined) {
       if (!room) return this.finish("Room expired");
-      if (message.type === "leave")
-        return this.finish("Opponent left the match");
+      if (message.type === "leave") {
+        if (!isLive(room)) return this.finish("Opponent left the match");
+        return this.leave(ws, info.team);
+      }
       if (message.type !== "submit")
         return send(ws, { type: "error", message: "Already seated" });
       if (!room.game) return send(ws, unavailable);
@@ -234,7 +295,7 @@ export class TidefrontRoom extends DurableObject<Env> {
     if (claim._tag === "JoinGuest") {
       join(room, generate, token, claim.name);
       ws.serializeAttachment({ ...info, team: 1 });
-      this.publish(room, false);
+      this.begin(room, { _tag: "Online" });
       return;
     }
     const team = claim.team;
@@ -247,22 +308,54 @@ export class TidefrontRoom extends DurableObject<Env> {
     }
     ws.serializeAttachment({ ...info, team });
     if (!room.game) return send(ws, { type: "invite", code: room.code });
-    if (!old) this.notifyPeer(ws, { type: "returned" });
-    send(ws, snapshot(room, team));
+    if (!old) this.announceReturn(room, team);
+    const presence = isLive(room)
+      ? this.settle(this.savedPresence())
+      : bothOnline;
+    send(ws, snapshot(room, team, false, isAway(presence[1 - team])));
   }
 
-  private notifyPeer(ws: WebSocket, reply: Reply) {
-    const team = state(ws).team;
-    if (team === undefined) return;
+  private leave(ws: WebSocket, team: Team) {
+    this.notifyPeer(team, { type: "away" });
+    const { team: _team, ...rest } = state(ws);
+    ws.serializeAttachment(rest);
+    const saved = this.savedPresence();
+    const now = Date.now();
+    const presence = this.settle(
+      saved,
+      withSeat(saved, team, { _tag: "Left", since: now }),
+    );
+    if (endsAt(presence) <= now) return this.finish("Opponent left the match");
+    ws.close(1000);
+  }
+
+  private notifyPeer(team: Team, reply: Reply) {
     for (const peer of this.seated())
       if (state(peer).team !== team) send(peer, reply);
   }
+  // "ready" comes last, so it stays on screen.
+  private announceReturn(room: SavedRoom, team: Team) {
+    this.notifyPeer(team, { type: "returned" });
+    if (room.pending?.team === team)
+      this.notifyPeer(team, { type: "ready", team });
+  }
+  private lost(ws: WebSocket) {
+    const { team } = state(ws);
+    if (team === undefined) return;
+    // The player may already be back on a newer socket.
+    if (this.seated().some((seat) => seat !== ws && state(seat).team === team))
+      return;
+    this.notifyPeer(team, { type: "away" });
+    const data = this.ctx.storage.kv.get<Checkpoint>("room.v1");
+    if (data?.state?.winner === null)
+      this.settle(this.savedPresence(), undefined, ws);
+  }
   webSocketClose(ws: WebSocket, code: number) {
-    this.notifyPeer(ws, { type: "away" });
+    this.lost(ws);
     if (code !== 1006) ws.close(1000);
   }
   webSocketError(ws: WebSocket) {
-    this.notifyPeer(ws, { type: "away" });
+    this.lost(ws);
     ws.close(1011);
   }
 }

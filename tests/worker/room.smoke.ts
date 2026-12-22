@@ -97,6 +97,7 @@ try {
   guest.send({ type: "resume", token: guestKey, code });
   assert((await guest.read("state")).locked);
   await resumed.read("returned");
+  await resumed.read("ready");
   resumed.send({ type: "submit", round: 0, orders: [] });
   for (const [team, player] of [resumed, guest].entries()) {
     const state = await player.read("state");
@@ -117,9 +118,19 @@ try {
   await legacyHost.read("state");
   await legacyGuest.read("state");
   legacyGuest.send({ type: "leave" });
+  await legacyHost.read("away");
+  legacyHost.send({ type: "leave" });
   await legacyHost.read("closed");
   assert.equal((await agent("view")).view.round, 1);
   resumed.send({ type: "leave" });
+  await guest.read("away");
+  const back = await peer(code);
+  back.send({ type: "resume", token: hostKey, code });
+  assert(!(await back.read("state")).peerAway);
+  await guest.read("returned");
+  back.send({ type: "leave" });
+  await guest.read("away");
+  guest.send({ type: "leave" });
   await guest.read("closed");
   await agent("view", {}, guestKey, 409);
   console.log(

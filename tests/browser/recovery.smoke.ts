@@ -116,7 +116,8 @@ try {
   await host.locator("button[aria-label='Game menu']").click();
   await host.locator("#backToMenu").click();
   await host.locator("#lobbyTitle").waitFor();
-  await agent("view", {}, token, 409);
+  // The host can still come back, so one player leaving keeps the match.
+  await agent("view");
   assert.deepEqual(errors, []);
   console.log(
     "PASS browser and HTTP agent, waiting room, seat protection, both locked turn orders, recovery, explicit leave",

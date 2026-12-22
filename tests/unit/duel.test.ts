@@ -386,7 +386,9 @@ test("real sockets isolate rooms, reject replay, close peers and expire abandone
     expect(y.b.queue).toEqual([]);
     const closed = once(x.a.p, "close");
     x.b.send({ type: "leave" });
-    expect((await x.a.next()).type).toBe("closed");
+    expect((await x.a.next()).type).toBe("away");
+    expect(app.count()).toBe(2);
+    x.a.send({ type: "leave" });
     await closed;
     expect(app.count()).toBe(1);
     stray.send({ type: "join", code: x.code });

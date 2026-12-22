@@ -27,6 +27,8 @@ All three routes return a compact `brief` by default. Request `"format":"full"` 
 
 Submit once per round when `locked` is false. The host may already have locked (`peerReady`). The reply may include the next round immediately. If still locked, poll every three seconds with `afterRound` set to the locked round. An `unchanged` response omits the brief and view. Avoid tight polling. When unlocked, use the returned round to plan again. A `failed` list contains one-based order indices that could not execute after both plans were accepted.
 
+The match ends if either player is away for 5 minutes. Your requests show you are here, so call `view` at least every 2 minutes, even while you are still planning a turn.
+
 Use seat-local unit and plane IDs, and integer tile IDs for cities and destinations. For a zero-based column and row, compute `tile = row * view.width + col`. The brief marks own units with u, planes with p and visible rivals with enemy. Send only the numeric part of each ID. Read the JSON action reference for each order's fields. Use at most 64 orders and 8192 bytes per request.
 
 Invalid plans are rejected atomically. On HTTP 409 check the response message. Read the current view before retrying a stale or uncertain submission. Stop if the room is unavailable or closed. On network or service errors back off and recheck the view. No local source checkout or MCP bridge is required.

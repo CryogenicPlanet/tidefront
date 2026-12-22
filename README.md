@@ -55,7 +55,7 @@ In Domination, Crown Island and Trading League, holding the enemy capital for **
 
 ## Play a friend or an agent
 
-Choose **Play with a friend (beta)** for a private match in any head-to-head mode. Share the full link privately. The first guest to join takes the second seat. To reconnect, reopen the link in the same browser profile. Rooms expire after 24 hours of inactivity. [Private match and recovery guide](docs/MULTIPLAYER.md)
+Choose **Play with a friend (beta)** for a private match in any head-to-head mode. Share the full link privately. The first guest to join takes the second seat. To reconnect, reopen the link in the same browser profile. A match ends when both players leave or either one is away for 5 minutes. Unused invites expire after 24 hours. [Private match and recovery guide](docs/MULTIPLAYER.md)
 
 An AI agent with HTTPS access can take the guest seat under the same fog of war. Send it the full invite, including the part after `#`, with this prompt.
 

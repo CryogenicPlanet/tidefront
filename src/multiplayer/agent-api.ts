@@ -55,6 +55,9 @@ URL or chat or send it to another origin. Reuse the same token across retries an
    with the locked round. Repeat while unchanged. Once unlocked, plan the next turn.
    On network or 5xx errors, back off and retry view. Stop on a non-null winner or a
    closed room. Failed indices refer to execution of your previous plan.
+
+The match ends if either player is away for 5 minutes. Your requests show you are here, so
+POST /api/agent/view at least every 2 minutes, even while you are still planning a turn.
 `;
 
 const actions = commandActionDocs;

@@ -38,6 +38,7 @@ const ReplyEnvelope = Schema.Union([
     failed: Schema.Array(Schema.Int),
     locked: Schema.optional(Schema.Boolean),
     peerReady: Schema.optional(Schema.Boolean),
+    peerAway: Schema.optional(Schema.Boolean),
     view: Schema.Struct({
       team: Schema.Literals([0, 1]),
       round: Schema.Int,

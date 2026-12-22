@@ -33,6 +33,7 @@ type SessionState =
       readonly _tag: "Planning";
       readonly snapshot: Snapshot;
       readonly notice: string;
+      readonly reconnected?: true;
     }
   | { readonly _tag: "Waiting"; readonly snapshot: Snapshot }
   | {
@@ -139,6 +140,11 @@ export type SessionSocket = {
   close(): void;
 };
 
+const presenceIn = (reply: Snapshot): Presence =>
+  reply.peerAway
+    ? { _tag: "Away" }
+    : { _tag: "Here", ready: Boolean(reply.peerReady) };
+
 export function createSession(
   socket: SessionSocket,
   first: Snapshot,
@@ -147,7 +153,7 @@ export function createSession(
   const state = seatState(first.view);
   const production = createProductionDraft(first.view);
   let session: SessionState = initialState(first);
-  let peer: Presence = { _tag: "Here", ready: Boolean(first.peerReady) };
+  let peer: Presence = presenceIn(first);
   let changed = (_reset: boolean) => {};
 
   const restore = () => {
@@ -248,7 +254,7 @@ export function createSession(
         }
         next.onclose = retry;
         next.onmessage = receive;
-        peer = { _tag: "Here", ready: Boolean(result.peerReady) };
+        peer = presenceIn(result);
         if (
           result.view.round !== baseSnapshot.view.round ||
           result.locked ||
@@ -258,7 +264,12 @@ export function createSession(
           return;
         }
         // Still planning the same turn. Keep the editable local draft.
-        session = { _tag: "Planning", snapshot: result, notice: "Reconnected" };
+        session = {
+          _tag: "Planning",
+          snapshot: result,
+          notice: "",
+          reconnected: true,
+        };
         changed(false);
         return;
       }
@@ -291,9 +302,7 @@ export function createSession(
     }
     switch (reply.type) {
       case "state": {
-        if (peer._tag !== "Away") {
-          peer = { _tag: "Here", ready: Boolean(reply.peerReady) };
-        }
+        if (peer._tag !== "Away") peer = presenceIn(reply);
         const hidden = typeof document !== "undefined" && document.hidden;
         if (hidden || !hasReplayActivity(reply.replay, reply.tracks))
           return finish(reply);
@@ -324,7 +333,9 @@ export function createSession(
         peer = { _tag: "Away" };
         break;
       case "ready":
-        peer = { _tag: "Here", ready: true };
+        // The server confirms our own plan to us too.
+        if (reply.team !== first.view.team)
+          peer = { _tag: "Here", ready: true };
         break;
     }
     changed(false);
@@ -509,7 +520,8 @@ export function createSession(
           if (peer._tag === "Away")
             return "Opponent disconnected · Waiting for return";
           if (peer._tag === "Returned") return "Opponent reconnected";
-          return peer.ready ? "Opponent ready" : "";
+          if (peer.ready) return "Opponent ready";
+          return session.reconnected ? "Reconnected" : "";
       }
     },
     names: [first.names[first.view.team], first.names[1 - first.view.team]],

@@ -243,6 +243,32 @@ test("Bug 1 + 2: reconnect attempts resume and handles state, closed, and error 
   );
 });
 
+test("after reconnecting, the opponent's status shows ahead of Reconnected", async () => {
+  const g = world(178, 37, "human", { ...defaults, trials: true });
+  const first = makeSnapshot(match(g, true).view(0));
+  const seat = {
+    type: "resume" as const,
+    code: "0".repeat(32),
+    token: "a".repeat(64),
+  };
+  for (const [extra, status] of [
+    [{ peerReady: true }, "Opponent ready"],
+    [{ peerAway: true }, "Opponent disconnected · Waiting for return"],
+  ] as const)
+    await withMockedReconnect(
+      (ws) => ws.emitMessage({ ...first, ...extra }),
+      async () => {
+        const sock = new FakeSocket();
+        const session = createSession(sock, first, seat);
+        sock.emitClose();
+        await Bun.sleep(700);
+        expect(session.locked).toBeFalse();
+        expect(session.status).toBe(status);
+        session.disconnect();
+      },
+    );
+});
+
 test("Bug 3: error replies only return Waiting/Planning to Planning, never disrupting Resolving, Finished, or Closed", () => {
   const g = world(178, 37, "human", { ...defaults, trials: true });
   const m = match(g, true);

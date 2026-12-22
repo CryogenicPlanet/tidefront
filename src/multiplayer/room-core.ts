@@ -46,6 +46,7 @@ export function snapshot(
   room: SavedRoom,
   team: Team,
   replay = false,
+  peerAway = false,
 ): Extract<Reply, { type: "state" }> {
   const game = room.game;
   if (!game) throw new Error("Room has no active match");
@@ -56,6 +57,7 @@ export function snapshot(
     failed: room.failed[team],
     locked: room.pending?.team === team,
     peerReady: room.pending?.team === 1 - team,
+    ...(peerAway ? { peerAway } : {}),
     ...(replay
       ? { tracks: game.tracks[team], replay: game.replays[team] }
       : {}),
@@ -84,6 +86,10 @@ export function createHostedRoom(
     failed: [[], []],
   };
 }
+
+/** A match both players can still play. */
+export const isLive = (room: SavedRoom): boolean =>
+  room.game?.checkpoint().state.winner === null;
 
 export type SeatClaim =
   | { readonly _tag: "JoinGuest"; readonly name?: string | undefined }
@@ -174,6 +180,8 @@ export function interactGuest<R extends SavedRoom>(
   action: Action,
   hooks: {
     readonly join: (room: R, token: string, name?: string) => void;
+    /** The seated guest made a request, so they are still here. */
+    readonly seen: (room: R) => void;
     readonly submit: (
       room: R,
       round: number,
@@ -189,6 +197,7 @@ export function interactGuest<R extends SavedRoom>(
     if (claim._tag === "JoinGuest") hooks.join(room, token, claim.name);
   }
   if (!room.game || room.proofs[1] !== key) return unavailable;
+  hooks.seen(room);
   if (action.type === "submit") {
     const error = hooks.submit(room, action.round, action.orders);
     if (error) return error;
