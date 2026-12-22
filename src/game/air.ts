@@ -766,7 +766,8 @@ export function repairRate(
   if (base >= 0) {
     const ship = g.units.find((u) => u.id === base && u.hp > 0);
     return ship &&
-      (logisticsAt(g, ship, "supply") || (g.rules.trials && ship.xp >= 100))
+      (logisticsAt(g, ship, "supply") ||
+        (g.rules.trials && rankOf(ship.xp) >= 2))
       ? rates.suppliedDeck
       : rates.deck;
   }
@@ -980,7 +981,8 @@ export function launchPortAttack(g: State, u: Unit, id: number) {
     startStrike(g, u.id, target);
     fired = true;
   } else {
-    u.reloadAt = g.time + (g.rules.trials && u.xp >= 200 ? 6 : missileCooldown);
+    u.reloadAt =
+      g.time + (rankOf(u.xp, g.rules.trials) >= 3 ? 6 : missileCooldown);
     if (u.jammedUntil && g.air.roll() >= 0.5) u.disruptedAt = g.time;
     else {
       g.air.rounds.push({
@@ -1638,7 +1640,8 @@ export function launchSurface(
   const missile = u.kind === "cruiser" ? { x: u.x, z: u.z } : null;
   if (u.kind === "battleship" && !secondary) u.reloadAt = g.time + 4;
   if (missile)
-    u.reloadAt = g.time + (g.rules.trials && u.xp >= 200 ? 6 : missileCooldown);
+    u.reloadAt =
+      g.time + (rankOf(u.xp, g.rules.trials) >= 3 ? 6 : missileCooldown);
   if (u.jammedUntil && (missile || torpedo) && g.air.roll() >= 0.5) {
     u.disruptedAt = g.time;
     return false;

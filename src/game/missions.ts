@@ -17,8 +17,17 @@ import {
 import { expand, resolveDomination, type Contest } from "./domination";
 import { openWater, openWaterFrom, acrossRidge } from "./grid";
 import { canHit, adjacentDestroyer, inShallows, targetClass } from "./matchups";
-import type { City, State, Team, Tile, Unit, Kind } from "./isles";
+import type { City, State, Team, Tile, Unit } from "./isles";
 import { updateSupply } from "./supply";
+import {
+  controllerOf,
+  intelOf,
+  isPvpWorld,
+  newIntel,
+  type Intelligence,
+  type SeatInfo,
+} from "./seats";
+export { controllerOf, intelOf, isPvpWorld, newIntel, type Intelligence };
 import {
   flightFor,
   combatTime,
@@ -46,21 +55,6 @@ export const missions = {
 };
 export type Mission = keyof typeof missions;
 type Point = { x: number; z: number };
-export type Intelligence = {
-  chart: Set<number>;
-  ports: Map<number, { team: Team | -1; level: number }>;
-  contacts: Map<number, Point & { kind: Kind; seen: number }>;
-};
-export const newIntel = (): Intelligence => ({
-  chart: new Set(),
-  ports: new Map(),
-  contacts: new Map(),
-});
-export type SeatController = "human" | "computer" | "admiral";
-export type SeatInfo = {
-  controller: SeatController;
-  readonly intel: Intelligence;
-};
 export type Operation = {
   policy?: Policy | "rules";
   seats: [SeatInfo, SeatInfo];
@@ -74,12 +68,6 @@ export type Operation = {
   /** Set by liftFog after the match. Ignored while it is undecided. */
   revealed?: boolean;
 };
-export const intelOf = (g: State, team: Team = 0): Intelligence =>
-  g.op.seats[team].intel;
-export const controllerOf = (g: State, team: Team): SeatController =>
-  g.op.seats[team].controller;
-export const isPvpWorld = (g: State): boolean =>
-  g.op.seats[0].controller === "human" && g.op.seats[1].controller === "human";
 /** The local seat sees the whole board, but only once the match is decided. */
 export const fogLifted = (g: State) => g.winner !== null && !!g.op.revealed;
 /**
@@ -99,7 +87,6 @@ export function liftFog(g: State): boolean {
   op.visionVersion++;
   return true;
 }
-export { sight } from "./emissions";
 const hex = Math.sqrt(3);
 export const scoutRange = aircraft.multirole.moves;
 export const scoutHexes = (f?: Fighter) =>

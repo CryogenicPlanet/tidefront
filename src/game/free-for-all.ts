@@ -3,12 +3,6 @@ import type { Grid } from "./grid";
 
 // Separate from duel State. Keys are permanent player IDs, never array positions.
 export type Format = "domination" | "annihilation";
-export type Standing = {
-  id: string;
-  points: number;
-  stranded: number;
-  eliminated: boolean;
-};
 export type Assets = {
   ports: number;
   captureUnits: number;

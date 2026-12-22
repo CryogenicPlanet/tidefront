@@ -66,14 +66,6 @@ export function sheetDetent(state: SheetState): Detent {
   }
 }
 
-export function detentOf(sheet: Element): Detent {
-  return sheet.classList.contains("folded")
-    ? "folded"
-    : sheet.classList.contains("expanded")
-      ? "full"
-      : "peek";
-}
-
 /** The detent a drag of `dy` pixels lands on, given the release speed in
  * pixels per millisecond. Upward is negative. `null` means dismiss. */
 export function settle(

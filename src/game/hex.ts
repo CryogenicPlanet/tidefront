@@ -12,7 +12,3 @@ export function dist(a: Point, b: Point): number {
   const dz = a.z - b.z;
   return Math.sqrt(dx * dx + dz * dz);
 }
-
-export function within(a: Point, b: Point, range: number, eps = 1e-6): boolean {
-  return dist(a, b) <= range + eps;
-}

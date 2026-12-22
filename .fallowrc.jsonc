@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  // Run directly with `bun <file>`, or bundled by path from a sibling script.
+  // `tools/analysis/admiral/` is library code, so only its script is listed.
+  "supportEntry": [
+    "tests/browser/*.smoke.ts",
+    "tests/worker/*.smoke.ts",
+    "tools/analysis/*.ts",
+    "tools/analysis/admiral/v2/web-bench.ts",
+    "tools/audio/*.ts",
+    "tools/studio/*.ts",
+  ],
+  // Report symbols nothing uses, not ones that merely carry a spare `export`.
+  "ignoreExportsUsedInFile": true,
+  "ignoreExports": [
+    // shadcn/ui primitives keep their full generated surface.
+    { "file": "src/components/ui/*.tsx", "exports": ["*"] },
+    // Compile-time check that the field guide covers every playable unit.
+    { "file": "src/multiplayer/FieldGuide.tsx", "exports": ["AllGuideUnitsListed"] },
+    // Every arena player implements the same `plan` entry point.
+    { "file": "tools/arena/*-player.ts", "exports": ["plan"] },
+  ],
+  // Installed globally on the dev machine; used only by `bun run dev`.
+  "ignoreBinaries": ["portless"],
+  // Durable Object methods are called over RPC (`worker/index.ts`).
+  "usedClassMembers": [{ "extends": "DurableObject", "members": ["interact"] }],
+}

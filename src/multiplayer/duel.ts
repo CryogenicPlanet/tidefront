@@ -7,8 +7,8 @@ import {
 } from "../game/planner";
 import { wallHP } from "../game/capture";
 import { seatDamage } from "../game/damage-log";
-import { decodeDuel, jobs, maxOrders, Order, type Command } from "../schema";
-export { decodeDuel, jobs, Order, type Command };
+import { decodeDuel, jobs, maxOrders, type Command } from "../schema";
+export { decodeDuel, jobs, type Command };
 import { recordTurn, type TurnReplay } from "./turn-replay";
 import {
   blockadeRadius,

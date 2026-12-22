@@ -4,7 +4,7 @@ import { relayRoutes, supplyNodes } from "./logistics";
 import { gateClosed } from "./grid";
 import { blockadeRadius, emissions } from "./emissions";
 import { isNavalCapturer } from "./unit-spec";
-import { intelOf } from "./missions";
+import { intelOf } from "./seats";
 import type { City, State, Team, Tile, Unit } from "./isles";
 
 export type Lane = {

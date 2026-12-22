@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import type { Format } from "../schema";
 import defaults from "../../social/assets/crown.json";
 import { formatSpecs, formatSurvivalRules, survivalRules } from "./mode-rules";
-export { formatSpecs, type FormatSpec } from "./mode-rules";
+export { formatSpecs } from "./mode-rules";
 export type { Format };
 
 const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

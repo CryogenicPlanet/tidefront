@@ -10,7 +10,6 @@ import {
   survivalClock,
   survivalRules,
   zoneInterval,
-  type SurvivalRules,
 } from "./mode-rules";
 import { atSea, clear, search } from "./pathfinding";
 import { costs, debitGold, purchase } from "./production";
@@ -25,7 +24,6 @@ export {
   survivalClock,
   survivalRules,
   zoneInterval,
-  type SurvivalRules,
 };
 const maxZones = survivalRules.maxZones;
 export type Survival = {

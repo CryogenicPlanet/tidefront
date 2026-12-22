@@ -1,4 +1,4 @@
-import type { Command, CommandOf, JobKind } from "../schema";
+import type { CommandOf, JobKind } from "../schema";
 import type { View } from "./duel";
 
 type ProductionCommand = CommandOf<"cancel" | "buy" | "rush">;
@@ -151,10 +151,4 @@ export function createProductionDraft(initialView: View): ProductionDraft {
       return out;
     },
   };
-}
-
-export function isProductionCommand(
-  cmd: Command,
-): cmd is CommandOf<"cancel" | "buy" | "rush"> {
-  return cmd.kind === "cancel" || cmd.kind === "buy" || cmd.kind === "rush";
 }

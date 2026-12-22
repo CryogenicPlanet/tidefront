@@ -39,25 +39,46 @@ export const shots: Readonly<Record<Shot, ShotArt>> = {
 
 export const fleetShots = [
   { kind: "carrier", name: "Carrier", src: "/assets/game/ship-carrier.webp" },
-  { kind: "destroyer", name: "Destroyer", src: "/assets/game/ship-destroyer.webp" },
+  {
+    kind: "destroyer",
+    name: "Destroyer",
+    src: "/assets/game/ship-destroyer.webp",
+  },
   { kind: "frigate", name: "Frigate", src: "/assets/game/ship-frigate.webp" },
-  { kind: "cruiser", name: "Missile cruiser", src: "/assets/game/ship-cruiser.webp" },
-  { kind: "submarine", name: "Submarine", src: "/assets/game/ship-submarine.webp" },
-  { kind: "battleship", name: "Battleship", src: "/assets/game/ship-battleship.webp" },
+  {
+    kind: "cruiser",
+    name: "Missile cruiser",
+    src: "/assets/game/ship-cruiser.webp",
+  },
+  {
+    kind: "submarine",
+    name: "Submarine",
+    src: "/assets/game/ship-submarine.webp",
+  },
+  {
+    kind: "battleship",
+    name: "Battleship",
+    src: "/assets/game/ship-battleship.webp",
+  },
 ] as const;
 
 // Aircraft cut from the game's own cinematic renders.
 export const airShots = [
-  { kind: "fighter", name: "Multirole fighters", src: "/assets/game/air-fighter.webp" },
-  { kind: "interceptor", name: "Interceptors", src: "/assets/game/air-interceptor.webp" },
-  { kind: "bomber", name: "Stealth bombers", src: "/assets/game/air-bomber.webp" },
-] as const;
-
-export const turnShots = [
-  { src: "/assets/game/turn-03.webp", caption: "Fighters launch from your carrier" },
-  { src: "/assets/game/turn-06.webp", caption: "They dive on the destroyer" },
-  { src: "/assets/game/turn-09.webp", caption: "The strike lands" },
-  { src: "/assets/game/turn-13.webp", caption: "The smoke clears as the wing heads home" },
+  {
+    kind: "fighter",
+    name: "Multirole fighters",
+    src: "/assets/game/air-fighter.webp",
+  },
+  {
+    kind: "interceptor",
+    name: "Interceptors",
+    src: "/assets/game/air-interceptor.webp",
+  },
+  {
+    kind: "bomber",
+    name: "Stealth bombers",
+    src: "/assets/game/air-bomber.webp",
+  },
 ] as const;
 
 /** One full-bleed game capture. The menu carries the meaning. */

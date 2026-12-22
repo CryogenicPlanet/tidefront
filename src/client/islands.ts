@@ -6,6 +6,7 @@ import {
   hasSurfaceWeapons,
   isNavalCapturer,
   isSupportAir,
+  rankThresholds,
 } from "../game/unit-spec";
 import {
   buoyRadius,
@@ -4400,10 +4401,10 @@ export function mountGame(
                   Math.floor(u.xp) +
                   (rank(g, u) >= (g.rules.trials ? 3 : 2)
                     ? ""
-                    : " / " + [40, 100, 200][rank(g, u)]) +
+                    : " / " + rankThresholds.at(rank(g, u))) +
                   " XP" +
                   (trainingYard(g, u) && unitRepair(g, u)
-                    ? " · Training +" + Math.min(20, 40 - u.xp)
+                    ? " · Training +" + Math.min(20, rankThresholds[0] - u.xp)
                     : "")
                 : "") +
               (g.op ? "</small></div>" : "</small>")

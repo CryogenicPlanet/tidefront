@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeSculptParts } from "./chart-room/palette";
+import { mergeSculptParts, paintPart } from "./chart-room/palette";
 
 export type TeamId = 0 | 1 | -1;
 
@@ -67,46 +67,8 @@ export const TEAMS: Record<TeamId, TeamPalette> = {
 };
 
 export const WORLD_COLORS = {
-  sun: "#ffe4b5",
-  skyZenith: "#4c95d6",
-  skyHorizon: "#c4dfed",
-  seaBounce: "#123854",
-
-  // Unified island coastal & meadow palette
-  cliffDark: "#3a454f",
-  cliffMid: "#535f69",
-  sandWet: "#c7b186",
-  sandDry: "#e5d1a6",
-  meadowBase: "#5c844c",
-  meadowPads: ["#6f9758", "#6a9255", "#73995b", "#678f53"] as readonly string[],
-  meadowBevel: "#49693d",
-  mountainDark: "#4a5560",
-  mountainMid: "#626e78",
-  mountainPeak: "#87929b",
-  pineDark: "#244c3b",
-  pineMid: "#31644b",
-  pineSun: "#477e56",
-
-  // Slate & limestone settlements (zero terracotta, zero team-colored roofs!)
-  limestone: "#ece3d0",
-  limestoneWarm: "#dfd2b9",
-  stoneQuay: "#c3b8a2",
-  stonePier: "#8e887d",
-  timber: "#74593e",
-  slateRoofA: "#425464",
-  slateRoofB: "#516576",
-  slateRoofC: "#364654",
   glassDark: "#193347",
-  tarmac: "#37424d",
-  readyGold: "#f7cf54",
 };
-
-const _mat4 = new THREE.Matrix4();
-const _quat = new THREE.Quaternion();
-const _euler = new THREE.Euler();
-const _pos = new THREE.Vector3();
-const _scale = new THREE.Vector3();
-const _color = new THREE.Color();
 
 /**
  * Low-poly procedural mesh builder with crisp per-face flat normals
@@ -129,42 +91,9 @@ export class SculptKit {
     rz = 0,
     aoStrength = 0.14,
   ) {
-    const g = geom.index ? geom.toNonIndexed() : geom.clone();
-    if (g.hasAttribute("uv")) g.deleteAttribute("uv");
-
-    _pos.set(x, y, z);
-    _euler.set(rx, ry, rz, "YXZ");
-    _quat.setFromEuler(_euler);
-    _scale.set(sx, sy, sz);
-    _mat4.compose(_pos, _quat, _scale);
-    g.applyMatrix4(_mat4);
-    g.computeVertexNormals();
-
-    const posAttr = g.getAttribute("position");
-    const normAttr = g.getAttribute("normal");
-    const count = posAttr.count;
-
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < count; i++) {
-      const vy = posAttr.getY(i);
-      if (vy < minY) minY = vy;
-      if (vy > maxY) maxY = vy;
-    }
-    const spanY = Math.max(0.001, maxY - minY);
-
-    _color.set(hexColor);
-    const colors = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const t = (posAttr.getY(i) - minY) / spanY;
-      const ny = normAttr.getY(i);
-      const shade = 1 - aoStrength * (1 - t) + Math.max(0, ny) * 0.05;
-      colors[i * 3] = Math.min(1, _color.r * shade);
-      colors[i * 3 + 1] = Math.min(1, _color.g * shade);
-      colors[i * 3 + 2] = Math.min(1, _color.b * shade);
-    }
-    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    this.parts.push(g);
+    this.parts.push(
+      paintPart(geom, hexColor, x, y, z, sx, sy, sz, ry, rx, rz, aoStrength),
+    );
     return this;
   }
 

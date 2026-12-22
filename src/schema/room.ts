@@ -7,9 +7,6 @@ export const roomCodePattern = /^[a-f0-9]{32}$/;
 export const seatTokenPattern = /^[a-f0-9]{64}$/;
 
 export const RoomCode = Schema.String.check(Schema.isPattern(roomCodePattern));
-export const SeatToken = Schema.String.check(
-  Schema.isPattern(seatTokenPattern),
-);
 
 export const maxOrders = 64;
 export const maxMessageBytes = 8192;

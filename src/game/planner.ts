@@ -645,10 +645,6 @@ export class PlanLedger {
     return available(this.world, base, kind);
   }
 
-  hasAvailableWing(base: Base, kind: "air" | "bomber" = "air"): boolean {
-    return available(this.world, base, kind).length > 0;
-  }
-
   canReserveAir(base: Base, isAwacs: boolean): boolean {
     if (isAwacs) return !supportFull(this.world, base);
     return slotCount(this.world, base) < capacity(base, this.world);

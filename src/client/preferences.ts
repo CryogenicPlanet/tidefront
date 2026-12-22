@@ -11,9 +11,6 @@ export const SkyModeSchema = Schema.Literals([
 ]);
 export type SkyMode = typeof SkyModeSchema.Type;
 
-export const VisualStyleSchema = Schema.Literals(["standard", "cinematic"]);
-export type VisualStyle = typeof VisualStyleSchema.Type;
-
 export const OnOffSchema = Schema.Literals(["on", "off"]);
 
 const decodeSkyMode = Schema.decodeUnknownOption(SkyModeSchema);

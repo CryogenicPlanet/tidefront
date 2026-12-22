@@ -5,7 +5,12 @@ import {
   type Kind,
   type Specialty,
 } from "../schema";
-import { isNavalCapturer, rankOf, surfaceUnits } from "./unit-spec";
+import {
+  isNavalCapturer,
+  rankOf,
+  rankThresholds,
+  surfaceUnits,
+} from "./unit-spec";
 import { matchRules, type MatchRules } from "./mode-rules";
 import { repairInfrastructure } from "./port-combat";
 import { isPeak, steepEdge } from "./relief";
@@ -95,20 +100,16 @@ import {
   targetBlocked,
   transfer,
   travelCost,
-  type RouteBuffers,
 } from "./pathfinding";
 import {
   buildLock,
   buildQuote,
   buildSlots,
-  buildTime,
   buy,
   canBuy,
-  canOperatePort,
   canRush,
   cancelBuild,
   canSpecialize,
-  costs,
   produce,
   quote,
   recoveryLength,
@@ -125,19 +126,15 @@ export {
   buildLock,
   buildQuote,
   buildSlots,
-  buildTime,
   buy,
   canBuy,
-  canOperatePort,
   canRush,
   cancelBuild,
   canSpecialize,
-  costs,
   embarked,
   movement,
   quote,
   reachable,
-  recoveryLength,
   recoveryTurns,
   reservedBuilding,
   route,
@@ -150,7 +147,6 @@ export {
   unitDiscount,
   unitOrder,
   unlockLevel,
-  type RouteBuffers,
 };
 export type Team = 0 | 1;
 export type Tile = {
@@ -309,7 +305,9 @@ export function attackRange(
     u.kind === "carrier"
       ? strikeHexes(g) * dx
       : stats[u.kind].range +
-        (g.rules.trials && u.kind === "cruiser" && u.xp >= 100 ? 2 * dx : 0);
+        (g.rules.trials && u.kind === "cruiser" && rankOf(u.xp) >= 2
+          ? 2 * dx
+          : 0);
   return target && u.kind === "cruiser"
     ? ridgeRange(g.grid, from, target, max)
     : max;
@@ -1032,7 +1030,7 @@ export function trainingYard(g: State, u: Unit) {
   return (
     g.op.contest &&
     u.kind !== "armor" &&
-    u.xp < 40 &&
+    u.xp < rankThresholds[0] &&
     g.cities.find(
       (c) =>
         c.team === u.team &&
@@ -1045,7 +1043,6 @@ export function trainingYard(g: State, u: Unit) {
 }
 // Active ships receive only underway support. Idle repairs already include
 // supply and use the best available site, never a stack of nearby sources.
-export const underwayRepair = stats.destroyer.repair.underway;
 function activeRepair(g: State, u: Unit) {
   return logisticsAt(g, u, "supply") ? stats[u.kind].repair.underway : 0;
 }

@@ -55,10 +55,6 @@ export class LegalBook {
     return out;
   }
 
-  hasAvailableWing(base: number, kind: "air" | "bomber" = "air"): boolean {
-    return this.ledger.hasAvailableWing(base, kind);
-  }
-
   canReserveAir(base: number, isAwacs: boolean): boolean {
     return this.ledger.canReserveAir(base, isAwacs);
   }

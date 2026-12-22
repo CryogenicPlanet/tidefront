@@ -604,9 +604,10 @@ export function unitMaxHP(kind: PlayableKind, trials = false): number {
 export const rankThresholds = [40, 100, 200] as const;
 
 export function rankOf(xp: number, trials = true): 0 | 1 | 2 | 3 {
-  if (trials && xp >= 200) return 3;
-  if (xp >= 100) return 2;
-  if (xp >= 40) return 1;
+  const [first, second, third] = rankThresholds;
+  if (trials && xp >= third) return 3;
+  if (xp >= second) return 2;
+  if (xp >= first) return 1;
   return 0;
 }
 
@@ -619,14 +620,6 @@ export function surfaceDroneSlots(kind: SurfaceKind, xp: number): number {
   if (!slots) return 0;
   const r = rankOf(xp);
   return r >= 3 ? slots[2] : r >= 2 ? slots[1] : slots[0];
-}
-
-export function isTrialOnly(kind: PlayableKind): boolean {
-  return unitSpecs[kind].trialOnly;
-}
-
-export function canUnitCapture(kind: SurfaceKind): boolean {
-  return surfaceUnits[kind].capture > 0;
 }
 
 export function isNavalCapturer(kind: SurfaceKind): boolean {
