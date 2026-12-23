@@ -1,31 +1,31 @@
 # [![Tidefront — watch the Shadows trailer](docs/images/shadows.jpg)](https://cdn.jsdelivr.net/gh/CryogenicPlanet/tidefront@21ef004/docs/video/tidefront-shadows.mp4)
 
 <p align="center">
-  <a href="https://tidefront.slop.cryo.wtf/"><img src="docs/images/play.svg" width="176" alt="Play Tidefront"></a>
-  <a href="https://tidefront.slop.cryo.wtf/?mission=domination&amp;tutorial=1"><img src="docs/images/learn.svg" width="224" alt="Learn how to play"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/"><img src="docs/images/play.svg" width="176" alt="Play Tidefront"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/?mission=domination&amp;tutorial=1"><img src="docs/images/learn.svg" width="224" alt="Learn how to play"></a>
   <a href="https://cdn.jsdelivr.net/gh/CryogenicPlanet/tidefront@21ef004/docs/video/tidefront-shadows.mp4"><img src="docs/images/watch.svg" width="376" alt="Watch the Shadows 90-second trailer"></a>
 </p>
 
 <p align="center">
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/hero-dive.mp4"><img src="social/assets/game/hero-dive.webp" width="32%" alt="Watch a fighter dive over the fleet"></a>
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-broadside.mp4"><img src="social/assets/game/reel-broadside.webp" width="32%" alt="Watch a battleship fire a broadside"></a>
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-fleet.mp4"><img src="social/assets/game/reel-fleet.webp" width="32%" alt="Watch two fleets cross paths"></a><br>
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-torpedo.mp4"><img src="social/assets/game/reel-torpedo.webp" width="32%" alt="Watch a torpedo hit the water"></a>
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/home-port.webp"><img src="social/assets/game/home-port.webp" width="32%" alt="View the island runway and harbor"></a>
-  <a href="https://tidefront.slop.cryo.wtf/assets/game/reel-missile.mp4"><img src="social/assets/game/reel-missile.webp" width="32%" alt="Watch a missile strike"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/hero-dive.mp4"><img src="social/assets/game/hero-dive.webp" width="32%" alt="Watch a fighter dive over the fleet"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/reel-broadside.mp4"><img src="social/assets/game/reel-broadside.webp" width="32%" alt="Watch a battleship fire a broadside"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/reel-fleet.mp4"><img src="social/assets/game/reel-fleet.webp" width="32%" alt="Watch two fleets cross paths"></a><br>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/reel-torpedo.mp4"><img src="social/assets/game/reel-torpedo.webp" width="32%" alt="Watch a torpedo hit the water"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/home-port.webp"><img src="social/assets/game/home-port.webp" width="32%" alt="View the island runway and harbor"></a>
+  <a href="https://tidefront.clanking.cryo.wtf/assets/game/reel-missile.mp4"><img src="social/assets/game/reel-missile.webp" width="32%" alt="Watch a missile strike"></a>
 </p>
 
 Tidefront is a simultaneous-turn naval strategy game for desktop and phone. Both players plan in secret. When the turn starts, both fleets move at once. The destroyer you sent to take a port might arrive just as an enemy submarine cuts the supply route behind it.
 
 ## Your first match
 
-[Start Archipelago Domination](https://tidefront.slop.cryo.wtf/?mission=domination&format=domination&size=compact&ports=13&seed=178&trials=1) on a small map, or play the [six tutorial lessons and guided practice match](https://tidefront.slop.cryo.wtf/?mission=domination&tutorial=1).
+[Start Archipelago Domination](https://tidefront.clanking.cryo.wtf/?mission=domination&format=domination&size=compact&ports=13&seed=178&trials=1) on a small map, or play the [six tutorial lessons and guided practice match](https://tidefront.clanking.cryo.wtf/?mission=domination&tutorial=1).
 
 1. **Find two stars.** Select your carrier and send its AWACS reconnaissance plane out on patrol. Look for two starred ports you can connect to your capital.
 2. **Take the ports.** Send a destroyer or frigate to each one. Mobile AA can capture on land. Choose **End turn** to see how the orders play out.
 3. **Keep the route open.** Two supplied stars earn 2 victory points per turn. A third raises that to 5. If a route is blockaded, send an ASW drone to drop a sonobuoy while your fleet keeps moving.
 
-Open **How to play** on the [main menu](https://tidefront.slop.cryo.wtf/) for unit costs, port upgrades and the field guide.
+Open **How to play** on the [main menu](https://tidefront.clanking.cryo.wtf/) for unit costs, port upgrades and the field guide.
 
 ## Choose a game mode
 
@@ -45,7 +45,7 @@ In Domination, Crown Island and Trading League, holding the enemy capital for **
 <a href="docs/images/last-stand-desktop.jpg"><img src="docs/images/last-stand-desktop.jpg" width="77%" alt="Last Stand on desktop with a destroyer selected and its drone flight deck open"></a>
 <a href="docs/images/last-stand-phone.jpg"><img src="docs/images/last-stand-phone.jpg" width="21%" alt="The same destroyer at Kestrel on a phone, with quick orders along the bottom"></a>
 
-*The same opening on desktop and phone. [Defend Kestrel on seed 42](https://tidefront.slop.cryo.wtf/?mission=domination&format=survival&starts=varied&size=compact&ports=13&seed=42&trials=1&rail=standard).*
+*The same opening on desktop and phone. [Defend Kestrel on seed 42](https://tidefront.clanking.cryo.wtf/?mission=domination&format=survival&starts=varied&size=compact&ports=13&seed=42&trials=1&rail=standard).*
 
 ### Controls
 
@@ -61,7 +61,7 @@ An AI agent with HTTPS access can take the guest seat under the same fog of war.
 
 > Play this Tidefront match as my opponent. Read /llms.txt on the invite origin, claim the guest seat, and keep playing until the match ends.
 
-The [public guide](https://tidefront.slop.cryo.wtf/llms.txt) and [JSON order schema](https://tidefront.slop.cryo.wtf/api/agent) are safe to inspect before joining. See the [HTTP turn API](docs/AGENTS.md) for commands and recovery, or the [agent arena](docs/ARENA.md) for local matches and replay tools.
+The [public guide](https://tidefront.clanking.cryo.wtf/llms.txt) and [JSON order schema](https://tidefront.clanking.cryo.wtf/api/agent) are safe to inspect before joining. See the [HTTP turn API](docs/AGENTS.md) for commands and recovery, or the [agent arena](docs/ARENA.md) for local matches and replay tools.
 
 ## Run locally
 
