@@ -4,6 +4,7 @@
   "main": "worker/index.ts",
   "workers_dev": true,
   "routes": [
+    { "pattern": "tidefront.clanking.cryo.wtf", "custom_domain": true },
     { "pattern": "tidefront.slop.cryo.wtf", "custom_domain": true }
   ],
   "compatibility_date": "2026-12-01",
